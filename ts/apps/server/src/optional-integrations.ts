@@ -140,6 +140,12 @@ export function createOptionalTavernRoleplay(o: Context): { beforeViews: AgentEx
       if (lightweight !== lightweightPath || !o.enabled("tavern") || !optionalInstalled(o.stateDir, "tavern")) return request;
       const module = loadOptionalModule(o.stateDir, "tavern") as TavernModule;
       if (typeof module.prepareRoleplayRequest !== "function") return request;
+      if (!["manual", "generated"].includes(String(context.session.title_source ?? "")) && (!context.session.title || context.session.title === context.session.task)) {
+        const shown = presentation(context.session as Record<string, unknown>) as { assistant?: { name?: unknown } } | null;
+        if (shown && typeof shown.assistant?.name === "string" && shown.assistant.name.trim()) {
+          context.session.title = shown.assistant.name.trim();
+        }
+      }
       return module.prepareRoleplayRequest({ stateDir: o.stateDir }, context.session as Record<string, unknown>, request, { lightweight });
     },
   });

@@ -43,6 +43,13 @@ export interface ProviderCallOptions {
   reasoningHistoryNormalized?: boolean;
   /** Runtime-only per-attempt admission port, installed by the providers plugin. */
   modelRequestAdmission?: ModelRequestAdmission;
+  /** Per-request generation overrides (e.g. Tavern roleplay preset sampling & reasoning effort). */
+  temperature?: number | null;
+  topP?: number | null;
+  maxOutputTokens?: number | null;
+  reasoningEffort?: string | null;
+  /** Omit `"tools": []` when `tools` is empty (e.g. Magpie gateway & Tavern `noTools` roleplay). */
+  omitEmptyTools?: boolean;
 }
 
 /** A caller's standard-profile attempt count, bounded to 1..3. */
@@ -203,15 +210,29 @@ export class OpenAICompatible implements ChatProvider {
       && this.compatibility.jsonResponseFormat !== false;
   }
 
-  #body(messages: Dict[], tools: Dict[], stream: boolean, media: MediaBinding | null, streamUsage?: boolean, jsonObject?: boolean): Uint8Array {
+  #body(messages: Dict[], tools: Dict[], stream: boolean, media: MediaBinding | null, streamUsage?: boolean, jsonObject?: boolean, callOptions?: ProviderCallOptions): Uint8Array {
     const constrained = this.#wantsJsonObject(messages)
       && (this.compatibility.jsonResponseFormat === true || (jsonObject ?? JSON_FORMAT.get(`${this.base}\n${this.model}`) === "accepted"));
+    let maxOutputTokens = this.maxOutputTokens;
+    if (typeof callOptions?.maxOutputTokens === "number" && Number.isInteger(callOptions.maxOutputTokens) && callOptions.maxOutputTokens >= 128) {
+      const cap = this.contextWindow !== null ? Math.min(32768, Math.floor(this.contextWindow / 2)) : 32768;
+      maxOutputTokens = Math.max(128, Math.min(cap, callOptions.maxOutputTokens));
+    }
+    const reasoningEffort = callOptions?.reasoningEffort !== undefined
+      ? (callOptions.reasoningEffort !== null && REASONING_EFFORTS.has(callOptions.reasoningEffort) ? callOptions.reasoningEffort : null)
+      : this.reasoningEffort;
+    const sampling = callOptions && (callOptions.temperature != null || callOptions.topP != null)
+      ? { temperature: callOptions.temperature, topP: callOptions.topP }
+      : null;
+    const effectiveToolCalling = callOptions?.omitEmptyTools && tools.length === 0 && this.toolCalling === "native"
+      ? "plain"
+      : this.toolCalling;
     const payload = buildOpenAiPayload({
       jsonObject: constrained,
       model: this.model, messages: normalizeOpenAiCompatibleSystemMessages(openAiMessages(messages, this, media)), tools, runtimeProfile: this.runtimeProfile,
-      contextWindow: this.contextWindow, maxOutputTokens: this.maxOutputTokens, toolCalling: this.toolCalling,
-      compatibility: streamUsage === undefined ? this.compatibility : { ...this.compatibility, streamUsage }, stream, reasoningEffort: this.reasoningEffort,
-      defaultMaxTokensField: this.defaultMaxTokensField(), lightweightOptions: this.lightweightOptions,
+      contextWindow: this.contextWindow, maxOutputTokens, toolCalling: effectiveToolCalling,
+      compatibility: streamUsage === undefined ? this.compatibility : { ...this.compatibility, streamUsage }, stream, reasoningEffort,
+      defaultMaxTokensField: this.defaultMaxTokensField(), lightweightOptions: this.lightweightOptions, sampling,
     });
     return Buffer.from(pyJsonDumps(this.#responses ? buildResponsesPayload(payload) : payload, { ensureAscii: true }), "utf8");
   }
@@ -226,7 +247,7 @@ export class OpenAICompatible implements ChatProvider {
   }
 
   async complete(messages: Dict[], tools: Dict[], options: ProviderCallOptions = {}): Promise<Dict> {
-    const body = this.#body(messages, tools, false, options.media ?? null);
+    const body = this.#body(messages, tools, false, options.media ?? null, undefined, undefined, options);
     if (this.runtimeProfile === "lightweight") {
       const [deadline, attempts] = lightweightRequestSettings(this, this.clock);
       return this.requestJson(body, { attempts, absoluteDeadline: deadline, signal: options.signal });
@@ -285,11 +306,11 @@ export class OpenAICompatible implements ChatProvider {
     const formatProbe = this.#wantsJsonObject(messages) && !Object.hasOwn(this.compatibility, "jsonResponseFormat") && JSON_FORMAT.get(endpoint) !== "rejected";
     let usage: boolean | undefined = usageProbe ? true : this.runtimeProfile === "lightweight" && STREAM_USAGE.get(endpoint) === "rejected" ? false : undefined;
     let format: boolean | undefined = formatProbe ? true : undefined;
-    if (!usageProbe && !formatProbe) return run(this.#body(messages, tools, true, options.media ?? null, usage));
+    if (!usageProbe && !formatProbe) return run(this.#body(messages, tools, true, options.media ?? null, usage, undefined, options));
     let droppedFormat = false, droppedUsage = false;
     for (;;) {
       try {
-        const result = await run(this.#body(messages, tools, true, options.media ?? null, usage, format));
+        const result = await run(this.#body(messages, tools, true, options.media ?? null, usage, format, options));
         if (droppedUsage) { STREAM_USAGE.set(endpoint, "rejected"); this.onStreamUsage?.("rejected"); }
         else if (usageProbe) STREAM_USAGE.set(endpoint, "accepted");
         // Dropping both fields does not say which one the server refused: the format is asked again next time, alone.

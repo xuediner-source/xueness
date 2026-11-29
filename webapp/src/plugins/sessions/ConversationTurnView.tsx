@@ -108,7 +108,7 @@ function TurnView({ turn, latest, props, activeFindRowKey, compactionMarker }: {
     <ConversationMarkers facts={props.timelineMarkers} rows={turn.rows} placement="work_tail" enabled={effectivePluginIds?.has('sessions') === true} />
     {final && <div className="xn-zc-final">
       {chat && presentation && <SpeakerLabel speaker={presentation.assistant} side="assistant" />}
-      {canShowReasoning && final.reasoning && <Reasoning row={final} activityPhase={props.activityPhase} findActive={activeFindRowKey === conversationFindRowKey(final)} />}
+      {canShowReasoning && final.reasoning && <Reasoning row={final} activityPhase={props.activityPhase} findActive={activeFindRowKey === conversationFindRowKey(final)} compact={chat} />}
       {editingReply && latestReply && onReplyAction ? <ReplyEditor row={final} text={answer} onAction={onReplyAction} onClose={() => setEditingReply(false)} />
         : <AssistantText row={final} summary={completion?.summary} protocol={jsonToolProtocol} />}
       {/* While the turn runs, the action row is reserved (it is invisible until

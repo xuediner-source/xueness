@@ -14,7 +14,7 @@ export const ModelManager = lazy(() => import("../providers").then(module => ({ 
 export const MagpiePanel = optionalComponent<{ embedded?: boolean; onModelsChanged?: () => void; onSelectModel?: (profileId: string) => void }>('magpie', 'MagpiePanel');
 export const ModelMonitorPanel = optionalComponent<{ embedded?: boolean }>('model_monitor', 'ModelMonitorPanel');
 export type TavernSessionRef = { plugin: 'tavern'; id: string };
-export const TavernPanel = optionalComponent<{ onStart(text: string): void; onStartSession?(text: string, ref: TavernSessionRef): Promise<boolean>; onOpenSession?(id: string): void; onOpenPanel?(): void }>('tavern', 'TavernPanel');
+export const TavernPanel = optionalComponent<{ onStart(text: string): void; onStartSession?(text: string, ref: TavernSessionRef, modelId?: string | null): Promise<boolean>; onOpenSession?(id: string, modelId?: string | null): void; onOpenPanel?(): void }>('tavern', 'TavernPanel');
 export const RemoteConnections = lazy(() => import("../remote").then(module => ({ default: module.RemoteConnections })));
 export const XuenessMarketplace = lazy(() => import("../extensions").then(module => ({ default: module.XuenessMarketplace })));
 export const XuenessAutomationsPanel = lazy(() => import("../automation").then(module => ({ default: module.XuenessAutomationsPanel })));

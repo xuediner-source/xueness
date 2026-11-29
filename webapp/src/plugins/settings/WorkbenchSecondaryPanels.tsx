@@ -177,7 +177,22 @@ export function buildSecondaryPanels({
     memory: <MemoryOcean workspaceRoot={typeof session?.root === "string" ? session.root : undefined} tracks={memoryTracks} />,
     swarm: <SwarmPanel enabled={isPluginEffective("swarm")} sessionId={activeId} />,
     // Roleplay chats start from here tagged with their Tavern playthrough; the conversation itself is an ordinary session.
-    tavern: <TavernPanel onStart={text => { startNewTask(); appendTextToComposer(null, text); }} onStartSession={(text, ref) => { setPanel("chat"); return handleCreate(text, undefined, undefined, ref); }} onOpenSession={id => { selectSession(id); setPanel("chat"); }} />,
+    tavern: <TavernPanel
+      onStart={text => { startNewTask(); appendTextToComposer(null, text); }}
+      onStartSession={(text, ref, modelId) => {
+        if (modelId) composer.selectProviderForCurrentRun(modelId);
+        setPanel("chat");
+        return handleCreate(text, undefined, undefined, ref);
+      }}
+      onOpenSession={(id, modelId) => {
+        selectSession(id);
+        if (modelId) {
+          composer.loadedSessionChoices.current = id;
+          composer.selectProviderForCurrentRun(modelId);
+        }
+        setPanel("chat");
+      }}
+    />,
     capabilities: <><CapabilitiesPanel sections={capSections} />{isPluginEffective("mcp") && <XuenessMcpTools />}</>,
     settings: <WorkbenchSettingsPanel settings={settings} isPluginEffective={isPluginEffective} capabilityKinds={capabilityKinds} capSections={capSections}
       loadCapSlot={loadCapSlot} pluginCatalog={pluginCatalog} pluginCatalogLoading={pluginCatalogLoading} pluginCatalogError={pluginCatalogError}
