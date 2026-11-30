@@ -60,15 +60,15 @@
   "tavern": {
     "id": "tavern",
     "packageId": "xueness-tavern",
-    "version": "2.3.0",
-    "sha256": "ad4899e2c8602b452f1c7ab81895f0d8f4bfc722978fbc68c179d54d9388878e",
-    "bytes": 297668,
-    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-tavern-2.3.0-ad4899e2c8602b45.json.gz",
+    "version": "2.3.1",
+    "sha256": "8c8df7270c6312a0b66978861bbaeb9aeef394ea651e5535564af60ede3ef275",
+    "bytes": 301868,
+    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-tavern-2.3.1-8c8df7270c6312a0.json.gz",
     "files": [
       {
         "path": "backend/manifest.json",
         "bytes": 3495,
-        "sha256": "2cb6e477dd82ff78b62db741e1b34f3ef567f33b3634636c48d3e9f62ec30f64",
+        "sha256": "0fadb82dc30e18af4022ea70726ae5621c42f5fc28afbe1c4ab1b5082b3c3394",
         "executable": false
       },
       {
@@ -79,8 +79,8 @@
       },
       {
         "path": "backend/src/assemble.ts",
-        "bytes": 9434,
-        "sha256": "6bcde2494c9430194020c8b065b012f6b1ee75d2390275d6fd3aa469f62521db",
+        "bytes": 12212,
+        "sha256": "5bb31bc363d196a719478741adf5a881f89d6730c75c2a01b642db87cb2c91ac",
         "executable": false
       },
       {
@@ -115,8 +115,8 @@
       },
       {
         "path": "backend/src/roleplay.ts",
-        "bytes": 14351,
-        "sha256": "527e164aa3308b1bd19e27f61ed20594b6b0ab21b607ddcbf01512c1ecf06966",
+        "bytes": 14444,
+        "sha256": "c5e9369df1a1904fdcd961a867444907e6c4562bd657fa0c07d5442110157237",
         "executable": false
       },
       {
@@ -139,8 +139,8 @@
       },
       {
         "path": "frontend/optional-tavern.js",
-        "bytes": 107892,
-        "sha256": "fcd8339419dfb1dc0046f40e59e54904065bcc78b843e811fe86ccc471d513e4",
+        "bytes": 108170,
+        "sha256": "5d535515cc9c42bbd237c3f9c523812df7e2e440132eae3a9d4bfcb4b341d2ab",
         "executable": false
       }
     ]

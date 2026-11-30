@@ -3,7 +3,7 @@
   "id": "tavern",
   "name": "酒馆",
   "description": "角色扮演：SillyTavern 兼容的角色卡、世界书、预设与人设，在专用面板中开始与继续角色扮演对话。",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "defaultEnabled": false,
   "installPackage": "xueness-tavern",
   "dependencies": [
