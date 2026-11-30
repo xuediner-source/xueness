@@ -140,8 +140,8 @@ export function publicForkParent(session: Session): Dict | null {
 }
 /**
  * A plugin's presentation of its chat, bounded field by field: who speaks (name, and a picture URL the page
- * reads from the plugin's own API), the opening line it shows before the first message, and the panel that
- * manages it. Anything else is dropped.
+ * reads from the plugin's own API), the opening line it shows before the first message, the panel that
+ * manages it, and which reply parts (scene-state panel, suggestions) the view may split out. Anything else is dropped.
  */
 export function publicPresentation(raw: unknown): Dict | null {
   if (!isDict(raw) || typeof raw.plugin !== "string" || !/^[a-z][a-z0-9_]{0,40}$/.test(raw.plugin)) return null;
@@ -152,7 +152,8 @@ export function publicPresentation(raw: unknown): Dict | null {
     ? { text: text(raw.opening.text, 32000), index: Number(raw.opening.index), total: Number(raw.opening.total) } : null;
   const assistant = speaker(raw.assistant);
   if (!assistant) return null;
-  return { plugin: raw.plugin, assistant, user: speaker(raw.user), opening, panel: typeof raw.panel === "string" && /^[a-z][a-z0-9_]{0,40}$/.test(raw.panel) ? raw.panel : null, chat: raw.chat === true };
+  const reply = isDict(raw.reply) ? { statusPanel: raw.reply.statusPanel === true, suggestions: raw.reply.suggestions === true } : null;
+  return { plugin: raw.plugin, assistant, user: speaker(raw.user), opening, panel: typeof raw.panel === "string" && /^[a-z][a-z0-9_]{0,40}$/.test(raw.panel) ? raw.panel : null, chat: raw.chat === true, reply };
 }
 export async function publicSessionPayload(s: Session, options: PublicSessionOptions): Promise<Dict> {
   const buckets = options.approvals.get(String(s.id)), approved: Dict = {};

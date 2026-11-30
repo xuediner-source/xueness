@@ -3,7 +3,7 @@
   "id": "tavern",
   "name": "酒馆",
   "description": "角色扮演：SillyTavern 兼容的角色卡、世界书、预设与人设，在专用面板中开始与继续角色扮演对话。",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "defaultEnabled": false,
   "installPackage": "xueness-tavern",
   "dependencies": [
@@ -33,8 +33,8 @@
     },
     {
       "id": "tavern.characters",
-      "name": "导入、新建、编辑、收藏、导出与移除 SillyTavern 兼容角色卡（JSON 与 PNG，V1/V2/V3），角色库有卡片与列表两种视图，含头像、全部开场白与完整设定",
-      "nameEn": "Import, write, edit, favorite, export and remove SillyTavern-compatible character cards (JSON and PNG, V1/V2/V3) in a card or list library, with avatar, every greeting and the full definition"
+      "name": "导入、新建、编辑、收藏、导出与移除 SillyTavern 兼容角色卡（JSON 与 PNG，V1/V2/V3；PNG 支持 tEXt/zTXt/iTXt），角色库有卡片与列表两种视图，含头像、全部开场白与完整设定",
+      "nameEn": "Import, write, edit, favorite, export and remove SillyTavern-compatible character cards (JSON and PNG, V1/V2/V3; tEXt, zTXt and iTXt PNG chunks) in a card or list library, with avatar, every greeting and the full definition"
     },
     {
       "id": "tavern.worldbooks",
@@ -43,8 +43,8 @@
     },
     {
       "id": "tavern.presets",
-      "name": "预设：主提示、可拖动的段落顺序、作者注释与深度、后置指令、世界书扫描设置，可导入 SillyTavern 预设",
-      "nameEn": "Presets: main prompt, drag-to-reorder sections, author's note and depth, post-history instructions and world-information scanning; SillyTavern preset import"
+      "name": "预设：主提示、可拖动的段落顺序、作者注释与深度、后置指令、世界书扫描设置、回复格式（场景状态栏、三条可选回复、连续性规则），可导入 SillyTavern 预设",
+      "nameEn": "Presets: main prompt, drag-to-reorder sections, author's note and depth, post-history instructions, world-information scanning and reply format (scene-state panel, three reply options, continuity rules); SillyTavern preset import"
     },
     {
       "id": "tavern.personas",
@@ -53,8 +53,8 @@
     },
     {
       "id": "tavern.roleplay",
-      "name": "角色扮演模式：每轮请求按预设重新组织角色、人设与世界书，开场白作为第一条消息，按存档继续；存档可改名并更换人设、预设与世界书",
-      "nameEn": "Roleplay mode: every request is rebuilt from the preset, character, persona and world books, the greeting opens the chat, and playthroughs can be resumed, renamed and switched to another persona, preset or world books"
+      "name": "角色扮演模式：每轮请求按预设重新组织角色、人设与世界书，开场白作为第一条消息，按存档继续，分叉后仍以同一角色运行；状态栏折叠显示，可选回复点击填入输入框；存档可改名并更换人设、预设与世界书",
+      "nameEn": "Roleplay mode: every request is rebuilt from the preset, character, persona and world books, the greeting opens the chat, playthroughs can be resumed and forked, the scene-state panel shows collapsed and reply options fill the composer; playthroughs can be renamed and switched to another persona, preset or world books"
     },
     {
       "id": "tavern.prompt_preview",

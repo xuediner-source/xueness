@@ -27,6 +27,8 @@ export type ConversationPresentation = {
   opening: { text: string; index: number; total: number } | null; panel: string | null;
   /** A chat-style session: the latest reply has versions, replies can be edited, history cut. */
   chat: boolean;
+  /** Parts the plugin asks its replies to carry: a scene-state panel shown collapsed, three reply suggestions. */
+  reply?: { statusPanel: boolean; suggestions: boolean } | null;
 };
 /** Versions of the latest reply (sessions `reply_versions`). */
 export type ReplyVersionsInfo = { messageIndex: number; count: number; position: number };
@@ -37,6 +39,8 @@ export type ZCodeConversationProps = {
   replyVersions?: ReplyVersionsInfo | null;
   onReplyAction?(action: ReplyAction, row: Extract<TimelineRow, { kind: 'assistant' }>): Promise<boolean>;
   onRewind?(row: Extract<TimelineRow, { kind: 'user' }>): Promise<boolean>;
+  /** Puts a reply suggestion into this session's composer, without sending it. */
+  onUseSuggestion?(text: string): void;
   toolActivity?: unknown;
   currentStreamId?: string;
   currentTurnId?: string;

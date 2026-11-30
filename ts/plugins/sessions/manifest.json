@@ -260,6 +260,7 @@
     "plugins/sessions/ConversationAnswerRows.tsx",
     "plugins/sessions/ConversationTurnView.tsx",
     "plugins/sessions/ConversationRoleplay.tsx",
+    "plugins/sessions/roleplayReply.ts",
     "plugins/sessions/useRunPermissionConfirmation.tsx",
     "plugins/sessions/sessionSearch.ts",
     "plugins/sessions/queueApi.ts",

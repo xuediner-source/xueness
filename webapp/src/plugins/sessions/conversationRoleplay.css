@@ -25,4 +25,16 @@
 .xn-rp-button--primary:hover:not(:disabled) { background: var(--primary-hover); }
 .xn-rp-button--danger { border-color: var(--error-border); background: var(--error-bg); color: var(--error-fg); }
 .xn-rp-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--fg-muted); font-size: 12px; }
+.xn-rp-status { margin-top: 12px; border: 1px solid var(--border); border-radius: var(--radius-md, 8px); background: var(--bg-surface, var(--bg-subtle)); }
+.xn-rp-status > summary { padding: 8px 12px; color: var(--fg-muted); font-size: 12px; font-weight: 600; cursor: pointer; }
+.xn-rp-status[open] > summary { border-bottom: 1px solid var(--border); color: var(--fg); }
+.xn-rp-status > summary:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.xn-rp-status__body { padding: 4px 12px 10px; font-size: 13px; }
+.xn-rp-suggestions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 12px; }
+.xn-rp-suggestions__label { color: var(--fg-muted); font-size: 12px; font-weight: 600; }
+.xn-rp-suggestion { max-width: 100%; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-md, 8px); background: var(--bg-card); color: var(--fg); font: inherit; font-size: 12.5px; line-height: 1.5; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+button.xn-rp-suggestion { cursor: pointer; }
+button.xn-rp-suggestion:hover { border-color: var(--fg-muted); background: var(--bg-hover); }
+button.xn-rp-suggestion:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.xn-rp-suggestion--static { color: var(--fg-muted); }
 }

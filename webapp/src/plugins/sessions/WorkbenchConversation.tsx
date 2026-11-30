@@ -5,7 +5,7 @@
  * The workbench container supplies the state; these views only arrange it.
  * Moved unchanged out of XuenessWorkbenchContainer.
  */
-import React, { lazy, Suspense, useMemo } from "react";
+import React, { lazy, Suspense, useCallback, useMemo } from "react";
 import { optionalComponent } from "../extensions/optionalFrontend";
 import { t as tr, tf } from "../../i18n";
 import type { RunChoices } from "../../xuenessBridge";
@@ -110,6 +110,7 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
   const presentationKey = JSON.stringify(session.presentation ?? null), versionsKey = JSON.stringify(session.reply_versions ?? null);
   const presentation = useMemo(() => session.presentation ?? null, [presentationKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const replyVersions = useMemo(() => session.reply_versions ?? null, [versionsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fillSuggestion = useCallback((text: string) => appendTextToComposer(session.id, text, session.root), [appendTextToComposer, session.id, session.root]);
   const { queueWithdrawals, handleWithdrawGuidance, handleCancelQueuedTurn, handleWithdrawQueuedTurn, handleSendNowQueuedTurn, handleEditQueuedMessage, handleReorderQueuedMessages, handleContinueQueuedMessages } = queue;
   return <>
           <div className="xn-conversation">
@@ -185,6 +186,7 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
               replyVersions={session?.id === activeId ? replyVersions : null}
               onReplyAction={!busy && !activeSessionRunning ? handleReplyAction : undefined}
               onRewind={!busy && !activeSessionRunning ? handleRewind : undefined}
+              onUseSuggestion={!activeSessionRunning ? fillSuggestion : undefined}
               onFork={!busy && !activeSessionRunning ? row => beginFork(/^turn-[1-9][0-9]*$/u.test(row.turnId) ? Number(row.turnId.slice(5)) : undefined) : undefined}
               renderSelectionAction={selection => <ConversationSelectionActions key={`${selection.rowKey}:${selection.text}`} selection={selection}
                 sideActionDisabled={busy || activeSessionRunning} onAdd={onAddSelection} onAsk={onAskSelection} />} />

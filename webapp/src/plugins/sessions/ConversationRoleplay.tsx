@@ -6,7 +6,10 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { t as tr, tf } from '../../i18n';
+import { MarkdownRenderOptionsContext, SimpleMarkdown } from '../../XuenessShell';
+import { rowData, settledMarkdown } from './conversationRows';
 import type { Assistant, ConversationPresentation, ConversationSpeaker, ReplyVersionsInfo, ZCodeConversationProps } from './conversationTypes';
+import { roleplayMarkdown, type RoleplayReplyParts } from './roleplayReply';
 import './conversationRoleplay.css';
 
 const pictures = new Map<string, Promise<string | null>>();
@@ -58,6 +61,28 @@ export function OpeningRow({ presentation }: { presentation: ConversationPresent
       {presentation.opening.total > 1 && <p className="xn-rp-opening__note">{tf('开场白 {0}/{1}，可在酒馆的存档设置里更换', [presentation.opening.index + 1, presentation.opening.total])}</p>}
     </div>
   </section>;
+}
+
+/**
+ * A settled reply split into narrative, a collapsed scene-state panel and reply suggestions. A suggestion
+ * only fills the composer; the person still reviews and sends it.
+ */
+export function RoleplayAnswer({ row, parts, onUseSuggestion }: { row: Assistant; parts: RoleplayReplyParts; onUseSuggestion?: (text: string) => void }) {
+  return <div className="xn-zc-answer" data-role="assistant" data-testid={`timeline-item-assistant-${row.seq}`} {...rowData(row)}>
+    <MarkdownRenderOptionsContext.Provider value={settledMarkdown}>
+      <SimpleMarkdown text={roleplayMarkdown(parts.body)} />
+      {parts.status && <details className="xn-rp-status" data-testid="roleplay-status">
+        <summary>{tr('状态栏')}</summary>
+        <div className="xn-rp-status__body"><SimpleMarkdown text={roleplayMarkdown(parts.status)} /></div>
+      </details>}
+    </MarkdownRenderOptionsContext.Provider>
+    {parts.suggestions.length > 0 && <div className="xn-rp-suggestions" role="group" aria-label={tr('可选回复')} data-testid="roleplay-suggestions">
+      <span className="xn-rp-suggestions__label">{tr('可选回复')}</span>
+      {parts.suggestions.map((text, index) => onUseSuggestion
+        ? <button type="button" key={index} className="xn-rp-suggestion" title={tr('填入输入框，检查后再发送')} onClick={() => onUseSuggestion(text)}>{text}</button>
+        : <span key={index} className="xn-rp-suggestion xn-rp-suggestion--static">{text}</span>)}
+    </div>}
+  </div>;
 }
 
 /** ‹ 2/3 › and regenerate, under the latest reply of a chat-style session. */

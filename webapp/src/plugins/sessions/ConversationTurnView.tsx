@@ -20,7 +20,8 @@ import type { Assistant, Completion, ConversationTurn, User, ZCodeConversationPr
 import { ToolRow } from './ConversationToolRow';
 import { Reasoning, AssistantText, CompletionCheck } from './ConversationAnswerRows';
 import { CopyAction, UserMessage, FeedbackActions } from './ConversationUserRows';
-import { ReplyEditor, ReplyVersionActions, RewindAction, SpeakerLabel } from './ConversationRoleplay';
+import { ReplyEditor, ReplyVersionActions, RewindAction, RoleplayAnswer, SpeakerLabel } from './ConversationRoleplay';
+import { parseRoleplayReply } from './roleplayReply';
 
 /** 上下文压缩边界：归档历史与仍在模型上下文中的消息之间的浅色分隔行。
  * 纯展示、无动画；文案与计数由 sessions 插件的 compaction 记录推导。 */
@@ -78,6 +79,9 @@ function TurnView({ turn, latest, props, activeFindRowKey, compactionMarker }: {
   const workLabel = factualLabel ?? (workPending ? tr('等待批准') : interrupted ? tr('已停止') : running || subagentRunning ? tr('工作中') : workFailed ? tr('运行失败') : duration ? (getLocale() === 'en' ? `Elapsed ${duration}` : `经过 ${duration}`) : tr('已完成'));
   const answer = final ? assistantTextForDisplay(visibleAssistantText(final), final.streaming, completion?.summary, jsonToolProtocol) : '';
   const latestReply = chat && latest && final !== undefined && !final.streaming && props.replyVersions != null && final.messageIndex === props.replyVersions.messageIndex;
+  const replyFormat = chat ? presentation?.reply : null;
+  const parts = replyFormat && final && !final.streaming && answer.trim() ? parseRoleplayReply(answer, replyFormat) : null;
+  const splitReply = parts && (parts.status || parts.suggestions.length) ? parts : null;
   const streamingRow = props.activityPhase !== 'compacting' && assistantRows.some(row => row.streaming);
   const liveLabel = props.activityPhase === 'compacting' ? <ContextCompactionStatus /> : tr(conversationActivityLabel(props.activityPhase));
   const copyText = () => assistantRows.map(row => assistantTextForDisplay(visibleAssistantText(row), row.streaming, completion?.summary, jsonToolProtocol)).filter(text => text.trim()).join('\n\n');
@@ -110,6 +114,7 @@ function TurnView({ turn, latest, props, activeFindRowKey, compactionMarker }: {
       {chat && presentation && <SpeakerLabel speaker={presentation.assistant} side="assistant" />}
       {canShowReasoning && final.reasoning && <Reasoning row={final} activityPhase={props.activityPhase} findActive={activeFindRowKey === conversationFindRowKey(final)} compact={chat} />}
       {editingReply && latestReply && onReplyAction ? <ReplyEditor row={final} text={answer} onAction={onReplyAction} onClose={() => setEditingReply(false)} />
+        : splitReply ? <RoleplayAnswer row={final} parts={splitReply} onUseSuggestion={latest && !running ? props.onUseSuggestion : undefined} />
         : <AssistantText row={final} summary={completion?.summary} protocol={jsonToolProtocol} />}
       {/* While the turn runs, the action row is reserved (it is invisible until
           hover anyway); a settling turn shows its status there, so finishing

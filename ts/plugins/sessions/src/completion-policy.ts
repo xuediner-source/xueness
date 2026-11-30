@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { isDict, pyJsonDumps } from "@xueness/contracts";
 import type { AgentExtension } from "@xueness/agent";
+import { MULTIMODAL_MARKER, TEXT_SNAPSHOT_MARKER } from "@xueness/sessions";
 type Row = Record<string, unknown>;
 const GREETING = /^(?:hi|hello|hey|你好|您好|嗨|早上好|晚上好|下午好|早安|晚安|哈喽|在吗)/iu;
 const TARGET = /\b(?:this|the|my|our)\s+(?:repo(?:sitory)?|workspace|project|codebase|file|folder|directory|branch|app|application)\b|\b(?:in|within|inside|against)\s+(?:the\s+)?(?:repo(?:sitory)?|workspace|project|codebase)\b|\b(?:src\/|tests?\/|docs\/|[\w.-]+\.(?:py|ts|tsx|js|jsx|json|md|txt|toml|yaml|yml))\b|(?:这个|该|当前)(?:仓库|代码库|工作区|项目|文件|目录|分支|应用)|(?:仓库|代码库|工作区)|(?:项目|文件|目录)里|(?:附件|附加文件)/iu;
@@ -24,13 +25,17 @@ export function requiresEvidence(session: Row, callIds: readonly string[] = []):
   let text = (Array.isArray(session.messages) ? session.messages : []).filter(isDict).findLast((row) => row.role === "user" && row._input_kind !== "background_notice")?.content ?? "";
   if (Array.isArray(text)) text = text.filter(isDict).filter((block) => block.type === "text" && typeof block.text === "string").map((block) => block.text).join("\n");
   if (typeof text !== "string" || !text.trim()) return false;
-  const clean = text.trim();
+  // Attached snapshots are untrusted file content, not the request: only the user's own words decide the
+  // action. Having attached something still names a target, as the word "附件" does.
+  const cut = [TEXT_SNAPSHOT_MARKER, MULTIMODAL_MARKER].map((marker) => text.indexOf(marker)).filter((at) => at >= 0);
+  const clean = (cut.length ? text.slice(0, Math.min(...cut)) : text).trim();
+  const target = cut.length > 0 || TARGET.test(clean);
   const greeting = GREETING.exec(clean);
   if (greeting) {
     const rest = clean.slice(greeting[0].length); const word = (char: string): boolean => /[\p{L}\p{N}_]/u.test(char);
     const boundary = !rest || /^[，,！!。．.？?\s]/u.test(rest) || word(greeting[0].at(-1)!) !== word(Array.from(rest)[0]!);
-    if (boundary && !(TARGET.test(clean) || NETWORK.test(clean) || EXPLICIT.test(clean))) return false;
+    if (boundary && !(target || NETWORK.test(clean) || EXPLICIT.test(clean))) return false;
   }
-  return NETWORK.test(clean) || EXPLICIT.test(clean) || TARGET.test(clean) && ACTION.test(clean);
+  return NETWORK.test(clean) || EXPLICIT.test(clean) || target && ACTION.test(clean);
 }
 export const sessionsCompletionExtension = (): AgentExtension => ({ id: "sessions", capabilities: ["sessions.completion_policy"], completionRequiresEvidence: (context, ids) => requiresEvidence(context.session, ids) });
