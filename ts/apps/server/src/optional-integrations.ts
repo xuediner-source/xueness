@@ -1,6 +1,6 @@
 /** Wiring for the host's reviewed optional ports. No implementation is shipped here. */
 import { loadOptionalModule, optionalInstalled } from "@xueness/kernel";
-import type { AgentExtension, ModelRequest } from "@xueness/agent";
+import type { AgentExtension, AgentProvider, ModelRequest } from "@xueness/agent";
 import type { ChatProvider } from "@xueness/providers";
 import type { ExternalProfiles } from "@xueness/plugin-providers";
 
@@ -22,7 +22,11 @@ type TavernModule = {
   prepareRoleplayRequest?(options: { stateDir: string }, session: Record<string, unknown>, request: ModelRequest, view: { lightweight: boolean }): ModelRequest;
   /** Tavern 2.1+: who speaks in a roleplay chat and its opening line, for the conversation view. Absent in older packages. */
   roleplayPresentation?(options: { stateDir: string }, session: Record<string, unknown>): unknown;
+  /** Tavern 2.4+: after a reply, the next background update of the chat's story memory, or null. Absent in older packages. */
+  roleplayMemoryJob?(options: { stateDir: string }, session: Record<string, unknown>): { prompt: Record<string, unknown>[]; maxOutputTokens: number; apply(text: string | null): boolean } | null;
 };
+/** A bounded, tool-free text request with a finished run's own model (`requestAuxiliaryText`); null on failure. */
+export type BackgroundText = (provider: AgentProvider, prompt: Record<string, unknown>[], signal: AbortSignal, maxOutputTokens: number) => Promise<string | null>;
 
 type Context = { stateDir: string; enabled(id: string): boolean; env: NodeJS.ProcessEnv };
 type Reply = [number, unknown] | null;
@@ -121,8 +125,30 @@ export function createOptionalTavern(o: Context): HttpPort {
  * Two hooks, one per prompt path: in lightweight mode the request is rebuilt before the lightweight view is
  * built from it (the view then uses the roleplay system prompt and keeps its own history budget); otherwise
  * it is rebuilt after the standard prompt view, which would replace the system prompt.
+ *
+ * After a finished reply, `afterRun` lets the package keep the chat's story memory (Tavern 2.4+): the package
+ * says what to ask, the host asks the chat's own model in the background (never on the reply's path), one
+ * request at a time per chat, and hands the answer back. Without `text` (no real model calls) nothing is asked.
  */
-export function createOptionalTavernRoleplay(o: Context): { beforeViews: AgentExtension; afterViews: AgentExtension; presentation(session: Record<string, unknown>): unknown } {
+export function createOptionalTavernRoleplay(o: Context & { text?: BackgroundText }): { beforeViews: AgentExtension; afterViews: AgentExtension; presentation(session: Record<string, unknown>): unknown; afterRun(session: Record<string, unknown>, provider: AgentProvider): void; close(): void } {
+  const shutdown = new AbortController(), working = new Set<string>();
+  const active = (): boolean => !shutdown.signal.aborted && o.enabled("tavern") && optionalInstalled(o.stateDir, "tavern");
+  const afterRun = (session: Record<string, unknown>, provider: AgentProvider): void => {
+    const refs = session.plugin_refs, sid = typeof session.id === "string" ? session.id : "";
+    if (!o.text || !sid || working.has(sid) || !refs || typeof refs !== "object" || typeof (refs as Record<string, unknown>).tavern !== "string" || !active()) return;
+    const module = loadOptionalModule(o.stateDir, "tavern") as TavernModule;
+    if (typeof module.roleplayMemoryJob !== "function") return;
+    working.add(sid);
+    void (async () => {
+      // A long chat whose memory was just switched on catches up a batch at a time.
+      for (let round = 0; round < 8 && active(); round += 1) {
+        const job = module.roleplayMemoryJob!({ stateDir: o.stateDir }, session);
+        if (!job) break;
+        const answer = await o.text!(provider, job.prompt, shutdown.signal, job.maxOutputTokens).catch(() => null);
+        if (!active() || !job.apply(answer)) break;
+      }
+    })().catch(() => undefined).finally(() => working.delete(sid));
+  };
   /** The conversation view's names, pictures and opening line for a Tavern session; null for every other session. */
   const presentation = (session: Record<string, unknown>): unknown => {
     const refs = session.plugin_refs;
@@ -149,7 +175,7 @@ export function createOptionalTavernRoleplay(o: Context): { beforeViews: AgentEx
       return module.prepareRoleplayRequest({ stateDir: o.stateDir }, context.session as Record<string, unknown>, request, { lightweight });
     },
   });
-  return { beforeViews: hook(true), afterViews: hook(false), presentation };
+  return { beforeViews: hook(true), afterViews: hook(false), presentation, afterRun, close: () => shutdown.abort() };
 }
 
 export function observeOptionalProvider(o: Context, provider: ChatProvider, sessionId: string, providerId: unknown): ChatProvider {

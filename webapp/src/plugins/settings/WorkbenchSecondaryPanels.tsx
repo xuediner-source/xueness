@@ -79,8 +79,10 @@ type SecondaryPanelsInput = {
   appendTextToComposer: (targetSessionId: string | null, text: string, workspaceRoot?: string) => void;
   setRemoteDialogOpen: (open: boolean) => void;
   selectSession: (id: string) => void;
-  handleCreate: (text: string, input?: never, onAccepted?: never, tavernRef?: { plugin: "tavern"; id: string }) => Promise<boolean>;
+  handleCreate: (text: string, input?: never, onAccepted?: () => void, tavernRef?: { plugin: "tavern"; id: string }) => Promise<boolean>;
   handleStop: () => Promise<void>;
+  /** Opens a Tavern chat (in the Tavern's own stage) with the model its playthrough chose. */
+  openTavernSession: (id: string, modelId?: string | null) => void;
 };
 
 /** Mount secondary plugin panels on demand; each lazy chunk loads only when its panel opens. */
@@ -88,7 +90,7 @@ export function buildSecondaryPanels({
   panel, setPanel, activeId, activeIdRef, session, busy, locale, isPluginEffective, settings, capabilityKinds, capSections,
   loadCapSlot, pluginCatalog, pluginCatalogLoading, pluginCatalogError, refreshPluginCatalog, togglePlugin, composer, defaultModel,
   filesPanel, gitPanel, memoryTracks, scopedSidePanel, activeRuntimeProfile, lightweightLayout, startNewTask, appendTextToComposer,
-  setRemoteDialogOpen, selectSession, handleCreate, handleStop,
+  setRemoteDialogOpen, selectSession, handleCreate, handleStop, openTavernSession,
 }: SecondaryPanelsInput): Record<Exclude<WorkbenchPanel, "chat">, React.ReactNode> {
   const { settingsValues, settingsSection } = settings;
   const { refreshComposerCatalog, updateChoices } = composer;
@@ -176,22 +178,17 @@ export function buildSecondaryPanels({
     usage: <XuenessUsageSettings />,
     memory: <MemoryOcean workspaceRoot={typeof session?.root === "string" ? session.root : undefined} tracks={memoryTracks} />,
     swarm: <SwarmPanel enabled={isPluginEffective("swarm")} sessionId={activeId} />,
-    // Roleplay chats start from here tagged with their Tavern playthrough; the conversation itself is an ordinary session.
+    // Roleplay chats start from here tagged with their Tavern playthrough; the conversation is an ordinary session
+    // that the Tavern's own stage draws. The Tavern is a space of its own: leaving it goes back to the workbench.
     tavern: <TavernPanel
       onStart={text => { startNewTask(); appendTextToComposer(null, text); }}
       onStartSession={(text, ref, modelId) => {
         if (modelId) composer.selectProviderForCurrentRun(modelId);
-        setPanel("chat");
-        return handleCreate(text, undefined, undefined, ref);
+        // The lobby stays until the chat exists; then its stage opens (a refusal is explained in the lobby).
+        return handleCreate(text, undefined, () => setPanel("chat"), ref);
       }}
-      onOpenSession={(id, modelId) => {
-        selectSession(id);
-        if (modelId) {
-          composer.loadedSessionChoices.current = id;
-          composer.selectProviderForCurrentRun(modelId);
-        }
-        setPanel("chat");
-      }}
+      onOpenSession={openTavernSession}
+      onExit={startNewTask}
     />,
     capabilities: <><CapabilitiesPanel sections={capSections} />{isPluginEffective("mcp") && <XuenessMcpTools />}</>,
     settings: <WorkbenchSettingsPanel settings={settings} isPluginEffective={isPluginEffective} capabilityKinds={capabilityKinds} capSections={capSections}

@@ -153,7 +153,8 @@ export function publicPresentation(raw: unknown): Dict | null {
   const assistant = speaker(raw.assistant);
   if (!assistant) return null;
   const reply = isDict(raw.reply) ? { statusPanel: raw.reply.statusPanel === true, suggestions: raw.reply.suggestions === true } : null;
-  return { plugin: raw.plugin, assistant, user: speaker(raw.user), opening, panel: typeof raw.panel === "string" && /^[a-z][a-z0-9_]{0,40}$/.test(raw.panel) ? raw.panel : null, chat: raw.chat === true, reply };
+  // `stage`: the plugin's own interface draws this chat (an immersive view of its own) instead of the workbench.
+  return { plugin: raw.plugin, assistant, user: speaker(raw.user), opening, panel: typeof raw.panel === "string" && /^[a-z][a-z0-9_]{0,40}$/.test(raw.panel) ? raw.panel : null, chat: raw.chat === true, stage: raw.chat === true && raw.stage === true, reply };
 }
 export async function publicSessionPayload(s: Session, options: PublicSessionOptions): Promise<Dict> {
   const buckets = options.approvals.get(String(s.id)), approved: Dict = {};

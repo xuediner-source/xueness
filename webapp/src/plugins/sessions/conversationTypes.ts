@@ -27,6 +27,8 @@ export type ConversationPresentation = {
   opening: { text: string; index: number; total: number } | null; panel: string | null;
   /** A chat-style session: the latest reply has versions, replies can be edited, history cut. */
   chat: boolean;
+  /** The plugin's own interface draws this chat (its `ChatStage`), apart from the workbench. */
+  stage?: boolean;
   /** Parts the plugin asks its replies to carry: a scene-state panel shown collapsed, three reply suggestions. */
   reply?: { statusPanel: boolean; suggestions: boolean } | null;
 };

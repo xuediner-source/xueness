@@ -97,7 +97,8 @@ export function WorkbenchSidebar({ sidebarActions, claudexAppearance, isPluginEf
             actions={claudexAppearance ? sidebarActions.filter(action => action.id === 'new-task') : sidebarActions}
           />
           {isPluginEffective("sessions") && <>
-          <XuenessTaskList sessions={liveSessions} activeId={activeId} busy={busy} compact={claudexAppearance}
+          {/* Tavern chats live in the Tavern's own space while it is on; with it off they stay reachable here. */}
+          <XuenessTaskList sessions={isPluginEffective('tavern') ? liveSessions.filter(item => item.plugin !== 'tavern') : liveSessions} activeId={activeId} busy={busy} compact={claudexAppearance}
             changesEnabled={isPluginEffective('files')}
             remoteEnabled={isPluginEffective('remote')}
             projectRoots={composerCatalog.roots.filter(root => root.path !== composerCatalog.isolatedRoot)}

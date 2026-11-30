@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createSettingsApi, createRuntimeConfigApi, declaredWorkspaceRoots, loadSettings as loadUserSettings, nativePickerCapability, PickerFailed } from "@xueness/plugin-settings";
-import { configurationError, createProvidersApi, declaredReasoningLevels, loadSettings } from "@xueness/plugin-providers";
+import { auxiliaryModelAdmission, configurationError, createProvidersApi, declaredReasoningLevels, loadSettings, requestAuxiliaryText } from "@xueness/plugin-providers";
 import { appendAcceptedQueuedTurn, createAttachmentsApi, createSessionRuntimeApi, createSessionsApi, createSessionsStore, createSessionRuntimeEventLog, createSessionStorageApi, validateSessionWorkspace, messageRevision, MediaArtifactStore, type ApprovalBuckets, type LifecycleOptions } from "@xueness/plugin-sessions";
 import { createFilesHttp, createFileRewindApi, createFileBytesApi, listLevel, statWorkspaceReference } from "@xueness/plugin-files";
 import { previewBytes } from "@xueness/plugin-office";
@@ -142,8 +142,10 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
     } }) : null });
   swarms.recoverInterrupted();
   const workflowsAutomation = createWorkflowsAutomation({ projectRoot: options.projectRoot, projectDir, stateDir: options.stateDir, webRuns: options.webRuns, enabled, store, allowedRoots, allowReal: options.allowReal === true, env, ...(options.scheduler === false ? { scheduler: false } : {}) });
-  const tavernRoleplay = createOptionalTavernRoleplay({ stateDir: options.stateDir, enabled, env: process.env });
-  const agent = createAgentService({ ...options.agent, extensions: () => [tavernRoleplay.afterViews], viewExtensions: () => [tavernRoleplay.beforeViews], store, stateDir: options.stateDir, configEnv: env, enabled, approvals, mediaStore: media, desktopComputerUse: !!options.desktopToken && !!options.desktopBridge, allowModelRequests: options.allowReal, taskRegistry, workflowLauncher: workflowsAutomation.launcher, dynamicWorkflows, swarms, swarmModels: listSwarmModels,
+  // The Tavern's story memory asks the chat's own model in the background, only where real model calls are allowed.
+  const tavernRoleplay = createOptionalTavernRoleplay({ stateDir: options.stateDir, enabled, env: process.env, ...options.allowReal === true ? {
+    text: (provider, prompt, signal, maxOutputTokens) => requestAuxiliaryText(provider, prompt, signal, { admission: auxiliaryModelAdmission(options.stateDir), maxOutputTokens, timeoutMs: 180_000, maxChars: 40_000 }) } : {} });
+  const agent = createAgentService({ ...options.agent, extensions: () => [tavernRoleplay.afterViews], viewExtensions: () => [tavernRoleplay.beforeViews], afterRun: (session, provider) => tavernRoleplay.afterRun(session as Record<string, unknown>, provider), store, stateDir: options.stateDir, configEnv: env, enabled, approvals, mediaStore: media, desktopComputerUse: !!options.desktopToken && !!options.desktopBridge, allowModelRequests: options.allowReal, taskRegistry, workflowLauncher: workflowsAutomation.launcher, dynamicWorkflows, swarms, swarmModels: listSwarmModels,
     preparedRemote: integrations.preparedRemote,
     appendQueued: (session, item) => appendAcceptedQueuedTurn({ store, stateDir: options.stateDir, webRuns: options.webRuns, enabled, applyGoal, expandCommands }, session, item),
     resolveProvider(selection, sid) {
@@ -303,6 +305,6 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
       if (providerResult !== null) return providerResult;
       return sessions.dispatch(method, parts, query, data, request);
     },
-    async close() { clearInterval(sweeper); await swarms.close(); hostServices.close(); await shutdownBrowser(options.stateDir).catch(() => {}); await integrations.close(); await memoryDreams.close(); oceanDreams.close(); await dynamicWorkflows.close(); await agent.dispose(); await workflowsAutomation.close(); await locks.close(); },
+    async close() { clearInterval(sweeper); tavernRoleplay.close(); await swarms.close(); hostServices.close(); await shutdownBrowser(options.stateDir).catch(() => {}); await integrations.close(); await memoryDreams.close(); oceanDreams.close(); await dynamicWorkflows.close(); await agent.dispose(); await workflowsAutomation.close(); await locks.close(); },
   };
 }

@@ -261,6 +261,8 @@
     "plugins/sessions/ConversationTurnView.tsx",
     "plugins/sessions/ConversationRoleplay.tsx",
     "plugins/sessions/roleplayReply.ts",
+    "plugins/sessions/PluginChatStage.tsx",
+    "plugins/sessions/usePluginSpace.ts",
     "plugins/sessions/useRunPermissionConfirmation.tsx",
     "plugins/sessions/sessionSearch.ts",
     "plugins/sessions/queueApi.ts",

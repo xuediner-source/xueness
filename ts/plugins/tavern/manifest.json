@@ -2,8 +2,8 @@
   "apiVersion": 2,
   "id": "tavern",
   "name": "酒馆",
-  "description": "角色扮演：SillyTavern 兼容的角色卡、世界书、预设与人设，在专用面板中开始与继续角色扮演对话。",
-  "version": "2.3.1",
+  "description": "角色扮演：SillyTavern 兼容的角色卡、世界书、预设与人设，在酒馆自己的界面中开始与继续角色扮演对话，并为每个故事保留单独的故事记忆。",
+  "version": "2.4.0",
   "defaultEnabled": false,
   "installPackage": "xueness-tavern",
   "dependencies": [
@@ -55,6 +55,16 @@
       "id": "tavern.roleplay",
       "name": "角色扮演模式：每轮请求按预设重新组织角色、人设与世界书，开场白作为第一条消息，按存档继续，分叉后仍以同一角色运行；状态栏折叠显示，可选回复点击填入输入框；存档可改名并更换人设、预设与世界书",
       "nameEn": "Roleplay mode: every request is rebuilt from the preset, character, persona and world books, the greeting opens the chat, playthroughs can be resumed and forked, the scene-state panel shows collapsed and reply options fill the composer; playthroughs can be renamed and switched to another persona, preset or world books"
+    },
+    {
+      "id": "tavern.stage",
+      "name": "酒馆独立界面：酒馆大厅（继续故事、角色库）与沉浸式聊天舞台（角色立绘背景、故事列表、简洁输入框）；酒馆对话不再混入工作台的会话列表",
+      "nameEn": "The Tavern's own space: a lobby (continue a story, the library) and an immersive chat stage (the character's portrait behind the scene, a story list, a plain composer); Tavern chats no longer mix into the workbench's session list"
+    },
+    {
+      "id": "tavern.memory",
+      "name": "故事记忆：每个故事单独的长期记忆（事件、关系、约定、物品、事实），与记忆之海分开；可自动整理（用该故事的模型在后台按轮次更新）、仅手动或关闭，可查看、修改、添加与从头整理，每轮放在角色设定之后发给模型",
+      "nameEn": "Story memory: long-term memory per story (events, relationships, promises, items, facts), apart from the Memory Ocean; automatic (the story's own model updates it in the background every few turns), by hand or off; view, edit, add and rebuild; sent every turn after the character"
     },
     {
       "id": "tavern.prompt_preview",

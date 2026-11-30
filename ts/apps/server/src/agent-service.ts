@@ -73,6 +73,8 @@ export interface AgentServiceOptions {
   /** Shared with session task HTTP so list/cancel see this process's foreground children. */
   taskRegistry?: TaskRegistry;
   extensions?: (session: Session, policy: RunPolicy) => readonly AgentExtension[];
+  /** Background work after a run that advanced (as auto-titles): the finished session and the run's own model. */
+  afterRun?: (session: Session, provider: AgentProvider) => void;
   /** Product hooks that shape a request before the lightweight view is built from it (they may set its system prompt). */
   viewExtensions?: (session: Session, policy: RunPolicy) => readonly AgentExtension[];
   requiredCapabilities?: (session: Session, request: Row) => readonly string[];
@@ -387,7 +389,7 @@ export function createAgentService(options: AgentServiceOptions) {
               if (coordinator) await coordinator.close().catch(() => {});
               active.delete(sid); permissionControls.delete(sid); liveSessions.delete(sid); pendingSessions.delete(sid); switchers.delete(sid); environment.current.session = null; environment.current.planMode = null;
               environment.subagents.run = null; environment.subagents.background = null; environment.subagents.coordinator = null;
-              if (completed && Number(value.steps ?? 0) > beforeSteps) titles.schedule(value, runtimeProvider.boundProvider());
+              if (completed && Number(value.steps ?? 0) > beforeSteps) { titles.schedule(value, runtimeProvider.boundProvider()); try { options.afterRun?.(value, runtimeProvider.boundProvider()); } catch { /* background work never fails a run */ } }
             } }
         },
       };

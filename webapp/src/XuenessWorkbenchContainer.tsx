@@ -44,6 +44,7 @@ import "./plugins/sessions/task-list.css";
 import "./plugins/sessions/ClaudexSidebar.css";
 import "./plugins/sessions/sidebar-resize.css";
 import "./plugins/sessions/zcode-conversation.css";
+import "./plugins/sessions/chat-stage.css";
 import "./plugins/tools/ToolExecutionSettings.css";
 import "./styles/settings.css";
 import "./styles/plugins.css";
@@ -94,6 +95,7 @@ import { useWorkbenchSessionData } from "./plugins/sessions/useWorkbenchSessionD
 import { useComposerCatalog } from "./plugins/sessions/useComposerCatalog";
 import { usePrimaryPaneSelection } from "./plugins/sessions/usePrimaryPaneSelection";
 import { useSessionRunActions } from "./plugins/sessions/useSessionRunActions";
+import { usePluginSpace } from "./plugins/sessions/usePluginSpace";
 import { useSessionSend } from "./plugins/sessions/useSessionSend";
 import { useSessionQueueActions } from "./plugins/sessions/useSessionQueueActions";
 import { useSessionListActions } from "./plugins/sessions/useSessionListActions";
@@ -109,6 +111,7 @@ export { composerModelRecoveryFor, shouldPreservePersistedDefaultDraftScope, sho
 
 const WorkbenchConversation = lazy(() => import("./plugins/sessions/WorkbenchConversation").then(module => ({ default: module.WorkbenchConversation })));
 const preloadWorkbenchConversation = () => { void import("./plugins/sessions/WorkbenchConversation"); };
+const PluginChatStage = lazy(() => import("./plugins/sessions/PluginChatStage").then(module => ({ default: module.PluginChatStage })));
 
 export function XuenessWorkbenchContainer() {
   const locale = useLocale();
@@ -264,12 +267,15 @@ export function XuenessWorkbenchContainer() {
     beginFork={fork.beginFork} contextSidepaneOpen={contextSidepaneOpen} setContextSidepaneOpen={setContextSidepaneOpen}
     setDeliveryEditorRequest={setDeliveryEditorRequest} setShareDialogOpen={setShareDialogOpen} listActions={listActions} />;
 
+  // The Tavern's own space: its lobby, and its chats drawn by its own stage, without the workbench sidebar or panes.
+  const { space: tavernSpace, stage: stagePresentation } = usePluginSpace({ panel, activeId, session, effective: isPluginEffective("sessions") && isPluginEffective("tavern") && canShowPanel("tavern") });
+  const openTavernSession = (id: string, modelId?: string | null) => { selectSession(id); if (modelId) { loadedSessionChoices.current = id; composer.selectProviderForCurrentRun(modelId); } setPanel("chat"); };
   const secondaryPanels = buildSecondaryPanels({
     panel, setPanel, activeId, activeIdRef, session, busy, locale, isPluginEffective, settings,
     capabilityKinds: pluginAvailability.capabilityKinds, capSections, loadCapSlot, pluginCatalog, pluginCatalogLoading,
     pluginCatalogError, refreshPluginCatalog, togglePlugin, composer, defaultModel, filesPanel, gitPanel, memoryTracks,
     scopedSidePanel, activeRuntimeProfile, lightweightLayout, startNewTask, appendTextToComposer, setRemoteDialogOpen,
-    selectSession, handleCreate, handleStop,
+    selectSession, handleCreate, handleStop, openTavernSession,
   });
 
   const secondaryContent = panel !== 'chat' && panel !== 'settings' ? canShowPanel(panel) && (!lightweightLayout || panel !== 'subagents')
@@ -301,7 +307,7 @@ export function XuenessWorkbenchContainer() {
         canGoForward={isPluginEffective("sessions") && !busy && historyPosition.cursor < historyPosition.length - 1}
         onGoBack={() => navigateHistory(-1)}
         onGoForward={() => navigateHistory(1)}
-        hasSidebar={panel !== "settings" && isPluginEffective("sessions")}
+        hasSidebar={panel !== "settings" && !tavernSpace && isPluginEffective("sessions")}
         onToggleSidebar={() => setSidebarToggleToken(value => value + 1)}
         terminalEnabled={isPluginEffective("terminal")}
         onOpenTerminal={() => { if (isPluginEffective("terminal")) setPanel("terminal"); }}
@@ -317,15 +323,15 @@ export function XuenessWorkbenchContainer() {
       canGoBack={!busy && historyPosition.cursor > 0}
       canGoForward={!busy && historyPosition.cursor < historyPosition.length - 1}
       onGoBack={() => navigateHistory(-1)} onGoForward={() => navigateHistory(1)}
-      sidebarRail={claudexAppearance && panel !== 'settings' ? <ClaudexSidebarRail
+      sidebarRail={claudexAppearance && panel !== 'settings' && !tavernSpace ? <ClaudexSidebarRail
         actions={railActions}
         secondaryActions={railSecondaryActions} moreActions={railMoreActions}
         activeId={panel === 'chat' && !activeId ? 'home' : panel}
         platform={resolveHostPlatform()} /> : undefined}
-      sidebarHeader={claudexAppearance && panel !== "settings" ? <ClaudexSidebarHeader
+      sidebarHeader={claudexAppearance && panel !== "settings" && !tavernSpace ? <ClaudexSidebarHeader
         search={sidebarActions.find(action => action.id === 'search')} platform={resolveHostPlatform()}
         menuActions={sidebarMenuActions} activity={liveSessions.filter(item => ['running','stopping','awaiting_user','needs_review','failed','provider_error'].includes(item.status)).slice(0,12)} onSelectSession={selectSession} /> : undefined}
-      sidebar={panel === "settings" ? null : (
+      sidebar={panel === "settings" || tavernSpace ? null : (
         <WorkbenchSidebar sidebarActions={sidebarActions} claudexAppearance={claudexAppearance} isPluginEffective={isPluginEffective} pluginEffectiveRef={pluginEffectiveRef}
           liveSessions={liveSessions} activeId={activeId} busy={busy} composerCatalog={composerCatalog} workspace={workspace} settings={settings} listActions={listActions}
           selectSession={selectSession} setError={setError} refreshList={refreshList} />
@@ -365,6 +371,11 @@ export function XuenessWorkbenchContainer() {
             <span className="xn-secondary-view__title">{panelLabels[panel]}</span>
             <div className="xn-secondary-view__switcher">{viewSwitcher}</div>
           </div><div className="xn-secondary-view__body">{secondaryContent}</div></div>
+      : tavernSpace ? <div className="xn-plugin-space">{stagePresentation && session ? <PluginChatStage session={session} presentation={stagePresentation}
+          settingsValues={settingsValues} effectivePluginIds={pluginAvailability.effectiveIds} isSessionsEffective={isSessionsEffective} activity={activity} data={data} runActions={runActions}
+          running={activeSessionRunning} disabled={composerDisabled} sendDisabled={!composerModelReady || composerCatalogLoading} modelLabel={selectedComposerModel?.name ?? null}
+          onSend={(text, accepted) => handleSend(text, undefined, accepted)} openSession={openTavernSession} openLibrary={() => setPanel("tavern")} exit={startNewTask} />
+        : panel === "tavern" ? secondaryPanels.tavern : <p role="status" className="xn-view-loading">{tr("正在打开故事…")} <button type="button" className="xn-zc-retry" onClick={() => setPanel("tavern")}>{tr("返回酒馆大厅")}</button></p>}</div>
       : <SessionPaneWorkbench renderHeader={sessionHeader} auxiliaryView={secondaryContent} enabled={isPluginEffective('sessions')} onFocusedIdentity={receiveFocusedIdentity} onConfigureModels={composerStartActions.onModels}
         hydrateEmptyPrimaryDraftScope={hydrateEmptyPrimaryDraftScope}
         remoteSessions={remoteAdapter?.sessions}

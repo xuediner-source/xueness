@@ -38,7 +38,9 @@ export async function listSummaries(store: SessionStore): Promise<Dict[]> {
   for (const summary of await store.list()) {
     const session = await store.load(String(summary.id));
     const updatedAt = fileTimestamp(store.pathFor(summary.id));
-    result.push({ ...summary, title: session.title || session.task, pinned: session.pinned === true, root: session.root ?? "", updatedAt });
+    // `plugin`: the plugin that started this chat (its `plugin_refs` key), so its own interface can list it apart.
+    const refs = isDict(session.plugin_refs) ? Object.keys(session.plugin_refs).filter((key) => /^[a-z][a-z0-9_]{0,40}$/.test(key)) : [];
+    result.push({ ...summary, title: session.title || session.task, pinned: session.pinned === true, root: session.root ?? "", updatedAt, plugin: refs[0] ?? null });
   }
   return result;
 }

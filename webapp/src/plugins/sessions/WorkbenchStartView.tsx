@@ -130,7 +130,7 @@ export function WorkbenchStartView({
             <XuenessStartPage
               actions={startPageActions}
               projects={recentProjects}
-              sessions={liveSessions}
+              sessions={isPluginEffective('tavern') ? liveSessions.filter(item => item.plugin !== 'tavern') : liveSessions}
               locale={locale}
               onSelectSession={selectSession}
               onSelectProject={root => chooseWorkspace(root)}
