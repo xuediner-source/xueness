@@ -48,7 +48,31 @@ export function resolveSavedProvider(store: ProfileStore, selection: Selection =
     if (state !== "rejected") return;
     try { const current = store.read(providerId); if (current && current._streamUsageRejected !== true) { current._streamUsageRejected = true; store.write(providerId, current); } } catch { /* Learning is best effort. */ }
   };
+  // The lightweight budget's settled token calibration is kept with the profile the same way, so the first
+  // requests after a restart do not budget at the raw estimate (about twice the real count). Saving the
+  // profile again forgets it.
+  Object.assign(provider, {
+    learnedBudgetFactors: budgetFactors(record._budgetCalibration),
+    onBudgetCalibration: (key: string, factor: number) => {
+      try {
+        const current = store.read(providerId);
+        if (!current) return;
+        const factors = budgetFactors(current._budgetCalibration);
+        delete factors[key];
+        factors[key] = Math.round(factor * 10_000) / 10_000;
+        current._budgetCalibration = Object.fromEntries(Object.entries(factors).slice(-MAX_BUDGET_FACTORS));
+        store.write(providerId, current);
+      } catch { /* Learning is best effort. */ }
+    },
+  });
   return provider;
+}
+/** One profile can serve several models and tool modes; keep the most recent few. */
+const MAX_BUDGET_FACTORS = 8;
+function budgetFactors(value: unknown): Record<string, number> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+    .filter((entry): entry is [string, number] => /^[0-9a-f]{64}$/.test(entry[0]) && typeof entry[1] === "number" && Number.isFinite(entry[1]) && entry[1] >= 0.5 && entry[1] <= 8));
 }
 export function providerFromRecord(record: Dict, selection: Selection = {}): OpenAICompatible | AnthropicMessages {
   const protocol = String(record.protocol ?? "openai");

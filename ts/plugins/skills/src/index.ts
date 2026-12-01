@@ -14,7 +14,7 @@ import type { ToolDefinition, ToolResult } from "@xueness/engine-tools";
 import { definePlugin, type BundledPlugin } from "@xueness/kernel";
 import manifest from "../manifest.json" with { type: "json" };
 import { contextReminder, observeRead } from "./continuity.ts";
-import { listAll, listedSkills, loadSkill, pythonCatalog, UNTRUSTED_PREAMBLE, validateSkill, zcodeSkillsListing } from "./render.ts";
+import { CATALOG_PREAMBLE, listAll, listedSkills, loadSkill, pythonCatalog, validateSkill, zcodeSkillsListing } from "./render.ts";
 import { interactiveViewsSection, VISUALIZE_SKILL } from "./visualize.ts";
 
 export * from "./render.ts";
@@ -100,7 +100,7 @@ export function skillsExtension(options: SkillsExtensionOptions): AgentExtension
       const rows = listAll(options.stateDir, context.root, true, options.bundled ?? null).skills;
       if (lightweight(context)) {
         const catalog = pythonCatalog(rows);
-        return catalog ? { ...request, injected: [...request.injected ?? [], `${UNTRUSTED_PREAMBLE}\n\n${catalog}`] } : request;
+        return catalog ? { ...request, injected: [...request.injected ?? [], `${CATALOG_PREAMBLE}\n\n${catalog}`] } : request;
       }
       const listed = listedSkills(rows);
       const listing = zcodeSkillsListing(listed);

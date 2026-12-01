@@ -12,7 +12,7 @@
  */
 import { randomBytes } from "node:crypto";
 import {
-  calculateRetryDelay, classifyModelFailure, isRetryableFailure, ModelRetryBudget, ProviderCancelled, ProviderRequestError, reportedUsage, resolveModelRetryOptions,
+  calculateRetryDelay, classifyModelFailure, isRetryableFailure, ModelRetryBudget, ProviderCancelled, ProviderRequestError, ProviderTransportError, reportedUsage, resolveModelRetryOptions,
   resolveRetryOptionsForBudget, retryBudgetAllows, retryBudgetMaxAttempts, type ClassifiedModelFailure, type ModelRetryOptions, type ResolvedModelRetryOptions, type ModelRequestAdmissionTicket,
 } from "@xueness/providers";
 import type { AgentContext, AgentExtension, Row } from "./types.ts";
@@ -42,6 +42,23 @@ export interface ModelRetryInfo extends Row {
 }
 
 const SLICE_MS = 250;
+
+/**
+ * Until the model has answered once in a session, a connection that is refused, cannot be
+ * resolved or has no route gets at most this many attempts: the server is most likely not
+ * running or the address is wrong, and the default schedule (11 attempts, up to 60 s apart)
+ * kept such a run waiting for minutes before it failed. Once the model has answered, a lost
+ * connection keeps the full schedule, since a server restarting mid-task is worth waiting for.
+ */
+export const UNREACHABLE_MAX_ATTEMPTS = 3;
+const answered = new WeakSet<object>();
+const UNREACHABLE_CATEGORIES = new Set(["service_unready", "connection_failed"]);
+
+/** A connect-phase failure (Python's `URLError`) that is not a TLS or proxy problem. */
+export function isUnreachableFailure(error: unknown): boolean {
+  if (error instanceof ProviderRequestError) return error.status === null && error.exceptionType === "URLError" && error.transport === null && UNREACHABLE_CATEGORIES.has(error.category);
+  return error instanceof ProviderTransportError && error.exceptionType === "URLError" && error.hint === null && UNREACHABLE_CATEGORIES.has(error.category);
+}
 
 export class ModelRetry {
   readonly requestId = randomBytes(8).toString("hex");
@@ -115,6 +132,7 @@ export class ModelRetry {
   }
 
   async completed(context: AgentContext, response: Row, extensions: readonly AgentExtension[]): Promise<void> {
+    answered.add(context.session);
     const usage = reportedUsage(response._usage);
     await this.#publish(context, "model_request_completed", { ...this.#base(context), durationMs: this.#duration(),
       response: { contentChars: typeof response.content === "string" ? response.content.length : 0, toolCalls: Array.isArray(response.tool_calls) ? response.tool_calls.length : 0 },
@@ -148,14 +166,16 @@ export class ModelRetry {
       ...failure.providerCode !== undefined ? { providerErrorCode: failure.providerCode } : {},
       ...failure.retryAfterMs !== undefined ? { retryAfterMs: failure.retryAfterMs } : {} };
     const delayMs = calculateRetryDelay(this.retry, this.#attempt, failure.retryAfterMs, this.#random);
+    const firstContact = !options.empty && this.budget !== ModelRetryBudget.Unbounded && !answered.has(context.session) && isUnreachableFailure(error);
+    const maxAttempts = firstContact ? Math.min(this.retry.maxAttempts, UNREACHABLE_MAX_ATTEMPTS) : this.retry.maxAttempts;
     const allowed = !options.committed && isRetryableFailure(failure) && !stopped() && !signal.aborted && context.enabled("providers")
-      && (options.empty ? this.canRetryEmpty : retryBudgetAllows(this.budget, this.#attempt, this.retry.maxAttempts))
+      && (options.empty ? this.canRetryEmpty : retryBudgetAllows(this.budget, this.#attempt, maxAttempts))
       && (!Number.isFinite(context.deadline) || this.#now() + delayMs / 1000 < context.deadline);
     await this.failed(context, error, signal, extensions, !allowed, failure);
     if (!allowed) return false;
     if (options.empty) this.#emptyRetries += 1;
     const info: ModelRetryInfo = { ...base, requestId: this.requestId, attempt: this.#attempt, nextAttempt: this.#attempt + 1,
-      maxAttempts: Number(base.maxAttempts), delayMs, reason: failure.retryReason, errorCode: failure.code, message: failure.message, ...facts };
+      maxAttempts: firstContact ? maxAttempts : Number(base.maxAttempts), delayMs, reason: failure.retryReason, errorCode: failure.code, message: failure.message, ...facts };
     context.emit({ type: "model_retry_scheduled", ...info });
     try { await this.#ticket?.publish?.({ type: "model_retry_scheduled", ...info }); } catch { /* observational */ }
     for (const extension of extensions) {
