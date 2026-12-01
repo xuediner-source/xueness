@@ -16,6 +16,8 @@ const stated: [place: string, version: string | null][] = [
   ["ts/apps/server/src/front-door.ts (FRONT_DOOR_VERSION)", match("ts/apps/server/src/front-door.ts", /FRONT_DOOR_VERSION = "([^"]+)"/)],
   ["ts/plugins/desktop/src/http.ts (default version)", match("ts/plugins/desktop/src/http.ts", /options\.version \?\? "([^"]+)"/)],
   ["README.en.md (heading)", match("README.en.md", /^# Xueness (\S+)/m)],
+  // Official plugin packages name the oldest host they run on; the host compares against this.
+  ["ts/packages/kernel/src/host-version.ts (HOST_VERSION)", match("ts/packages/kernel/src/host-version.ts", /HOST_VERSION = "([^"]+)"/)],
 ];
 const wrong = stated.filter(([, version]) => version !== product);
 if (wrong.length) {

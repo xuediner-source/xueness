@@ -1,31 +1,62 @@
-/** Official executable artifacts are pinned in the host, independently of market data. */
+/**
+ * Official executable artifacts: trusted only when this build pins them or the signed marketplace index lists them
+ * (kernel `optional-packages.ts`), independently of market data. The index is fetched from the official repository
+ * when the marketplace is listed (at most every 30 minutes unless asked), and kept only when it verifies.
+ */
 import { randomUUID } from "node:crypto";
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { artifactHash, linkCoreDependencies, optionalArtifactByPackage, optionalInstalled, optionalPath, optionalRoot, type OptionalArtifact } from "@xueness/kernel";
+import {
+  activateOptional, artifactHash, linkCoreDependencies, MAX_INDEX_BYTES, OFFICIAL_PACKAGE_ORIGIN, OPTIONAL_INDEX_URL, optionalArtifactByPackage,
+  optionalLatestByPackage, optionalPath, optionalPayloadValid, optionalRoot, storeOptionalIndex, type OptionalArtifact,
+} from "@xueness/kernel";
 import { protectPrivateDirectory, protectPrivateFile, writeAll } from "@xueness/sessions";
 
 export type ArtifactDownload = (artifact: OptionalArtifact) => Promise<Buffer>;
+export type IndexDownload = () => Promise<string>;
 
 /** The official plugin repository. Packages are fetched from here only, and only when the user installs one. */
-export const OFFICIAL_ARTIFACT_ORIGIN = "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/";
+export const OFFICIAL_ARTIFACT_ORIGIN = OFFICIAL_PACKAGE_ORIGIN;
 /** Packages that carry a native program (magpie, about 55 MB compressed) stay under GitHub's 100 MB file limit. */
 const MAX_DOWNLOAD_BYTES = 96 * 1024 * 1024;
 /** The decompressed JSON holds base64 file contents: a 105 MB program is about 140 MB here. */
 const MAX_PAYLOAD_BYTES = 192 * 1024 * 1024;
+const INDEX_REFRESH_MS = 30 * 60 * 1000;
 
-export async function downloadArtifact(artifact: OptionalArtifact): Promise<Buffer> {
-  if (!artifact.url.startsWith(OFFICIAL_ARTIFACT_ORIGIN)) throw new Error("untrusted artifact origin");
-  const response = await fetch(artifact.url, { redirect: "error", signal: AbortSignal.timeout(600_000), headers: { Accept: "application/octet-stream" } });
+async function boundedDownload(url: string, limit: number, timeoutMs: number): Promise<Buffer> {
+  if (!url.startsWith("https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/")) throw new Error("untrusted artifact origin");
+  const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(timeoutMs), headers: { Accept: "application/octet-stream" } });
   if (!response.ok || !response.body) throw new Error(`GitHub download failed (${response.status})`);
   const chunks: Uint8Array[] = []; let bytes = 0;
   for await (const chunk of response.body) {
     bytes += chunk.length;
-    if (bytes > MAX_DOWNLOAD_BYTES) throw new Error("artifact download exceeds the size limit");
+    if (bytes > limit) throw new Error("download exceeds the size limit");
     chunks.push(chunk);
   }
   return Buffer.concat(chunks, bytes);
+}
+
+export async function downloadArtifact(artifact: OptionalArtifact): Promise<Buffer> {
+  if (!artifact.url.startsWith(OFFICIAL_ARTIFACT_ORIGIN)) throw new Error("untrusted artifact origin");
+  return boundedDownload(artifact.url, MAX_DOWNLOAD_BYTES, 600_000);
+}
+
+export const downloadIndex: IndexDownload = async () => (await boundedDownload(OPTIONAL_INDEX_URL, MAX_INDEX_BYTES, 20_000)).toString("utf8");
+
+const refreshed = new Map<string, { at: number; pending: Promise<string> | null }>();
+/**
+ * Fetch the signed index and keep it when it verifies and is not older than the kept one. Throttled per state
+ * directory unless `force`; a failure (offline, GitHub down) leaves the kept index as it was.
+ */
+export async function refreshOfficialIndex(stateDir: string, options: { force?: boolean; download?: IndexDownload; now?: number } = {}): Promise<string> {
+  const key = resolve(stateDir), now = options.now ?? Date.now(), last = refreshed.get(key);
+  if (last?.pending) return last.pending;
+  if (last && !options.force && now - last.at < INDEX_REFRESH_MS) return "skipped";
+  const pending = (options.download ?? downloadIndex)().then(text => storeOptionalIndex(stateDir, text), () => "unreachable")
+    .finally(() => refreshed.set(key, { at: now, pending: null }));
+  refreshed.set(key, { at: now, pending });
+  return pending;
 }
 
 function privateDirectory(root: string, relative: string): string {
@@ -65,25 +96,36 @@ export function storeOfficialArtifact(stateDir: string, artifact: OptionalArtifa
     privateFile(receipt, Buffer.from(JSON.stringify({ id: artifact.id, version: artifact.version, sha256: artifact.sha256 })));
     privateDirectory(parent, artifact.id);
     const target = optionalRoot(stateDir, artifact);
-    if (existsSync(target)) {
-      if (!optionalInstalled(stateDir, artifact.id)) throw new Error("existing plugin payload is damaged; remove it before reinstalling");
-    } else renameSync(stage, target);
+    // An intact copy of this exact package stays; a damaged one is replaced by the checked bytes.
+    if (existsSync(target) && !optionalPayloadValid(stateDir, artifact)) rmSync(target, { recursive: true, force: true });
+    if (!existsSync(target)) renameSync(stage, target);
   } finally {
     if (dirname(resolve(stage)) !== resolve(parent)) throw new Error("invalid staging cleanup");
     optionalPath(parent, stageName); rmSync(stage, { recursive: true, force: true });
   }
 }
 
-export async function fetchOfficialArtifact(stateDir: string, packageId: string, download: ArtifactDownload = downloadArtifact): Promise<void> {
-  const artifact = optionalArtifactByPackage(packageId);
+/** Install the newest trusted package this host can run, switch to it, and drop the plugin's older packages. */
+export async function fetchOfficialArtifact(stateDir: string, packageId: string, download: ArtifactDownload = downloadArtifact): Promise<OptionalArtifact> {
+  const artifact = optionalLatestByPackage(stateDir, packageId);
   if (!artifact) throw new Error("unknown official plugin");
   storeOfficialArtifact(stateDir, artifact, await download(artifact));
+  activateOptional(stateDir, artifact);
+  const directory = optionalPath(join(resolve(stateDir), "optional-plugins"), artifact.id);
+  for (const name of readdirSync(directory)) {
+    // Older packages of this plugin: a running process may still hold one, so a failed removal is retried next time.
+    if (/^[0-9a-f]{64}$/.test(name) && name !== artifact.sha256) try { rmSync(optionalPath(directory, name), { recursive: true, force: true }); } catch { /* next install */ }
+  }
+  return artifact;
 }
 
 export function removeOfficialArtifact(stateDir: string, packageId: string): void {
   const artifact = optionalArtifactByPackage(packageId);
   if (!artifact) return;
-  const target = optionalRoot(stateDir, artifact); optionalPath(stateDir, "optional-plugins");
-  // target is a pinned version directory, never the account/configuration directory.
-  rmSync(target, { recursive: true, force: true });
+  const directory = optionalPath(join(resolve(stateDir), "optional-plugins"), artifact.id);
+  if (!existsSync(directory)) return;
+  // Every installed package of this plugin and its active marker; nothing else in the folder.
+  for (const name of readdirSync(directory)) {
+    if (/^[0-9a-f]{64}$/.test(name) || name === "active.json") rmSync(optionalPath(directory, name), { recursive: true, force: true });
+  }
 }

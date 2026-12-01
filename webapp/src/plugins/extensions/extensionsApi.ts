@@ -4,6 +4,8 @@ export type MarketplaceItem = {
   id: string; name: string; description: string; version: string; sha256: string;
   installedVersion: string | null; manifest: Record<string, unknown>; source: string;
   delivery?: "official"; downloadBytes?: number;
+  /** Recorded as installed, but no trusted package is intact (an application update moved past it): updating repairs it. */
+  needsRepair?: boolean;
 };
 
 /** One selectable composition profile: allowlisted plugin ids, booleans only. */
@@ -30,8 +32,9 @@ export type PluginProfileApplyResult = {
   warnings: { code: string; id?: string; message: string }[];
 };
 
-export async function listMarketplace(signal?: AbortSignal): Promise<{ marketplace: MarketplaceItem[] }> {
-  const payload = await get<{ marketplace: MarketplaceItem[] }>("/api/plugins/marketplace", signal);
+/** `refresh`: look for newer official plugin versions now rather than at most every 30 minutes. */
+export async function listMarketplace(signal?: AbortSignal, refresh = false): Promise<{ marketplace: MarketplaceItem[] }> {
+  const payload = await get<{ marketplace: MarketplaceItem[] }>(refresh ? "/api/plugins/marketplace?refresh=1" : "/api/plugins/marketplace", signal);
   if (!Array.isArray(payload.marketplace)) throw new Error("Invalid marketplace response");
   return { marketplace: payload.marketplace };
 }

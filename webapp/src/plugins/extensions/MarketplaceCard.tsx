@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import type { MarketplaceItem } from "../../xuenessApi";
 import { isImeComposingEvent } from "../../xuenessShortcutDisplay";
-import { t as tr } from "../../i18n";
+import { t as tr, tf } from "../../i18n";
 
 export type MarketplaceFilter = "all" | "installed";
 export type FocusTarget = { isConnected?: boolean; focus(): void };
@@ -107,8 +107,9 @@ export function isInstalled(item: MarketplaceItem): boolean {
   return Boolean(item.installedVersion);
 }
 
-function isUpdateAvailable(item: MarketplaceItem): boolean {
+export function isUpdateAvailable(item: MarketplaceItem): boolean {
   if (!item.installedVersion) return false;
+  if (item.needsRepair) return true;
   const installed = item.installedVersion.match(/^(\d+)\.(\d+)\.(\d+)$/);
   const offered = item.version.match(/^(\d+)\.(\d+)\.(\d+)$/);
   if (!installed || !offered) return false;
@@ -119,6 +120,14 @@ function isUpdateAvailable(item: MarketplaceItem): boolean {
     if (offeredPart < installedPart) return false;
   }
   return false;
+}
+
+/** An official plugin's action: install, update to the offered version (or repair), or installed. Null for data manifests. */
+function officialActionLabel(item: MarketplaceItem, installed: boolean, updateAvailable: boolean): string | null {
+  if (item.delivery !== "official") return null;
+  if (!installed) return tr("下载并安装");
+  if (item.needsRepair) return tr("重新下载");
+  return updateAvailable ? tf("更新到 {0}", [item.version]) : tr("已安装");
 }
 
 function isCurrentVersion(item: MarketplaceItem): boolean {
@@ -166,9 +175,8 @@ export function MarketplaceCard({
   const copy = marketplaceDisplayCopy(item);
   const installed = isInstalled(item);
   const updateAvailable = isUpdateAvailable(item);
-  const actionLabel = item.delivery === "official"
-    ? !installed ? tr("下载并安装") : updateAvailable ? tr("更新插件") : tr("已安装")
-    : !installed ? tr("安装清单") : updateAvailable ? tr("更新清单") : isCurrentVersion(item) ? tr("清单已是最新版本") : tr("清单已安装");
+  const actionLabel = officialActionLabel(item, installed, updateAvailable)
+    ?? (!installed ? tr("安装清单") : updateAvailable ? tr("更新清单") : isCurrentVersion(item) ? tr("清单已是最新版本") : tr("清单已安装"));
   const actionClass = installed && !updateAvailable ? " is-current" : " is-primary";
   return <article className="xn-marketplace__card" data-testid="marketplace-card" data-plugin-id={item.id}>
     <button
@@ -225,9 +233,8 @@ export function MarketplaceDetail({
   const adapter = manifestString(item.manifest, "builtin");
   const apiVersion = manifestNumber(item.manifest, "apiVersion");
   const capabilities = manifestCapabilities(item.manifest);
-  const actionLabel = item.delivery === "official"
-    ? !installed ? tr("下载并安装") : updateAvailable ? tr("更新插件") : tr("已安装")
-    : !installed ? tr("安装清单") : updateAvailable ? tr("更新清单") : isCurrentVersion(item) ? tr("清单已是最新版本") : tr("清单已安装");
+  const actionLabel = officialActionLabel(item, installed, updateAvailable)
+    ?? (!installed ? tr("安装清单") : updateAvailable ? tr("更新清单") : isCurrentVersion(item) ? tr("清单已是最新版本") : tr("清单已安装"));
   const actionClass = installed && !updateAvailable ? " is-current" : " is-primary";
   return <div className="xn-marketplace__detail" data-testid="marketplace-detail" data-plugin-id={item.id}>
     <button type="button" className="xn-marketplace__back" data-testid="marketplace-back" onClick={onBack}>

@@ -1,5 +1,5 @@
 /** Wiring for the host's reviewed optional ports. No implementation is shipped here. */
-import { loadOptionalModule, optionalInstalled } from "@xueness/kernel";
+import { loadOptionalModule, optionalInstalled, optionalInstalledArtifact } from "@xueness/kernel";
 import type { AgentExtension, AgentProvider, ModelRequest } from "@xueness/agent";
 import type { ChatProvider } from "@xueness/providers";
 import type { ExternalProfiles } from "@xueness/plugin-providers";
@@ -32,15 +32,22 @@ type Context = { stateDir: string; enabled(id: string): boolean; env: NodeJS.Pro
 type Reply = [number, unknown] | null;
 type HttpPort = { routes: readonly string[]; owns(method: string, parts: readonly string[]): boolean; dispatch(method: string, parts: readonly string[], query: Record<string, string[]>, data: Record<string, unknown>): Reply | Promise<Reply> };
 
+/** The installed package in use for a plugin (its SHA-256), or null while it is off or not installed. */
+const installedSha = (o: Context, id: string): string | null => o.enabled(id) ? optionalInstalledArtifact(o.stateDir, id)?.sha256 ?? null : null;
+
+/** One instance per installed package: an update (another SHA-256) closes the old instance and starts the new code. */
 function slot<T extends { close?(): void | Promise<void> }>(o: Context, id: string, create: () => T) {
-  let instance: T | null = null;
-  const drop = async (): Promise<void> => { const previous = instance; instance = null; await previous?.close?.(); };
+  let instance: T | null = null, sha: string | null = null;
+  const drop = async (): Promise<void> => { const previous = instance; instance = null; sha = null; await previous?.close?.(); };
   return {
     get(): T | null {
-      if (!o.enabled(id) || !optionalInstalled(o.stateDir, id)) { if (instance) void drop(); return null; }
-      return instance ??= create();
+      const current = installedSha(o, id);
+      if (current !== sha && instance) void drop();
+      if (!current) return null;
+      if (!instance) { instance = create(); sha = current; }
+      return instance;
     },
-    async sync() { if (!o.enabled(id) || !optionalInstalled(o.stateDir, id)) await drop(); },
+    async sync() { if (installedSha(o, id) !== sha) await drop(); },
     drop,
   };
 }
@@ -98,20 +105,23 @@ export function createOptionalAccounts(o: Context) {
 }
 
 export function createOptionalMonitor(o: Context): HttpPort {
-  let implementation: HttpPort | null = null;
+  let implementation: HttpPort | null = null, sha: string | null = null;
   return httpPort(o, "model_monitor", ["GET /api/model_monitor", "POST /api/model_monitor/clear"], () => {
-    if (!o.enabled("model_monitor") || !optionalInstalled(o.stateDir, "model_monitor")) { implementation = null; return null; }
-    implementation ??= (loadOptionalModule(o.stateDir, "model_monitor") as MonitorModule).createModelMonitorHttp(o);
+    const current = installedSha(o, "model_monitor");
+    if (!current) { implementation = null; return null; }
+    if (!implementation || sha !== current) { implementation = (loadOptionalModule(o.stateDir, "model_monitor") as MonitorModule).createModelMonitorHttp(o); sha = current; }
     return { http: implementation };
   });
 }
 
 export function createOptionalTavern(o: Context): HttpPort {
-  let implementation: HttpPort | null = null;
+  let implementation: HttpPort | null = null, sha: string | null = null;
   // The Tavern package owns everything under /api/tavern; the list documents its families for the route catalog.
   return httpPort(o, "tavern", ["GET /api/tavern", "POST /api/tavern/:kind", "POST /api/tavern/:kind/:id", "POST /api/tavern/:kind/:id/:action", "DELETE /api/tavern/:kind/:id"], () => {
-    if (!o.enabled("tavern") || !optionalInstalled(o.stateDir, "tavern")) { implementation = null; return null; }
-    implementation ??= (loadOptionalModule(o.stateDir, "tavern") as TavernModule).createTavernHttp(o);
+    const current = installedSha(o, "tavern");
+    if (!current) { implementation = null; return null; }
+    // After an update the new package's code answers from the next request on.
+    if (!implementation || sha !== current) { implementation = (loadOptionalModule(o.stateDir, "tavern") as TavernModule).createTavernHttp(o); sha = current; }
     return { http: implementation };
   });
 }

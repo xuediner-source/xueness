@@ -29,7 +29,7 @@ import { createNetworkHttp, fetchPage, nodeNet } from "@xueness/plugin-network";
 import { createToolJudgeHttp } from "@xueness/plugin-tool_judge";
 import { createSwarmSessionApi, createSwarmSettingsHttp, memberSessionsDirectory, readSwarmSettings, SwarmService } from "@xueness/plugin-swarm";
 import { commandRuleIssue, createSwarmMemberRunner } from "./swarm-members.ts";
-import { createExtensionsHttp, textPackageStore } from "@xueness/plugin-extensions";
+import { createExtensionsHttp, downloadIndex, textPackageStore } from "@xueness/plugin-extensions";
 import { harnessImporter } from "@xueness/plugin-deepseek_harness";
 import { createBrowserHandoff } from "./browser-handoff.ts";
 import { currentWorker, shutdownBrowser } from "@xueness/plugin-browser";
@@ -253,7 +253,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
     for (const name of names) { try { yield { mtime: statSync(join(store.directory, name)).mtimeMs / 1000, stats: store.readJournal(name.slice(0, -5)).tool_judge_stats }; } catch { continue; } }
   } });
   const catalogNet = nodeNet();
-  const extensionsHttp = createExtensionsHttp({ stateDir: options.stateDir, projectRoot: options.projectRoot, enabled, env, importers: [skillPackageImporter({ stateDir: options.stateDir }), rulePackImporter({ store: textPackageStore(options.stateDir, "cursor-rules") }), mcpPackageImporter({ stateDir: options.stateDir }), harnessImporter({ stateDir: options.stateDir })], writeResource: (kind, data) => (kind === "skills" ? skillsHttp : kind === "hooks" ? hooksHttp : commands).dispatch("POST", ["api", "resources", kind], {}, data), optionalChanged: () => integrations.syncOptional(), fetchUrl: async (url) => {
+  const extensionsHttp = createExtensionsHttp({ stateDir: options.stateDir, projectRoot: options.projectRoot, enabled, env, importers: [skillPackageImporter({ stateDir: options.stateDir }), rulePackImporter({ store: textPackageStore(options.stateDir, "cursor-rules") }), mcpPackageImporter({ stateDir: options.stateDir }), harnessImporter({ stateDir: options.stateDir })], writeResource: (kind, data) => (kind === "skills" ? skillsHttp : kind === "hooks" ? hooksHttp : commands).dispatch("POST", ["api", "resources", kind], {}, data), optionalChanged: () => integrations.syncOptional(), downloadIndex, fetchUrl: async (url) => {
     const page = await fetchPage(catalogNet, url);
     return { output: typeof page.output === "string" ? page.output : "", truncated: page.truncated === true };
   } });

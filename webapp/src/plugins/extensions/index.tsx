@@ -11,6 +11,7 @@ import { t as tr, tf } from "../../i18n";
 import {
   filterMarketplaceItems,
   isInstalled,
+  isUpdateAvailable,
   MarketplaceCard,
   MarketplaceDetail,
   marketplaceDisplayCopy,
@@ -48,6 +49,8 @@ export function XuenessMarketplace({ onInstalled, onManagePlugins, embedded = fa
   const [filter, setFilter] = useState<MarketplaceFilter>("all");
   const [detail, setDetail] = useState<MarketplaceItem | null>(null);
   const [confirm, setConfirm] = useState<MarketplaceItem | null>(null);
+  // A plugin's interface is loaded once per page: after an update it takes effect when the page reloads.
+  const [updated, setUpdated] = useState("");
   const searchRef = useRef<HTMLInputElement | null>(null);
   const detailOpenerRef = useRef<FocusTarget | null>(null);
   const dialogOpenerRef = useRef<FocusTarget | null>(null);
@@ -64,11 +67,12 @@ export function XuenessMarketplace({ onInstalled, onManagePlugins, embedded = fa
     return () => { mountedRef.current = false; };
   }, []);
 
-  const refresh = async () => {
+  /** `check`: ask for newer official plugin versions now (the 刷新 button); opening the page checks at most every 30 minutes. */
+  const refresh = async (check = false) => {
     setLoading(true);
     setError("");
     try {
-      const res = await listMarketplace();
+      const res = await listMarketplace(undefined, check);
       if (!mountedRef.current) return;
       setItems(res.marketplace);
     } catch (e) {
@@ -108,6 +112,7 @@ export function XuenessMarketplace({ onInstalled, onManagePlugins, embedded = fa
   }, [confirmingId]);
 
   const installedCount = useMemo(() => items.filter(isInstalled).length, [items]);
+  const updateCount = useMemo(() => items.filter(isUpdateAvailable).length, [items]);
   const visibleItems = useMemo(() => filterMarketplaceItems(items, filter, query), [filter, items, query]);
 
   const openDetail = (item: MarketplaceItem, opener: HTMLButtonElement) => {
@@ -131,6 +136,7 @@ export function XuenessMarketplace({ onInstalled, onManagePlugins, embedded = fa
     try {
       const result = await installMarketplaceItem(item.id, item.sha256, Boolean(item.installedVersion));
       if (!mountedRef.current) return;
+      if (item.delivery === "official" && item.installedVersion) setUpdated(tf("{0} 已更新到 {1}。重新加载界面后使用新版本。", [marketplaceDisplayCopy(item).name, item.version]));
       setItems(result.marketplace);
       setDetail(current => current?.id === item.id ? result.marketplace.find(candidate => candidate.id === item.id) ?? current : current);
       setConfirm(null);
@@ -162,12 +168,14 @@ export function XuenessMarketplace({ onInstalled, onManagePlugins, embedded = fa
       </div>
       <div className="xn-marketplace__header-actions">
         {onManagePlugins && <button type="button" className="xn-marketplace__refresh" onClick={onManagePlugins}>{tr('管理已安装插件')}</button>}
-        <button type="button" className="xn-marketplace__refresh" disabled={loading} onClick={() => void refresh()}>
+        <button type="button" className="xn-marketplace__refresh" disabled={loading} onClick={() => void refresh(true)} title={tr("检查官方插件的新版本")}>
           {loading ? <LoaderCircle size={14} className="is-spinning" aria-hidden="true" /> : <RefreshCw size={14} aria-hidden="true" />}{tr("刷新")}
         </button>
       </div>
     </header>
     {error && <p className="xn-marketplace__error" role="alert">{tr("市场操作失败：")}{error}</p>}
+    {updated ? <p className="xn-marketplace__status-note" role="status">{updated} <button type="button" className="xn-marketplace__refresh" onClick={() => window.location.reload()}>{tr("重新加载界面")}</button></p>
+      : updateCount > 0 && <p className="xn-marketplace__status-note" role="status"><RefreshCw size={13} aria-hidden="true" /> {tf("{0} 个插件有新版本，可在下方更新；更新后插件保持启用。", [updateCount])}</p>}
 
     {detailItem ? <MarketplaceDetail item={detailItem} busy={busy === detailItem.id} onBack={backToList} onAction={openConfirm} /> : <>
       <div className="xn-marketplace__toolbar">
@@ -221,8 +229,10 @@ export function XuenessMarketplace({ onInstalled, onManagePlugins, embedded = fa
       >
         <div className="xn-marketplace__dialog-icon"><ShieldCheck size={19} aria-hidden="true" /></div>
         <div className="xn-marketplace__dialog-copy">
-          <h3 id={dialogTitleId}>{confirm.delivery === "official" ? tr("下载安装插件") : confirm.installedVersion ? tr("确认更新清单") : tr("确认安装清单")}</h3>
-          <p id={dialogDescriptionId}>{marketplaceDisplayCopy(confirm).name} · {confirm.delivery === "official" ? tr("将从官方 GitHub 下载插件并校验完整性。安装后默认停用。") : tr("将核对目录摘要并安装安全清单。不会载入或执行外部代码。")}</p>
+          <h3 id={dialogTitleId}>{confirm.delivery === "official" ? confirm.installedVersion ? tr("更新插件") : tr("下载安装插件") : confirm.installedVersion ? tr("确认更新清单") : tr("确认安装清单")}</h3>
+          <p id={dialogDescriptionId}>{marketplaceDisplayCopy(confirm).name} · {confirm.delivery !== "official" ? tr("将核对目录摘要并安装安全清单。不会载入或执行外部代码。")
+            : confirm.installedVersion ? tf("将从官方 GitHub 下载 {0} 并校验完整性，替换已安装的 {1}；插件保持原来的启用状态。", [confirm.version, confirm.installedVersion])
+            : tr("将从官方 GitHub 下载插件并校验完整性。安装后默认停用。")}</p>
           {error && <p className="xn-marketplace__error" role="alert">{tr("市场操作失败：")}{error}</p>}
           <code className="xn-marketplace__dialog-digest">{confirm.id} · {confirm.version} · SHA-256 {confirm.sha256}</code>
         </div>
