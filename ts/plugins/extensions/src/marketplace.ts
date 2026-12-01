@@ -11,7 +11,7 @@ import { isPyKeyError, isPyOSError, isPyValueError } from "@xueness/sessions";
 import { uninstallPackage } from "./components.ts";
 import { digest, installAll, loadManifests, validateDataManifest, type InstallResult } from "./sdk.ts";
 import type { ExtensionsReply } from "./validate.ts";
-import { optionalArtifactByPackage, optionalInstalled } from "@xueness/kernel";
+import { optionalArtifactByPackage, optionalInstalledArtifact, optionalLatestByPackage } from "@xueness/kernel";
 
 /** Python `NetworkError`: marketplace does not turn this into a 400. */
 export class NetworkError extends Error {
@@ -45,9 +45,9 @@ export interface MarketplaceOptions {
   fetchUrl?: (url: string) => FetchUrlResult;
 }
 
-function packageRow(id: string, name: string, description: string, manifest: Record<string, unknown>): Record<string, unknown> {
-  // The version is the pinned package's, so a newer download is listed (and recorded) as that version.
-  return { id, name, description, manifest: { ...structuredClone(manifest), version: optionalArtifactByPackage(id)?.version ?? manifest.version }, source: "GitHub" };
+function packageRow(stateDir: string, id: string, name: string, description: string, manifest: Record<string, unknown>): Record<string, unknown> {
+  // The version is the newest trusted package's (this build's pin or the signed index), so a newer download is listed (and recorded) as that version.
+  return { id, name, description, manifest: { ...structuredClone(manifest), version: optionalLatestByPackage(stateDir, id)?.version ?? optionalArtifactByPackage(id)?.version ?? manifest.version }, source: "GitHub" };
 }
 
 function remoteItems(url: string, fetchUrl: MarketplaceOptions["fetchUrl"]): unknown {
@@ -62,13 +62,13 @@ function remoteItems(url: string, fetchUrl: MarketplaceOptions["fetchUrl"]): unk
   return parsed.items;
 }
 
-function loadRows(url: string, fetchUrl: MarketplaceOptions["fetchUrl"]): unknown[] {
+function loadRows(stateDir: string, url: string, fetchUrl: MarketplaceOptions["fetchUrl"]): unknown[] {
   const rows = url ? remoteItems(url, fetchUrl) : [];
   if (!Array.isArray(rows) || rows.length > 100) throw new PyValueError("invalid marketplace catalog");
   // A remote listing can neither replace the built-in adapters nor stand in for an official package.
   const official = new Set(OFFICIAL_ROWS.map((row) => row.manifest.id));
   const kept = rows.filter((row) => !isDict(row) || !CORE_PACKAGES.has(String(row.id)) && !official.has(String(row.id)));
-  for (const row of OFFICIAL_ROWS) kept.push(packageRow(row.manifest.id, row.name, row.description, row.manifest));
+  for (const row of OFFICIAL_ROWS) kept.push(packageRow(stateDir, row.manifest.id, row.name, row.description, row.manifest));
   return kept;
 }
 
@@ -76,7 +76,7 @@ function loadRows(url: string, fetchUrl: MarketplaceOptions["fetchUrl"]): unknow
 export function marketplaceCatalog(stateDir: string, options: MarketplaceOptions = {}): Record<string, unknown>[] {
   const env = options.env ?? process.env;
   const url = env.XUENESS_MARKETPLACE_URL ?? "";
-  const rows = loadRows(url, options.fetchUrl);
+  const rows = loadRows(stateDir, url, options.fetchUrl);
   const installed = new Map(loadManifests(stateDir).map((item) => [item.id, item]));
   const output: Record<string, unknown>[] = [];
   const seen = new Set<string>();
@@ -89,20 +89,23 @@ export function marketplaceCatalog(stateDir: string, options: MarketplaceOptions
     const declared = Object.hasOwn(row, "sha256") ? row.sha256 : itemDigest;
     if (declared !== itemDigest) throw new PyValueError("marketplace digest mismatch");
     const current = installed.get(manifest.id);
-    // Official downloadable plugins are exactly the packages the kernel pins; nothing else may claim that delivery.
-    const artifact = optionalArtifactByPackage(manifest.id);
-    const reserved = artifact !== null;
-    const available = !reserved || optionalInstalled(stateDir, manifest.builtin);
+    // Official downloadable plugins are exactly the packages the kernel trusts; nothing else may claim that delivery.
+    const reserved = optionalArtifactByPackage(manifest.id) !== null;
+    const latest = reserved ? optionalLatestByPackage(stateDir, manifest.id) : null;
+    const payload = reserved ? optionalInstalledArtifact(stateDir, manifest.builtin) : null;
+    // Recorded as installed but no trusted package is intact (say, the version an older application pinned before
+    // the index that lists it arrived): it is offered as an update, which downloads the newest package again.
+    const repair = reserved && current !== undefined && payload === null;
     output.push({
       id: manifest.id,
       name: pyStr(row.name ?? manifest.id).slice(0, 120),
       description: pyStr(row.description ?? "").slice(0, 500),
       version: manifest.version,
-      sha256: artifact?.sha256 ?? itemDigest,
-      installedVersion: current && available ? current.version : null,
+      sha256: latest?.sha256 ?? itemDigest,
+      installedVersion: reserved ? (payload?.version ?? (repair ? String(current!.version) : null)) : current ? current.version : null,
       manifest: row.manifest,
       source: reserved ? (row.source ?? null) : (url || "bundled"),
-      ...(reserved ? { delivery: "official", downloadBytes: artifact?.bytes ?? 0 } : {}),
+      ...(reserved ? { delivery: "official", downloadBytes: latest?.bytes ?? 0, ...(repair ? { needsRepair: true } : {}) } : {}),
     });
   }
   return output;

@@ -16,7 +16,7 @@ import { dispatchMarketplace, NetworkError, type FetchUrlResult } from "./market
 import { dispatchProfiles } from "./profiles.ts";
 import { dispatchValidate, type ExtensionsReply } from "./validate.ts";
 import { marketplaceCatalog } from "./marketplace.ts";
-import { downloadArtifact, fetchOfficialArtifact, removeOfficialArtifact, type ArtifactDownload } from "./official-install.ts";
+import { downloadArtifact, fetchOfficialArtifact, refreshOfficialIndex, removeOfficialArtifact, type ArtifactDownload, type IndexDownload } from "./official-install.ts";
 import { installAll } from "./sdk.ts";
 import { readState, writeState } from "./runtime.ts";
 import { uninstallPackage } from "./components.ts";
@@ -24,6 +24,7 @@ import { dispatchImports, IMPORT_ROUTES, nativeImporter, ownsImports, type Packa
 import type { ResourceWriter } from "./activation.ts";
 
 export { loadManifests as loadDataManifests } from "./sdk.ts";
+export { downloadIndex, refreshOfficialIndex } from "./official-install.ts";
 export { IMPORT_ROUTES, manifestDocument, nativeImporter, type PackageImporter, type PackagePreview, type PackageView } from "./imports.ts";
 export { importCommand, importSkillsCommand, type ImportApi, type ImportCommandArgs } from "./import-cli.ts";
 export { textPackageStore, type TextPackage, type TextPackageStore } from "./text-package-store.ts";
@@ -47,6 +48,8 @@ export interface ExtensionsHttpOptions {
   /** Sync, or a promise. A marketplace URL is fetched once per request, then replayed. */
   fetchUrl?: (url: string) => FetchUrlResult | Promise<FetchUrlResult>;
   downloadArtifact?: ArtifactDownload;
+  /** Fetches the signed plugin index (the application passes `downloadIndex`); absent, no index is fetched. */
+  downloadIndex?: IndexDownload;
   optionalChanged?(id: string): Promise<void>;
   /** Package types contributed by other plugins; the native Xueness manifest type is always registered. */
   importers?: readonly PackageImporter[];
@@ -84,7 +87,7 @@ export function createExtensionsHttp(options: ExtensionsHttpOptions) {
     asset: (name: string): Buffer | null => optionalAsset(options.stateDir, name),
     /** Resource documents and marketplace bodies keep Python's numbers (`1.0`). */
     lossless: (method: string, parts: readonly string[]): boolean => owns(method, parts) && (parts[1] === "resources" || (parts[1] === "plugins" && parts[2] === "marketplace" && method === "POST")),
-    async dispatch(method: string, parts: string[], _query: Record<string, readonly string[] | undefined>, data: unknown): Promise<ExtensionsReply | null> {
+    async dispatch(method: string, parts: string[], query: Record<string, readonly string[] | undefined>, data: unknown): Promise<ExtensionsReply | null> {
       if (!owns(method, parts)) return null;
       if (!enabledNow()) return [403, { error: "plugin disabled or dependency unavailable: extensions", plugin: "extensions" }];
       if (ownsImports(parts)) return dispatchImports({ importers, enabled: pluginEnabled, stateDir: options.stateDir, ...(options.writeResource ? { writeResource: options.writeResource } : {}) }, method, parts, data);
@@ -107,6 +110,10 @@ export function createExtensionsHttp(options: ExtensionsHttpOptions) {
         };
       }
       const marketOptions = { env, ...(fetchUrl ? { fetchUrl } : {}) };
+      // Newer official packages arrive through the signed index; listing the marketplace looks for one (`?refresh=1`: now).
+      if (options.downloadIndex && method === "GET" && parts.length === 3 && parts[1] === "plugins" && parts[2] === "marketplace") {
+        await refreshOfficialIndex(options.stateDir, { force: query.refresh?.[0] === "1", download: options.downloadIndex });
+      }
       const artifact = parts[1] === "plugins" && parts[2] === "marketplace" && parts.length === 5 ? optionalArtifactByPackage(parts[3] ?? "") : null;
       if (artifact && method === "POST" && ["install", "update", "uninstall"].includes(parts[4]!)) {
         if (installing.has(artifact.id)) return [409, { error: "This plugin already has an operation in progress" }];
@@ -121,11 +128,14 @@ export function createExtensionsHttp(options: ExtensionsHttpOptions) {
             return [200, { ...removed, marketplace: marketplaceCatalog(options.stateDir, marketOptions) }];
           }
           const item = marketplaceCatalog(options.stateDir, marketOptions).find(row => row.id === artifact.packageId);
-          if (!item || !data || typeof data !== "object" || (data as Record<string, unknown>).sha256 !== artifact.sha256) return [400, { error: "Catalog changed; review this plugin again" }];
-          if (Boolean(item.installedVersion) !== (parts[4] === "update")) return [400, { error: "Refresh the catalog before installing" }];
-          if (item.installedVersion === artifact.version) return [400, { error: "No newer plugin version available" }];
+          // The catalog's sha256 is the newest trusted package's: the one the user reviewed is the one installed.
+          if (!item || !data || typeof data !== "object" || (data as Record<string, unknown>).sha256 !== item.sha256) return [400, { error: "Catalog changed; review this plugin again" }];
+          const update = parts[4] === "update";
+          if (Boolean(item.installedVersion) !== update) return [400, { error: "Refresh the catalog before installing" }];
+          if (item.installedVersion === item.version && item.needsRepair !== true) return [400, { error: "No newer plugin version available" }];
           await fetchOfficialArtifact(options.stateDir, artifact.packageId, options.downloadArtifact ?? downloadArtifact);
-          const state = readState(options.stateDir); state.enabled[artifact.id] = false; writeState(options.stateDir, state.enabled, state.profile);
+          // A new install starts switched off; an update keeps the plugin's switch as it was.
+          if (!update) { const state = readState(options.stateDir); state.enabled[artifact.id] = false; writeState(options.stateDir, state.enabled, state.profile); }
           const installed = installAll(options.stateDir, [{ ...(item.manifest as Record<string, unknown>), enabled: false }]);
           if (!installed.ok) throw new Error("Plugin manifest could not be saved");
           await options.optionalChanged?.(artifact.id);

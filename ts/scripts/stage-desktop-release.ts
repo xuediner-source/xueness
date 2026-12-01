@@ -12,6 +12,11 @@
  *    refreshed. A published release with that tag is never touched.
  *
  * Env: `XUENESS_BUILD_RUN` (run id), `GITHUB_SHA`; `gh` must be authenticated.
+ *
+ * Publish mode (`XUENESS_RELEASE_PUBLISH=1`, run by desktop-build.yml after its own builds pass on main): the
+ * installers come from `XUENESS_RELEASE_ARTIFACTS` (this run's downloaded artifacts), are verified the same way,
+ * and release `v<desktop version>` is published as the latest, so installed apps find it in their next update
+ * check. A version that is already published is left alone: only a version bump releases.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -86,31 +91,46 @@ export function collectAssets(downloads: string, yaml: Yaml, out: string): { ass
 }
 
 export interface StageOptions { env?: NodeJS.ProcessEnv; root?: string; yaml?: Yaml; gh?: (args: string[]) => string }
-export function stage(options: StageOptions = {}): { tag: string; files: string[]; created: boolean } {
+export function stage(options: StageOptions = {}): { tag: string; files: string[]; created: boolean; published: boolean; skipped?: boolean } {
   const env = options.env ?? process.env, root = options.root ?? join(import.meta.dirname, "..", "..");
   const gh = options.gh ?? ((args: string[]) => execFileSync("gh", args, { encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] }));
-  const runId = env.XUENESS_BUILD_RUN ?? "", commit = env.GITHUB_SHA ?? "";
-  if (!/^\d+$/.test(runId)) fail("XUENESS_BUILD_RUN must be a workflow run id");
+  const publish = env.XUENESS_RELEASE_PUBLISH === "1";
+  const runId = publish ? env.GITHUB_RUN_ID ?? "" : env.XUENESS_BUILD_RUN ?? "", commit = env.GITHUB_SHA ?? "";
+  if (!/^\d+$/.test(runId)) fail(publish ? "GITHUB_RUN_ID must be this workflow run's id" : "XUENESS_BUILD_RUN must be a workflow run id");
   if (!/^[0-9a-f]{40}$/.test(commit)) fail("GITHUB_SHA must be the full commit being released");
-  checkRun(JSON.parse(gh(["run", "view", runId, "--json", "status,conclusion,headSha,workflowName"])), commit);
   const version = String(JSON.parse(readFileSync(join(root, "desktop", "package.json"), "utf8")).version), tag = `v${version}`;
-  const work = mkdtempSync(join(tmpdir(), "xueness-stage-")), downloads = join(work, "artifacts");
-  gh(["run", "download", runId, "--dir", downloads]);
+  let existing: Row | null = null;
+  try { existing = JSON.parse(gh(["release", "view", tag, "--json", "isDraft"])); } catch { existing = null; }
+  if (existing && existing.isDraft !== true) {
+    // Publishing runs on every push to main; only a version bump releases anything.
+    if (publish) return { tag, files: [], created: false, published: false, skipped: true };
+    fail(`${tag} is already published; bump the desktop version first`);
+  }
+  const work = mkdtempSync(join(tmpdir(), "xueness-stage-"));
+  let downloads = join(work, "artifacts");
+  if (publish) {
+    // This run's own builds: the job that publishes runs only after all of them succeeded.
+    downloads = env.XUENESS_RELEASE_ARTIFACTS ?? fail("XUENESS_RELEASE_ARTIFACTS must name this run's downloaded installers");
+  } else {
+    checkRun(JSON.parse(gh(["run", "view", runId, "--json", "status,conclusion,headSha,workflowName"])), commit);
+    gh(["run", "download", runId, "--dir", downloads]);
+  }
   const yaml = options.yaml ?? createRequire(join(root, "desktop", "package.json"))("js-yaml") as Yaml;
   const { assets, sums } = collectAssets(downloads, yaml, join(work, "release"));
   for (const file of assets.keys()) if (/\d+\.\d+\.\d+/.test(file) && !file.includes(version)) fail(`${file} is not version ${version}`);
   const notes = join(work, "notes.md");
   writeFileSync(notes, `Xueness ${version}\n\nBuilt by workflow run ${runId} from ${commit}.\n\nSHA-256:\n\n${[...sums].map(([file, sum]) => `- \`${file}\`: \`${sum}\``).join("\n")}\n`);
-  let existing: Row | null = null;
-  try { existing = JSON.parse(gh(["release", "view", tag, "--json", "isDraft"])); } catch { existing = null; }
-  if (existing && existing.isDraft !== true) fail(`${tag} is already published; bump the desktop version first`);
   const files = [...assets.values()];
-  if (existing) { gh(["release", "upload", tag, "--clobber", ...files]); gh(["release", "edit", tag, "--notes-file", notes]); }
-  else gh(["release", "create", tag, "--draft", "--target", commit, "--title", `Xueness ${version}`, "--notes-file", notes, ...files]);
-  return { tag, files: [...assets.keys()].sort(), created: !existing };
+  if (existing) {
+    gh(["release", "upload", tag, "--clobber", ...files]); gh(["release", "edit", tag, "--notes-file", notes]);
+    if (publish) gh(["release", "edit", tag, "--draft=false", "--latest"]);
+  } else gh(["release", "create", tag, ...(publish ? ["--latest"] : ["--draft"]), "--target", commit, "--title", `Xueness ${version}`, "--notes-file", notes, ...files]);
+  return { tag, files: [...assets.keys()].sort(), created: !existing, published: publish };
 }
 
 if (process.argv[1] === import.meta.filename) {
-  try { const result = stage(); console.log(`staged draft ${result.tag}: ${result.files.join(", ")}`); }
-  catch (error) { console.error(error instanceof StageError ? `ERROR: ${error.message}` : error); process.exit(1); }
+  try {
+    const result = stage();
+    console.log(result.skipped ? `${result.tag} is already published; nothing to release` : `${result.published ? "published" : "staged draft"} ${result.tag}: ${result.files.join(", ")}`);
+  } catch (error) { console.error(error instanceof StageError ? `ERROR: ${error.message}` : error); process.exit(1); }
 }

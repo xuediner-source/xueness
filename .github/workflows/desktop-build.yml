@@ -103,3 +103,44 @@ jobs:
             desktop/release/latest*.yml
             desktop/release/*.blockmap
             desktop/release/SHA256SUMS.txt
+
+  # A desktop version with no published release yet goes out once all three installers built: installed apps
+  # find it in their next update check. Pushes that keep the version publish nothing.
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '24.20.0'
+      - name: Check whether this version is already released
+        id: version
+        run: |
+          version=$(node -p "require('./desktop/package.json').version")
+          if [ "$(gh release view "v$version" --json isDraft --jq '.isDraft' 2>/dev/null)" = "false" ]; then
+            echo "v$version is already published; nothing to release."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: steps.version.outputs.publish == 'true'
+        with:
+          path: ${{ runner.temp }}/artifacts
+      - name: Install the update-feed parser (js-yaml) without application install scripts
+        if: steps.version.outputs.publish == 'true'
+        run: npm ci --prefix desktop --ignore-scripts --no-audit --no-fund
+      - name: Verify the installers and publish the release
+        if: steps.version.outputs.publish == 'true'
+        env:
+          XUENESS_RELEASE_PUBLISH: '1'
+          XUENESS_RELEASE_ARTIFACTS: ${{ runner.temp }}/artifacts
+        run: node ts/scripts/stage-desktop-release.ts

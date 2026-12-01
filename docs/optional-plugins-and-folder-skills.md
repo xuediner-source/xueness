@@ -68,11 +68,13 @@ Read references/review.md, then follow the project-specific checks.
 
 插件界面是包内的 `frontend/optional-<id>.js` 与 `.css`。工作台在需要时以脚本方式加载它（`webapp/src/plugins/extensions/optionalFrontend.ts`），并把自己的 React 和宿主接口（`@xueness/host` 第 1 版：`t`、`tf`、`useLocale`、`get`、`post`、`del`、`EmptyState`）借给插件，插件包不自带 React。服务端从已校验的安装目录提供这些文件。
 
-发布插件：在 xueness-marketplace 仓库运行 `npm run release`（需要本仓库检出在旁边的 `../xueness`），它构建界面、打包、写出 `pins.json`，并把新的固定摘要写入本仓库的 `optional-packages.json`；先推送插件仓库，再提交和推送核心，否则新摘要对应的包还下载不到。magpie 的原版程序不放在插件仓库的源码里：打包时从 `--bin-dir`（默认 `../vendor-src/magpie-release-v<版本>`）读取并按 `upstream.json` 核对摘要，打包脚本自己不联网下载。
+插件更新不必等应用更新（0.2.4 起）：插件仓库发布签名的插件索引 `plugin-index.json`，列出每个官方插件的所有已发布版本、各自的包摘要和最低宿主版本（`minHost`），用 Ed25519 发布密钥签名；内核 `ts/packages/kernel/src/optional-index.ts` 固定可信的公钥。扩展市场列出插件时取索引（最多每 30 分钟一次，“刷新”立即取），只保存验证通过且序号不倒退的索引。宿主信任的包 = 本次构建固定的包 + 已验证索引列出的包；市场提供其中本宿主能运行的最新版本，更新时插件保持原来的启用状态，旧版本的包随之删除。已安装的包只要仍被某个可信条目列出就继续可用，所以应用更新不会让已装插件失效；离线等原因暂时无法核对时，市场显示“重新下载”。签名私钥只在发布机器上（默认 `~/.xueness-release/marketplace-ed25519.pem`，不进任何仓库），需要另外备份；更换密钥要先发布一个同时信任新旧公钥的应用版本。
+
+发布插件：在 xueness-marketplace 仓库运行 `npm run release`（需要本仓库检出在旁边的 `../xueness`），它构建界面、打包、写出 `pins.json` 与签名的 `plugin-index.json`，并把新的固定摘要写入本仓库的 `optional-packages.json`；推送插件仓库后，0.2.4 及以后的桌面端即可在扩展市场更新插件，核心的固定摘要随下一个应用版本更新即可。需要新宿主接口的插件版本在 `plugins/<id>/release.json` 写 `minHost`，旧宿主不会收到它。magpie 的原版程序不放在插件仓库的源码里：打包时从 `--bin-dir`（默认 `../vendor-src/magpie-release-v<版本>`）读取并按 `upstream.json` 核对摘要，打包脚本自己不联网下载。
 
 只有这些内置许可的官方插件可以加载代码。普通市场清单和用户导入的数据清单继续禁止 `entrypoint`、`command` 等可执行字段（钩子组件里的 `command` 是例外：它只登记为关闭的钩子，由用户检查后打开）；远程目录不能扩展代码加载许可。
 
-服务端只加载已安装且通过校验的包，不回退读取开发目录。安装后可以按需启用，无需重启桌面端；禁用与卸载会关闭对应的代理或网关。核心更新固定摘要后，已安装的旧版本需要在扩展市场重新下载。
+服务端只加载已安装且通过校验的包，不回退读取开发目录。安装后可以按需启用，无需重启桌面端；更新后服务端从下一个请求起使用新包，界面重新加载后使用新界面；禁用与卸载会关闭对应的代理或网关。
 
 文件夹导入 API 属于 `skills` 插件，下载与包管理属于 `extensions` 插件；共享内核仅提供固定摘要的模块加载与资源读取，工作台容器仅负责挂载界面。
 

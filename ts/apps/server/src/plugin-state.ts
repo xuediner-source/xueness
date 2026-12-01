@@ -1,4 +1,9 @@
-/** Read allowlisted persisted switches on every use, failing closed on corruption. */
+/**
+ * Read allowlisted persisted switches on every use, failing closed on corruption. The parsed file is reused
+ * while its identity, size and timestamps are unchanged, so a run that checks plugins on every streamed token
+ * costs one stat per check instead of a read and parse; any write (in-process or not) is seen on the next use.
+ */
+import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { BUNDLED_PLUGIN_IDS, isDict, pyJsonLoads } from "@xueness/contracts";
 import { isLink, readRegularBytes } from "@xueness/sessions";
@@ -6,14 +11,34 @@ import { loadDataManifests } from "@xueness/plugin-extensions";
 import { loadManifests } from "./manifests.ts";
 import { optionalInstalled, OPTIONAL_IDS } from "@xueness/kernel";
 
-function readChoices(stateDir: string): { enabled: Record<string, boolean>; overlay: Record<string, boolean> } | null {
+type Choices = { enabled: Record<string, boolean>; overlay: Record<string, boolean> };
+const parsed = new Map<string, { signature: string; choices: Choices | null }>();
+
+function readChoices(stateDir: string): Choices | null {
+  const path = join(stateDir, "plugin-state.json");
+  let signature: string;
+  try {
+    const stat = lstatSync(path, { bigint: true });
+    signature = `${stat.isSymbolicLink() ? "link" : "file"}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return null;
+    signature = "absent";
+  }
+  const cached = parsed.get(path);
+  if (cached?.signature === signature) return cached.choices;
+  let choices: Choices | null;
+  try { choices = parseChoices(path); } catch { choices = null; }
+  parsed.set(path, { signature, choices });
+  return choices;
+}
+
+function parseChoices(path: string): Choices | null {
   const allowed = new Set<string>(BUNDLED_PLUGIN_IDS);
   const switches = (value: unknown): Record<string, boolean> => {
     if (value === undefined || value === null) return {};
     if (!isDict(value) || Object.entries(value).some(([id, v]) => !allowed.has(id) || typeof v !== "boolean")) throw new Error("invalid plugin switches");
     return value as Record<string, boolean>;
   };
-  const path = join(stateDir, "plugin-state.json");
   let value: unknown;
   try {
     if (isLink(path)) return null;

@@ -237,6 +237,8 @@ export interface OpenAiPayloadInput {
   /** JSON tool mode only: ask the server to constrain the reply to one JSON object. */
   jsonObject?: boolean;
   lightweightOptions?: unknown;
+  /** Per-request sampling overrides (e.g. roleplay preset temperature / top_p). */
+  sampling?: { temperature?: number | null; topP?: number | null } | null;
   testMaxTokens?: unknown;
 }
 
@@ -291,6 +293,15 @@ export function buildOpenAiPayload(input: OpenAiPayloadInput): Dict {
   if (profile === "lightweight" && !input.testConnection) {
     for (const [key, field] of [["temperature", "temperature"], ["topP", "top_p"], ["seed", "seed"]] as const) {
       if (has(options, key)) body[field] = options[key];
+    }
+  }
+  if (input.sampling && !input.testConnection) {
+    const { temperature, topP } = input.sampling;
+    if (typeof temperature === "number" && Number.isFinite(temperature) && temperature >= 0 && temperature <= 2) {
+      body["temperature"] = temperature;
+    }
+    if (typeof topP === "number" && Number.isFinite(topP) && topP > 0 && topP <= 1) {
+      body["top_p"] = topP;
     }
   }
   return body;

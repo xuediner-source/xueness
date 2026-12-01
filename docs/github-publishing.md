@@ -4,6 +4,8 @@
 
 主仓库的 Desktop installers 工作流构建 Windows x64、macOS Intel 和 Apple Silicon 安装包，生成校验和并上传构建产物。测试由私有 QA 工作流手动针对指定源码提交运行；发布前应完成相关验证。
 
-Stage desktop release 仍是手动入口，使用同一提交的安装包构建运行，校验更新元数据与资源摘要后创建/更新草稿。推送源码不会自动公开新 Release。
+版本号就是发布开关（2026-11-30 项目所有者确定）：`main` 上 `desktop/package.json` 的版本还没有已发布的 Release 时，Desktop installers 在三个平台都构建成功后，由 `publish` 作业校验同一次运行的安装包、更新元数据（`latest*.yml`）与 SHA256SUMS，直接发布 `v<版本>` 并标为最新；已安装的桌面端会在下一次自动检查（约每 6 小时）时下载更新，Windows 安装版重启即装，macOS 打开 DMG 手动替换。版本号不变的推送只构建、不发布。要发布新版本，先在 `desktop/package.json` 等处同步提升版本号（`npm --prefix ts run check:version` 会核对）。
+
+Stage desktop release 仍保留为手动入口：用某次构建运行的安装包创建/更新草稿，适合需要先人工验收再公开的版本。
 
 贡献与本机构建见 [贡献指南](../CONTRIBUTING.md)，测试使用私有验证库的说明。没有额外授权时，不改写仓库历史、不推送标签、不发布 Release、不上传凭据、账户数据、浏览器配置或模型权重。

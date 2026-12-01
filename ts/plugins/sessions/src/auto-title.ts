@@ -45,6 +45,8 @@ export function createAutoTitleWorker(o: AutoTitleOptions) {
   return {
     generate,
     schedule(session: Session, provider: AgentProvider): void {
+      const refs = session.plugin_refs;
+      if (isDict(refs) && typeof refs.tavern === "string") return;
       if (!/^[0-9a-f]{32}$/.test(String(session.id)) || isChildSession(session) || session.runtime_profile === "lightweight" || !enabled() || !needsAutoTitle(session) || !firstExchange(session) || !o.acceptProvider(provider)) return;
       const task = generate(String(session.id), provider); tasks.add(task); task.finally(() => tasks.delete(task)).catch(() => {});
     },

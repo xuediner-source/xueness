@@ -10,3 +10,5 @@ export * from "./tool-events.ts";
 export * from "./resources.ts";
 export * from "./plugin-host.ts";
 export * from "./optional-packages.ts";
+export * from "./optional-index.ts";
+export * from "./host-version.ts";

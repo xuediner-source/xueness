@@ -1,0 +1,4 @@
+/* A plugin's own space (the Tavern): its library page scrolls here, and its chat stage fills the area by itself.
+   No session header, side panes or split panes are mounted around either. */
+.xn-plugin-space { display: flex; flex: 1 1 auto; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+.xn-chat-stage-host { display: flex; flex: 1 1 auto; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }

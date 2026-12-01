@@ -1,6 +1,6 @@
 /** Wiring for the host's reviewed optional ports. No implementation is shipped here. */
-import { loadOptionalModule, optionalInstalled } from "@xueness/kernel";
-import type { AgentExtension, ModelRequest } from "@xueness/agent";
+import { loadOptionalModule, optionalInstalled, optionalInstalledArtifact } from "@xueness/kernel";
+import type { AgentExtension, AgentProvider, ModelRequest } from "@xueness/agent";
 import type { ChatProvider } from "@xueness/providers";
 import type { ExternalProfiles } from "@xueness/plugin-providers";
 
@@ -20,21 +20,34 @@ type TavernModule = {
   createTavernHttp(options: OptionalContext): HttpPort;
   /** Tavern 2+: rebuild a request for a session the Tavern started (roleplay mode). Absent in older packages. */
   prepareRoleplayRequest?(options: { stateDir: string }, session: Record<string, unknown>, request: ModelRequest, view: { lightweight: boolean }): ModelRequest;
+  /** Tavern 2.1+: who speaks in a roleplay chat and its opening line, for the conversation view. Absent in older packages. */
+  roleplayPresentation?(options: { stateDir: string }, session: Record<string, unknown>): unknown;
+  /** Tavern 2.4+: after a reply, the next background update of the chat's story memory, or null. Absent in older packages. */
+  roleplayMemoryJob?(options: { stateDir: string }, session: Record<string, unknown>): { prompt: Record<string, unknown>[]; maxOutputTokens: number; apply(text: string | null): boolean } | null;
 };
+/** A bounded, tool-free text request with a finished run's own model (`requestAuxiliaryText`); null on failure. */
+export type BackgroundText = (provider: AgentProvider, prompt: Record<string, unknown>[], signal: AbortSignal, maxOutputTokens: number) => Promise<string | null>;
 
 type Context = { stateDir: string; enabled(id: string): boolean; env: NodeJS.ProcessEnv };
 type Reply = [number, unknown] | null;
 type HttpPort = { routes: readonly string[]; owns(method: string, parts: readonly string[]): boolean; dispatch(method: string, parts: readonly string[], query: Record<string, string[]>, data: Record<string, unknown>): Reply | Promise<Reply> };
 
+/** The installed package in use for a plugin (its SHA-256), or null while it is off or not installed. */
+const installedSha = (o: Context, id: string): string | null => o.enabled(id) ? optionalInstalledArtifact(o.stateDir, id)?.sha256 ?? null : null;
+
+/** One instance per installed package: an update (another SHA-256) closes the old instance and starts the new code. */
 function slot<T extends { close?(): void | Promise<void> }>(o: Context, id: string, create: () => T) {
-  let instance: T | null = null;
-  const drop = async (): Promise<void> => { const previous = instance; instance = null; await previous?.close?.(); };
+  let instance: T | null = null, sha: string | null = null;
+  const drop = async (): Promise<void> => { const previous = instance; instance = null; sha = null; await previous?.close?.(); };
   return {
     get(): T | null {
-      if (!o.enabled(id) || !optionalInstalled(o.stateDir, id)) { if (instance) void drop(); return null; }
-      return instance ??= create();
+      const current = installedSha(o, id);
+      if (current !== sha && instance) void drop();
+      if (!current) return null;
+      if (!instance) { instance = create(); sha = current; }
+      return instance;
     },
-    async sync() { if (!o.enabled(id) || !optionalInstalled(o.stateDir, id)) await drop(); },
+    async sync() { if (installedSha(o, id) !== sha) await drop(); },
     drop,
   };
 }
@@ -92,20 +105,23 @@ export function createOptionalAccounts(o: Context) {
 }
 
 export function createOptionalMonitor(o: Context): HttpPort {
-  let implementation: HttpPort | null = null;
+  let implementation: HttpPort | null = null, sha: string | null = null;
   return httpPort(o, "model_monitor", ["GET /api/model_monitor", "POST /api/model_monitor/clear"], () => {
-    if (!o.enabled("model_monitor") || !optionalInstalled(o.stateDir, "model_monitor")) { implementation = null; return null; }
-    implementation ??= (loadOptionalModule(o.stateDir, "model_monitor") as MonitorModule).createModelMonitorHttp(o);
+    const current = installedSha(o, "model_monitor");
+    if (!current) { implementation = null; return null; }
+    if (!implementation || sha !== current) { implementation = (loadOptionalModule(o.stateDir, "model_monitor") as MonitorModule).createModelMonitorHttp(o); sha = current; }
     return { http: implementation };
   });
 }
 
 export function createOptionalTavern(o: Context): HttpPort {
-  let implementation: HttpPort | null = null;
+  let implementation: HttpPort | null = null, sha: string | null = null;
   // The Tavern package owns everything under /api/tavern; the list documents its families for the route catalog.
   return httpPort(o, "tavern", ["GET /api/tavern", "POST /api/tavern/:kind", "POST /api/tavern/:kind/:id", "POST /api/tavern/:kind/:id/:action", "DELETE /api/tavern/:kind/:id"], () => {
-    if (!o.enabled("tavern") || !optionalInstalled(o.stateDir, "tavern")) { implementation = null; return null; }
-    implementation ??= (loadOptionalModule(o.stateDir, "tavern") as TavernModule).createTavernHttp(o);
+    const current = installedSha(o, "tavern");
+    if (!current) { implementation = null; return null; }
+    // After an update the new package's code answers from the next request on.
+    if (!implementation || sha !== current) { implementation = (loadOptionalModule(o.stateDir, "tavern") as TavernModule).createTavernHttp(o); sha = current; }
     return { http: implementation };
   });
 }
@@ -119,8 +135,38 @@ export function createOptionalTavern(o: Context): HttpPort {
  * Two hooks, one per prompt path: in lightweight mode the request is rebuilt before the lightweight view is
  * built from it (the view then uses the roleplay system prompt and keeps its own history budget); otherwise
  * it is rebuilt after the standard prompt view, which would replace the system prompt.
+ *
+ * After a finished reply, `afterRun` lets the package keep the chat's story memory (Tavern 2.4+): the package
+ * says what to ask, the host asks the chat's own model in the background (never on the reply's path), one
+ * request at a time per chat, and hands the answer back. Without `text` (no real model calls) nothing is asked.
  */
-export function createOptionalTavernRoleplay(o: Context): { beforeViews: AgentExtension; afterViews: AgentExtension } {
+export function createOptionalTavernRoleplay(o: Context & { text?: BackgroundText }): { beforeViews: AgentExtension; afterViews: AgentExtension; presentation(session: Record<string, unknown>): unknown; afterRun(session: Record<string, unknown>, provider: AgentProvider): void; close(): void } {
+  const shutdown = new AbortController(), working = new Set<string>();
+  const active = (): boolean => !shutdown.signal.aborted && o.enabled("tavern") && optionalInstalled(o.stateDir, "tavern");
+  const afterRun = (session: Record<string, unknown>, provider: AgentProvider): void => {
+    const refs = session.plugin_refs, sid = typeof session.id === "string" ? session.id : "";
+    if (!o.text || !sid || working.has(sid) || !refs || typeof refs !== "object" || typeof (refs as Record<string, unknown>).tavern !== "string" || !active()) return;
+    const module = loadOptionalModule(o.stateDir, "tavern") as TavernModule;
+    if (typeof module.roleplayMemoryJob !== "function") return;
+    working.add(sid);
+    void (async () => {
+      // A long chat whose memory was just switched on catches up a batch at a time.
+      for (let round = 0; round < 8 && active(); round += 1) {
+        const job = module.roleplayMemoryJob!({ stateDir: o.stateDir }, session);
+        if (!job) break;
+        const answer = await o.text!(provider, job.prompt, shutdown.signal, job.maxOutputTokens).catch(() => null);
+        if (!active() || !job.apply(answer)) break;
+      }
+    })().catch(() => undefined).finally(() => working.delete(sid));
+  };
+  /** The conversation view's names, pictures and opening line for a Tavern session; null for every other session. */
+  const presentation = (session: Record<string, unknown>): unknown => {
+    const refs = session.plugin_refs;
+    if (!refs || typeof refs !== "object" || typeof (refs as Record<string, unknown>).tavern !== "string") return null;
+    if (!o.enabled("tavern") || !optionalInstalled(o.stateDir, "tavern")) return null;
+    const module = loadOptionalModule(o.stateDir, "tavern") as TavernModule;
+    return typeof module.roleplayPresentation === "function" ? module.roleplayPresentation({ stateDir: o.stateDir }, session) : null;
+  };
   const hook = (lightweightPath: boolean): AgentExtension => ({
     id: "tavern",
     prepareRequest(context, request) {
@@ -130,10 +176,16 @@ export function createOptionalTavernRoleplay(o: Context): { beforeViews: AgentEx
       if (lightweight !== lightweightPath || !o.enabled("tavern") || !optionalInstalled(o.stateDir, "tavern")) return request;
       const module = loadOptionalModule(o.stateDir, "tavern") as TavernModule;
       if (typeof module.prepareRoleplayRequest !== "function") return request;
+      if (!["manual", "generated"].includes(String(context.session.title_source ?? "")) && (!context.session.title || context.session.title === context.session.task)) {
+        const shown = presentation(context.session as Record<string, unknown>) as { assistant?: { name?: unknown } } | null;
+        if (shown && typeof shown.assistant?.name === "string" && shown.assistant.name.trim()) {
+          context.session.title = shown.assistant.name.trim();
+        }
+      }
       return module.prepareRoleplayRequest({ stateDir: o.stateDir }, context.session as Record<string, unknown>, request, { lightweight });
     },
   });
-  return { beforeViews: hook(true), afterViews: hook(false) };
+  return { beforeViews: hook(true), afterViews: hook(false), presentation, afterRun, close: () => shutdown.abort() };
 }
 
 export function observeOptionalProvider(o: Context, provider: ChatProvider, sessionId: string, providerId: unknown): ChatProvider {

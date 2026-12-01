@@ -7,6 +7,7 @@ import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDict } from "@xueness/contracts";
+import { isUnreachableFailure } from "@xueness/agent";
 import { loadCatalogManifests } from "../manifests.ts";
 import { CliExit, Parser, type Args } from "./argparse.ts";
 import { Cli, err, errorText, osErrorText, PROJECT_ROOT } from "./host.ts";
@@ -82,6 +83,8 @@ export async function main(argv: readonly string[]): Promise<number> {
   } catch (error) {
     if (error instanceof CliExit) return error.code;
     const path = (error as { path?: unknown })?.path;
+    // Provider errors suppress their details (URLs may carry credentials); an unreachable server is still worth naming.
+    if (isUnreachableFailure(error)) { err("ERROR: could not connect to the model server (connection refused, host not found or no route). Check that it is running and that the profile's base URL is right."); return 1; }
     // A Node file error reads as Python's `str(OSError)`.
     err("ERROR: " + (typeof path === "string" && (error as { code?: unknown }).code ? osErrorText(error, path) : isDict(error) && typeof error.message === "string" ? error.message : errorText(error)));
     return 1;

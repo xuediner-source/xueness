@@ -47,16 +47,22 @@ export function exists(path: string): boolean {
   }
 }
 
-/** Read every byte of an open descriptor. */
-export function readAll(fd: number): Buffer {
+/**
+ * Read every byte of an open descriptor. With the file's `expected` size the first read is sized to it and the
+ * end-of-file check takes a small pooled buffer, instead of a fresh megabyte per read; a file that grew meanwhile
+ * is still read to its end.
+ */
+export function readAll(fd: number, expected = -1): Buffer {
   const chunks: Buffer[] = [];
+  let size = expected >= 0 ? expected + 1 : 1024 * 1024;
   for (;;) {
-    const block = Buffer.allocUnsafe(1024 * 1024);
+    const block = Buffer.allocUnsafe(size);
     const count = readSync(fd, block, 0, block.length, null);
     if (count === 0) break;
     chunks.push(block.subarray(0, count));
+    if (expected >= 0) size = count < block.length ? 4096 : 1024 * 1024;
   }
-  return Buffer.concat(chunks);
+  return chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks);
 }
 
 /** `_read_regular_bytes`: the file's bytes, refusing links and non-regular files. */
@@ -72,8 +78,9 @@ export function readRegularBytes(path: string): Buffer {
     throw error;
   }
   try {
-    if (!fstatSync(fd).isFile()) throw new PyValueError("session file is a symbolic link or reparse point");
-    return readAll(fd);
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) throw new PyValueError("session file is a symbolic link or reparse point");
+    return readAll(fd, stat.size);
   } finally {
     closeSync(fd);
   }

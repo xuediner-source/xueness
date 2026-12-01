@@ -6,6 +6,10 @@ type Row = Record<string, unknown>;
 export interface RuntimeProvider {
   base?: string; model?: string; protocol?: string; toolCalling?: string;
   contextWindow?: number | null; maxOutputTokens?: number | null; lightweightOptions?: unknown;
+  /** Settled factors saved with the provider profile, by `providerKey`, so a new process starts from them. */
+  learnedBudgetFactors?: Record<string, unknown> | null;
+  /** Saves a settled factor with the profile; called only when it moved by more than 5%. */
+  onBudgetCalibration?: ((key: string, factor: number) => void) | null;
 }
 export function runtimeOptions(provider: RuntimeProvider): Row { return effectiveOptions({ value: provider.lightweightOptions, context: provider.contextWindow, output: provider.maxOutputTokens }); }
 export function providerKey(provider: RuntimeProvider): string {
@@ -14,16 +18,30 @@ export function providerKey(provider: RuntimeProvider): string {
   return createHash("sha256").update(pyJsonDumps(fields, { ensureAscii: true })).digest("hex");
 }
 /**
- * What earlier conversations in this process learned about a model's real token counts. A new
- * conversation starts from it, so its first requests do not budget at twice the real size while it
- * collects its own three samples.
+ * What earlier conversations learned about a model's real token counts: in this process first,
+ * then what a saved profile kept from earlier processes. A new conversation starts from it, so
+ * its first requests do not budget at twice the real size while it collects its own three samples.
  */
 const LEARNED = new Map<string, number>();
+const usableFactor = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0.5 && value <= 8;
+function learnedFactor(provider: RuntimeProvider, key: string): number | null {
+  const saved = isDict(provider.learnedBudgetFactors) ? provider.learnedBudgetFactors[key] : undefined;
+  const value = LEARNED.get(key) ?? saved;
+  return usableFactor(value) ? value : null;
+}
+/** Hand a settled factor to the profile when it differs by more than 5% from what is saved there. */
+function rememberFactor(provider: RuntimeProvider, key: string, factor: number): void {
+  if (!provider.onBudgetCalibration) return;
+  const saved = isDict(provider.learnedBudgetFactors) ? provider.learnedBudgetFactors[key] : undefined;
+  if (usableFactor(saved) && Math.abs(saved - factor) <= saved * 0.05) return;
+  provider.learnedBudgetFactors = { ...isDict(provider.learnedBudgetFactors) ? provider.learnedBudgetFactors : {}, [key]: factor };
+  try { provider.onBudgetCalibration(key, factor); } catch { /* Saving is best effort. */ }
+}
 export function calibrationFactor(calibration: unknown, provider: RuntimeProvider): number {
   const key = providerKey(provider);
-  if (!isDict(calibration) || calibration.providerKey !== key) return LEARNED.get(key) ?? 1;
+  if (!isDict(calibration) || calibration.providerKey !== key) return learnedFactor(provider, key) ?? 1;
   const factor = calibration.factor;
-  return typeof factor === "number" && Number.isFinite(factor) && factor >= 0.5 && factor <= 8 ? factor : 1;
+  return usableFactor(factor) ? factor : 1;
 }
 export function observeUsage(session: Row, provider: RuntimeProvider, usage: unknown): void {
   const baseline = isDict(session.runtime_budget) ? session.runtime_budget.baseEstimatedInputTokens : null;
@@ -37,10 +55,12 @@ export function observeUsage(session: Row, provider: RuntimeProvider, usage: unk
   const maximum = Math.max(...samples);
   // Downward calibration needs several real observations; keep 20% headroom and
   // use the highest recent ratio so a short ASCII response cannot set the budget.
-  const minimum = samples.length >= 3 ? 0.5 : 1;
+  // Until the session has three, a factor learned earlier (itself settled on three) is the floor
+  // instead of 1, so requests 2 and 3 do not budget wider than request 1 and prune history it kept.
+  const minimum = samples.length >= 3 ? 0.5 : learnedFactor(provider, key) ?? 1;
   const factor = Math.min(8, Math.max(minimum, maximum * 1.2));
   // Only a settled factor is shared, and it is the session's own cautious one (highest recent ratio plus 20%).
-  if (samples.length >= 3) LEARNED.set(key, factor);
+  if (samples.length >= 3) { LEARNED.set(key, factor); rememberFactor(provider, key, factor); }
   session.runtime_budget_calibration = { providerKey: key, factor, ratios: samples, lastReportedInputTokens: actual, lastBaseEstimatedTokens: baseline };
 }
 /**

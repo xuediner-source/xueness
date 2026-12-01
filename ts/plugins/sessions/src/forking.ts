@@ -23,6 +23,12 @@ function modelConfig(source: Row): Row {
   if (source.runtime_profile != null) { if (!["standard", "lightweight"].includes(source.runtime_profile)) throw new ForkError("session runtime profile is invalid"); out.runtime_profile = source.runtime_profile; }
   return out;
 }
+/** A plugin's tag (e.g. a Tavern playthrough) follows the fork, so the branch keeps running in that plugin's mode. */
+function pluginRefs(source: Row): Row {
+  const refs = source.plugin_refs;
+  const kept = isDict(refs) ? Object.entries(refs).filter(([plugin, id]) => /^[a-z][a-z0-9_]{0,31}$/.test(plugin) && typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id)) : [];
+  return kept.length ? { plugin_refs: Object.fromEntries(kept) } : {};
+}
 export async function makeFork(options: SessionsApiOptions, source: Row, revision: string, boundary: Row, title?: string, checkpoint?: Row): Promise<Row> {
   const copied: Row[] = [], mediaPairs: [Row, Row][] = [], referenced = new Set<string>(), toolIds = new Set<string>(), callIds = new Map<string, string>(), turns = new Map<string, string>();
   let turn = 0;
@@ -47,7 +53,7 @@ export async function makeFork(options: SessionsApiOptions, source: Row, revisio
   const [truncated, reason] = forkTruncation(source, source.messages), cleanTitle = validateTitle(title === undefined ? pySubstring("Fork: " + pyStrip(source.title || source.task), 0, 120) : title);
   const id = uuid4Hex(), parent: Row = { sourceId: source.id, sourceRevision: revision, turn: boundary.turn, endIndex: boundary.endIndex, historyTruncated: truncated, truncationReason: reason };
   if (checkpoint) { parent.checkpointId = checkpoint.checkpointId; parent.checkpointTurn = checkpoint.turn; }
-  const child: Session = { id, task: source.task, title: cleanTitle, root: realish(source.root), status: "pending", messages, results: selectedResults, compactions: [], archived_messages: [], steps: 0, completion: null, todos: [], pending_question: null, fork_parent: parent, ...modelConfig(source) };
+  const child: Session = { id, task: source.task, title: cleanTitle, root: realish(source.root), status: "pending", messages, results: selectedResults, compactions: [], archived_messages: [], steps: 0, completion: null, todos: [], pending_question: null, fork_parent: parent, ...modelConfig(source), ...pluginRefs(source) };
   const marker = copied.findLast((m) => ["user", "assistant"].includes(m.role)); if (typeof marker?._message_id === "string") child.fork_marker_message_id = marker._message_id;
   let media: MediaArtifactStore | undefined;
   for (const [raw, m] of mediaPairs) {
