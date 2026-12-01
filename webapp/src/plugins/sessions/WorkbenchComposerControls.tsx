@@ -4,7 +4,7 @@
  * branch). Moved unchanged out of XuenessWorkbenchContainer.
  */
 import React, { lazy, Suspense, useMemo } from "react";
-import { t as tr } from "../../i18n";
+import { t as tr, tf } from "../../i18n";
 import { switchComposerBranch } from "../../xuenessComposer";
 import type { WorkbenchSession } from "../../xuenessWorkbench";
 import type { WorkbenchPanel } from "../../xuenessPluginRegistry";
@@ -12,7 +12,7 @@ import type { SettingsMap } from "../../xuenessSettings";
 import { resolveHostPlatform } from "../../xuenessShortcutDisplay";
 import { Select } from "../../ui/Select";
 import { XuenessUsageQuickCard } from "../usage/XuenessUsageQuickCard";
-import type { sessionContextUsage } from './sessionContextUsage';
+import { sessionContextUsedTokens, type sessionContextUsage } from './sessionContextUsage';
 import { XuenessComposerToolbar } from "./XuenessComposerToolbar";
 import { readPersistedDraft, restoredDraft } from "./composerDraftStore";
 import type { ComposerDraftState } from "./composerTypes";
@@ -121,6 +121,9 @@ type ComposerControlsProps = {
 export function WorkbenchComposerControls({ composer, defaultModel, isPluginEffective, setPanel, activeId, session, busy, branchBusy, composerRunning, livePermissions, contextReading }: ComposerControlsProps) {
   const { choices, updateChoices, composerCatalog, composerCatalogLoading, composerCatalogError, refreshComposerCatalog } = composer;
   const { openModelSettings, saveDefaultModel, defaultSaved } = defaultModel;
+  // Without a known window the ring still names the latest request's input size.
+  const contextUsedTokens = contextReading ? null : sessionContextUsedTokens(session?.id === activeId ? session : null,
+    composerCatalog.models.find(model => model.id === (choices.provider_id ?? "")), choices);
   // 用量速览属于 usage 插件：插件生效才挂载入口，会话数据由容器透传。
   const usageQuickCard = <XuenessUsageQuickCard
     enabled={isPluginEffective("usage")}
@@ -145,9 +148,13 @@ export function WorkbenchComposerControls({ composer, defaultModel, isPluginEffe
       onOpenUsage={isPluginEffective("usage") ? () => setPanel("usage") : undefined}
       runtimeBudget={session?.id === activeId ? session.runtime_budget : undefined}
       contextReading={contextReading}
+      contextUsedTokens={contextUsedTokens}
       pauseReason={session?.id === activeId ? session.pause_reason : undefined}
     />
     {livePermissions.error && <p role="alert">{livePermissions.error}</p>}
+    {composer.staleSessionModel && composer.staleSessionModel.sessionId === session?.id && session?.id === activeId && <p role="status" className="xn-composer-model-notice" data-testid="composer-stale-model">
+      {tf("这个会话上次用的模型「{0}」已不在模型列表里，本次改用「{1}」。", [composer.staleSessionModel.model,
+        composerCatalog.models.find(model => model.id === (choices.provider_id ?? ""))?.model || choices.model || tr("默认模型")])}</p>}
     {usageQuickCard}
   </>;
 }

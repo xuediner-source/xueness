@@ -60,13 +60,17 @@
     {"id": "files.byte_ranges", "name": "有界文件字节范围读取", "nameEn": "Bounded file byte range reading"},
     {"id": "files.directory", "name": "目录浏览、新建与本机目录选择", "nameEn": "Directory browsing, creation and host folder selection"},
     {"id": "files.preview", "name": "文本、图像、PDF 与媒体预览", "nameEn": "Text, image, PDF and media previews"},
-    {"id": "files.changes", "name": "会话文件改动、逐行差异与上下文折叠", "nameEn": "Session file changes, line diffs and folded context"}
+    {"id": "files.changes", "name": "会话文件改动、逐行差异与上下文折叠", "nameEn": "Session file changes, line diffs and folded context"},
+    {"id": "files.turn_changes", "name": "回合结束的文件变更汇总、逐个审阅与撤销", "nameEn": "End-of-turn file change summary, per-file review and undo"}
   ],
   "frontendModules": [
     "plugins/files/directoryApi.ts",
     "plugins/files/DirectoryBrowser.tsx",
     "plugins/files/FileBrowser.tsx",
     "plugins/files/DiffView.tsx",
-    "plugins/files/useWorkbenchFiles.ts"
+    "plugins/files/useWorkbenchFiles.ts",
+    "plugins/files/TurnChanges.tsx",
+    "plugins/files/turnChangeSummary.ts",
+    "plugins/files/fileRewindApi.ts"
   ]
 }

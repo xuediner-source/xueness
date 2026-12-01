@@ -1,8 +1,8 @@
 import type { TimelineRow } from "../../xuenessWorkbench";
 
 export type SubagentRow = Extract<TimelineRow, { kind: "subagent" }>;
-export type SubagentRowStatus = "running" | "completed" | "failed" | "cancelled" | "unknown";
-const STATUSES = new Set(["running", "completed", "failed", "cancelled"]);
+export type SubagentRowStatus = "running" | "completed" | "failed" | "cancelled" | "paused" | "unknown";
+const STATUSES = new Set(["running", "completed", "failed", "cancelled", "paused"]);
 const TASK_ID = /^task-[A-Za-z0-9_-]{1,160}$/u;
 const SESSION_ID = /^[0-9a-f]{32}$/u;
 
@@ -13,6 +13,24 @@ function plain(value: unknown, limit: number): string {
 /** Parent-snapshot step count. Not a work-item list and not a child transcript. */
 function boundedSteps(value: unknown): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 64 ? value : undefined;
+}
+
+/** Epoch seconds from the parent snapshot → epoch ms; anything else is dropped. */
+function epochMs(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 1e9 && value < 1e11 ? Math.round(value * 1000) : undefined;
+}
+
+/**
+ * Each child is marked with a math/physics symbol, in keeping with Xueness's
+ * quantum motif (orbit logo, iℏ ∂ψ/∂t = Ĥψ). The pick is stable per task, so
+ * parallel children keep telling themselves apart.
+ */
+export const SUBAGENT_SYMBOLS = ["ψ", "∇", "Σ", "∂", "λ", "φ", "Ω", "∫", "Δ", "θ", "μ", "ℏ"] as const;
+
+export function subagentSymbol(taskId: string): string {
+  let hash = 0;
+  for (const char of taskId) hash = (hash * 31 + char.codePointAt(0)!) % 100003;
+  return SUBAGENT_SYMBOLS[hash % SUBAGENT_SYMBOLS.length]!;
 }
 
 /** Saved progress is display data, never an executable task or a transcript. */
@@ -35,7 +53,10 @@ export function projectSubagentRows(rows: TimelineRow[], journal: unknown): Time
       continue;
     }
     const steps = boundedSteps(item.steps);
+    const startedAt = epochMs(item.started_at), endedAt = epochMs(item.ended_at);
     entries.set(item.tool_call_id, {
+      ...(startedAt !== undefined ? { startedAt } : {}),
+      ...(endedAt !== undefined && startedAt !== undefined && endedAt >= startedAt ? { endedAt } : {}),
       toolCallId: item.tool_call_id, taskId: item.task_id,
       agent: plain(item.agent, 80), label: plain(item.label, 80) || plain(item.agent, 80) || "general-purpose",
       status: typeof item.status === "string" && STATUSES.has(item.status) ? item.status as SubagentRowStatus : "unknown",

@@ -27,11 +27,11 @@ type Row = Record<string, unknown>;
 type Query = Record<string, readonly string[] | undefined>;
 const TASK = /^task-[A-Za-z0-9_-]{1,160}$/;
 const REQUEST = /^[A-Za-z0-9._:-]{1,160}$/;
-const ACTIONS = new Set(["resume", "message", "messages", "transcript", "cancel"]);
+const ACTIONS = new Set(["resume", "message", "messages", "transcript", "cancel", "pause"]);
 const ACTIVE = "messages require this parent\u2019s active child";
 const METHOD = [405, { error: "method not allowed" }] as Reply;
 const EMPTY = [400, { error: "request body must be empty" }] as Reply;
-export const SUBAGENT_TASK_ROUTES = ["GET /api/sessions/:id/tasks", "POST /api/sessions/:id/tasks/:task/cancel", "POST /api/sessions/:id/tasks/:task/resume", "POST /api/sessions/:id/tasks/:task/message", "POST /api/sessions/:id/tasks/:task/messages", "GET /api/sessions/:id/tasks/:task/transcript"];
+export const SUBAGENT_TASK_ROUTES = ["GET /api/sessions/:id/tasks", "POST /api/sessions/:id/tasks/:task/cancel", "POST /api/sessions/:id/tasks/:task/pause", "POST /api/sessions/:id/tasks/:task/resume", "POST /api/sessions/:id/tasks/:task/message", "POST /api/sessions/:id/tasks/:task/messages", "GET /api/sessions/:id/tasks/:task/transcript"];
 
 const disabled = (): Reply => [403, { error: "plugin disabled or dependency unavailable: subagents", plugin: "subagents" }];
 const refused = (): Reply => [403, { error: "workspace root not permitted" }];
@@ -203,6 +203,19 @@ export function createSubagentTasksHttp(o: SubagentTasksHttpOptions) {
     if (!registry.cancel(taskId)) return [409, { error: "subtask is not running" }];
     return [200, { cancelled: true, taskId }];
   };
+  // Pause keeps the child resumable: it stops at its next safe boundary with its progress kept.
+  const pause = (verb: string, taskId: string, data: unknown, session: Row, root: string): Reply => {
+    if (verb !== "POST") return METHOD;
+    if (pyTruthy(data)) return EMPTY;
+    const task = registry.get(taskId);
+    if (!task) return [404, { error: "subtask not found" }];
+    if (task.parent !== session.id) return [403, { error: "subtask does not belong to session" }];
+    if (typeof task.root !== "string") return [403, { error: "subtask workspace does not match session" }];
+    try { if (realish(task.root) !== root) return [403, { error: "subtask workspace does not match session" }]; }
+    catch { return [403, { error: "subtask workspace does not match session" }]; }
+    if (!registry.requestPause(taskId)) return [409, { error: "subtask is not running" }];
+    return [200, { pausing: true, taskId }];
+  };
   return {
     routes: SUBAGENT_TASK_ROUTES, registry, owns,
     async dispatch(method: string, parts: string[], _query: Query, data: unknown): Promise<Reply | null> {
@@ -225,6 +238,7 @@ export function createSubagentTasksHttp(o: SubagentTasksHttpOptions) {
       }
       const taskId = parts[4] ?? "";
       if (parts[5] === "cancel") return cancel(verb, taskId, data, opened.session, opened.root);
+      if (parts[5] === "pause") return pause(verb, taskId, data, opened.session, opened.root);
       if (parts[5] === "resume") return resume(verb, taskId, data, opened.session, opened.root);
       if (parts[5] === "message" || parts[5] === "messages") return message(verb, taskId, data, opened.session, opened.root);
       return transcript(verb, taskId, data, opened.session, opened.root);

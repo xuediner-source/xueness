@@ -59,6 +59,14 @@ else {
         detail: describeStartupFailure(error, getNativeLabels('en')) }));
       if (backend) await backend.stop(); app.exit(1); return;
     }
+    if (error?.timedOut) {
+      // A slow start is usually transient: offer a clean relaunch instead of a dead end.
+      const { response } = await dialog.showMessageBox({ type: 'error', title: labels.startupErrorTitle,
+        message: labels.startupErrorTitle, detail: describeStartupFailure(error, labels),
+        buttons: [labels.retryStart, labels.quitStart], defaultId: 0, cancelId: 1, noLink: true });
+      if (response === 0) { if (backend) await backend.stop(); app.relaunch(); app.exit(0); return; }
+      app.quit(); return;
+    }
     dialog.showErrorBox(labels.startupErrorTitle, describeStartupFailure(error, labels));
     app.quit();
   });

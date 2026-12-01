@@ -50,14 +50,53 @@ function clockKey(row: Row): string | null {
   return typeof id === "string" ? id : null;
 }
 
+/**
+ * In-process approval waits inside a running segment: started at the request, ended at the
+ * answer. Their sum is kept as `wait_ms` and taken out of `active_ms`, so "active" is the
+ * agent's own time and the user's time to answer is shown apart from it.
+ */
+const WAITS = new Map<string, { since: number | null; total: number }>();
+
+function waitTotal(key: string | null): number {
+  const wait = key === null ? undefined : WAITS.get(key);
+  if (!wait) return 0;
+  return wait.total + (wait.since === null ? 0 : performance.now() - wait.since);
+}
+
 function close(row: Row, next: string): void {
   const key = clockKey(row);
   const started = key === null ? undefined : CLOCKS.get(key);
-  if (key !== null) CLOCKS.delete(key);
+  const waited = waitTotal(key);
+  if (key !== null) { CLOCKS.delete(key); WAITS.delete(key); }
   const duration = started !== undefined ? performance.now() - started : null;
-  row.active_ms = duration !== null && Number.isFinite(duration) && duration >= 0 ? pyFloatValue(pyRound(duration, 3)) : null;
+  row.active_ms = duration !== null && Number.isFinite(duration) && duration >= 0 ? pyFloatValue(pyRound(Math.max(0, duration - waited), 3)) : null;
+  if (row.active_ms !== null && waited > 0) row.wait_ms = pyFloatValue(pyRound(waited, 3));
   row.state = next;
   row.ended_at = pyUtcNow();
+}
+
+function runningKey(session: Row): string | null {
+  const owned = RUNS.get(session);
+  return owned && CLOCKS.has(owned) ? owned : null;
+}
+
+/** An approval request inside this run's segment: the user's time starts. Nested requests count once. */
+export function beginWait(session: Row): void {
+  const key = runningKey(session);
+  if (key === null) return;
+  const wait = WAITS.get(key) ?? { since: null, total: 0 };
+  if (wait.since === null) wait.since = performance.now();
+  WAITS.set(key, wait);
+  trim(WAITS);
+}
+
+/** The approval was answered (or abandoned): back to the agent's time. */
+export function endWait(session: Row): void {
+  const key = runningKey(session);
+  const wait = key === null ? undefined : WAITS.get(key);
+  if (!wait || wait.since === null) return;
+  wait.total += Math.max(0, performance.now() - wait.since);
+  wait.since = null;
 }
 
 /** `start`: close any running segment and open a new one for `turnId`. */
@@ -148,6 +187,8 @@ export function publicSegments(session: Row): Row[] {
     const duration = row.active_ms;
     const numeric = isPyIntValue(duration) || isPyFloatValue(duration) ? numericValue(duration) : null;
     value.active_ms = row.state !== "running" && numeric !== null && Number.isFinite(numeric) && numeric >= 0 ? duration : null;
+    const waited = isPyIntValue(row.wait_ms) || isPyFloatValue(row.wait_ms) ? numericValue(row.wait_ms) : null;
+    if (value.active_ms !== null && waited !== null && Number.isFinite(waited) && waited > 0) value.wait_ms = row.wait_ms;
     result.push(value);
   }
   return result;

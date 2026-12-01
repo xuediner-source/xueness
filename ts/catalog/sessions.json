@@ -6,7 +6,9 @@
   "apiVersion": 1,
   "defaultEnabled": true,
   "dependencies": [],
-  "tools": [],
+  "tools": [
+    "start_sub_session"
+  ],
   "commands": [
     "new",
     "run",
@@ -115,7 +117,8 @@
     "rewind",
     "rewind_api",
     "stable_boundaries",
-    "compact_runtime"
+    "compact_runtime",
+    "sub_sessions"
   ],
   "features": [
     {"id": "sessions.header_navigation", "name": "会话顶栏、分屏组与插件标签", "nameEn": "Session header, pane groups and plugin tabs"},
@@ -218,7 +221,8 @@
     {"id": "sessions.starter_ideas", "name": "新手任务起步卡与可编辑草稿", "nameEn": "Beginner task starters with editable drafts"},
     {"id": "sessions.material_manifest", "name": "发送材料清单与准备状态", "nameEn": "Message material receipt and readiness"},
     {"id": "sessions.approval_impact", "name": "审批操作影响与本次批量范围", "nameEn": "Approval operation effects and batch scope"},
-    {"id": "sessions.runtime_permissions", "name": "运行中调整权限与重启后保留待审批操作", "nameEn": "Live permission changes and durable pending approvals"}
+    {"id": "sessions.runtime_permissions", "name": "运行中调整权限与重启后保留待审批操作", "nameEn": "Live permission changes and durable pending approvals"},
+    {"id": "sessions.sub_sessions", "name": "子会话", "nameEn": "Sub-sessions"}
   ],
   "frontendModules": [
     "plugins/sessions/ArchivedSessions.tsx",
@@ -320,6 +324,7 @@
     "plugins/sessions/PendingQuestion.tsx#PendingQuestionModel",
     "plugins/sessions/questionApi.ts",
     "plugins/sessions/SessionExperimentSettings.tsx#SessionExperimentSettings",
+    "ui/FileChip.tsx#FileChip",
     "ui/StreamingCommitGate.ts#STREAM_COMMIT_INTERVAL_MS",
     "ui/StreamingCommitGate.ts#StreamingCommitGate",
     "ui/StreamingCommitGate.ts#useQuantizedStreamingText",
@@ -430,6 +435,8 @@
     "plugins/sessions/ComposerMaterialManifest.tsx",
     "plugins/sessions/composerMaterialSummary.ts",
     "plugins/sessions/approvalImpact.ts",
+    "plugins/sessions/approvalEscalation.ts",
+    "plugins/sessions/toolPathDisplay.ts",
     "plugins/sessions/TaskList.tsx",
     "plugins/sessions/diffPreview.ts",
     "plugins/sessions/disclosureState.ts",
@@ -454,6 +461,11 @@
     "plugins/sessions/PaneGroupSwitcher.tsx",
     "plugins/sessions/manualCompact.ts",
     "xuenessToolNames.ts",
-    "plugins/sessions/Visualizations.tsx"
+    "plugins/sessions/Visualizations.tsx",
+    "plugins/sessions/subSessionsApi.ts",
+    "plugins/sessions/subSessionSidebar.tsx",
+    "plugins/sessions/SubSessionCards.tsx",
+    "plugins/sessions/SubSessionControls.tsx",
+    "plugins/sessions/SubSessionSettings.tsx"
   ]
 }

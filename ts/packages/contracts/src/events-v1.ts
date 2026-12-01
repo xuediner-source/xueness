@@ -80,6 +80,10 @@ export interface XuenessSessionCompletionEvent extends XuenessEventBase {
   toolExecutionStatus?: (typeof TOOL_EXECUTION_STATUSES)[number];
   deliveryStatus?: (typeof DELIVERY_STATUSES)[number];
   turnId?: string;
+  /** Who named the evidence: the model's Evidence line, or the host (a check that passed after the last change). */
+  evidenceSource?: "model" | "host";
+  /** Calls that still failed the turn (at most 3). */
+  failedCalls?: Array<{ tool: string; target: string; code: string }>;
 }
 
 export interface XuenessSessionPendingQuestionEvent extends XuenessEventBase {
@@ -142,7 +146,9 @@ const BODY_CHECKS: Record<XuenessEventType, (value: Shape) => boolean> = {
     && isOptionalEnum(v.status, COMPLETION_STATUSES)
     && isOptionalEnum(v.toolExecutionStatus, TOOL_EXECUTION_STATUSES)
     && isOptionalEnum(v.deliveryStatus, DELIVERY_STATUSES)
-    && (v.turnId === undefined || typeof v.turnId === "string"),
+    && (v.turnId === undefined || typeof v.turnId === "string")
+    && isOptionalEnum(v.evidenceSource, ["model", "host"])
+    && (v.failedCalls === undefined || Array.isArray(v.failedCalls) && v.failedCalls.every((call) => isPlainObject(call) && allStrings(call, ["tool", "target", "code"]))),
   "session.pending_question": (v) => typeof v.question === "string",
 };
 

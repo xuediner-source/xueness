@@ -101,6 +101,8 @@ export type WorkbenchSession = {
   browser_enabled?: boolean;
   remote_connection?: { id: string; digest: string } | null;
   forkParent?: ForkParentInfo | null;
+  /** Set on a sub-session: the session it was started from (`sessions.sub_sessions`). */
+  sub_session_of?: { parentId: string; createdAt?: string; origin?: 'user' | 'model' } | null;
   /** 上下文压缩记录（progressive compaction）；形状由 sessions 插件解析。 */
   compactions?: import('./conversationCompaction').SessionCompactionRecord[];
   compacting?: boolean;
@@ -209,7 +211,7 @@ export type ToolDisplayStatus = "queued" | "running" | "ok" | "error" | "cancell
 export type ReferenceAnchorRole = "user" | "assistant";
 
 export type TimelineRow =
-  | { kind: "subagent"; seq: number; turnId: string; toolCallId: string; taskId: string; agent: string; label: string; status: "running" | "completed" | "failed" | "cancelled" | "unknown"; summary: string; childSessionId?: string; steps?: number }
+  | { kind: "subagent"; seq: number; turnId: string; toolCallId: string; taskId: string; agent: string; label: string; status: "running" | "completed" | "failed" | "cancelled" | "paused" | "unknown"; summary: string; childSessionId?: string; steps?: number; startedAt?: number; endedAt?: number }
   | { kind: "user"; seq: number; turnId: string; text: string; displayText?: string; messageId?: string; messageIndex?: number; messageRevision?: string }
   | { kind: "assistant"; seq: number; turnId: string; text: string; displayText?: string; reasoning?: string; messageId?: string; streamId?: string; messageIndex?: number; messageRevision?: string; feedback?: 'like' | 'dislike'; streaming?: boolean; startedAt?: number; endedAt?: number; interrupted?: boolean }
   | {
@@ -231,7 +233,7 @@ export type TimelineRow =
       /** The tool_judge plugin's verdict for this call, from the session journal (shown only while it is effective). */
       judge?: unknown;
     }
-  | { kind: "completion"; seq: number; verified: boolean; summary: string; status?: "verified" | "unverified" | "not_applicable" | "incomplete"; toolExecutionStatus?: "succeeded" | "failed" | "incomplete" | "not_applicable"; deliveryStatus?: "passed" | "failed" | "not_assessed"; turnId?: string }
+  | { kind: "completion"; seq: number; verified: boolean; summary: string; status?: "verified" | "unverified" | "not_applicable" | "incomplete"; toolExecutionStatus?: "succeeded" | "failed" | "incomplete" | "not_applicable"; deliveryStatus?: "passed" | "failed" | "not_assessed"; turnId?: string; evidenceSource?: "model" | "host"; failedCalls?: Array<{ tool: string; target: string; code: string }> }
   | { kind: "pending_question"; seq: number; question: string }
   | {
       kind: "citation" | "preview" | "artifact";

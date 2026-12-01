@@ -31,6 +31,7 @@ export function SidebarNav({
   onRename,
   onDelete,
   onMenu,
+  onToggleSubSessions,
   testIdPrefix,
   label,
   followSelection = true,
@@ -93,6 +94,9 @@ export function SidebarNav({
   const onMenuRef = useRef(onMenu);
   onMenuRef.current = onMenu;
   const handleMenu = useCallback((id: string, trigger: HTMLElement) => onMenuRef.current?.(id, trigger), []);
+  const onToggleSubSessionsRef = useRef(onToggleSubSessions);
+  onToggleSubSessionsRef.current = onToggleSubSessions;
+  const handleToggleSubSessions = useCallback((id: string, open: boolean) => onToggleSubSessionsRef.current?.(id, open), []);
   const handleActivated = useCallback(() => {
     listRef.current?.focus({ preventScroll: true });
   }, []);
@@ -271,6 +275,7 @@ export function SidebarNav({
             onRename={onRename ? handleRename : undefined}
             onDelete={onDelete ? handleDelete : undefined}
             onMenu={onMenu ? handleMenu : undefined}
+            onToggleSubSessions={onToggleSubSessions ? handleToggleSubSessions : undefined}
             testIdPrefix={testIdPrefix}
             onActivated={handleActivated}
           />

@@ -67,6 +67,8 @@ export interface XuenessSessionCompletionEvent extends XuenessEventBase {
   toolExecutionStatus?: "succeeded" | "failed" | "incomplete" | "not_applicable";
   deliveryStatus?: "passed" | "failed" | "not_assessed";
   turnId?: string;
+  evidenceSource?: "model" | "host";
+  failedCalls?: Array<{ tool: string; target: string; code: string }>;
 }
 
 export interface XuenessSessionPendingQuestionEvent extends XuenessEventBase {
@@ -174,7 +176,10 @@ export function isXuenessEventV1(value: unknown): value is XuenessEventV1 {
         isOptionalEnum(value.status, ["verified", "unverified", "not_applicable", "incomplete"]) &&
         isOptionalEnum(value.toolExecutionStatus, ["succeeded", "failed", "incomplete", "not_applicable"]) &&
         isOptionalEnum(value.deliveryStatus, ["passed", "failed", "not_assessed"]) &&
-        (value.turnId === undefined || typeof value.turnId === "string")
+        (value.turnId === undefined || typeof value.turnId === "string") &&
+        isOptionalEnum(value.evidenceSource, ["model", "host"]) &&
+        (value.failedCalls === undefined || Array.isArray(value.failedCalls) && value.failedCalls.every(call =>
+          typeof call === "object" && call !== null && ["tool", "target", "code"].every(key => typeof (call as Record<string, unknown>)[key] === "string")))
       );
 
     case "session.pending_question":

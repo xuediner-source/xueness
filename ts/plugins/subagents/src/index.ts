@@ -41,9 +41,9 @@ export const AGENT_LISTING_SOURCE = "agent_listing_delta";
  * Tools a child never gets: delegation itself, the plan-mode switches (ZCode
  * `SUBAGENT_CHILD_FORCED_DISALLOWED_TOOLS`), and the planning tools that act
  * on the parent's session (questions, task list, delivery plan); Python's
- * durable workflow writes.
+ * durable workflow writes; and proposing sub-sessions (sessions' `start_sub_session`).
  */
-export const CHILD_DENIED_TOOLS: readonly string[] = Object.freeze([TASK_TOOL_NAME, "enter_plan_mode", "exit_plan_mode", "ask_user", "todo_read", "todo_write", "delivery_plan", "workflow_create", "workflow_amend"]);
+export const CHILD_DENIED_TOOLS: readonly string[] = Object.freeze([TASK_TOOL_NAME, "enter_plan_mode", "exit_plan_mode", "ask_user", "todo_read", "todo_write", "delivery_plan", "workflow_create", "workflow_amend", "start_sub_session"]);
 
 /**
  * The host's binding for the run in progress. `run` is the foreground child

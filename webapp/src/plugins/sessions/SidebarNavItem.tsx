@@ -4,6 +4,7 @@ import { MoreHorizontal } from 'lucide-react';
 import { t as tr, tf, useLocale } from "../../i18n";
 import { normalizeChangeSummary, normalizePendingInteraction, normalizeRemoteSummary, remoteSummaryLabel } from './sessionsIndex';
 import type { SessionRemoteSummary } from './sessionsIndex';
+import { SubSessionsToggle, type SubSessionRowFields } from './subSessionSidebar';
 
 // Phase words stay in a separate chunk. Unknown rows do not load it.
 const RemoteConnectionStateLabel = React.lazy(() =>
@@ -43,10 +44,12 @@ export type SidebarNavItemData = {
   unread?: boolean;
   changeSummary?: { added?: number; removed?: number; files?: number } | string;
   remote?: SessionRemoteSummary;
-};
+} & SubSessionRowFields;
 
 export type SidebarNavProps = {
   items: SidebarNavItemData[];
+  /** Folds or unfolds a parent's sub-sessions (`sessions.sub_sessions`). */
+  onToggleSubSessions?: (id: string, open: boolean) => void;
   onSelect?: (id: string) => void;
   onRename?: (id: string, returnFocusTo?: HTMLElement | null) => void;
   onDelete?: (id: string) => void;
@@ -81,6 +84,7 @@ type SidebarNavItemProps = {
   onRename?: (id: string, returnFocusTo?: HTMLElement | null) => void;
   onDelete?: (id: string) => void;
   onMenu?: (id: string, trigger: HTMLElement) => void;
+  onToggleSubSessions?: (id: string, open: boolean) => void;
   testIdPrefix?: string;
   /** 行被点击后回调（把焦点交回列表容器，键盘导航得以继续）。 */
   onActivated?: () => void;
@@ -103,6 +107,9 @@ export function sidebarNavItemPropsEqual(a: SidebarNavItemProps, b: SidebarNavIt
     && a.item.remote?.configuration === b.item.remote?.configuration
     && a.item.remote?.connectionState === b.item.remote?.connectionState
     && leftChange === rightChange
+    && a.item.subDepth === b.item.subDepth && a.item.subLast === b.item.subLast
+    && a.item.subCount === b.item.subCount && a.item.subExpanded === b.item.subExpanded
+    && a.onToggleSubSessions === b.onToggleSubSessions
     && a.optionId === b.optionId
     && a.optionPosition === b.optionPosition
     && a.optionSetSize === b.optionSetSize
@@ -144,6 +151,7 @@ function SidebarNavItemBase({
   onRename,
   onDelete,
   onMenu,
+  onToggleSubSessions,
   testIdPrefix = 'xn-sidebar-item-',
   onActivated,
 }: SidebarNavItemProps): React.JSX.Element {
@@ -183,7 +191,8 @@ function SidebarNavItemBase({
     ? normalizedPending
     : tr('待处理');
   return (
-    <li draggable role={listbox ? "none" : undefined} className={`xn-shell-nav__item ${isCurrent ? "xn-shell-nav__item--active" : ""}`}>
+    <li draggable role={listbox ? "none" : undefined} data-sub-session={item.subDepth ? (item.subLast ? "last" : "child") : undefined}
+      className={`xn-shell-nav__item ${isCurrent ? "xn-shell-nav__item--active" : ""}`}>
       {onSelect ? (
         <button
           type="button"
@@ -238,6 +247,7 @@ function SidebarNavItemBase({
           {item.timeLabel && <time className="xn-shell-nav__time">{item.timeLabel}</time>}
         </div>
       )}
+      {item.subCount && onToggleSubSessions ? <SubSessionsToggle id={item.id} count={item.subCount} expanded={item.subExpanded === true} onToggle={onToggleSubSessions} /> : null}
       {(onMenu || onRename || onDelete) && (
         <span className="xn-shell-nav__item-actions">
           {onMenu && <button type="button" className="xn-shell-nav__action" aria-label={`${tr('任务操作')}: ${item.label}`}

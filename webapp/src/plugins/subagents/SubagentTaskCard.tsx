@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from "react";
-import { AlertTriangle, Bot, Check, ChevronDown, ChevronRight, LoaderCircle, X } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { subagentSymbol } from "../sessions/subagentRows";
 import { newSubagentRequestId } from "../../xuenessApi";
 import { t as tr, tf } from "../../i18n";
 import { isImeComposingEvent } from "../../xuenessShortcutDisplay";
@@ -22,6 +23,8 @@ export function TaskCard({
   onRequestResume,
   onSendMessage,
   onResume,
+  isPausing = false,
+  onPause,
 }: {
   task: SubagentTaskItem;
   parentSessionId?: string | null;
@@ -37,6 +40,9 @@ export function TaskCard({
   onRequestResume?: () => void;
   onSendMessage: (taskId: string, message: string, requestId: string) => Promise<void>;
   onResume: (taskId: string, message: string | undefined, requestId: string) => Promise<void>;
+  /** Stop at the next safe boundary and stay resumable. */
+  isPausing?: boolean;
+  onPause?: () => void;
 }): React.JSX.Element {
   const [draft, setDraft] = useState("");
   const [showTranscript, setShowTranscript] = useState(false);
@@ -50,20 +56,8 @@ export function TaskCard({
   const displayTitle = task.title || task.name || agentLabel;
   const shortId = task.id.startsWith("task-") ? task.id.slice(5, 13) : task.id.slice(0, 8);
 
-  const statusIcon = useMemo(() => {
-    switch (task.status) {
-      case "running":
-        return <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />;
-      case "completed":
-        return <Check size={14} aria-hidden="true" />;
-      case "failed":
-        return <AlertTriangle size={14} aria-hidden="true" />;
-      case "cancelled":
-        return <X size={14} aria-hidden="true" />;
-      default:
-        return <Bot size={14} aria-hidden="true" />;
-    }
-  }, [task.status]);
+  // The same math/physics mark as the conversation card, so a child is recognisable in both places.
+  const statusIcon = useMemo(() => <span className="xn-zc-subagent__symbol xn-subagent-card__symbol" data-task-status={task.status}>{subagentSymbol(task.id)}</span>, [task.id, task.status]);
 
   const summaryPreview = task.error
     ? task.error
@@ -108,6 +102,13 @@ export function TaskCard({
           <span>{tf("第 {0} 步", [task.steps])}</span>
           <span>{duration}</span>
         </div>
+        {task.status === "running" && onPause && (
+          <button type="button" className="xn-subagent-card__cancel-btn" disabled={actionsDisabled || isPausing}
+            onClick={e => { e.stopPropagation(); onPause(); }} data-testid={`subagent-pause-${task.id}`}
+            title={tr("在下一个安全边界暂停，进展保留，之后可以继续。")}>
+            {isPausing ? tr("正在暂停…") : tr("暂停")}
+          </button>
+        )}
         {task.status === "running" && canCancel && (
           <button
             type="button"
@@ -143,7 +144,7 @@ export function TaskCard({
           data-testid={`subagent-expand-${task.id}`}
         >
           <span
-            className={`xn-subagent-card__summary-text ${task.error ? "xn-subagent-card__error-text" : ""}`}
+            className={`xn-subagent-card__summary-text ${task.error && task.status !== "paused" ? "xn-subagent-card__error-text" : ""}`}
             data-testid={`subagent-summary-${task.id}`}
           >
             {summaryPreview}
@@ -209,8 +210,9 @@ export function TaskCard({
         <div className="xn-subagent-card__expanded-details" data-testid={`subagent-details-${task.id}`}>
           {task.error && (
             <div className="xn-subagent-card__expanded-section">
-              <span className="xn-subagent-card__expanded-heading">{tr("错误信息")}</span>
-              <div className="xn-subagent-card__expanded-content xn-subagent-card__error-text">
+              {/* A pause is not an error: same note, neutral wording and colour. */}
+              <span className="xn-subagent-card__expanded-heading">{tr(task.status === "paused" ? "暂停说明" : "错误信息")}</span>
+              <div className={`xn-subagent-card__expanded-content ${task.status === "paused" ? "" : "xn-subagent-card__error-text"}`}>
                 {task.error}
               </div>
             </div>

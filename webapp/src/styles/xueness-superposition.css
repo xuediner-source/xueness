@@ -283,7 +283,7 @@ html:not([data-xn-palette]) .xn-conversation .xn-session-composer-dock:not(.xn-s
 html:not([data-xn-palette]) .xn-composer { border: 1px solid var(--border-strong); border-radius: 20px; background: var(--bg-input); box-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 14px 36px -20px rgb(0 0 0 / .28); transition: border-color var(--dur-slow) var(--xn-ease), box-shadow var(--dur-slow) var(--xn-ease); }
 html.dark:not([data-xn-palette]) .xn-composer { box-shadow: 0 1px 0 rgb(255 255 255 / .03) inset, 0 18px 40px -22px rgb(0 0 0 / .9); }
 /* Trays above the composer (guidance, queue, withdrawal recovery) tuck under its straight top edge. */
-html:not([data-xn-palette]) .xn-queue-dock { width: min(856px, calc(100% - 88px)); }
+html:not([data-xn-palette]) :is(.xn-queue-dock, .xn-composer-dock) { width: min(856px, calc(100% - 88px)); }
 html:not([data-xn-palette]) .xn-queue-dock > .xn-session-queue,
 html:not([data-xn-palette]) .xn-queue-dock > .xn-session-queue__recovery { border-radius: 12px 12px 0 0; background: color-mix(in oklab, var(--bg-subtle) 90%, transparent); }
 /* An unconfirmed command outcome is literally a probability state: dotted edge, ink text. */
@@ -339,7 +339,7 @@ html:not([data-xn-palette]) .xn-hero__brand::after { content: ""; position: abso
 html:not([data-xn-palette]) .xn-hero__brand-mark { width: 46px; height: 46px; }
 @keyframes xn-orbit { to { rotate: 360deg; } }
 html:not([data-xn-palette]) .xn-shell-layout .xn-hero__greeting,
-html:not([data-xn-palette]) .xn-empty-state-shell .xn-hero__greeting { position: relative; margin: 0; font-size: clamp(24px, 2.5vw, 31px); font-weight: 650; line-height: 1.25; letter-spacing: -.025em; text-align: center; color: var(--fg); }
+html:not([data-xn-palette]) .xn-empty-state-shell .xn-hero__greeting { position: relative; margin: 0; font-size: clamp(21px, 2.1vw, 26px); font-weight: 600; line-height: 1.3; letter-spacing: -.02em; text-align: center; color: var(--fg); }
 html:not([data-xn-palette]) .xn-empty-state-shell .xn-hero__hint { max-width: 560px; margin: 0; color: var(--fg-muted); font-size: 14px; line-height: 1.6; text-align: center; text-wrap: balance; }
 html:not([data-xn-palette]) .xn-empty-state-shell .xn-hero__hint::after { content: "iℏ ∂ψ/∂t = Ĥψ"; display: block; width: fit-content; margin: 10px auto 0; padding: 1px 10px; border-radius: 999px; color: var(--fg-muted); background: var(--bg-panel); border: 1px dashed var(--xn-dash); font: italic 500 11.5px/18px Georgia, "Times New Roman", serif; letter-spacing: .06em; }
 
@@ -437,7 +437,7 @@ html.dark:not([data-xn-palette]) .xn-zc-user-bubble { box-shadow: 0 0 0 1px var(
 
 /* Live label and composer while running. */
 html:not([data-xn-palette]) .xn-composer[data-running] { border-color: color-mix(in oklab, var(--fg) 22%, transparent); }
-html:not([data-xn-palette]) .xn-zc-work-status[data-running] { border-style: dashed; border-color: color-mix(in oklab, var(--fg) 26%, transparent); }
+html:not([data-xn-palette]) .xn-zc-work-status[data-running] { border-color: color-mix(in oklab, var(--fg) 18%, transparent); }
 
 /* Active sidebar thread: the lifted card gains a probability tick on its edge. */
 html:not([data-xn-palette]) .xn-shell-layout .xn-shell-nav__item--active::after {
@@ -447,9 +447,9 @@ html:not([data-xn-palette]) .xn-shell-layout .xn-shell-nav__item--active::after 
 @keyframes xn-tick-in { from { scale: 1 0; opacity: 0; } }
 html:not([data-xn-palette]) .xn-sidebar-attention--unread { background: var(--fg); }
 
-/* Starter cards: a dashed invitation that resolves to solid on hover. */
-html:not([data-xn-palette]) .xn-starter-ideas > button { border-style: dashed; border-color: var(--xn-dash); background: transparent; }
-html:not([data-xn-palette]) .xn-starter-ideas > button:hover:not(:disabled) { border-style: solid; border-color: var(--border-strong); background: var(--bg-panel); box-shadow: var(--xn-lift); }
+/* Starter cards: a hairline invitation that lifts on hover (dashes stay for drop targets). */
+html:not([data-xn-palette]) .xn-starter-ideas > button { border-style: solid; border-color: var(--border); background: transparent; padding: 10px 14px; gap: 4px; border-radius: 12px; }
+html:not([data-xn-palette]) .xn-starter-ideas > button:hover:not(:disabled) { border-color: var(--border-strong); background: var(--bg-panel); box-shadow: var(--xn-lift); }
 
 @media (prefers-reduced-motion: reduce) {
   html:not([data-xn-palette]) .xn-hero__brand::before { animation: none; }

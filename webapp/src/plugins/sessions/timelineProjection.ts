@@ -297,6 +297,8 @@ export function toTimelineRows(events: XuenessEventV1[]): TimelineRow[] {
           ...(event.status ? { status: event.status } : {}),
           ...(event.toolExecutionStatus ? { toolExecutionStatus: event.toolExecutionStatus } : {}),
           ...(event.deliveryStatus ? { deliveryStatus: event.deliveryStatus } : {}),
+          ...(event.evidenceSource ? { evidenceSource: event.evidenceSource } : {}),
+          ...(event.failedCalls?.length ? { failedCalls: event.failedCalls } : {}),
           ...(event.turnId ? { turnId: event.turnId } : {}),
         });
         break;

@@ -132,22 +132,31 @@ export function useComposerCatalog({ activeId, activeIdRef, session, executingSe
     void refreshComposerCatalog();
   }, [refreshComposerCatalog, updateChoices]);
   useEffect(() => { void refreshComposerCatalog(); return () => composerRequests.cancel(); }, [refreshComposerCatalog, composerRequests, composerRefreshTick]);
+  // A session's last model is reused only while the catalog still offers it; a removed model
+  // keeps the current choice and leaves a notice instead of a raw "model selection unavailable".
+  const [staleSessionModel, setStaleSessionModel] = useState<{ sessionId: string; model: string } | null>(null);
   useEffect(() => {
     if (!session || session.id !== activeId || executingSessions.has(session.id) || loadedSessionChoices.current === session.id) return;
+    const selection = session.model_selection;
+    if (selection && composerCatalogLoading) return; // decide once the catalog is known
     loadedSessionChoices.current = session.id;
+    // An empty catalog (not loaded, or failed) cannot judge: keep the old behaviour of reusing the session's model.
+    const offered = !selection || !composerCatalog.models.length || composerCatalog.models.some(model => model.configured
+      && model.id === (selection.provider_id || "") && (!selection.model || model.model === selection.model));
+    setStaleSessionModel(selection && !offered ? { sessionId: session.id, model: selection.model || selection.provider_id || "" } : null);
     updateChoices({
       remote: session.remote_connection?.id,
       browser: session.browser_enabled === true && isPluginEffective("browser"),
-      ...(session.model_selection ? {
-        provider_id: session.model_selection.provider_id || undefined,
-        model: session.model_selection.model || undefined,
-        reasoning_effort: session.model_selection.reasoning_effort || undefined,
+      ...(selection && offered ? {
+        provider_id: selection.provider_id || undefined,
+        model: selection.model || undefined,
+        reasoning_effort: selection.reasoning_effort || undefined,
       } : {}),
       runtime_profile: runtimeProfileFromSession(session.runtime_profile),
       ...(session.permission_mode ? { permission_mode: session.permission_mode } : {}),
       mode: session.mode === "plan" ? "plan" : "build",
     });
-  }, [session, activeId, executingSessions, updateChoices, isPluginEffective]);
+  }, [session, activeId, executingSessions, updateChoices, isPluginEffective, composerCatalog.models, composerCatalogLoading]);
 
   useEffect(() => {
     if (!settingsHaveLoaded.current || !settingsAvailable || settingsLoading || settingsError || initialBrowserPreferenceLoaded.current) return;
@@ -156,7 +165,7 @@ export function useComposerCatalog({ activeId, activeIdRef, session, executingSe
   }, [settingsAvailable, settingsLoading, settingsError, settingsValues.browserControlEnabled, isPluginEffective, updateChoices]);
 
   return {
-    choices, setChoices, updateChoices, composerCatalog, setComposerCatalog, composerCatalogLoading, setComposerCatalogLoading,
+    choices, setChoices, updateChoices, composerCatalog, setComposerCatalog, composerCatalogLoading, setComposerCatalogLoading, staleSessionModel,
     composerCatalogError, composerRequests, setComposerRefreshTick, loadedSessionChoices, refreshComposerCatalog, selectProviderForCurrentRun,
     draftRoot, setDraftRoot, preserveDefaultDraftScope, setPreserveDefaultDraftScope, isolatedWorkspace, setIsolatedWorkspace,
     commandRoot, primaryPaneRoot, commandItems,

@@ -31,6 +31,8 @@ const PluginProfilePicker = lazy(() => import("../extensions/PluginProfilePicker
 const XuenessMemorySettings = lazy(() => import("../memory/MemorySettings").then(module => ({ default: module.XuenessMemorySettings })));
 const BrowserSettings = lazy(() => import("../browser/BrowserSettings").then(module => ({ default: module.BrowserSettings })));
 const XuenessSubagentSettings = lazy(() => import("../subagents/SubagentSettings").then(module => ({ default: module.XuenessSubagentSettings })));
+const SubagentRunSettings = lazy(() => import("../subagents/SubagentRunSettings").then(module => ({ default: module.SubagentRunSettings })));
+const SubSessionSettings = lazy(() => import("../sessions/SubSessionSettings").then(module => ({ default: module.SubSessionSettings })));
 const XuenessWorkspaceSettings = lazy(() => import('./XuenessWorkspaceSettings').then(module => ({ default: module.XuenessWorkspaceSettings })));
 const PackageImports = lazy(() => import('../extensions/PackageImports').then(module => ({ default: module.PackageImports })));
 const ToolJudgeSettings = lazy(() => import('../tool_judge/ToolJudgeSettings').then(module => ({ default: module.ToolJudgeSettings })));
@@ -132,12 +134,20 @@ function settingsContent({ settings, isPluginEffective, capabilityKinds, capSect
     resourceContent={isPluginEffective("extensions") ? <CapabilitiesPanel sections={capSections.filter(section => section.kind === "plugins")}
       onImportPlugin={async ({id,fields}) => { const result = await createCapabilityItem("plugins", {id,...fields,createOnly:true}); if(result.ok) await loadCapSlot("plugins"); return result; }}
       onRefreshPlugins={() => void loadCapSlot("plugins")} onBrowsePlugins={() => setSettingsSection("marketplace")} /> : undefined} />;
-  if (settingsSection === "subagents") return <XuenessSubagentSettings
-    providersEnabled={isPluginEffective("providers")}
-    cancelOneEnabled={settingsValues.subagentCancelOneEnabled === true}
-    settingsSaving={settingsSaving}
-    onCancelOneEnabledChange={value => void handleUpdateSetting("subagentCancelOneEnabled", value)}
-  />;
+  // The delegation switch (also under Agent 访问) and the per-child time budget live where subagents are configured.
+  if (settingsSection === "subagents") return <>
+    <SubagentRunSettings allowed={capabilities.allowSubagents} wallSeconds={settingsValues.subagentMaxWallSeconds} steps={settingsValues.subagentMaxSteps} disabled={settingsSaving}
+      onAllowedChange={value => handleToggleCapability("allowSubagents", value)}
+      onWallSecondsChange={value => void handleUpdateSetting("subagentMaxWallSeconds", value)}
+      onStepsChange={value => void handleUpdateSetting("subagentMaxSteps", value)} />
+    {isPluginEffective("sessions") && <SubSessionSettings allowed={capabilities.allowSubSessions} disabled={settingsSaving} onAllowedChange={value => handleToggleCapability("allowSubSessions", value)} />}
+    <XuenessSubagentSettings
+      providersEnabled={isPluginEffective("providers")}
+      cancelOneEnabled={settingsValues.subagentCancelOneEnabled === true}
+      settingsSaving={settingsSaving}
+      onCancelOneEnabledChange={value => void handleUpdateSetting("subagentCancelOneEnabled", value)}
+    />
+  </>;
   if (capabilityKinds.includes(settingsSection as CapabilityKind)) return <CapabilitiesPanel scopeLabel={settingsSection === 'skills' ? tr('内置与用户技能') : undefined} sections={capSections.filter(section => section.kind === settingsSection)} />;
   if (settingsSection === "modules") return <XuenessPluginManager embedded plugins={pluginCatalog} loading={pluginCatalogLoading} error={pluginCatalogError} onRefresh={refreshPluginCatalog} onToggle={togglePlugin} />;
   if (settingsSection === 'magpie') return <MagpiePanel embedded onModelsChanged={() => void refreshComposerCatalog()} onSelectModel={id => { selectProviderForCurrentRun(id); setPanel('chat'); }} />;

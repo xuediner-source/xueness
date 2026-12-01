@@ -49,6 +49,14 @@
 .xn-project-picker__browse:hover, .xn-project-picker__back:hover { color:var(--fg); }
 .xn-project-picker__back { margin:0 24px; }
 .xn-project-picker__error { margin:0 24px 12px; color:var(--danger); font-size:13px; overflow-wrap:anywhere; }
+/* Trust step for a newly picked folder: its path, what working there allows, and an explicit yes. */
+.xn-project-picker__trust { display:flex; flex-direction:column; gap:12px; padding:4px 24px 22px; font-size:13px; color:var(--fg); }
+.xn-project-picker__trust h3 { margin:0; font-size:15px; font-weight:600; }
+.xn-project-picker__trust-path { display:flex; align-items:center; gap:8px; margin:0; padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:var(--bg-subtle); font-family:var(--font-mono); font-size:12px; overflow-wrap:anywhere; }
+.xn-project-picker__trust ul { margin:0; padding-left:18px; color:var(--fg-muted); line-height:1.6; }
+.xn-project-picker__trust-actions { display:flex; justify-content:flex-end; gap:8px; }
+.xn-project-picker__trust-actions > button { padding:7px 14px; border:1px solid var(--border); border-radius:9px; background:transparent; color:var(--fg); font:inherit; cursor:pointer; }
+.xn-project-picker__trust-actions > .xn-project-picker__trust-confirm { border-color:var(--fg); background:var(--fg); color:var(--bg-panel); }
 .xn-project-picker__native .is-spinning { animation:xn-project-picker-spin 1s linear infinite; }
 @keyframes xn-project-picker-spin { to { transform:rotate(360deg); } }
 .xn-project-picker__body button:focus-visible, .xn-project-picker__header button:focus-visible, .xn-project-picker__back:focus-visible { outline:2px solid var(--border-focus); outline-offset:2px; }

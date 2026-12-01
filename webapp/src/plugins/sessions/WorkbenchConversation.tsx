@@ -18,6 +18,7 @@ import { LightweightStatusBar, extractReportedUsage } from "../providers/Lightwe
 import { ToolCallBudgetStatus } from "../tools/ToolExecutionSettings";
 import { PendingGuidancePanel } from './CurrentTurnInput';
 import { Approvals } from "./Approvals";
+import { isPermissionMode } from "./permissionModes";
 import { Composer } from "./XuenessWorkbenchView";
 import type { ComposerProps } from "./composerTypes";
 import type { ComposerModelRecovery } from "./composerInputHelpers";
@@ -50,8 +51,10 @@ const QuestionResume = lazy(() => import('./PendingQuestion').then(module => ({ 
 const ModelMonitorHome = optionalComponent<{ sessionId?: string; providerId?: string; requestedModel?: string; providerName?: string; running?: boolean; onOpenHistory: () => void }>('model_monitor', 'ModelMonitorHome');
 /** Also mounted as the workbench's subagents panel, so both share this one lazy wrapper. */
 export const SubagentSidePane = lazy(() => import("../subagents/SubagentSidePane").then(module => ({ default: module.SubagentSidePane })));
+const BackgroundTasksBar = lazy(() => import("../subagents/BackgroundTasksBar"));
 const ConversationShareDialog = lazy(() => import('./ConversationSharing').then(module => ({ default: module.ConversationShareDialog })));
 const GoalEditorDialog = lazy(() => import('../planning/GoalEditorDialog').then(module => ({ default: module.GoalEditorDialog })));
+const SubSessionCards = lazy(() => import('./SubSessionCards').then(module => ({ default: module.SubSessionCards })));
 
 export type { WorkbenchComposerShared };
 
@@ -111,6 +114,8 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
   const presentation = useMemo(() => session.presentation ?? null, [presentationKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const replyVersions = useMemo(() => session.reply_versions ?? null, [versionsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const fillSuggestion = useCallback((text: string) => appendTextToComposer(session.id, text, session.root), [appendTextToComposer, session.id, session.root]);
+  // Delegated children still running in the background, for the bar above the composer.
+  const runningSubagents = useMemo(() => displayTimelineRows.flatMap(row => row.kind === 'subagent' && row.status === 'running' ? [{ taskId: row.taskId, label: row.label }] : []), [displayTimelineRows]);
   const { queueWithdrawals, handleWithdrawGuidance, handleCancelQueuedTurn, handleWithdrawQueuedTurn, handleSendNowQueuedTurn, handleEditQueuedMessage, handleReorderQueuedMessages, handleContinueQueuedMessages } = queue;
   return <>
           <div className="xn-conversation">
@@ -136,12 +141,6 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
           {isPluginEffective('providers') && <Suspense fallback={<div className="xn-request-telemetry-placeholder" aria-hidden="true" />}><RequestTiming session={session} /></Suspense>}
           {activeRuntimeProfile === "lightweight" && isPluginEffective("providers") && isPluginEffective("diagnostics") &&
             <Suspense fallback={<p role="status">{tr("正在加载界面…")}</p>}><LocalRuntimeMonitor lightweight session={runtimeMonitorSession} /></Suspense>}
-          {session.pending && session.pending.length > 0 && (
-            <div className="xn-conversation__approvals">
-              <Approvals pending={session.pending} onApprove={handleApprove} onApproveAll={handleApproveAll} onReject={handleReject} onAllowProject={handleAllowProject} onAllowSession={handleAllowSession} onFullAccess={async p => { if (!await livePermissions.change("yolo", true)) return false; return p.waiting ? true : handleApprove(p); }}
-                busy={busy || runRequestSessions.has(session.id)} />
-            </div>
-          )}
           {isPluginEffective("mcp") && <Suspense fallback={null}><McpElicitation sessionId={session.id} /></Suspense>}
           {isPluginEffective("mcp") && <Suspense fallback={null}><McpAppsHost sessionId={session.id} /></Suspense>}
           <Suspense fallback={null}><PendingQuestion transport={primaryQuestionTransport} sessionId={session.id} pendingQuestion={session.status === "awaiting_user" ? session.pending_question : null}
@@ -166,7 +165,7 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
                 </button>}
                 {olderTranscript.error && <p role="alert">{olderTranscript.error}</p>}
               </div>}
-            <ZCodeConversation sessionId={session.id} rows={displayTimelineRows} workActivity={session.work_segments}
+            <ZCodeConversation sessionId={session.id} workspaceRoot={session.root} rows={displayTimelineRows} workActivity={session.work_segments}
               toolActivity={session.tool_activity} currentTurnId={session.active_turn_id ?? undefined} currentStreamId={session.streaming?.id}
               compactionMarker={compactionMarker}
               timelineMarkers={session?.id === activeId ? session.timeline_markers : undefined}
@@ -190,9 +189,16 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
               onFork={!busy && !activeSessionRunning ? row => beginFork(/^turn-[1-9][0-9]*$/u.test(row.turnId) ? Number(row.turnId.slice(5)) : undefined) : undefined}
               renderSelectionAction={selection => <ConversationSelectionActions key={`${selection.rowKey}:${selection.text}`} selection={selection}
                 sideActionDisabled={busy || activeSessionRunning} onAdd={onAddSelection} onAsk={onAskSelection} />} />
+            {isPluginEffective('sessions') && !session.sub_session_of && <Suspense fallback={null}><SubSessionCards sessionId={session.id} revision={`${session.status}:${session.steps ?? 0}`} disabled={busy} onOpen={selectSession} /></Suspense>}
             {showInterruptedRecovery(session.status, session.streaming?.status, runError) && <SessionRecoveryNotice kind="interrupted"
               reason={tr('这次回复已中断，收到的内容已保留。')} actionLabel={tr('接着做')}
-              onAction={!busy && !activeSessionRunning ? () => appendTextToComposer(session.id, tr('请接着完成刚才未完成的部分，已完成的内容无需重复。')) : undefined} />}
+              onAction={!busy && !activeSessionRunning ? () => {
+                // One click continues the run; when sending is gated or refused, the text waits in the composer instead.
+                const text = tr('请接着完成刚才未完成的部分，已完成的内容无需重复。');
+                const keep = () => appendTextToComposer(session.id, text);
+                if (sendDisabled || composerDisabled) { keep(); return; }
+                void Promise.resolve(onSend(text)).then(sent => { if (sent === false) keep(); }, keep);
+              } : undefined} />}
           </ConversationTimelineViewport>
           <Suspense fallback={null}><QuestionResume enabled={isPluginEffective("sessions")}
             resumeBudgetEnabled={isPluginEffective("sessions")} pauseCode={session.pause_code}
@@ -221,6 +227,17 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
               {queueError?.sessionId === session.id && <SessionCommandNotice notice={queueError} compacting={session.compacting} />}
             </div>
           )}
+          {/* The approval docks where the user is about to act — above the composer — instead of pushing the conversation down. */}
+          {session.pending && session.pending.length > 0 && (
+            <div className="xn-conversation__approvals xn-composer-dock" data-docked="true">
+              <Approvals pending={session.pending} onApprove={handleApprove} onApproveAll={handleApproveAll} onReject={handleReject} onAllowProject={handleAllowProject} onAllowSession={handleAllowSession}
+                permissionMode={isPermissionMode(session.permission_mode) ? session.permission_mode : undefined} guardedAvailable={isPluginEffective('planning')}
+                onSwitchMode={async (p, mode) => { if (await handleApprove(p) === false) return false; return livePermissions.change(mode); }}
+                busy={busy || runRequestSessions.has(session.id)} />
+            </div>
+          )}
+            {runningSubagents.length > 0 && isPluginEffective('subagents') && <div className="xn-composer-dock"><Suspense fallback={null}><BackgroundTasksBar tasks={runningSubagents}
+              onOpen={!lightweightLayout ? () => setPanel('subagents') : undefined} /></Suspense></div>}
             <CommandReceiptRecovery commands={sessionCommands} enabled={isPluginEffective('sessions')} sessionId={session.id}
               autoCheck={!activeSessionRunning} onRefresh={handleRefreshAll} onOpenSession={selectSession} />
             <Composer

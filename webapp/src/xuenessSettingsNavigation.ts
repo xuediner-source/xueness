@@ -28,7 +28,7 @@ const definitions: readonly SectionDefinition[] = [
   ['network', '网络搜索', '搜索服务、搜索模型 API 与真实 DNS 诊断。', 'basics', 'network'],
   ['shortcuts', '键盘快捷键', '自定义工作台快捷键。', 'basics', 'settings'],
   ['memory', '记忆之海', '跨会话记忆星图、自动召回与记忆轨道。', 'agentCapabilities', 'memory'],
-  ['subagents', '子智能体', '配置子代理的提示词与模型。', 'agentCapabilities', 'subagents'],
+  ['subagents', '子智能体', '允许模型启动子代理、运行时限，以及子代理的提示词与模型。', 'agentCapabilities', 'subagents'],
   ['swarm', '蜂群', '协调者、工作者与验证者并行协作的限制。', 'agentCapabilities', 'swarm'],
   ['tool-judge', '工具调用判定', '选择判定模型，在高风险工具调用前给出建议。', 'agentCapabilities', 'tool_judge'],
   ['plugins', '插件', '管理功能模块及依赖。', 'agentCapabilities'],

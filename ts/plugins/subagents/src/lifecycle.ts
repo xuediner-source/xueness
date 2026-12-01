@@ -168,12 +168,12 @@ export class TaskBudget {
 }
 
 /** Single terminal funnel: status + diagnosable reason + lease release, in that order. */
-export function terminateTask(registry: TaskRegistry, leases: TaskLeases | null, taskId: string, outcome: { cancelled: boolean; ok?: boolean; reason?: TerminationReason; detail?: string; summary?: string; error?: string; steps?: number }): Row | null {
+export function terminateTask(registry: TaskRegistry, leases: TaskLeases | null, taskId: string, outcome: { cancelled: boolean; ok?: boolean; paused?: boolean; reason?: TerminationReason; detail?: string; summary?: string; error?: string; steps?: number }): Row | null {
   const current = registry.get(taskId);
   if (!current || current.status !== RUNNING) return current ? { ...current } : null;
   const now = Date.now() / 1000;
   if (outcome.cancelled) registry.cancel(taskId);
-  else registry.finish(taskId, { ok: outcome.ok === true, summary: outcome.summary, error: outcome.error, steps: outcome.steps });
+  else registry.finish(taskId, { ok: outcome.ok === true, paused: outcome.paused === true, summary: outcome.summary, error: outcome.error, steps: outcome.steps });
   // A clean completion needs no reason; every abnormal terminal leaves one behind.
   if (outcome.cancelled || outcome.ok !== true) {
     const reason: TerminationReason = outcome.reason ?? (outcome.cancelled ? TERMINATION_REASONS.parent_stop : TERMINATION_REASONS.child_error);

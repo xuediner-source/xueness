@@ -352,7 +352,7 @@ html[data-xn-palette="claudex"] .xn-shell-layout .xn-composer-region--docked {
   margin-bottom: 16px;
 }
 /* The tray above the composer (queue / withdrawal recovery) follows the composer column. */
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-queue-dock { width: min(var(--claudex-column), calc(100% - 48px)); }
+html[data-xn-palette="claudex"] .xn-shell-layout :is(.xn-queue-dock, .xn-composer-dock) { width: min(var(--claudex-column), calc(100% - 48px)); }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-conversation > .xn-command-recovery { width: min(var(--claudex-column), calc(100% - 48px)); }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-composer__input {
   min-height: 44px;

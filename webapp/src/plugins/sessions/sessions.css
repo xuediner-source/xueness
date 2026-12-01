@@ -369,10 +369,13 @@
 /* 队列 bottom dock：从时间线视口移出，贴在 composer 上方成为底 dock 的一部分。
    对标 ZCode -mb-7 pb-7 磨砂贴合：卡片磨砂半透明、底边去圆角、负边距与输入框
    顶部边框熔接，视觉上连成一个整体。 */
-.xn-queue-dock {
+.xn-queue-dock,
+.xn-composer-dock {
   width: min(896px, calc(100% - 48px));
   margin: 0 auto;
 }
+/* A docked approval sits in the composer's column; a long one scrolls instead of pushing the thread away. */
+.xn-conversation__approvals.xn-composer-dock { flex: 0 0 auto; padding: 0 0 8px; max-height: 55vh; overflow: auto; }
 .xn-queue-dock .xn-session-queue {
   width: 100%;
   margin: 0 0 -1px;
@@ -553,13 +556,18 @@
   .xn-toolcall__primary--pulse { animation: none; }
 }
 
+/* A session whose last model was removed says so beside the composer. */
+.xn-composer-model-notice { margin: 4px 2px 0; color: var(--fg-muted); font-size: 12px; }
+
 /* ---- 审批交互与批量审批 ---- */
 .xn-approvals {
   outline: none;
 }
+/* The card takes focus when it appears; a soft ring marks that without a heavy black frame. */
 .xn-approvals:focus-visible {
-  outline: 2px solid var(--border-focus);
-  outline-offset: 2px;
+  outline: none;
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--fg) 7%, transparent), var(--shadow-sm);
 }
 .xn-approvals__header {
   display: flex;
@@ -612,12 +620,13 @@
 .xn-approval-item {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
+/* Focus within a multi-item card: a hairline ring, not a second heavy frame. */
 .xn-approval-item[data-focused="true"] {
-  border-color: var(--primary) !important;
-  box-shadow: 0 0 0 1px var(--primary);
+  border-color: var(--border-strong) !important;
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--fg) 16%, transparent);
 }
 .xn-approval-item:focus-within {
-  border-color: var(--primary);
+  border-color: var(--border-strong);
 }
 
 /* ---- 审批与卡片 Diff 预览 ---- */

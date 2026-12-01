@@ -11,7 +11,7 @@ export function legacyEvents(s: Row, limit = 200): Row[] {
       for (const c of Array.isArray(m.tool_calls) ? m.tool_calls : []) if (isDict(c)) { const f = isDict(c.function) ? c.function : {}, subject = toolSubject(String(f.name ?? ""), f.arguments ?? ""); subjects.set(String(c.id ?? ""), subject); events.push({ type: "tool_call", id: c.id ?? "", name: f.name ?? "", subject }); }
       if (pyTruthy(m.content)) events.push({ type: "assistant", preview: pySlice(pyStr(m.content), 500) });
     } else if (m.role === "tool") { const id = String(m.tool_call_id ?? ""), r = results[id]; events.push({ type: "tool_result", id, subject: subjects.get(id) ?? "", ok: isDict(r) && pyTruthy(r.ok), error: isDict(r) ? pySlice(pyStr(r.error ?? ""), 120) : "" }); }
-    else if (isBackgroundTaskNotice(m)) events.push({ type: "runtime_activity", id: m._background_task_notice, message: pyStr(m.content), source: "task_status" });
+    else if (isBackgroundTaskNotice(m)) events.push({ type: "runtime_activity", id: m._background_task_notice, message: pyStr(m.content), source: m._meta_source });
     else if (m.role === "user" && typeof m.content === "string" && index !== 1) events.push({ type: "user", preview: pySlice(m.content, 500) });
   }
   if (isDict(s.completion) && Object.keys(s.completion).length) { const c = s.completion; events.push({ type: "completion", verified: pyTruthy(c.verified), summary: pySlice(pyStr(c.summary ?? ""), 500), tool_execution_success: pyTruthy(c.tool_execution_success ?? c.verified), delivery_status: c.delivery_status ?? "not_assessed" }); }

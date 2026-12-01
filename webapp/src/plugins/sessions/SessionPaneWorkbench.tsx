@@ -1,5 +1,6 @@
 import { usePaneControlShortcuts } from './paneShortcutActions';
 import React, { useEffect, useRef, useState } from 'react';
+import { Columns2 } from 'lucide-react';
 import { t as tr } from '../../i18n';
 import type { RunChoices } from '../../xuenessBridge';
 import { ConversationPane } from './secondaryConversationPane';
@@ -201,9 +202,10 @@ export function SessionPaneWorkbench(props: SessionPaneWorkbenchProps) {
     const session = sessionsForScope(binding.scope).find(item => item.id === binding.sessionId);
     return session?.title || session?.task || (binding.sessionId ?? tr('新会话'));
   };
-  const splitControls = <details className="xn-session-header__splits" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.open = false; }}
+  // Quiet header: splitting is an icon, and it is not offered where the window is too narrow to split.
+  const splitControls = !controller.wide ? null : <details className="xn-session-header__splits" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.open = false; }}
       onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); } }}>
-      <summary>{tr('分屏')} <span aria-hidden="true">⌄</span></summary><div>{SIDES.map(side => <button type="button" key={side} title={tr(LABELS[side])} aria-label={tr(LABELS[side])}
+      <summary aria-label={tr('分屏')} title={tr('分屏')}><Columns2 size={15} aria-hidden="true" /></summary><div>{SIDES.map(side => <button type="button" key={side} title={tr(LABELS[side])} aria-label={tr(LABELS[side])}
         disabled={!controller.wide || geometry.leaves.length >= 4} onClick={event => { event.currentTarget.closest('details')!.open = false; controller.focus(focused); controller.split(side); }}>{tr(LABELS[side])}</button>)}</div></details>;
   const groupSwitcher = <PaneGroupSwitcher value={group?.groupId} groups={controller.state.groups.map((item, index) => ({ id: item.groupId,
     title: sessionsForScope(item.tree.bindings.primary.scope).find(session => session.id === item.tree.bindings.primary.sessionId)?.title || `${tr('分屏组')} ${index + 1}`,

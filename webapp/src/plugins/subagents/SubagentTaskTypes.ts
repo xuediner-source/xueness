@@ -4,7 +4,7 @@ export type SubagentTaskItem = {
   name?: string;
   title?: string;
   agent?: string | null;
-  status: "running" | "completed" | "failed" | "cancelled" | string;
+  status: "running" | "completed" | "failed" | "cancelled" | "paused" | string;
   steps: number;
   startedAt?: number | null;
   endedAt?: number | null;

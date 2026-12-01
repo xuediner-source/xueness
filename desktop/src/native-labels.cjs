@@ -16,6 +16,8 @@ const LABELS = Object.freeze({
     nodeMissing: '从源码运行需要 Node.js {1} 或更新版本，但没有找到可用的 Node{0}。请安装 Node.js 24 LTS，或把 XUENESS_FRONT_DOOR_NODE 设为 node 可执行文件的路径。',
     backendLaunchFailed: '无法运行后端程序（{0}）。',
     backendStartupLog: '后端输出：',
+    backendTimedOut: '内置后端在 {0} 秒内没有就绪。电脑繁忙时可能出现这种情况，通常重新启动即可。你的会话与模型配置保留在应用数据目录中。',
+    retryStart: '重新启动', quitStart: '退出',
   }),
   en: Object.freeze({
     about: 'About Xueness', services: 'Services', hideApp: 'Hide Xueness', hideOthers: 'Hide Others', showAll: 'Show All',
@@ -34,6 +36,8 @@ const LABELS = Object.freeze({
     nodeMissing: 'Running from source needs Node.js {1} or newer, but no usable Node was found{0}. Install Node.js 24 LTS, or set XUENESS_FRONT_DOOR_NODE to a node executable.',
     backendLaunchFailed: 'The backend program could not be run ({0}).',
     backendStartupLog: 'Backend output:',
+    backendTimedOut: 'The built-in backend was not ready within {0} seconds. This can happen while the computer is busy; restarting usually helps. Your sessions and model settings remain in the application data folder.',
+    retryStart: 'Restart', quitStart: 'Quit',
   }),
 });
 
@@ -51,7 +55,7 @@ function describeStartupFailure(error, labels) {
     if (error.reason === 'explicit-too-old') return fill(labels.nodeExplicitTooOld, version, minimum);
     return fill(labels.nodeMissing, version ? ` (PATH: ${version})` : '', minimum);
   }
-  const parts = [labels.startupErrorMessage];
+  const parts = [error?.timedOut && error.timeoutMs ? fill(labels.backendTimedOut, Math.round(error.timeoutMs / 1000)) : labels.startupErrorMessage];
   if (error?.spawnError) parts.push(fill(labels.backendLaunchFailed, error.spawnError));
   if (error?.startupLog) parts.push(`${labels.backendStartupLog}\n${error.startupLog.split(/\r?\n/).slice(-12).join('\n')}`);
   return parts.join('\n\n');

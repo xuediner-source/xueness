@@ -48,6 +48,8 @@ export type ZCodeConversationProps = {
   currentTurnId?: string;
   workActivity?: unknown;
   sessionId?: string;
+  /** The session's workspace; tool rows show file paths relative to it. */
+  workspaceRoot?: string;
   rows: TimelineRow[];
   /** 上下文压缩边界（由快照的 compactions 与归档行推导）；缺省不渲染分隔行。 */
   compactionMarker?: ConversationCompactionMarker | null;

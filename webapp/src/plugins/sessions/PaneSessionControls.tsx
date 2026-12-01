@@ -8,6 +8,7 @@ import type { RemoteSessionAdapter } from '../remote/remoteSessionAdapter';
 import { paneBindingKey, type PaneIdentity } from './paneIdentity';
 import { useRunPermissionConfirmation } from './useRunPermissionConfirmation';
 import { Approvals } from './Approvals';
+import { isPermissionMode, type PermissionMode } from './permissionModes';
 import { loadQuestion, answerQuestion, answerQuestionCards } from './questionApi';
 import { PendingQuestion, QuestionResume, type QuestionTransport } from './PendingQuestion';
 import { SessionQueue, QueueWithdrawalRecovery } from './SessionQueue';
@@ -24,6 +25,8 @@ export type PaneSessionControlsProps = {
   operationGate?: { acquire: () => (() => void) | null }; sharedCommands?: SessionCommandClient; identity: PaneIdentity; session: WorkbenchSession; enabled: boolean; choices: RunChoices;
   onChoicesChange: (choices: RunChoices) => void; onRefresh: () => Promise<unknown>;
   remoteAdapter?: RemoteSessionAdapter | null; questionTransport?: QuestionTransport; withdrawalTransport?: QueueWithdrawalTransport; onRestoreWithdrawal?: (withdrawal: QueueWithdrawal) => void; guidanceTransport?: PaneGuidanceTransport; readSession?: () => Promise<WorkbenchSession | null>;
+  /** Guarded mode needs the planning plugin; the approval card offers it only then. */
+  guardedAvailable?: boolean;
 };
 export function pendingApprovalMatches(pending: PendingApproval, rows: PendingApproval[]): boolean {
   return rows.some(row => row.tool_call_id === pending.tool_call_id && row.kind === pending.kind
@@ -39,7 +42,7 @@ export function approvalReceiptMatches(value: unknown, pending: PendingApproval,
     && inner.tool_call_id === pending.tool_call_id && inner.kind === (pending.kind ?? (pending.name.startsWith('mcp__') ? 'mcp' : pending.name));
 }
 
-export function PaneSessionControls({ operationGate, sharedCommands, identity, session, enabled, choices, onChoicesChange, onRefresh, remoteAdapter, questionTransport, withdrawalTransport, onRestoreWithdrawal, guidanceTransport, readSession }: PaneSessionControlsProps) {
+export function PaneSessionControls({ operationGate, sharedCommands, identity, session, enabled, choices, onChoicesChange, onRefresh, remoteAdapter, questionTransport, withdrawalTransport, onRestoreWithdrawal, guidanceTransport, readSession, guardedAvailable = false }: PaneSessionControlsProps) {
   const remote = !!identity.scope.remoteConnectionId;
   const adapter = remote ? remoteAdapter : undefined;
   const key = JSON.stringify([paneBindingKey(identity), adapter?.runtimeKey ?? null]);
@@ -93,11 +96,12 @@ export function PaneSessionControls({ operationGate, sharedCommands, identity, s
       throw new Error(result.error);
     }
   };
-  const approve = (rows: PendingApproval[], scope?: 'project' | 'session') => perform(async () => {
+  /** Returns false when a row was no longer pending here (nothing was sent for it). */
+  const approveRows = async (rows: PendingApproval[], scope?: 'project' | 'session'): Promise<boolean> => {
     // Calls waiting in the running turn continue in place; only replays need a new run.
     let resumed = rows.length > 0;
     for (const row of rows) {
-      if (!current() || !pendingApprovalMatches(row, live.current.session.pending ?? [])) return;
+      if (!current() || !pendingApprovalMatches(row, live.current.session.pending ?? [])) return false;
       receiptValidator.current = value => approvalReceiptMatches(value, row, false);
       const result = await approvePending(session.id, row, commands, 'approve', scope ? { scope } : {});
       if (!result.ok) {
@@ -107,6 +111,14 @@ export function PaneSessionControls({ operationGate, sharedCommands, identity, s
       if (result.resumed !== true) resumed = false;
     }
     if (current() && !resumed) await run();
+    return true;
+  };
+  const approve = (rows: PendingApproval[], scope?: 'project' | 'session') => perform(async () => { await approveRows(rows, scope); });
+  // Allow this call once, then switch the session one step up for the calls after it.
+  const approveAndSwitch = (row: PendingApproval, mode: PermissionMode) => perform(async () => {
+    if (!await approveRows([row])) return;
+    await setSessionPermissionMode(session.id, mode, false, session.active_turn_id);
+    if (current()) onChoicesChange({ ...choices, permission_mode: mode, acknowledge_yolo: false });
   });
   const reject = (row: PendingApproval, feedback?: string) => perform(async () => {
     if (!current() || !pendingApprovalMatches(row, live.current.session.pending ?? [])) return;
@@ -166,7 +178,8 @@ export function PaneSessionControls({ operationGate, sharedCommands, identity, s
       onApprove={row => approve([row])} onApproveAll={rows => approve(rows ?? session.pending ?? [])} onReject={reject}
       onAllowProject={!remote ? row => approve([row], 'project') : undefined}
       onAllowSession={row => approve([row], 'session')}
-      onFullAccess={!remote ? row => perform(async () => { await setSessionPermissionMode(session.id, 'yolo', true, session.active_turn_id); if (current()) { onChoicesChange({ ...choices, permission_mode: 'yolo', acknowledge_yolo: false }); if (!row.waiting) { const result = await approvePending(session.id, row, commands); if (!result.ok) throw new Error(result.error); const started = await runSession(session.id, { ...choices, permission_mode: 'yolo', acknowledge_yolo: true }, undefined, commands); if (!started.ok) throw new Error(started.error); } } }) : undefined} />
+      permissionMode={isPermissionMode(session.permission_mode) ? session.permission_mode : undefined} guardedAvailable={guardedAvailable}
+      onSwitchMode={!remote ? approveAndSwitch : undefined} />
 </>}
     {(!remote || questionTransport) ? <PendingQuestion key={key} sessionId={session.id} enabled={enabled}
       pendingQuestion={session.status === 'awaiting_user' ? session.pending_question : null} disabled={disabled}

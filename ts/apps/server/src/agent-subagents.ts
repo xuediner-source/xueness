@@ -16,7 +16,7 @@ import { createToolEnv, type ToolEnv, type ToolResult } from "@xueness/engine-to
 import type { Context } from "@xueness/kernel";
 import { PermissionSession } from "@xueness/permissions";
 import { CHILD_DENIED_TOOLS, selectSubagent, childSummary, childSystemPrompt, ChildJournal, drainInbox, ensureChildDirectory, finishRun, findProfile, loadSubagents, newChild, newTaskId,
-  prepareResume, PROMPT_MAX, raiseEscalation, recordRun, recoveryInfo, startRun, SUBAGENT_DENIED_TOOL_NAMES, SUBAGENT_MAX_STEPS, SUBAGENT_MAX_WALL_SECONDS, SUBAGENT_SUMMARY_MAX, agentOutputText,
+  prepareResume, PROMPT_MAX, raiseEscalation, recordRun, recoveryInfo, startRun, SUBAGENT_DENIED_TOOL_NAMES, SUBAGENT_LIMIT_CODES, SUBAGENT_MAX_STEPS, SUBAGENT_MAX_WALL_SECONDS, SUBAGENT_SUMMARY_MAX, agentOutputText, subagentMaxSteps, subagentWallSeconds,
   activeProfiles, branchHistory, childToolGrant, childWithInheritedHistory, clampModelSelection, type AgentProfile, type TaskRegistry } from "@xueness/plugin-subagents";
 import { createSessionsStore, sessionsTurnRuntimeExtension, sessionsRuntimeEventsExtension, sessionsStableBoundariesExtension, sessionsCompactPersistenceExtension, type RuntimeSelection } from "@xueness/plugin-sessions";
 import { filesReadStateExtension, filesHistoryExtension } from "@xueness/plugin-files";
@@ -27,6 +27,7 @@ import { providerToolResultBudgetExtension } from "@xueness/plugin-providers";
 import { providerModelExecutionExtension, providerRequestShapingExtension } from "@xueness/plugin-providers";
 import { networkActivityExtension } from "@xueness/plugin-network";
 import { type Session } from "@xueness/sessions";
+import { loadSettings as loadUserSettings } from "@xueness/plugin-settings";
 import { ToolBridge } from "@xueness/tool-bridge";
 
 export interface ChildRunHost {
@@ -52,6 +53,14 @@ export interface ChildRunHost {
 }
 
 const failure = (code: string, message: string, extra: Row = {}): ToolResult => ({ ok: false, output: message, error: { code, message }, ...extra } as ToolResult);
+
+/** The owner's child budgets (子智能体 settings → `agent.subagentMaxWallSeconds` / `subagentMaxSteps`); unreadable means the defaults. */
+function configuredBudget(stateDir: string): { wall: number; steps: number } {
+  try {
+    const agent = loadUserSettings(stateDir).agent;
+    return { wall: subagentWallSeconds(isDict(agent) ? agent.subagentMaxWallSeconds : undefined), steps: subagentMaxSteps(isDict(agent) ? agent.subagentMaxSteps : undefined) };
+  } catch { return { wall: SUBAGENT_MAX_WALL_SECONDS, steps: SUBAGENT_MAX_STEPS }; }
+}
 const MODEL_KEYS = [["providerId", "provider_id"], ["model", "model"], ["reasoningEffort", "reasoning_effort"]] as const;
 
 /** Python `provider_for_agent` + the durable `bound_selection`: the parent's saved selection, then the definition's overrides. */
@@ -91,6 +100,8 @@ export function childToolPolicy(profile: AgentProfile, known: readonly string[],
 export interface ChildOutcome {
   result: ToolResult;
   ok: boolean;
+  /** Stopped at its time or step limit with progress handed back (resumable). */
+  paused?: boolean;
   summary: string;
   error: string;
   steps: number;
@@ -126,7 +137,8 @@ export async function executeChild(host: ChildRunHost, input: Row, taskId: strin
     host.registry?.record(taskId, { parentSession: String(parent.id), agent: agentId, prompt, root });
     host.registry?.update(taskId, { workerActive: true });
   }
-  const settleRegistry = (outcome: { ok: boolean; cancelled?: boolean; summary?: string; error?: string; steps?: number }): void => {
+  const pauseRequested = (): boolean => host.registry?.isPauseRequested(taskId) === true;
+  const settleRegistry = (outcome: { ok: boolean; cancelled?: boolean; paused?: boolean; summary?: string; error?: string; steps?: number }): void => {
     const registry = host.registry;
     if (!registry || !recordRegistry) return;
     if (outcome.cancelled) registry.cancel(taskId);
@@ -206,10 +218,12 @@ export async function executeChild(host: ChildRunHost, input: Row, taskId: strin
     await store.save(child);
     drainCoordination();
     if (!isCancelled()) {
-      try { await runner.run(child, { maxSteps: SUBAGENT_MAX_STEPS, maxWallSeconds: SUBAGENT_MAX_WALL_SECONDS, maxChars: 24000, shouldStop: isCancelled, onStep: (steps) => { drainCoordination(); run.steps = steps; } }); }
+      const budget = configuredBudget(host.stateDir);
+      try { await runner.run(child, { maxSteps: budget.steps, maxWallSeconds: budget.wall, maxChars: 24000, shouldStop: () => isCancelled() || pauseRequested(), onStep: (steps) => { drainCoordination(); run.steps = steps; } }); }
       catch { runError = true; }
     }
     if (isCancelled()) { child.status = "stopped"; (child.delegation as Row).cancelled = true; }
+    else if (pauseRequested() && !runError && child.status !== "completed") { child.status = "paused"; child.pause_code = "paused_by_user"; child.pause_reason = "子代理已按请求暂停，进展已保留；可以继续。"; }
     else if (runError) { child.status = "paused"; child.pause_reason = "child execution interrupted; explicit recovery required"; }
     (child.delegation as Row).endedAt = Date.now() / 1000;
     await store.save(child);
@@ -217,15 +231,18 @@ export async function executeChild(host: ChildRunHost, input: Row, taskId: strin
   const stopped = isCancelled();
   const summary = pySlice(childSummary(child as Row), SUBAGENT_SUMMARY_MAX);
   const ok = !stopped && !runError && child.status === "completed";
+  // Stopped at its time or step limit: the child is paused with its progress, resumable with task_resume.
+  const paused = !ok && !stopped && !runError && child.status === "paused" && SUBAGENT_LIMIT_CODES.has(String(child.pause_code ?? ""));
   const reason = typeof child.pause_reason === "string" && pyStrip(child.pause_reason) ? pySlice(child.pause_reason, 500) : "sub-agent ended with status " + String(child.status || "unknown");
   const error = stopped ? "cancelled" : runError ? "sub-agent run failed" : ok ? "" : reason;
   const steps = Number(child.steps ?? 0);
-  Object.assign(finishRun(run, { ok, cancelled: stopped, summary, error, steps }), recoveryInfo(child as Row));
+  Object.assign(finishRun(run, { ok, cancelled: stopped, paused, summary, error, steps }), recoveryInfo(child as Row));
   recordRun(parent as Row, run);
-  settleRegistry({ ok, cancelled: stopped, summary, error, steps });
+  settleRegistry({ ok, cancelled: stopped, paused, summary, error, steps });
   const facts = { task_id: taskId, steps, agent: agentId, childSessionId: child.id };
-  const outcome: ChildOutcome = { result: { ok: false, output: "", error: { code: "cancelled", message: "cancelled" } }, ok, summary, error, steps, stopped };
+  const outcome: ChildOutcome = { result: { ok: false, output: "", error: { code: "cancelled", message: "cancelled" } }, ok, paused, summary, error, steps, stopped };
   if (stopped) return { ...outcome, result: failure("cancelled", "cancelled", facts) };
+  if (paused) return { ...outcome, result: failure("agent_child_paused", `${error} The subagent's progress so far is in summary; continue it with task_resume (task_id ${taskId}) if more is needed.`, { ...facts, summary, paused: true }) };
   if (!ok) return { ...outcome, result: failure("agent_child_runtime_failed", error, { ...facts, summary }) };
   const toolUses = (child.messages as Row[]).filter((row) => isDict(row) && row.role === "tool").length;
   const durationMs = Math.max(0, Math.round(performance.now() - started));
@@ -255,6 +272,6 @@ export function backgroundChildRunner(host: ChildRunHost): (taskId: string, stop
     const resume = typeof args.resume_session_id === "string" ? args.resume_session_id : undefined;
     const outcome = await executeChild(host, args, taskId, () => stopped() || host.stopped(),
       { recordRegistry: false, ...(resume ? { resumeSessionId: resume } : {}) });
-    return { ok: outcome.ok, summary: outcome.summary, error: outcome.error, steps: outcome.steps };
+    return { ok: outcome.ok, paused: outcome.paused === true, summary: outcome.summary, error: outcome.error, steps: outcome.steps };
   };
 }

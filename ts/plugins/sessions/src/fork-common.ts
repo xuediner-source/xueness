@@ -3,6 +3,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "
 import { isDict, isPyIntValue, pyDecodeUtf8, pyJsonLoads, pyLen, pyStrip, PyValueError } from "@xueness/contracts";
 import { isLink, type SessionStore } from "@xueness/sessions";
 import { messageRefs } from "./media-history.ts";
+import { BACKGROUND_NOTICE_SOURCES } from "./journal-http.ts";
 export type Row = Record<string, any>;
 export class ForkError extends PyValueError { override name = "ForkError"; readonly status: number; constructor(message: string, status = 400) { super(message); this.status = status; } }
 export const MAX_PREFIX_BYTES = 4 * 1024 * 1024;
@@ -40,7 +41,7 @@ export function canonicalForkMessage(message: Row): Row {
   if (role === "user") {
     const refs = messageRefs(message), markers: Row = { ...identity };
     if (["guide", "background_notice", "summary"].includes(String(message._input_kind))) markers._input_kind = message._input_kind;
-    if (message._meta_source === "task_status") markers._meta_source = message._meta_source;
+    if (BACKGROUND_NOTICE_SOURCES.has(message._meta_source)) markers._meta_source = message._meta_source;
     if (typeof message._background_task_notice === "string") markers._background_task_notice = message._background_task_notice;
     for (const key of ["_semantic_summary", "_compact_summary", "_summary"] as const) if (message[key] === true) markers[key] = true;
     return { role, content, ...markers, ...(refs.length ? { _media_refs: refs } : {}) };

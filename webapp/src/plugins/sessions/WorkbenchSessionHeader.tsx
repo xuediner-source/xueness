@@ -6,10 +6,11 @@
 import React from "react";
 import { GitBranch, PanelRight, Share2 } from "lucide-react";
 import { t as tr } from "../../i18n";
-import type { WorkbenchSession } from "../../xuenessWorkbench";
+import type { SessionSummary, WorkbenchSession } from "../../xuenessWorkbench";
 import type { WorkbenchPanel } from "../../xuenessPluginRegistry";
 import { WorkbenchHeader } from "./WorkbenchHeader";
 import type { SessionListActions } from "./useSessionListActions";
+import { canStartSubSession, NewSubSessionMenuItem, SubSessionOrigin } from "./SubSessionControls";
 
 type WorkbenchSessionHeaderProps = {
   splitControls?: React.ReactNode;
@@ -31,14 +32,21 @@ type WorkbenchSessionHeaderProps = {
   setDeliveryEditorRequest: (update: (previous: { id: string; version: number } | null) => { id: string; version: number }) => void;
   setShareDialogOpen: (open: boolean) => void;
   listActions: SessionListActions;
+  /** Sub-sessions (`sessions.sub_sessions`): the list names a sub-session's parent; selecting opens it. */
+  sessions?: readonly SessionSummary[];
+  selectSession?: (id: string) => void;
 };
 
 export function WorkbenchSessionHeader({ splitControls, groupSwitcher, session, activeId, panel, panelLabel, viewSwitcher, agentsAvailable, lightweightLayout, busy,
-  activeSessionRunning, isPluginEffective, setPanel, beginFork, contextSidepaneOpen, setContextSidepaneOpen, setDeliveryEditorRequest, setShareDialogOpen, listActions }: WorkbenchSessionHeaderProps) {
+  activeSessionRunning, isPluginEffective, setPanel, beginFork, contextSidepaneOpen, setContextSidepaneOpen, setDeliveryEditorRequest, setShareDialogOpen, listActions,
+  sessions = [], selectSession }: WorkbenchSessionHeaderProps) {
   const { togglePin, handleRefreshAll, requestRename, deleteById } = listActions;
+  const subSessions = isPluginEffective('sessions');
   return session ? (<WorkbenchHeader
               session={session} navigation={viewSwitcher} groupSwitcher={groupSwitcher}
+              provenance={subSessions && selectSession ? <SubSessionOrigin session={session} sessions={sessions} onOpen={selectSession} /> : undefined}
               onOpenAgents={agentsAvailable && !lightweightLayout ? () => setPanel("subagents") : undefined}
+              showPermissionMode={lightweightLayout}
               actions={<>
                 {splitControls}{!lightweightLayout && <><button type="button" className="xn-conv-header__action xn-conv-header__fork" aria-label={tr("分叉会话")} title={tr("分叉会话")} disabled={busy || session.status === "running" || session.streaming?.status === "streaming"} onClick={() => beginFork()}><GitBranch size={14} aria-hidden="true" /><span>{tr("分叉会话")}</span></button></>}
                 <button type="button" className="xn-conv-header__action" aria-label={tr("会话信息")} title={tr("会话信息")}
@@ -57,6 +65,7 @@ export function WorkbenchSessionHeader({ splitControls, groupSwitcher, session, 
                 disabled={busy || activeSessionRunning}
                 onClick={() => setShareDialogOpen(true)}>
                 <Share2 size={14} aria-hidden="true" /><span>{tr('分享会话')}</span></button>}
+              {subSessions && !lightweightLayout && canStartSubSession(session) && <NewSubSessionMenuItem session={session} disabled={busy} onCreated={() => void handleRefreshAll()} />}
             </>}
           />) : <WorkbenchHeader fallbackTitle={panel === 'chat' ? tr('新会话') : panelLabel} navigation={viewSwitcher} groupSwitcher={groupSwitcher} actions={splitControls} />;
 }

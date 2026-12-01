@@ -8,7 +8,7 @@ import { indexRow } from "./index-rows.ts";
 import type { SessionReply, SessionsApiOptions } from "./http-api.ts";
 type Row = Record<string, any>;
 export const SESSIONS_INDEX_ROUTES = ["GET /api/sessions/index"];
-const DEFAULT_TOOLS: Record<string, string[]> = { files: ["read", "list", "glob", "grep", "write", "edit"], shell: ["exec", "exec_start", "exec_poll"], planning: ["goal_read", "todo_read", "todo_write", "ask_user"], sessions: ["read_session_context", "read_state"], subagents: ["task", "task_resume", "task_status", "task_result", "task_cancel"], mcp: ["mcp"] };
+const DEFAULT_TOOLS: Record<string, string[]> = { files: ["read", "list", "glob", "grep", "write", "edit"], shell: ["exec", "exec_start", "exec_poll"], planning: ["goal_read", "todo_read", "todo_write", "ask_user"], sessions: ["read_session_context", "read_state", "start_sub_session"], subagents: ["task", "task_resume", "task_status", "task_result", "task_cancel"], mcp: ["mcp"] };
 function paths(o: SessionsApiOptions): string[] {
   if (isLink(o.store.directory)) return [];
   const rows: { name: string; mtime: bigint }[] = [];

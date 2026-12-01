@@ -9,6 +9,7 @@ import type { AgentContext, AgentExtension, ModelRequest, Row } from "../types.t
 import type { AdapterContext } from "./adapters.ts";
 import { modelInputOf } from "../tool-media.ts";
 import { journalCall, modelMessages, modelTools } from "./projection.ts";
+import type { ExecShell } from "./names.ts";
 
 interface ContractState { errors: Map<string, string>; properties: Map<string, Set<string>> }
 const states = new WeakMap<AgentContext, ContractState>();
@@ -19,12 +20,21 @@ function stateOf(context: AgentContext): ContractState {
 }
 const lightweight = (context: AgentContext): boolean => (context.session.runtime_profile ?? context.provider.runtimeProfile) === "lightweight";
 
-function adapterContext(context: AgentContext): AdapterContext {
-  const state = stateOf(context);
-  return { root: context.root, accepts: (tool, property) => state.properties.get(tool)?.has(property) ?? false };
+/**
+ * The shell exec runs in for this session: the host's own dialect when it says so (Git Bash mode on Windows is
+ * posix), else Windows PowerShell on a local Windows session; a remote (SSH) session runs on the remote host.
+ */
+function execShell(context: AgentContext, configured?: ExecShell): ExecShell {
+  if (context.session.remote_connection) return "posix";
+  return configured ?? (process.platform === "win32" ? "powershell" : "posix");
 }
 
-export function toolContractExtension(): AgentExtension {
+function adapterContext(context: AgentContext, shell: ExecShell): AdapterContext {
+  const state = stateOf(context);
+  return { root: context.root, accepts: (tool, property) => state.properties.get(tool)?.has(property) ?? false, shell };
+}
+
+export function toolContractExtension(options: { shell?: ExecShell } = {}): AgentExtension {
   return {
     id: "sessions", capabilities: ["sessions.tool_contract"],
     prepareRequest(context: AgentContext, request: ModelRequest): ModelRequest {
@@ -35,14 +45,15 @@ export function toolContractExtension(): AgentExtension {
         if (fn && typeof fn.name === "string") state.properties.set(fn.name, new Set(properties));
       }
       if (lightweight(context)) return request;
-      return { ...request, tools: modelTools(request.tools, { pdf: modelInputOf(context.provider).pdf }), messages: modelMessages(request.messages, adapterContext(context)) };
+      const shell = execShell(context, options.shell);
+      return { ...request, tools: modelTools(request.tools, { pdf: modelInputOf(context.provider).pdf, shell }), messages: modelMessages(request.messages, adapterContext(context, shell)) };
     },
     afterModelResponse(context: AgentContext, response: Row): Row {
       if (!Array.isArray(response.tool_calls)) return response;
       const state = stateOf(context);
       const calls = response.tool_calls.map((call: unknown) => {
         if (!isDict(call)) return call;
-        const inbound = journalCall(call, adapterContext(context));
+        const inbound = journalCall(call, adapterContext(context, execShell(context, options.shell)));
         if (inbound.error && typeof call.id === "string") state.errors.set(call.id, inbound.error);
         return inbound.call;
       });

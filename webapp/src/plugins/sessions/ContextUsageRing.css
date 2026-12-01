@@ -7,6 +7,13 @@
   flex: 0 0 20px;
   place-items: center;
 }
+/* With a bare token count the ring and its number sit on one line. */
+.xn-context-usage-ring:has(.xn-context-usage-ring__used) {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  flex: 0 0 auto;
+}
 
 .xn-context-usage-ring__indicator {
   display: inline-grid;
@@ -40,8 +47,16 @@
   transition: stroke-dashoffset 180ms ease;
 }
 
+/* Unknown capacity is a faint solid track, not a dotted one that reads as loading. */
 .xn-context-usage-ring__indicator[data-known="false"] .xn-context-usage-ring__track {
-  stroke-dasharray: 2 2;
+  opacity: .4;
+}
+.xn-context-usage-ring__used {
+  margin-left: 4px;
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .xn-context-usage-ring__tooltip {

@@ -26,7 +26,9 @@ const messageOf = (error: unknown, fallback: string): string =>
 
 /** A coordinator outcome is a Python-shaped row; the model reads it as JSON. */
 function settle(outcome: Row, code: string): ToolResult<Row> {
-  const ok = outcome.ok === true;
+  // Children still working after a wait, or paused with their progress handed back: the call itself
+  // succeeded (it is not a failed call to retry or avoid); the outcome's `error` text says what to do next.
+  const ok = outcome.ok === true || outcome.still_running === true || outcome.paused_only === true;
   return { ok, output: pyJsonDumps(outcome, { separators: [",", ":"] }), data: outcome,
     ...(ok ? {} : { error: { code, message: messageOf(outcome.error, "subagent task refused") } }) };
 }

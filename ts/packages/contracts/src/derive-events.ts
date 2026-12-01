@@ -101,6 +101,14 @@ function completionFields(record: Dict): Dict {
   }
   const turnId = pyGet(record, "turn_id");
   if (isTurnId(turnId)) fields.turnId = turnId;
+  // Who named the evidence, and which calls still failed the turn (both optional, newer records only).
+  const source = pyGet(record, "evidence_source");
+  if (source === "model" || source === "host") fields.evidenceSource = source;
+  const failed = pyGet(record, "failed_calls");
+  if (Array.isArray(failed)) {
+    const calls = failed.filter(isDict).slice(0, 3).map((call) => ({ tool: pySlice(pyStr(pyGet(call, "tool", "")), 40), target: pySlice(pyStr(pyGet(call, "target", "")), 120), code: pySlice(pyStr(pyGet(call, "code", "")), 64) }));
+    if (calls.length) fields.failedCalls = calls;
+  }
   return fields;
 }
 
@@ -167,6 +175,10 @@ export function deriveEvents(session: Dict): DerivedEvent[] {
     } else if (role === "tool") {
       const callId = pyStr(pyGet(message, "tool_call_id", ""));
       const result = pyGet(results, callId, {});
+      // An approved call that is still executing holds only its approval placeholder:
+      // the call stays open (running) until the real result replaces it.
+      const data = isDict(result) ? pyGet(result, "data") : undefined;
+      if (isDict(data) && data.executing === true) continue;
       const ok = isDict(result) ? pyTruthy(pyGet(result, "ok")) : false;
       const error = isDict(result) ? pySlice(pyStr(pyGet(result, "error", "")), 120) : "";
       emit("tool.result", {

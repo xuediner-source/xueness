@@ -11,8 +11,28 @@ import { isDict, pyLen, pySlice, uuid4Hex } from "@xueness/contracts";
 import { isLink } from "@xueness/sessions";
 import type { Row } from "./definitions.ts";
 
-export const SUBAGENT_MAX_STEPS = 4;
-export const SUBAGENT_MAX_WALL_SECONDS = 120;
+// A child's model-step budget. Owner decision 2026-12-01: 4 only covered reading about four files (measured
+// with spark-x2.6 and the loopback fake model), so the default is 12; 子智能体 settings choose 4–30.
+export const SUBAGENT_MAX_STEPS = 12;
+// A child's wall-clock budget. 120 s cut slow models off after one or two model
+// calls (spark-x2.6 takes 30–60 s per call), so the default is ten minutes and
+// the owner can choose 1–60 minutes in 子智能体 settings (`agent.subagentMaxWallSeconds`).
+export const SUBAGENT_MAX_WALL_SECONDS = 600;
+export const SUBAGENT_WALL_SECONDS_MIN = 60;
+export const SUBAGENT_WALL_SECONDS_MAX = 3600;
+
+/** A child's model-step budget: `agent.subagentMaxSteps` (2–40), else the default above. */
+export const SUBAGENT_STEPS_MIN = 2;
+export const SUBAGENT_STEPS_MAX = 40;
+export function subagentMaxSteps(value: unknown): number {
+  return typeof value === "number" && Number.isInteger(value) && value >= SUBAGENT_STEPS_MIN && value <= SUBAGENT_STEPS_MAX ? value : SUBAGENT_MAX_STEPS;
+}
+
+/** The configured child budget, or the default when the setting is missing or out of range. */
+export function subagentWallSeconds(value: unknown): number {
+  return typeof value === "number" && Number.isInteger(value) && value >= SUBAGENT_WALL_SECONDS_MIN && value <= SUBAGENT_WALL_SECONDS_MAX
+    ? value : SUBAGENT_MAX_WALL_SECONDS;
+}
 export const SUBAGENT_SUMMARY_MAX = 4000;
 export const ERROR_MAX = 500;
 export const PROMPT_MAX = 24000;
@@ -85,8 +105,11 @@ export interface TaskRun { id: string; parent: string; agent: string | null; pro
 export function startRun(id: string, parent: string, agent: string | null, prompt: string, root: string): TaskRun {
   return { id, parent, agent, promptChars: pyLen(prompt), status: "running", steps: 0, startedAt: Date.now() / 1000, endedAt: null, summary: "", error: "", root };
 }
-export function finishRun(run: TaskRun, outcome: { ok: boolean; cancelled?: boolean; summary?: string; error?: string; steps?: number }): TaskRun {
-  run.status = outcome.cancelled ? "cancelled" : outcome.ok ? "completed" : "failed";
+/** Pause codes that mean "stopped with progress handed back, resumable" (a limit or the user's pause), not a failure. */
+export const SUBAGENT_LIMIT_CODES: ReadonlySet<string> = new Set(["wall_time_limit_reached", "step_limit_reached", "paused_by_user"]);
+
+export function finishRun(run: TaskRun, outcome: { ok: boolean; cancelled?: boolean; paused?: boolean; summary?: string; error?: string; steps?: number }): TaskRun {
+  run.status = outcome.cancelled ? "cancelled" : outcome.ok ? "completed" : outcome.paused ? "paused" : "failed";
   run.endedAt = Date.now() / 1000;
   run.summary = pySlice(outcome.summary ?? "", SUBAGENT_SUMMARY_MAX);
   run.error = pySlice(outcome.error ?? "", ERROR_MAX);

@@ -33,6 +33,8 @@
   "frontendModules": [
     "plugins/subagents/subagentsApi.ts",
     "plugins/subagents/SubagentSettings.tsx",
+    "plugins/subagents/SubagentRunSettings.tsx",
+    "plugins/subagents/BackgroundTasksBar.tsx",
     "plugins/subagents/SubagentSidePane.tsx",
     "plugins/subagents/SubagentTaskTypes.ts",
     "plugins/subagents/SubagentTaskFormat.ts",

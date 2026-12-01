@@ -52,7 +52,7 @@ export function CompletionChecks({ sessionId, completion, items, disabled, onSav
   const toolBadgeStatus = toolNotApplicable ? 'not-applicable' : toolOk === true ? 'passed' : toolOk === false ? 'failed' : 'unchecked';
   const toolBadgeText = toolNotApplicable
     ? t('无需工具验证')
-    : toolOk === true ? t('工具执行成功') : toolOk === false ? t('工具成功证据未通过') : t('工具证据尚未检查');
+    : toolOk === true ? t('工具执行成功') : toolOk === false ? t('有工具调用没有成功') : t('还没核对工具结果');
   const update = (index: number, patch: Partial<DeliveryRequirement>) => setDraft(current => current.map((item, i) => i === index ? { ...item, ...patch } : item));
   const save = async () => {
     setSaving(true); setError('');

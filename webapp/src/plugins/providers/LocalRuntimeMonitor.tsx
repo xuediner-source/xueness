@@ -69,13 +69,14 @@ export function RequestTiming({ session }: { session: LocalRuntimeSession | null
   // request timing panel for errors/stalls, where its details are actionable.
   // A hidden panel still keeps its collapsed footprint, so starting or
   // finishing a run does not push the conversation by one bar height.
-  if (session?.runtime_profile === 'lightweight' && status.phase === 'completed') return <RequestTimingPlaceholder />;
+  // A finished turn already says how it ended in its folded summary; step timing stays in the context lens.
+  if (status.phase === 'completed') return <RequestTimingPlaceholder />;
   if (status.phase === 'completed' && !activity && !rows.length && !session?.tool_timings?.length) return <RequestTimingPlaceholder />;
   return <details className="xn-request-telemetry" data-testid="request-telemetry" open={status.phase === 'provider_error' || status.phase === 'stalled'}>
-    <summary className="xn-request-telemetry__summary" title={t('步骤耗时与实际用量')}>
+    <summary className="xn-request-telemetry__summary" title={t('本轮用时与用量')}>
       <Activity size={13} aria-hidden="true" />
       <span>{status.label}</span>
-      {showDetailsLabel && <span className="xn-request-telemetry__label">{t('步骤耗时与实际用量')}</span>}
+      {showDetailsLabel && <span className="xn-request-telemetry__label">{t('本轮用时与用量')}</span>}
       {elapsedSeconds !== null && <span className="xn-request-telemetry__elapsed">{t('已运行')} {formatRate(elapsedSeconds, '秒')}</span>}
       <ChevronDown size={13} className="xn-request-telemetry__chevron" aria-hidden="true" />
     </summary>
@@ -102,7 +103,7 @@ export function RequestTiming({ session }: { session: LocalRuntimeSession | null
       </dl>
     </section>
     <details className="xn-runtime-monitor__timings">
-      <summary>{t('步骤耗时与实际用量')}</summary>
+      <summary>{t('本轮用时与用量')}</summary>
       <p>{t('等待、思考和生成按收到流数据的时段计时，包含传输等待；非流式请求无法拆分思考与生成。缺失 Token 和重试信息显示 —。')}</p>
       {rows.length ? <div className="xn-runtime-monitor__timings-table"><table><thead><tr>{['步骤', '模型请求', '排队耗时', '等待', '思考流', '生成流', '工具', '输入 Token', '缓存 Token', '输出 Token', '失败重试'].map(label => <th key={label}>{t(label)}</th>)}</tr></thead>
         <tbody>{rows.map((row, index) => <tr key={row.startedAt ?? index}><td>#{row.requestStep ?? index + 1}</td>

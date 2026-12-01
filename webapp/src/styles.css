@@ -1105,8 +1105,9 @@ code, kbd, samp, pre {
   outline: 2px solid var(--border-focus);
 }
 
+/* Docked above the composer (see sessions.css .xn-composer-dock). */
 .xn-conversation__approvals {
-  padding: 12px 16px 0;
+  padding: 0 0 8px;
 }
 
 .xn-conversation__stream {

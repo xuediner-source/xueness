@@ -18,6 +18,8 @@ export interface AdapterContext {
   root: string;
   /** Whether the Xueness tool's live schema accepts this property. */
   accepts(tool: string, property: string): boolean;
+  /** The shell exec runs in: it decides whether the model sees exec as `PowerShell` or `Bash`. */
+  shell?: "posix" | "powershell";
 }
 export interface InputAdapter {
   toInternal(input: Row, context: AdapterContext): InternalInput;

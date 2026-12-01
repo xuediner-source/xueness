@@ -53,6 +53,9 @@
 .xn-zc-kind { flex: 0 0 auto; font-weight: 500; white-space: nowrap; }
 .xn-zc-tool-primary, .xn-zc-reasoning-preview { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 400; }
 .xn-zc-reasoning-preview { max-width: min(60vw, 500px); }
+/* A file target: the name always shows; only the folder after it gives way. */
+.xn-zc-tool-file { text-overflow: clip; }
+.xn-zc-tool-group__rows { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 2px 24px; }
 .xn-zc-tool-state { flex: 0 0 auto; white-space: nowrap; font-weight: 400; }
 .xn-zc-tool-state[data-failed], .xn-zc-tool-body [role="alert"] { color: var(--error-fg); }
 .xn-zc-chevron { flex: 0 0 auto; opacity: .7; transition: transform 150ms; }
@@ -92,13 +95,43 @@
 .xn-zc-ref summary { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; cursor: pointer; }
 .xn-zc-ref pre { flex: 1 0 100%; box-sizing: border-box; max-height: 180px; margin: 4px 0 0; overflow: auto; padding: 8px; border-radius: 6px; background: var(--bg); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--font-mono); }
 .xn-zc-ref__image { display: block; flex: 1 0 100%; max-width: min(100%, 480px); max-height: 240px; margin-top: 4px; object-fit: contain; }
-.xn-zc-subagent { min-width: 0; width: 100%; color: var(--conversation-muted); }
-.xn-zc-subagent > summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; cursor: pointer; }
-.xn-zc-subagent__label, .xn-zc-subagent__agent { min-width: 0; overflow-wrap: anywhere; }
-.xn-zc-subagent__label { color: var(--conversation-fg); }
-.xn-zc-subagent__status { margin-left: auto; }
+.xn-zc-work-check { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; color: var(--ok-fg, var(--success)); font-size: .92em; }
+.xn-zc-editor-rewind { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; cursor: pointer; }
+.xn-zc-editor-rewind > small { flex-basis: 100%; color: var(--conversation-muted); }
+
+/* "Result came from": chips after a collect step that jump to the child's card. */
+.xn-zc-subagent-sources { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin: 4px 0 0 26px; font-size: 12px; color: var(--conversation-muted); }
+.xn-zc-subagent-source { display: inline-flex; align-items: center; gap: 6px; max-width: 320px; padding: 2px 10px 2px 3px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-panel);
+  color: var(--conversation-fg); font: inherit; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xn-zc-subagent-source:hover { border-color: var(--border-strong); background: var(--bg-hover); }
+.xn-zc-subagent-source > .xn-zc-subagent__symbol { width: 18px; height: 18px; font-size: 11px; }
+.xn-zc-completion__failures { margin: 4px 0 8px; padding-left: 18px; font-family: var(--font-mono); font-size: 12px; color: var(--conversation-muted); overflow-wrap: anywhere; }
+
+/* A delegated child is a small card: symbol, task title + agent tag, status · time · steps. */
+.xn-zc-subagent { min-width: 0; width: 100%; max-width: 640px; color: var(--conversation-muted); }
+.xn-zc-subagent > summary { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-panel); cursor: pointer; list-style: none; transition: background-color var(--dur-fast, 120ms) ease, border-color var(--dur-fast, 120ms) ease; }
+.xn-zc-subagent > summary::-webkit-details-marker { display: none; }
+.xn-zc-subagent > summary:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+.xn-zc-subagent > summary:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+/* The child's mark: a math/physics symbol in the serif italic of the brand formula, inside a hairline circle. */
+.xn-zc-subagent__symbol { position: relative; flex: 0 0 auto; display: inline-grid; place-items: center; width: 26px; height: 26px;
+  border: 1px solid var(--border-strong); border-radius: 50%; background: var(--bg-subtle); color: var(--conversation-fg);
+  font: italic 500 15px/1 Georgia, "Times New Roman", serif; }
+:is(.xn-zc-subagent[data-task-status="failed"] .xn-zc-subagent__symbol, .xn-zc-subagent__symbol[data-task-status="failed"]) { color: var(--danger-fg, var(--danger)); border-color: color-mix(in oklab, var(--danger) 45%, var(--border)); }
+:is(.xn-zc-subagent:is([data-task-status="cancelled"], [data-task-status="unknown"]) .xn-zc-subagent__symbol, .xn-zc-subagent__symbol:is([data-task-status="cancelled"], [data-task-status="unknown"])) { color: var(--conversation-muted); opacity: .7; }
+/* Paused at its limit: a half-drawn ring — the orbit stopped mid-way, ready to continue. */
+:is(.xn-zc-subagent[data-task-status="paused"] .xn-zc-subagent__symbol, .xn-zc-subagent__symbol[data-task-status="paused"]) { border-color: var(--border-strong); border-top-color: var(--accent-brand); border-right-color: var(--accent-brand); }
+.xn-subagent-card__symbol { width: 22px; height: 22px; font-size: 13px; }
+.xn-zc-subagent__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.xn-zc-subagent__title { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.xn-zc-subagent__label { min-width: 0; color: var(--conversation-fg); font-weight: 600; overflow-wrap: anywhere; }
+.xn-zc-subagent__agent { padding: 0 7px; border-radius: 6px; background: var(--bg-subtle); color: var(--conversation-muted); font-size: 11.5px; line-height: 19px; white-space: nowrap; }
+.xn-zc-subagent__meta { display: flex; flex-wrap: wrap; gap: 0 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.xn-zc-subagent__meta > * + *::before { content: "· "; }
+.xn-zc-subagent[data-task-status="failed"] .xn-zc-subagent__status { color: var(--danger-fg, var(--danger)); }
+.xn-zc-subagent > summary > .xn-zc-chevron { flex: 0 0 auto; }
 .xn-zc-subagent[open] > summary > .xn-zc-chevron { transform: rotate(90deg); }
-.xn-zc-subagent__body { padding: 8px 0 0 16px; border-left: 2px solid var(--border); }
+.xn-zc-subagent__body { margin: 6px 0 0 25px; padding: 6px 0 0 14px; border-left: 1.5px solid var(--border); }
 .xn-zc-subagent__body > p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .xn-zc-ref__status { flex: 1 0 100%; margin: 4px 0 0; color: var(--conversation-muted); }
 @media (max-width: 640px) { .xn-zc-ref { padding-inline: 8px; } .xn-zc-ref__image { max-width: 100%; } }

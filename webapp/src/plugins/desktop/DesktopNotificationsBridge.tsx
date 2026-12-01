@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-export type DesktopNotifySession = { id: string; task?: string; title?: string; status: string };
+export type DesktopNotifySession = { id: string; task?: string; title?: string; status: string; pendingInteraction?: unknown };
 export type DesktopNotificationKind = 'approval' | 'question' | 'failed' | 'completed';
 export type DesktopNotifyRequest = { kind: DesktopNotificationKind; sessionId: string; sessionTitle: string };
 
@@ -9,6 +9,7 @@ export type DesktopNotifyRequest = { kind: DesktopNotificationKind; sessionId: s
  * every request; this mapping only picks which transitions notify. */
 const STATUS_TO_KIND: Record<string, DesktopNotificationKind> = {
   needs_review: 'approval',
+  awaiting_approval: 'approval',
   awaiting_user: 'question',
   failed: 'failed',
   provider_error: 'failed',
@@ -16,6 +17,17 @@ const STATUS_TO_KIND: Record<string, DesktopNotificationKind> = {
 };
 
 const TITLE_LIMIT = 140;
+
+/** A run waiting on an approval or an answer keeps its status "running"; the wait itself is the index
+ * row's pending interaction ({ kind: 'permission' | 'userInput' }). It counts as its own state so the
+ * moment a run starts waiting on the user is a transition worth a notification (and the taskbar flash). */
+export function notifyState(session: DesktopNotifySession): string {
+  const pending = session.pendingInteraction;
+  const kind = pending && typeof pending === 'object' ? (pending as { kind?: unknown }).kind : undefined;
+  if (kind === 'permission') return 'awaiting_approval';
+  if (kind === 'userInput') return 'awaiting_user';
+  return session.status;
+}
 
 /** Pure transition diff: only sessions whose previous status was already
  * observed can notify, so the first snapshot after mount never replays. */
@@ -26,9 +38,9 @@ export function collectSessionNotifications(previous: ReadonlyMap<string, string
   for (const session of sessions) {
     if (!session || typeof session.id !== 'string' || typeof session.status !== 'string' || seen.has(session.id)) continue;
     seen.add(session.id);
-    const before = previous.get(session.id);
-    if (before === undefined || before === session.status) continue;
-    const kind = STATUS_TO_KIND[session.status];
+    const before = previous.get(session.id), state = notifyState(session);
+    if (before === undefined || before === state) continue;
+    const kind = STATUS_TO_KIND[state];
     if (kind) requests.push({ kind, sessionId: session.id,
       sessionTitle: (session.title || session.task || session.id).slice(0, TITLE_LIMIT) });
   }
@@ -54,7 +66,7 @@ export function DesktopNotificationsBridge({ enabled, sessions, activeId, locale
     const requests = collectSessionNotifications(previous.current, sessions);
     const next = new Map<string, string>();
     for (const session of sessions) {
-      if (session && typeof session.id === 'string' && typeof session.status === 'string') next.set(session.id, session.status);
+      if (session && typeof session.id === 'string' && typeof session.status === 'string') next.set(session.id, notifyState(session));
     }
     previous.current = next;
     // A session the operator is actively reading does not need a toast.

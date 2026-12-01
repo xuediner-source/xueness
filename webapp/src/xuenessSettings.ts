@@ -19,7 +19,7 @@ const SECTION_OF_KEY: Record<string, string> = {
   appZoom: "appearance", theme: "appearance", colorPalette: "appearance", reduceMotion: "appearance", fontSize: "appearance", tabSize: "appearance", wordWrap: "appearance", terminalFontSize: "appearance",
   codePreviewSettings: "appearance",
   bindings: "shortcuts", shortcutScopes: "shortcuts", sendShortcut: "shortcuts", browserControlEnabled: "browser",
-  allowMcp: "agent", allowSubagents: "agent", allowHooks: "agent", subagentCancelOneEnabled: "agent",
+  allowMcp: "agent", allowSubagents: "agent", allowHooks: "agent", allowSubSessions: "agent", subagentCancelOneEnabled: "agent", subagentMaxWallSeconds: "agent", subagentMaxSteps: "agent",
 };
 
 function mergeSettings(settings: Record<string, unknown>, defaults: SettingsMap): SettingsMap {
@@ -51,6 +51,8 @@ export type AgentCapabilities = {
   allowMcp: boolean;
   allowSubagents: boolean;
   allowHooks: boolean;
+  /** Sub-sessions the model may propose (sessions.sub_sessions); off by default. */
+  allowSubSessions: boolean;
 };
 
 /**
@@ -115,6 +117,7 @@ export function readAgentCapabilities(values: SettingsMap): AgentCapabilities {
     allowMcp: source.allowMcp === true,
     allowSubagents: source.allowSubagents === true,
     allowHooks: source.allowHooks === true,
+    allowSubSessions: source.allowSubSessions === true,
   };
 }
 

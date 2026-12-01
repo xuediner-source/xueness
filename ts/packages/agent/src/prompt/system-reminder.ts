@@ -11,7 +11,7 @@ export const SYSTEM_REMINDER_PERSISTED_SOURCES = [
   "agent_listing_delta", "tool_discovery", "todo_reminder", "task_status", "tool_result_warning", "resume_referenced_session_context",
   "plan_file_reference", "resume_goal_state", "goal_state_change", "plugin_reference", "bot_topic_context",
   "target_continuation", "goal_completion_verification", "rewind_notice", "conversation_fork", "selection_side_chat",
-  "queued_system_notification", "shell_environment_change",
+  "queued_system_notification", "shell_environment_change", "sub_session_report",
 ] as const;
 export const SYSTEM_REMINDER_PER_REQUEST_SOURCES = [
   "incoming_message", "hook_context", "memory_update", "relevant_memory", "runtime_mode", "plan_mode_exit",
@@ -52,6 +52,7 @@ const DESCRIPTORS: Record<SystemReminderSource, Shape> = {
   plugin_reference: d("current_turn", "per_current_turn", true, "plugin_reference"),
   todo_reminder: d("current_turn", "per_current_turn", true, "todo_reminder"),
   task_status: d("mid_turn_event", "mid_turn_event", true, "task_status"),
+  sub_session_report: d("mid_turn_event", "mid_turn_event", true, "sub_session_report"),
   tool_result_warning: d("tool_result", "tool_result", true, "tool_result_warning"),
   resume_referenced_session_context: d("history_continuity", "resume_history", true, "resume_referenced_session_context"),
   plan_file_reference: d("history_continuity", "resume_history", true, "plan_file_reference"),

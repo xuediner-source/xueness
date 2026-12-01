@@ -62,10 +62,12 @@ export function StartPageWorkspaceMenu({
   const visible = filterStartPageWorkspaces(workspaces, query);
   const current = workspaces.find(item => item.path === currentPath);
   const CurrentIcon = current?.kind === "remote" ? Cloud : House;
-  const currentLabel = current?.label ?? (currentPath ? startPageProjectName({ path: currentPath }) : tr("选择工作区"));
+  // A recent folder's label is often its full path; the chip names the project and keeps the path for hover.
+  const shownLabel = (item: StartPageWorkspace) => item.label && item.label !== item.path ? item.label : startPageProjectName({ path: item.path });
+  const currentLabel = current ? shownLabel(current) : currentPath ? startPageProjectName({ path: currentPath }) : tr("选择工作区");
   return (
     <details className="xn-start-page__workspace" data-testid="xn-start-page-workspace-menu">
-      <summary data-shortcut-action="open-workspace" aria-label={tr("选择工作区")}>
+      <summary data-shortcut-action="open-workspace" aria-label={tr("选择工作区")} title={currentPath || undefined}>
         <CurrentIcon size={15} aria-hidden="true" />
         <span>{currentLabel}</span>
       </summary>
@@ -82,7 +84,7 @@ export function StartPageWorkspaceMenu({
               key={`${item.kind ?? "local"}:${item.remoteId ?? ""}:${item.path}`}
               data-testid={`start-workspace-${item.remoteId ?? item.path}`}
               onClick={() => onSelectWorkspace(item.path, item.remoteId)}>
-              <Icon size={14} aria-hidden="true" /><span>{item.label}</span><small>{abbreviatedWorkspacePath(item.path)}</small>
+              <Icon size={14} aria-hidden="true" /><span>{shownLabel(item)}</span><small>{abbreviatedWorkspacePath(item.path)}</small>
             </button>;
           })}
           {visible.length === 0 && <p className="xn-start-page__workspace-empty">{tr("没有匹配的工作区")}</p>}

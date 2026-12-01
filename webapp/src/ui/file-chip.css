@@ -1,0 +1,9 @@
+@layer components {
+/* The shared file chip: type icon, name, dimmed folder, +/− counts. Quiet by default; it reads as text. */
+.xn-file-chip { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; max-width: 100%; vertical-align: baseline; }
+.xn-file-chip__icon { flex: 0 0 auto; align-self: center; color: var(--fg-muted); }
+.xn-file-chip__name { color: var(--conversation-fg, var(--fg)); font-family: var(--font-mono); overflow-wrap: anywhere; }
+.xn-file-chip__dir { min-width: 0; color: var(--conversation-subtlest, var(--fg-muted)); font-size: .9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xn-file-chip__added { color: var(--success); font-variant-numeric: tabular-nums; }
+.xn-file-chip__removed { color: var(--danger); font-variant-numeric: tabular-nums; }
+}

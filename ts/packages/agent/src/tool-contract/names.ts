@@ -24,7 +24,23 @@ export const MODEL_TOOL_NAMES: Readonly<Record<string, string>> = Object.freeze(
   task: "Agent",
 });
 
-const INTERNAL_BY_MODEL: ReadonlyMap<string, string> = new Map(Object.entries(MODEL_TOOL_NAMES).map(([internal, model]) => [model, internal]));
+/** The shell exec runs in for a session: Windows PowerShell 5.1, or a POSIX shell (incl. Git Bash, remote hosts). */
+export type ExecShell = "posix" | "powershell";
+/**
+ * Owner decision 2026-12-01: where exec runs in Windows PowerShell the model sees it as `PowerShell`, not `Bash`
+ * (the bash name invited bash syntax). Everywhere else, and in journals, hooks and Gate kinds, nothing changes.
+ */
+export const POWERSHELL_EXEC_NAME = "PowerShell";
+
+const INTERNAL_BY_MODEL: ReadonlyMap<string, string> = new Map([
+  ...Object.entries(MODEL_TOOL_NAMES).map(([internal, model]): [string, string] => [model, internal]),
+  [POWERSHELL_EXEC_NAME, "exec"],
+]);
+
+/** The name the model sees for a contract's ZCode name in a session running `shell`. */
+export function shownToolName(model: string, shell?: ExecShell): string {
+  return shell === "powershell" && model === MODEL_TOOL_NAMES.exec ? POWERSHELL_EXEC_NAME : model;
+}
 
 /** The Xueness tool a model-visible name stands for (unchanged for other names). */
 export function internalToolName(name: string): string {
@@ -46,7 +62,7 @@ export function isModelContractName(name: string): boolean {
  */
 const SORTED_PROVIDER_TOOL_NAMES = new Set([
   "Agent", "AskUserQuestion", "Bash", "CronCreate", "CronDelete", "CronList", "CronUpdate", "Edit", "EnterPlanMode",
-  "EnterWorktree", "ExitPlanMode", "ExitWorktree", "Glob", "Grep", "LSP", "NotebookEdit", "Read", "ScheduleWakeup",
+  "EnterWorktree", "ExitPlanMode", "ExitWorktree", "Glob", "Grep", "LSP", "NotebookEdit", "PowerShell", "Read", "ScheduleWakeup",
   "Skill", "TaskCreate", "TaskGet", "TaskList", "TaskOutput", "TaskStop", "TaskUpdate", "TodoRead", "TodoWrite",
   "WebFetch", "WebSearch", "Workflow", "Write",
 ]);

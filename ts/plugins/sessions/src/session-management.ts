@@ -3,6 +3,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isDict, pyDecodeUtf8, pyJsonLoads, pyLen, pyStrip, pyUtcIsoformat, pyUtcNow, PyValueError } from "@xueness/contracts";
 import { isLink, readRegularBytes, type Session, type SessionStore } from "@xueness/sessions";
+import { subSessionLink } from "./sub-sessions.ts";
 type Dict = Record<string, unknown>;
 export const isoTimestamp = pyUtcNow;
 const fileTimestamp = (path: string): string => {
@@ -40,7 +41,7 @@ export async function listSummaries(store: SessionStore): Promise<Dict[]> {
     const updatedAt = fileTimestamp(store.pathFor(summary.id));
     // `plugin`: the plugin that started this chat (its `plugin_refs` key), so its own interface can list it apart.
     const refs = isDict(session.plugin_refs) ? Object.keys(session.plugin_refs).filter((key) => /^[a-z][a-z0-9_]{0,40}$/.test(key)) : [];
-    result.push({ ...summary, title: session.title || session.task, pinned: session.pinned === true, root: session.root ?? "", updatedAt, plugin: refs[0] ?? null });
+    result.push({ ...summary, title: session.title || session.task, pinned: session.pinned === true, root: session.root ?? "", updatedAt, plugin: refs[0] ?? null, parentSessionId: subSessionLink(session)?.parentId ?? null });
   }
   return result;
 }

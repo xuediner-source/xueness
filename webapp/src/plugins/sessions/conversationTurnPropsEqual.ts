@@ -4,7 +4,7 @@ import type { ConversationCompactionMarker } from './conversationCompaction';
 const turnPropKeys = [
   'showReasoning', 'jsonToolProtocol',
   'onFork', 'onFeedback', 'onEdit', 'onRetry', 'streamingPending', 'workActivity',
-  'timelineMarkers', 'activityPhase', 'sessionId', 'collapseTools',
+  'timelineMarkers', 'activityPhase', 'sessionId', 'workspaceRoot', 'collapseTools',
   'messageEditSessionId', 'messageEditPreviewTransport', 'messageEditTransport', 'isSessionsEffective',
   'presentation', 'replyVersions', 'onReplyAction', 'onRewind', 'onUseSuggestion',
 ] as const satisfies readonly (keyof ZCodeConversationProps)[];

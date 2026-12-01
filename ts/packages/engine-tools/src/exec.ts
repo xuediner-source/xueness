@@ -52,6 +52,8 @@ export interface ExecData {
   timedOut: boolean;
   cancelled: boolean;
   durationMs: number;
+  /** Where the time went, in ms: preparing the call (shell, preflight, spool dir) before spawning, then the process phases. */
+  timing?: { prepareMs: number; spawnMs?: number; firstByteMs?: number; exitMs?: number; closeMs?: number; finishMs?: number };
   stdout: ExecStreamInfo;
   stderr: ExecStreamInfo;
 }
@@ -218,6 +220,7 @@ export function createExecTool(options: ExecOptions = {}): ToolDefinition<ExecIn
     subject: execSubject,
     subjectKind: "command",
     async run(input, env): Promise<ToolResult<ExecData | BackgroundTaskInfo>> {
+      const began = performance.now();
       if ((input.command === undefined) === (input.argv === undefined)) {
         return failure("invalid_argument", "give exactly one of command or argv");
       }
@@ -285,6 +288,7 @@ export function createExecTool(options: ExecOptions = {}): ToolDefinition<ExecIn
           },
         };
       })();
+      const prepareMs = Math.round(performance.now() - began);
       const result = await runProcess({
         file, args, cwd: invocation.cwd, env: invocation.env, timeoutMs,
         maxCaptureBytes: options.maxCaptureBytes ?? EXEC_MAX_CAPTURE_BYTES,
@@ -296,6 +300,7 @@ export function createExecTool(options: ExecOptions = {}): ToolDefinition<ExecIn
       const data: ExecData = {
         command: display, exitCode: result.exitCode, signal: result.signal, timedOut: result.timedOut,
         cancelled: result.cancelled, durationMs: result.durationMs, stdout: streamInfo(result.stdout), stderr: streamInfo(result.stderr),
+        timing: { prepareMs, ...result.phases },
       };
       if (result.adopted && adoptedTask) {
         const task = adoptedTask;

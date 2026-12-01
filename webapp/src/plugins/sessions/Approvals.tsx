@@ -6,13 +6,20 @@ import { approvalImpactKind, pendingBatchApprovals } from './approvalImpact';
 import { formatSubject } from './diffPreview';
 import { ApprovalChoiceMenu } from './ApprovalChoiceMenu';
 import { ApprovalRequestPreview } from './ApprovalRequestPreview';
+import { approvalEscalation } from './approvalEscalation';
+import type { PermissionMode } from './permissionModes';
 
 export type ApprovalsProps = {
   pending: PendingApproval[];
   /** Resolves false when the answer did not go through (the card then offers a retry). */
   onApprove?: (pending: PendingApproval) => void | Promise<unknown>;
   onAllowProject?: (pending: PendingApproval) => void | Promise<unknown>;
-  onFullAccess?: (pending: PendingApproval) => void | Promise<unknown>;
+  /** Allows the call and switches the session one step up (never to full access). */
+  onSwitchMode?: (pending: PendingApproval, mode: PermissionMode) => void | Promise<unknown>;
+  /** The session's current permission mode; decides which switch, if any, the card offers. */
+  permissionMode?: PermissionMode;
+  /** Guarded mode needs the planning plugin. */
+  guardedAvailable?: boolean;
   onApproveAll?: (items: PendingApproval[]) => void | Promise<unknown>;
   /** Deny a call that waits in the running turn; the model gets the denial and goes on. */
   /** Rejects a waiting call; `feedback` (optional) is handed to the model with the denial (ZCode permission-response). */
@@ -43,7 +50,7 @@ function approvalTarget(pending: PendingApproval): string {
   return pending.subject ? formatSubject(pending.kind ?? pending.name, pending.subject) : tr('未提供目标');
 }
 
-export function Approvals({ pending, onApprove, onApproveAll, onReject, onAllowSession, onAllowProject, onFullAccess, busy = false }: ApprovalsProps) {
+export function Approvals({ pending, onApprove, onApproveAll, onReject, onAllowSession, onAllowProject, onSwitchMode, permissionMode, guardedAvailable = false, busy = false }: ApprovalsProps) {
   const [focusedIndex, setFocusedIndex] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   // ZCode PermissionDialog: an answer in flight disables that card; a failed one says so.
@@ -151,6 +158,7 @@ export function Approvals({ pending, onApprove, onApproveAll, onReject, onAllowS
         {pending.map((p, index) => {
           const impactKind = approvalImpactKind(p.kind, p.name);
           const readableSubject = approvalTarget(p);
+          const escalation = onSwitchMode ? approvalEscalation(impactKind, permissionMode, guardedAvailable) : null;
           const isFocused = index === activeIndex;
           return (
             <div
@@ -161,14 +169,14 @@ export function Approvals({ pending, onApprove, onApproveAll, onReject, onAllowS
               onClick={() => setFocusedIndex(index)}
 
             >
-              <ApprovalRequestPreview pending={p} operation={approvalOperationLabel(impactKind)}
+              <ApprovalRequestPreview pending={p} operation={approvalOperationLabel(impactKind)} impactKind={impactKind}
                 impact={approvalImpactDescription(impactKind) + (impactKind === 'external' && p.name !== (p.kind ?? p.name) ? ` ${tf('工具：{0}', [p.name])}` : '')} />
               {failed.has(p.tool_call_id) && <p role="alert" className="xn-approval-error" style={{ margin: 0, color: "var(--danger-fg, var(--warn-fg))" }}>{tr("审批未完成，请重试。")}</p>}
               {onApprove && (p.granted ? <div className="xn-approval-replay"><span role="status">{tr("已批准，等待执行")}</span><Button disabled={blocked(p)} onClick={() => approveOne(p)}>{tr(busy ? "正在继续…" : "继续执行")}</Button></div> : <>
                 {p.waiting && <span className="xn-approval-waiting" role="status" data-testid={`approval-waiting-${p.tool_call_id}`}>{tr("等待确认")}</span>}
                 <ApprovalChoiceMenu disabled={blocked(p)} canRemember={!!p.projectRules?.length} oneShot={p.oneShot}
                   onAllow={() => approveOne(p)} onProject={onAllowProject ? () => { void respond([p], () => onAllowProject(p)); } : undefined}
-                  onFullAccess={onFullAccess ? () => { void respond([p], () => onFullAccess(p)); } : undefined}
+                  escalation={escalation && onSwitchMode ? { label: escalation.label, detail: escalation.detail, action: () => { void respond([p], () => onSwitchMode(p, escalation.mode)); } } : undefined}
                   onReject={onReject ? note => rejectOne(p, note) : undefined} onSession={onAllowSession && p.waiting && !p.oneShot ? () => allowSessionOne(p) : undefined} />
               </>)}
             </div>

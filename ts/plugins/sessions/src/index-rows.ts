@@ -3,6 +3,7 @@ import type { SessionStore } from "@xueness/sessions";
 import { pendingDenials, defaultToolInfo } from "./public-session.ts";
 import { questionIdentity } from "./question-id.ts";
 import { readPublished, timestamp } from "./published-read.ts";
+import { subSessionLink } from "./sub-sessions.ts";
 type Row = Record<string, any>;
 const TERMINAL = new Set(["completed", "failed", "cancelled", "stopped", "error", "provider_error"]);
 export const rowText = (v: unknown, limit: number): string => typeof v === "string" ? pySlice(v.split(/[\s\u0085\u001c-\u001f]+/u).filter(Boolean).join(" ").replace(/[\x00-\x1f\x7f\ud800-\udfff]/gu, ""), limit) : "";
@@ -11,7 +12,8 @@ function phase(status: string): string { return ["running", "pending", "queued",
 function projection(s: Row, tools: ReadonlySet<string>, enabled: (id: string) => boolean): Row {
   const messages: Row[] = [];
   for (const m of Array.isArray(s.messages) ? s.messages : []) if (isDict(m) && Array.isArray(m.tool_calls)) { const active = m.tool_calls.filter((c) => isDict(c) && typeof c.id === "string" && isDict(c.function) && typeof c.function.name === "string" && (tools.has(c.function.name) || enabled("mcp") && c.function.name.startsWith("mcp__"))); if (active.length) messages.push({ tool_calls: active }); }
-  return { messages, results: isDict(s.results) ? s.results : {} };
+  // Status travels along: an approved call that is executing is not a pending permission.
+  return { messages, results: isDict(s.results) ? s.results : {}, status: s.status };
 }
 function changed(projection: Row, enabled: (id: string) => boolean): Row | null {
   if (!enabled("files")) return null; const paths: string[] = [];
@@ -28,7 +30,7 @@ function unread(store: SessionStore, sid: string, mtime: bigint): boolean {
 }
 export function indexRow(store: SessionStore, s: Row, mtime: number, mtimeNs: bigint, enabled: (id: string) => boolean, tools: ReadonlySet<string>): Row | null {
   if (typeof s.id !== "string" || !/^[0-9a-f]{32}$/.test(s.id)) return null;
-  const status = rowText(s.status, 40) || "unknown", workspace = pathText(s.workspace, 4096) || pathText(s.root, 4096), title = rowText(s.title || s.task, 120) || "未命名任务", updated = timestamp(mtime), p = projection(s, tools, enabled), denials = pendingDenials(p), permissionCount = Math.min(denials.length, 8);
+  const status = rowText(s.status, 40) || "unknown", workspace = pathText(s.workspace, 4096) || pathText(s.root, 4096), title = rowText(s.title || s.task, 120) || "未命名任务", updated = timestamp(mtime), p = projection(s, tools, enabled), denials = pendingDenials(p).filter((d) => d.executing !== true), permissionCount = Math.min(denials.length, 8);
   let interaction: Row | null = null;
   for (const denial of denials.slice(0, 8)) { const id = rowText(denial.tool_call_id, 80), name = rowText(denial.name, 80); if (id) { interaction = { interactionId: id, kind: "permission", ...(name ? { toolName: name } : {}) }; break; } }
   const userCount = s.status === "awaiting_user" && typeof s.pending_question === "string" && !!s.pending_question.trim() ? 1 : 0;
@@ -40,6 +42,7 @@ export function indexRow(store: SessionStore, s: Row, mtime: number, mtimeNs: bi
   if (createdAt) row.createdAt = createdAt;
   if (interaction) row.pendingInteraction = sidecar.pendingInteraction = interaction;
   if (permissionCount || userCount) row.pendingInteractionSummary = sidecar.pendingInteractionSummary = { permissionCount, userInputCount: userCount };
+  const parentId = subSessionLink(s)?.parentId; if (parentId) row.parentSessionId = sidecar.parentSessionId = parentId;
   row.unread = sidecar.unread = unread(store, s.id, mtimeNs); const changeSummary = changed(p, enabled); if (changeSummary) row.changeSummary = sidecar.changeSummary = changeSummary;
   for (const m of Array.isArray(s.messages) ? s.messages.slice(-200).reverse() : []) if (isDict(m) && m.role === "assistant") { const content = typeof m.content === "string" ? m.content : Array.isArray(m.content) ? m.content.filter((v) => isDict(v) && v.type === "text" && typeof v.text === "string").map((v) => v.text).join(" ") : "", preview = rowText(content, 120); if (preview) { row.lastAssistantPreview = preview; break; } }
   return row;

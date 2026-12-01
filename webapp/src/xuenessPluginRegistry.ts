@@ -94,9 +94,10 @@ export const PLUGIN_PANEL_LABELS: Record<PluginPanel, string> = {
   providers: "供应商",
   magpie: "Magpie 模型网关",
   "model-monitor": "返回模型监测",
-  "context-lens": "上下文透镜",
+  // Owner decision 2026-12-01: tabs say what they show; 上下文透镜 / 记忆之海 / 蜂群 stay as the plugin names.
+  "context-lens": "上下文",
   usage: "用量",
-  memory: "记忆之海",
+  memory: "记忆",
   capabilities: "能力",
   settings: "设置",
   workflows: "工作流与后台任务",
@@ -107,7 +108,7 @@ export const PLUGIN_PANEL_LABELS: Record<PluginPanel, string> = {
   diagnostics: "诊断与维护",
   remote: "SSH 工作区",
   subagents: "子代理",
-  swarm: "蜂群",
+  swarm: "多智能体",
   tavern: "酒馆",
 };
 

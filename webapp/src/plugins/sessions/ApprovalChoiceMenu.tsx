@@ -1,19 +1,25 @@
 import { useRef, useState } from 'react';
-import { Info, ShieldAlert } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { t as tr } from '../../i18n';
 import { isImeComposingEvent } from '../../xuenessShortcutDisplay';
 import './ApprovalChoiceMenu.css';
 
-export function ApprovalChoiceMenu({ disabled, canRemember, oneShot, onAllow, onProject, onFullAccess, onReject, onSession }: {
+/**
+ * The decision list of one approval card. It is a radio group with one tab
+ * stop (the selected choice): arrows and number keys move the choice, Tab
+ * leaves the group, Enter confirms. Full access is never offered here; the
+ * strongest choice is a one-step mode switch (`escalation`).
+ */
+export function ApprovalChoiceMenu({ disabled, canRemember, oneShot, onAllow, onProject, escalation, onReject, onSession }: {
   disabled: boolean; canRemember: boolean; oneShot?: boolean;
-  onAllow(): void; onProject?: () => void; onFullAccess?: () => void; onReject?: (feedback?: string) => void; onSession?: () => void;
+  onAllow(): void; onProject?: () => void; escalation?: { label: string; detail: string; action(): void }; onReject?: (feedback?: string) => void; onSession?: () => void;
 }) {
   const [selected, setSelected] = useState('once'), [note, setNote] = useState('');
   const optionsRef = useRef<HTMLDivElement>(null), noteRef = useRef<HTMLInputElement>(null);
   const choices = [
     { id: 'once', label: tr('允许'), detail: tr('仅允许这一次'), action: onAllow },
     ...(onProject ? [{ id: 'project', label: tr('始终允许本项目'), detail: tr(canRemember ? '后续相同目标与操作不再询问' : '此操作需要单独确认，不能记住为项目规则'), action: onProject, disabled: !canRemember || oneShot }] : []),
-    ...(onFullAccess ? [{ id: 'full', label: tr('完全访问'), detail: tr('授予此会话完全访问，跳过全部审批与权限规则'), action: onFullAccess }] : []),
+    ...(escalation && !oneShot ? [{ id: 'switch', label: tr(escalation.label), detail: tr(escalation.detail), action: escalation.action }] : []),
     ...(onSession && !oneShot ? [{ id: 'session', label: tr('允许本会话'), detail: tr('本会话内相同调用不再询问'), action: onSession }] : []),
     ...(onReject ? [
       { id: 'reject', label: tr('拒绝'), detail: tr('这次先拒绝'), action: () => onReject() },
@@ -54,11 +60,12 @@ export function ApprovalChoiceMenu({ disabled, canRemember, oneShot, onAllow, on
   }}>
     <div ref={optionsRef} role="radiogroup" aria-label={tr('审批决定')} className="xn-permission-dialog__choices">
       {choices.map((choice, index) => <button type="button" key={choice.id} role="radio" aria-checked={selected === choice.id}
+        tabIndex={choice.id === active.id ? 0 : -1}
         data-choice={choice.id} disabled={disabled || choice.disabled} onFocus={() => setSelected(choice.id)} onClick={() => { setSelected(choice.id); if (choice.id === 'feedback') focusNote(); }}>
-        <span className="xn-permission-dialog__number">{index + 1}.</span><span className="xn-permission-dialog__copy"><strong>{choice.id === 'full' && <ShieldAlert size={16} aria-hidden="true" />}{choice.label}</strong>{choice.detail && <small>{choice.detail}</small>}</span>
+        <span className="xn-permission-dialog__number">{index + 1}.</span><span className="xn-permission-dialog__copy"><strong>{choice.label}</strong>{choice.detail && <small>{choice.detail}</small>}</span>
       </button>)}
     </div>
     {selected === 'feedback' && <input ref={noteRef} className="xn-permission-dialog__feedback" aria-label={tr('拒绝理由（可选，会转告模型）')} placeholder={tr('告诉模型接下来应该怎么做…')} maxLength={2000} value={note} disabled={disabled} onChange={event => setNote(event.target.value)} />}
-    <div className="xn-permission-dialog__footer"><span><Info size={16} aria-hidden="true" />{tr('使用 Tab / 上下键选择，回车确认')}</span><button type="button" data-confirm="true" disabled={disabled || active.disabled || active.id === 'feedback' && !note.trim()} onClick={confirm}>{tr('确认')}</button></div>
+    <div className="xn-permission-dialog__footer"><span><Info size={16} aria-hidden="true" />{tr('用上下键或数字键选择，回车确认')}</span><button type="button" data-confirm="true" disabled={disabled || active.disabled || active.id === 'feedback' && !note.trim()} onClick={confirm}>{tr('确认')}</button></div>
   </div>;
 }

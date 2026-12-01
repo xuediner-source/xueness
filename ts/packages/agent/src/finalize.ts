@@ -1,5 +1,7 @@
 import { isDict } from "@xueness/contracts";
-import { assess, currentTurnAliases, currentTurnToolIds, evidenceAliases, recordCompletionHistory, toolExecutionStatus, turnId, type Assessment } from "./completion.ts";
+import { assess, currentTurnAliases, currentTurnToolIds, evidenceAliases, recordCompletionHistory, turnId, type Assessment } from "./completion.ts";
+import { hostEvidence } from "./host-evidence.ts";
+import { toolExecutionReport } from "./tool-status.ts";
 import type { AgentContext, AgentExtension, Row } from "./types.ts";
 
 export function effectiveExtensions(context: AgentContext, extensions: readonly AgentExtension[]): AgentExtension[] {
@@ -11,7 +13,7 @@ export function assessFinal(context: AgentContext, content: string): Assessment 
 export async function finalize(context: AgentContext, extensions: readonly AgentExtension[], completion: Assessment): Promise<void> {
   const session = context.session;
   const ids = currentTurnToolIds(session);
-  const status = toolExecutionStatus(session, ids);
+  const report = toolExecutionReport(session, ids), status = report.status;
   let required = !!ids.length;
   if (context.enabled("sessions")) {
     const policies = effectiveExtensions(context, extensions).filter((extension) => extension.completionRequiresEvidence);
@@ -20,6 +22,13 @@ export async function finalize(context: AgentContext, extensions: readonly Agent
   } else required = true;
   completion.tool_execution_status = status; completion.tool_execution_success = status === "succeeded";
   if (status !== "succeeded" && status !== "not_applicable") { completion.verified = false; completion.error_code = "tool_execution_" + status; }
+  if (report.failed.length) completion.failed_calls = report.failed;
+  if (completion.verified && completion.evidence.length) completion.evidence_source = "model";
+  else if (required && status === "succeeded") {
+    // No Evidence line: a check that passed after the last change still backs the conclusion.
+    const evidence = hostEvidence(session, ids);
+    if (evidence.length) { completion.verified = true; completion.evidence = evidence; completion.evidence_source = "host"; delete completion.error_code; }
+  }
   if (!required) { completion.verified = false; completion.status = "not_applicable"; completion.evidence = []; }
   else completion.status = completion.verified && status === "succeeded" ? "verified" : "unverified";
   completion.turn_id = turnId(session); completion.evidence_count = completion.evidence.length;
