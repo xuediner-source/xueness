@@ -1,0 +1,18 @@
+# PC Relay secrets / local runtime state
+pc-relay/relay-config.json
+
+# Node / Web build outputs
+app/node_modules/
+app/dist/
+
+# Android local SDK & Gradle build outputs
+app/android/local.properties
+app/android/.gradle/
+app/android/build/
+app/android/app/build/
+app/android/app/src/main/assets/public/
+.gradle-cache/
+
+# Packaged APKs
+dist-apk/
+*.apk

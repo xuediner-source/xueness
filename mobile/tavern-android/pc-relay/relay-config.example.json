@@ -1,0 +1,6 @@
+{
+  "host": "0.0.0.0",
+  "port": 18425,
+  "accessKey": "REPLACE_WITH_RANDOM_KEY_OR_DELETE_FILE_TO_AUTO_GENERATE",
+  "tavernDataDir": ""
+}
