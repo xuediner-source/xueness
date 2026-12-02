@@ -7,7 +7,8 @@ export function PaneGroupSwitcher({ groups, value, onSelect, onClose }: {
   groups: readonly PaneGroupOption[]; value?: string | null;
   onSelect(id: string): void; onClose(id: string): void;
 }) {
-  if (!groups.length) return null;
+  // One group is simply the current view: there is nothing to switch to.
+  if (groups.length < 2) return null;
   const closePopover = (button: HTMLButtonElement) => {
     const details = button.closest('details')!;
     details.open = false; details.querySelector('summary')?.focus();

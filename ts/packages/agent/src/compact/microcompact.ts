@@ -11,7 +11,7 @@ export const MICROCOMPACT_CLEARED_TOOL_RESULT_MESSAGE = "[Old tool result conten
 export const DEFAULT_MICROCOMPACT_KEEP_RECENT_TOOL_RESULTS = 5;
 export const DEFAULT_MICROCOMPACT_IDLE_THRESHOLD_MINUTES = 60;
 export const DEFAULT_MICROCOMPACT_MIN_TOKEN_SAVINGS = 256;
-export const DEFAULT_MICROCOMPACT_COMPACTABLE_TOOLS = ["Read", "Bash", "Grep", "Glob", "WebFetch", "WebSearch", "Edit", "Write", "ApplyPatch"] as const;
+export const DEFAULT_MICROCOMPACT_COMPACTABLE_TOOLS = ["Read", "Bash", "PowerShell", "Grep", "Glob", "WebFetch", "WebSearch", "Edit", "Write", "ApplyPatch"] as const;
 
 export interface LocalMicrocompactPolicyConfig {
   enabled?: boolean;

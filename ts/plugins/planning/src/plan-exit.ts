@@ -38,7 +38,7 @@ export function exitPlanModeTool(port: () => PlanModePort | null): ToolDefinitio
       type: "object", required: ["plan"],
       properties: {
         plan: { type: "string", minLength: 1, maxLength: 20_000, description: "The plan the user reviews before implementation starts." },
-        allowedPrompts: { type: "array", items: { type: "object", additionalProperties: false, required: ["tool", "prompt"], properties: { tool: { type: "string", enum: ["Bash"] }, prompt: { type: "string" } } } },
+        allowedPrompts: { type: "array", items: { type: "object", additionalProperties: false, required: ["tool", "prompt"], properties: { tool: { type: "string", enum: ["Bash", "PowerShell"] }, prompt: { type: "string" } } } },
       },
     },
     subject: (input) => input.plan,

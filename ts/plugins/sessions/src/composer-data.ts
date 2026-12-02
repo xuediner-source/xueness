@@ -30,6 +30,7 @@ export const COMPOSER_CAPABILITIES: readonly ComposerCapability[] = [
 export const BUILTIN_TOOLS: readonly (readonly [string, string, string])[] = [
   ["read_session_context", "sessions", "Find relevant user/assistant history in sessions belonging to this workspace"],
   ["read_state", "sessions", "Introspect this session run state: status, mode, permission mode, step count, title, task line, pending question and the todo list. Read-only snapshot of the current session."],
+  ["start_sub_session", "sessions", "Propose a sub-session for one self-contained part of the work: it is created, not run; the user starts it and its result is reported back (approval required; offered only while the user allows sub-sessions)"],
   ["read", "files", "Read a UTF-8 file inside the workspace"],
   ["list", "files", "List files inside the workspace"],
   ["glob", "files", "List paths matching a glob pattern inside the workspace (read-only, capped, sorted)"],

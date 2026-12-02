@@ -4,6 +4,7 @@ import { cancelSubagentTask, get, post, resumeSubagentTask, sendSubagentMessage 
 import { t as tr } from "../../i18n";
 import { startSessionPolling } from "../sessions/SessionPolling";
 import { SubagentEmptyState } from './SubagentEmptyState';
+import { pauseSubagentTask } from './subagentsApi';
 import { TaskCard } from "./SubagentTaskCard";
 import type { SubagentTaskItem } from "./SubagentTaskTypes";
 import "../../styles/subagent-sidepane.css";
@@ -117,6 +118,17 @@ export function SubagentSidePane({
     },
     [fetchTasksFn, isScopeCurrent],
   );
+
+  const [pausingId, setPausingId] = useState<string | null>(null);
+  // Pause needs no confirmation: the child keeps its progress and can be continued.
+  const handlePauseTask = useCallback(async (taskId: string) => {
+    const scope = requestScope.current;
+    if (!scope || !isScopeCurrent(scope) || pausingId || stoppingSession) return;
+    setPausingId(taskId);
+    try { await pauseSubagentTask(scope.sessionId, taskId); if (isScopeCurrent(scope)) await loadTasks(false); }
+    catch (err: unknown) { if (isScopeCurrent(scope)) setError(err instanceof Error ? err.message : String(err)); }
+    finally { if (isScopeCurrent(scope)) setPausingId(null); }
+  }, [pausingId, stoppingSession, isScopeCurrent, loadTasks]);
 
   const handleCancelTask = useCallback(
     async (taskId: string) => {
@@ -332,6 +344,8 @@ export function SubagentSidePane({
                     actionsDisabled={stoppingSession || cancellingId !== null}
                     onToggleExpand={() => toggleExpand(task.id)}
                     onCancel={() => handleCancelTask(task.id)}
+                    isPausing={pausingId === task.id}
+                    onPause={() => void handlePauseTask(task.id)}
                     canGuide={task.canGuide === true}
                     canResume={task.canResume === true && task.canResumeNow === true}
                     canResumeWhenParentActive={task.canResume === true && task.canResumeNow !== true}

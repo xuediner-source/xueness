@@ -4,10 +4,11 @@ import { SYSTEM_PROMPT } from "@xueness/sessions";
 import { pendingDenials } from "./public-session.ts";
 import { canonicalForkMessage, ForkError, forkTruncation, MAX_PREFIX_BYTES, type Row } from "./fork-common.ts";
 import { anchorForBoundary, stableAnchorId } from "./stable-boundaries.ts";
+import { BACKGROUND_NOTICE_SOURCES } from "./journal-http.ts";
 const encoded = (v: unknown) => pyLen(pyJsonDumps(v, { ensureAscii: false, separators: [",", ":"] }));
 function sameTurnInput(message: Row): boolean {
   return message.role === "user" && (message._input_kind === "guide"
-    || message._input_kind === "background_notice" && message._meta_source === "task_status");
+    || message._input_kind === "background_notice" && BACKGROUND_NOTICE_SOURCES.has(message._meta_source));
 }
 export function forkBoundaries(s: Row, revision: string): Row {
   const messages = s.messages;

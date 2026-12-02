@@ -31,6 +31,8 @@ import { createSearchApi } from "./search.ts";
 import { createSessionsIndexApi } from "./sessions-index.ts";
 import { createSharingApi } from "./sharing.ts";
 import { createQuestionApi } from "./question-api.ts";
+import { createSubSessionsApi, requestedSubSessionParent } from "./sub-sessions-api.ts";
+import { linkSubSession } from "./sub-sessions.ts";
 export { SESSION_ROUTES, SESSION_COMMAND_ROUTES, SESSION_LIFECYCLE_ROUTES, SESSION_MANAGEMENT_ROUTES } from "./http-routes.ts";
 type Dict = Record<string, unknown>;
 export type SessionReply = [number, unknown, string?];
@@ -106,8 +108,8 @@ export function createSessionsApi(options: SessionsApiOptions) {
   const runtimeEvents = createSessionRuntimeEventsApi(shared), rewinds = createRewindApi(shared);
   const search = createSearchApi(shared), index = createSessionsIndexApi(shared);
   const sharing = createSharingApi(shared);
-  const questions = createQuestionApi(shared);
-  const features = [runtimeEvents, rewinds, commands, messageActions, forks, events, search, index, sharing, questions, createSessionManagementApi(shared), ...(conversation ? [conversation] : []), ...(live ? [live] : []), ...(transport ? [transport] : []), ...(options.featureApis ?? []), ...(lifecycle ? [lifecycle] : [])];
+  const questions = createQuestionApi(shared), subSessions = createSubSessionsApi(shared);
+  const features = [runtimeEvents, rewinds, commands, messageActions, forks, events, search, index, sharing, questions, subSessions, createSessionManagementApi(shared), ...(conversation ? [conversation] : []), ...(live ? [live] : []), ...(transport ? [transport] : []), ...(options.featureApis ?? []), ...(lifecycle ? [lifecycle] : [])];
   const allowedRoot = (value: string): string => {
     const target = realish(isAbsolute(value) ? value : join(options.webRuns, value));
     const roots = [options.webRuns, options.projectDir, ...(options.allowedRoots?.() ?? [])].map(realish);
@@ -123,7 +125,7 @@ export function createSessionsApi(options: SessionsApiOptions) {
     }
   };
   const api = {
-    store, lifecycle, routes: [...runtimeEvents.routes, ...rewinds.routes, ...new Set([...SESSION_ROUTES, ...SESSION_MANAGEMENT_ROUTES, ...SESSION_COMMAND_ROUTES, ...messageActions.routes, ...forks.routes, ...events.routes, ...search.routes, ...index.routes, ...sharing.routes, ...questions.routes, ...(lifecycle ? SESSION_LIFECYCLE_ROUTES : []), ...(project ? ["GET /api/sessions/:id"] : []), ...conversation?.routes ?? [], ...live?.routes ?? [], ...transport?.routes ?? [], ...(options.featureApis ?? []).flatMap((api) => api.routes ?? [])])],
+    store, lifecycle, routes: [...runtimeEvents.routes, ...rewinds.routes, ...new Set([...SESSION_ROUTES, ...SESSION_MANAGEMENT_ROUTES, ...SESSION_COMMAND_ROUTES, ...messageActions.routes, ...forks.routes, ...events.routes, ...search.routes, ...index.routes, ...sharing.routes, ...questions.routes, ...subSessions.routes, ...(lifecycle ? SESSION_LIFECYCLE_ROUTES : []), ...(project ? ["GET /api/sessions/:id"] : []), ...conversation?.routes ?? [], ...live?.routes ?? [], ...transport?.routes ?? [], ...(options.featureApis ?? []).flatMap((api) => api.routes ?? [])])],
     owns: (method: string, parts: readonly string[]) => ownsSessionRoute(method, parts) || features.some((api) => api.owns(method, parts)) || !!project && method === "GET" && parts.length === 3 && parts[0] === "api" && parts[1] === "sessions" && SID.test(parts[2] ?? ""),
     async dispatch(method: string, parts: string[], query: Dict, data: unknown, request: SessionRequest = {}): Promise<SessionReply | null> {
       if (method === "POST" && parts[3] === "messages" && isDict(data)) {
@@ -161,6 +163,9 @@ export function createSessionsApi(options: SessionsApiOptions) {
         if (Object.hasOwn(data, "prepared_token") && typeof data.prepared_token !== "string") return [400, { error: "prepared input invalid or expired" }];
         if (Object.hasOwn(data, "prepared_token") && !options.consumePrepared && !options.create) return null;
         if (data.root !== undefined && data.root !== null && (typeof data.root !== "string" || !pyStrip(data.root))) return [400, { error: "root must be a path string" }];
+        // A sub-session (`sessions.sub_sessions`) runs in its parent's workspace; one level only.
+        const parent = await requestedSubSessionParent(shared, data);
+        if (Array.isArray(parent)) return parent;
         // A plugin that starts a session may tag it with an opaque reference of its own (e.g. a Tavern playthrough).
         if (data.plugin_ref !== undefined) {
           const ref = data.plugin_ref;
@@ -172,15 +177,18 @@ export function createSessionsApi(options: SessionsApiOptions) {
         try {
           const workspace = options.lifecycle?.settings?.().workspace;
           const savedDefault = options.enabled("settings") && isDict(workspace) && typeof workspace.defaultRoot === "string" ? workspace.defaultRoot : null;
-          root = data.root == null ? options.defaultRoot?.() ?? (savedDefault && existsSync(savedDefault) ? allowedRoot(savedDefault) : realish(options.projectDir)) : allowedRoot(pyStrip(data.root as string));
+          root = parent ? allowedRoot(String(parent.root)) : data.root == null ? options.defaultRoot?.() ?? (savedDefault && existsSync(savedDefault) ? allowedRoot(savedDefault) : realish(options.projectDir)) : allowedRoot(pyStrip(data.root as string));
+          if (parent && data.root != null && allowedRoot(pyStrip(data.root as string)) !== root) return [400, { error: "a sub-session uses its parent's workspace" }];
         }
         catch { return [400, { error: "workspace root not permitted" }]; }
         try {
           let session: Session;
-          if (options.create) session = await options.create(data, root, request.command);
-          else session = await createAcceptedSession(preparedOptions, data, root, request.command);
+          const accepted = parent ? { ...data, root } : data;
+          if (options.create) session = await options.create(accepted, root, request.command);
+          else session = await createAcceptedSession(preparedOptions, accepted, root, request.command);
+          if (parent) session = await linkSubSession(store, options.stateDir, parent, session, { brief: pyStrip(task), origin: "user" });
           try { await options.rememberWorkspace?.(String(session.root)); } catch { /* Auxiliary preference writes never fail session acceptance. */ }
-          return [200, { id: session.id, status: session.status, root: session.root }];
+          return [200, { id: session.id, status: session.status, root: session.root, ...(parent ? { parent_session_id: parent.id } : {}) }];
         } catch (e) { if (e instanceof PreparedRefusal) return [e.status, e.body]; if (isPyValueError(e)) return [400, { error: (e as Error).message }]; if (isPyOSError(e)) return [500, { error: "cannot create session" }]; throw e; }
       }
       const sid = parts[2]!;

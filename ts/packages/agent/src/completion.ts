@@ -98,7 +98,7 @@ export function turnId(session: Session): string {
 export function recordCompletionHistory(session: Session, completion: Row): void {
   if (!Array.isArray(session.completion_history)) session.completion_history = [];
   const record: Row = {};
-  for (const key of ["turn_id", "status", "verified", "summary", "tool_execution_status", "delivery_status", "evidence_count"]) if (Object.hasOwn(completion, key)) record[key] = completion[key];
+  for (const key of ["turn_id", "status", "verified", "summary", "tool_execution_status", "delivery_status", "evidence_count", "evidence_source", "failed_calls"]) if (Object.hasOwn(completion, key)) record[key] = completion[key];
   if (typeof record.summary === "string") record.summary = pySlice(record.summary, 4000);
   if (completion.delivery_status === "passed" && pyTruthy(session.delivery_requirements)) record.delivery_plan_digest = createHash("sha256").update(pyJsonDumps(session.delivery_requirements, { sortKeys: true, ensureAscii: true }), "ascii").digest("hex");
   const history = session.completion_history as Row[];

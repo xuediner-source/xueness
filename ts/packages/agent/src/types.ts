@@ -101,6 +101,8 @@ export interface AgentExtension {
   toolExecutionStarted?(context: AgentContext, call: ToolCall): Awaitable<void>;
   toolResultRecorded?(context: AgentContext, call: ToolCall, result: Row): Awaitable<void>;
   permissionRequested?(context: AgentContext, callId: string): Awaitable<void>;
+  /** The in-process wait for that approval ended (approved and started, refused, or abandoned). */
+  permissionSettled?(context: AgentContext, callId: string): Awaitable<void>;
   beforeTool?(context: AgentContext, call: ToolCall): Awaitable<Row | null | void>;
   afterTool?(context: AgentContext, call: ToolCall, result: Row): Awaitable<Row>;
   toolFinished?(context: AgentContext, call: ToolCall, result: Row, seconds: number): void;

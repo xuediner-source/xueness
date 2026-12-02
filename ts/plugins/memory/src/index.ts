@@ -27,7 +27,7 @@ import manifest from "../manifest.json" with { type: "json" };
 import { loadMemory, pyResolve, trackPaths, UNTRUSTED_PREAMBLE } from "./memory.ts";
 import { MemoryOceanStore, OceanError, projectOf } from "./memory-ocean-store.ts";
 import { LIGHTWEIGHT_RECALL, rankMemories, recallQuery, renderOceanRecall, STANDARD_RECALL } from "./memory-ocean-recall.ts";
-import { recallTool, rememberTool } from "./memory-ocean-tools.ts";
+import { recallTool, REMEMBER_TOOL, rememberTool } from "./memory-ocean-tools.ts";
 
 export * from "./memory.ts";
 export * from "./memory-index.ts";
@@ -96,6 +96,18 @@ export function relevantMemoryMessage(memory: string): Row {
   return { role: "user", content: wrapSystemReminderForSource(RELEVANT_MEMORY_SOURCE, `${MEMORY_RECALL_LEAD}\n\n${UNTRUSTED_PREAMBLE}\n\n${memory}`), _meta_source: RELEVANT_MEMORY_SOURCE };
 }
 
+/**
+ * When to save. With an empty Memory Ocean the model got no word about memory at all, and in
+ * real runs it never saved a convention the user had just stated. The owner chose direct saving
+ * (M1): no confirmation. Constant text, so the request prefix stays stable.
+ */
+export const MEMORY_GUIDANCE_SOURCE = "memory_update";
+export const MEMORY_GUIDANCE = "Memory Ocean: when the user states something that should outlast this conversation — a preference, a team or project convention, a decision, or a lesson worth reusing (for example \"from now on…\", \"our convention is…\", \"remember…\", \"以后…\", \"我们约定…\", \"记住…\") — save it with memory_remember in this turn, before continuing the task. Saving is direct and needs no confirmation; keep the text short and self-contained. Do not save one-off task details, secrets, or things already in the recalled memories.";
+export function memoryGuidanceMessage(): Row {
+  return { role: "user", content: wrapSystemReminderForSource(MEMORY_GUIDANCE_SOURCE, MEMORY_GUIDANCE), _meta_source: MEMORY_GUIDANCE_SOURCE };
+}
+const toolName = (tool: Row): string => tool && typeof tool === "object" && tool.function && typeof tool.function === "object" ? String((tool.function as Row).name ?? "") : "";
+
 const lightweight = (context: AgentContext): boolean => (context.session.runtime_profile ?? context.provider.runtimeProfile) === "lightweight";
 
 export function memoryExtension(options: MemoryOptions = {}): AgentExtension {
@@ -139,10 +151,14 @@ export function memoryExtension(options: MemoryOptions = {}): AgentExtension {
     prepareRequest(context, request): ModelRequest {
       const tracks = current(context);
       const memory = [tracks, options.allowed?.() === false ? "" : ocean(context)].filter(Boolean).join("\n\n");
-      if (!memory) return request;
-      if (lightweight(context)) return { ...request, injected: [...request.injected ?? [], `${UNTRUSTED_PREAMBLE}\n\n${memory}`] };
+      // Standard runtime with memory_remember offered: say when to save, even before anything is saved.
+      const guide = !lightweight(context) && options.allowed?.() !== false && request.messages[0]?.role === "system"
+        && request.tools.some((tool) => toolName(tool as Row) === REMEMBER_TOOL);
+      if (!memory && !guide) return request;
+      if (lightweight(context)) return memory ? { ...request, injected: [...request.injected ?? [], `${UNTRUSTED_PREAMBLE}\n\n${memory}`] } : request;
       if (request.messages[0]?.role !== "system") return request;
-      return { ...request, messages: [request.messages[0], relevantMemoryMessage(memory), ...request.messages.slice(1)] };
+      const added = [...guide ? [memoryGuidanceMessage()] : [], ...memory ? [relevantMemoryMessage(memory)] : []];
+      return { ...request, messages: [request.messages[0], ...added, ...request.messages.slice(1)] };
     },
   };
 }

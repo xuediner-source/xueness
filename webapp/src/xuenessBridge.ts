@@ -127,6 +127,7 @@ export async function readRunOptIns(signal?: AbortSignal): Promise<{
   allow_mcp?: boolean;
   allow_subagents?: boolean;
   allow_hooks?: boolean;
+  allow_sub_sessions?: boolean;
 }> {
   try {
     const payload = await get<{ values?: Record<string, unknown> }>("/api/settings/agent", signal);
@@ -135,6 +136,7 @@ export async function readRunOptIns(signal?: AbortSignal): Promise<{
       allow_mcp: values.allowMcp === true,
       allow_subagents: values.allowSubagents === true,
       allow_hooks: values.allowHooks === true,
+      allow_sub_sessions: values.allowSubSessions === true,
     };
   } catch {
     // Fail closed: an unreadable setting must never enable a capability.

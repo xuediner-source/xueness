@@ -39,6 +39,8 @@ export type ComposerToolbarProps = {
   browserEnabled?: boolean;
   onToggleBrowser?(enabled: boolean): void;
   contextReading?: ContextUsageReading | null;
+  /** Latest request's input size when no capacity is known (shown beside the ring). */
+  contextUsedTokens?: number | null;
   contextUsage?: { used: number; max: number; cacheHitRate?: number | null };
   runtimeBudget?: WorkbenchSession["runtime_budget"];
   pauseReason?: string | null;
@@ -70,6 +72,7 @@ export function XuenessComposerToolbar({
   onToggleBrowser,
   contextUsage,
   contextReading,
+  contextUsedTokens,
   runtimeBudget,
   pauseReason,
   onOpenUsage,
@@ -238,7 +241,7 @@ export function XuenessComposerToolbar({
 
       <div className="xn-composer-toolbar__right" role="group" aria-label={tr(minimalPermissionControl ? "模型、权限与上下文" : "模型与上下文")}>
         {minimal && minimalPermissionControl}
-        <ContextUsageRing enabled reading={ringReading} />
+        <ContextUsageRing enabled reading={ringReading} usedTokens={contextUsedTokens} />
         <div className="xn-composer-toolbar__model" ref={modelWrapRef}>
           <button
             ref={modelTriggerRef}

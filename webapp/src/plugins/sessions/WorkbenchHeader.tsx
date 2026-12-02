@@ -24,10 +24,14 @@ export type WorkbenchHeaderProps = {
   session?: WorkbenchSession | null;
   fallbackTitle?: string;
   groupSwitcher?: React.ReactNode;
+  /** Beside the title: where this conversation came from (a sub-session's parent). */
+  provenance?: React.ReactNode;
   /** Right side: view switcher and other real controls. */
   actions?: React.ReactNode;
   navigation?: React.ReactNode;
   onOpenAgents?: () => void;
+  /** The composer already shows the permission mode; the header repeats it only where the composer cannot. */
+  showPermissionMode?: boolean;
   menuItems?: React.ReactNode;
   pinned?: boolean;
   onTogglePin?: () => void;
@@ -42,9 +46,11 @@ export function WorkbenchHeader({
   session,
   fallbackTitle,
   groupSwitcher,
+  provenance,
   actions,
   navigation,
   onOpenAgents,
+  showPermissionMode = false,
   menuItems,
   pinned = false,
   onTogglePin,
@@ -59,7 +65,8 @@ export function WorkbenchHeader({
   const title = session?.title || session?.task || fallbackTitle || tr("未命名任务");
   // Project folder name for the Codex 风格 header mark; no visual change in the default palette.
   const project = session?.root?.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || undefined;
-  const hasMenuActions = Boolean(onRefresh || onTogglePin || onRename || onDelete || menuItems);
+  const hasMenuActions = Boolean(onRefresh || onTogglePin || onRename || onDelete || menuItems || onOpenAgents);
+  const queued = session?.queued_messages?.length ?? 0;
 
   return (
     <header
@@ -70,11 +77,12 @@ export function WorkbenchHeader({
         {project && <Folder size={16} className="xn-conv-header__project-icon" aria-hidden="true" />}
         <span>{title}</span>
       </h2>
+      {provenance}
       {groupSwitcher}
-      {navigation && session && <div className="xn-session-header__facts">
-        {onOpenAgents && <button type="button" onClick={onOpenAgents}><Users size={14} aria-hidden="true" />{tr('智能体团队')}</button>}
-        {permissionChoices.filter(choice => choice.value === (session.permission_mode ?? 'build')).map(({ Icon, label, value }) => <span key={value} className="xn-session-header__mode" data-permission={value}><Icon size={14} />{tr(label)}</span>)}
-        <span title={tr('待处理消息')}><ListOrdered size={14} aria-hidden="true" />{session.queued_messages?.length ?? 0} {tr('队列')}</span>
+      {navigation && session && (showPermissionMode || queued > 0) && <div className="xn-session-header__facts">
+        {showPermissionMode && permissionChoices.filter(choice => choice.value === (session.permission_mode ?? 'build')).map(({ Icon, label, value }) => <span key={value} className="xn-session-header__mode" data-permission={value}><Icon size={14} />{tr(label)}</span>)}
+        {/* An empty queue says nothing; the count appears once something waits. */}
+        {queued > 0 && <span title={tr('待处理消息')}><ListOrdered size={14} aria-hidden="true" />{queued} {tr('队列')}</span>}
       </div>}
       <div className="xn-conv-header__main">
         <div className="xn-conv-header__spacer" />
@@ -130,6 +138,12 @@ export function WorkbenchHeader({
                   <button type="button" className="xn-conv-header__action" aria-label={tr("重命名任务")} title={tr("重命名")} onClick={onRename}>
                     <IconPencil size={14} />
                     <span>{tr("重命名任务")}</span>
+                  </button>
+                )}
+                {onOpenAgents && (
+                  <button type="button" className="xn-conv-header__action" onClick={onOpenAgents}>
+                    <Users size={14} aria-hidden="true" />
+                    <span>{tr("智能体团队")}</span>
                   </button>
                 )}
                 {menuItems}

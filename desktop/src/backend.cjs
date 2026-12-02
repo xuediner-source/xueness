@@ -63,6 +63,9 @@ function killProcessGroup(pid) {
 }
 
 const STARTUP_LOG_LIMIT = 4000;
+// A busy machine has been seen to need ~30 s for a cold start; leave headroom
+// before treating a slow start as a failure.
+const STARTUP_TIMEOUT_MS = 90000;
 
 class Backend extends EventEmitter {
   constructor({ executable, args, env = {}, cwd, data, assets, node, playwright }) {
@@ -89,10 +92,11 @@ class Backend extends EventEmitter {
           reject(Object.assign(new Error('Xueness backend did not start'), {
             startupLog: startupLog.trim(), spawnError: cause instanceof Error ? cause.code ?? cause.message : undefined,
             exitCode: typeof cause === 'number' ? cause : undefined, timedOut: cause === 'timeout',
+            timeoutMs: cause === 'timeout' ? STARTUP_TIMEOUT_MS : undefined,
           }));
         } else if (!this.stopping) this.emit('failure');
       };
-      const timer = setTimeout(() => { fail('timeout'); void this.stop(); }, 45000);
+      const timer = setTimeout(() => { fail('timeout'); void this.stop(); }, STARTUP_TIMEOUT_MS);
       this.child.once('error', fail); this.child.once('exit', fail);
       const lines = createInterface({ input: this.child.stdout });
       lines.on('line', line => {

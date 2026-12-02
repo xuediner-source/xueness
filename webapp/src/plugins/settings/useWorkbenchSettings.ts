@@ -18,7 +18,10 @@ const SETTINGS_DEFAULTS: SettingsMap = {
   allowMcp: false,
   allowSubagents: false,
   allowHooks: false,
+  allowSubSessions: false,
   subagentCancelOneEnabled: false,
+  subagentMaxWallSeconds: 600,
+  subagentMaxSteps: 12,
   theme: "system",
   colorPalette: "xueness",
   fontSize: 14,
@@ -58,6 +61,7 @@ export function useWorkbenchSettings({ isPluginEffective, pluginEffectiveRef, pl
     allowMcp: false,
     allowSubagents: false,
     allowHooks: false,
+    allowSubSessions: false,
   });
   const [settingsError, setSettingsError] = useState("");
   const [settingsDirty, setSettingsDirty] = useState(false);

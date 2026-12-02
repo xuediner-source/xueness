@@ -13,6 +13,11 @@
  * at a target, an edit that never landed, or a check that failed after the last change does.
  * Every identical successful retry is a same-target success, so this only relaxes the
  * former identical-call rule.
+ *
+ * A call refused before it ran (a host preflight such as the shell-dialect check, marked
+ * `preflight` on its result) checked nothing: like a lookup, any later success supersedes it.
+ * The report also names the calls that still fail the turn, so the completion footer can
+ * say which one failed instead of only "not verified".
  */
 import { resolve } from "node:path";
 import { isDict, pyJsonDumps, pyJsonLoads } from "@xueness/contracts";
@@ -35,7 +40,7 @@ function fileTarget(root: string, path: unknown): string | null {
   return "file\0" + (process.platform === "win32" ? absolute.toLowerCase().replaceAll("/", "\\") : absolute);
 }
 
-function shellWords(command: string): Word[] {
+export function shellWords(command: string): Word[] {
   return [...command.matchAll(SHELL_TOKEN)].map((match) => match[3] !== undefined ? { text: match[3], op: true } : { text: match[1] ?? match[2] ?? match[4]!, op: false });
 }
 
@@ -94,18 +99,40 @@ function classify(call: Row | undefined, root: string): Action {
   return { kind: "other", targets: [exact] };
 }
 
-export function toolExecutionStatus(session: Session, callIds: string[]): ToolExecutionStatus {
-  if (!callIds.length) return "not_applicable";
-  const results = isDict(session.results) ? session.results : {};
-  const root = typeof session.root === "string" ? session.root : "";
+/** A failed call that still fails the turn: its tool, a short target and the error code. */
+export interface FailedCall { tool_call_id: string; tool: string; target: string; code: string }
+
+export function turnCalls(session: Session): Map<unknown, Row> {
   const calls = new Map<unknown, Row>();
   for (const message of (Array.isArray(session.messages) ? session.messages : []).filter(isDict)) {
     for (const call of (Array.isArray(message.tool_calls) ? message.tool_calls : []).filter(isDict)) calls.set(call.id, call);
   }
+  return calls;
+}
+
+function failureCode(result: Row): string {
+  if (isDict(result.error) && typeof result.error.code === "string") return result.error.code.slice(0, 64);
+  return typeof result.error_code === "string" ? result.error_code.slice(0, 64) : "";
+}
+
+function shortTarget(call: Row | undefined): string {
+  const fn = call && isDict(call.function) ? call.function : {};
+  let args: unknown = fn.arguments ?? "";
+  try { if (typeof args === "string") args = pyJsonLoads(args); } catch { /* keep the raw text */ }
+  const input: Row = isDict(args) ? args : {};
+  const text = [input.command, input.path, input.file_path, input.pattern, input.query, input.url].find((value) => typeof value === "string") as string | undefined;
+  return (text ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+}
+
+export function toolExecutionReport(session: Session, callIds: string[]): { status: ToolExecutionStatus; failed: FailedCall[] } {
+  if (!callIds.length) return { status: "not_applicable", failed: [] };
+  const results = isDict(session.results) ? session.results : {};
+  const root = typeof session.root === "string" ? session.root : "";
+  const calls = turnCalls(session);
   const succeededLater = new Set<string>();
   let changedLater = false;
   let anySuccessLater = false;
-  let failed = false;
+  const failed: FailedCall[] = [];
   let incomplete = false;
   for (const cid of [...callIds].reverse()) {
     const result = results[cid];
@@ -115,11 +142,18 @@ export function toolExecutionStatus(session: Session, callIds: string[]): ToolEx
       changedLater ||= action.kind === "change";
       anySuccessLater = true;
     } else if (isDict(result) && result.ok === false) {
-      const superseded = action.kind === "change" ? (action.targets.length ? action.targets.every((target) => succeededLater.has(target)) : changedLater)
-        : action.kind === "lookup" ? anySuccessLater
+      const superseded = result.preflight === true || action.kind === "lookup" ? anySuccessLater
+        : action.kind === "change" ? (action.targets.length ? action.targets.every((target) => succeededLater.has(target)) : changedLater)
           : changedLater || action.targets.some((target) => succeededLater.has(target));
-      if (!superseded) failed = true;
+      if (!superseded) {
+        const fn = isDict(calls.get(cid)?.function) ? calls.get(cid)!.function as Row : {};
+        failed.unshift({ tool_call_id: cid, tool: internalToolName(typeof fn.name === "string" ? fn.name : ""), target: shortTarget(calls.get(cid)), code: failureCode(result) });
+      }
     } else incomplete = true;
   }
-  return incomplete ? "incomplete" : failed ? "failed" : "succeeded";
+  return { status: incomplete ? "incomplete" : failed.length ? "failed" : "succeeded", failed: failed.slice(-3) };
+}
+
+export function toolExecutionStatus(session: Session, callIds: string[]): ToolExecutionStatus {
+  return toolExecutionReport(session, callIds).status;
 }

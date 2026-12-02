@@ -70,6 +70,12 @@ export interface ProcessResult {
   adopted: boolean;
   durationMs: number;
   spawnError?: { code: string; message: string };
+  /**
+   * Where the time went (ms since the call): the process was spawned, wrote its first byte,
+   * exited, closed its streams, and the capture finished. A long gap between exit and close
+   * means a descendant held the pipes; between close and finish, spooling or cleanup.
+   */
+  phases?: { spawnMs?: number; firstByteMs?: number; exitMs?: number; closeMs?: number; finishMs: number };
 }
 
 const live = new Set<ChildProcess>();
@@ -141,6 +147,9 @@ export function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
     // exit hook; `taskkill /T` at kill time stays the per-child mechanism.
     if (process.platform === "win32" && child.pid !== undefined) hostWindowsJob()?.assign(child.pid);
     live.add(child);
+    const marks: { spawnMs?: number; firstByteMs?: number; exitMs?: number; closeMs?: number } = {};
+    const mark = (key: keyof typeof marks): void => { if (marks[key] === undefined) marks[key] = Math.round(performance.now() - started); };
+    child.once("spawn", () => mark("spawnMs"));
     const stop = (): void => {
       killTree(child, "SIGTERM");
       timers.push(setTimeout(() => killTree(child, "SIGKILL"), grace));
@@ -152,9 +161,10 @@ export function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
       cancelled = true;
       stop();
     };
-    const onOut = (chunk: Buffer): void => stdout.push(chunk);
-    const onErr = (chunk: Buffer): void => stderr.push(chunk);
+    const onOut = (chunk: Buffer): void => { mark("firstByteMs"); stdout.push(chunk); };
+    const onErr = (chunk: Buffer): void => { mark("firstByteMs"); stderr.push(chunk); };
     const onExit = (code: number | null, signal: NodeJS.Signals | null): void => {
+      mark("exitMs");
       exit = { code, signal };
       timers.push(setTimeout(() => {
         detachedBackground = true;
@@ -171,10 +181,11 @@ export function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
       options.signal?.removeEventListener("abort", onAbort);
       if (!detachedBackground) live.delete(child);
       const [out, err] = await Promise.all([stdout.finish(), stderr.finish()]);
+      const finishMs = Math.round(performance.now() - started);
       resolve({
         exitCode: exit?.code ?? null, signal: exit?.signal ?? null, stdout: out, stderr: err,
-        timedOut, cancelled, detachedBackground, adopted, durationMs: Math.round(performance.now() - started),
-        ...(spawnError ? { spawnError } : {}),
+        timedOut, cancelled, detachedBackground, adopted, durationMs: finishMs,
+        ...(spawnError ? { spawnError } : {}), phases: { ...marks, finishMs },
       });
     };
     child.stdout?.on("data", onOut);
@@ -184,7 +195,7 @@ export function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
       if (child.pid === undefined) void finish();
     });
     child.on("exit", onExit);
-    child.on("close", () => void finish());
+    child.on("close", () => { mark("closeMs"); void finish(); });
     if (options.signal?.aborted) onAbort();
     else options.signal?.addEventListener("abort", onAbort, { once: true });
     timers.push(setTimeout(() => {

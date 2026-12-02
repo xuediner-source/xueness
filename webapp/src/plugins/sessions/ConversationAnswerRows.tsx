@@ -53,6 +53,8 @@ export function CompletionCheck({ row, answer, protocol, findActive = false }: {
   return <details className="xn-zc-completion" open={open} onToggle={disclosure.onToggle} {...rowData(row)} data-status={check.status} data-testid={`timeline-item-completion-${row.seq}`}>
     <summary>{check.status === 'ok' ? <Check size={14} /> : <TriangleAlert size={14} />}
       <span>{check.title}</span><ChevronRight size={14} className="xn-zc-chevron" /></summary>
-    {open && <div><p>{check.label}</p>{!duplicate && check.summary && <SimpleMarkdown text={check.summary} />}</div>}
+    {open && <div><p>{check.label}</p>
+      {'failures' in check && check.failures?.length ? <ul className="xn-zc-completion__failures">{check.failures.map(line => <li key={line}>{line}</li>)}</ul> : null}
+      {!duplicate && check.summary && <SimpleMarkdown text={check.summary} />}</div>}
   </details>;
 }

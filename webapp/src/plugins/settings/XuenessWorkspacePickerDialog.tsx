@@ -53,13 +53,16 @@ export function XuenessWorkspacePickerDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [browsing, setBrowsing] = useState(false);
+  /** A newly picked folder waits here until the user says they trust it. */
+  const [trusting, setTrusting] = useState<string | null>(null);
+  const trustIsolated = useRef(false);
   const requestSequence = useRef(0);
 
   useEffect(() => {
     if (!open) return;
     const sequence = ++requestSequence.current;
     selectionMade.current = false;
-    setLoading(true); setError(""); setBrowsing(false);
+    setLoading(true); setError(""); setBrowsing(false); setTrusting(null);
     void Promise.allSettled([loadWorkspaceCatalog(), loadNativeWorkspacePicker()]).then(([directories, native]) => {
       if (sequence !== requestSequence.current) return;
       setCatalog(directories.status === "fulfilled" ? directories.value : null);
@@ -77,8 +80,10 @@ export function XuenessWorkspacePickerDialog({
     try {
       const result = await chooseNativeWorkspace(currentRoot);
       if (sequence === requestSequence.current && !result.cancelled) {
-        selectionMade.current = true;
-        onChoose(result.root, false);
+        // A folder never opened before is confirmed first: say what working in it allows.
+        const known = result.root === currentRoot || catalog?.recentDirectories.some(item => item.path === result.root);
+        if (known) { selectionMade.current = true; onChoose(result.root, false); }
+        else { trustIsolated.current = false; setTrusting(result.root); }
       }
     } catch (reason) {
       if (sequence === requestSequence.current) setError(reason instanceof Error ? reason.message : String(reason));
@@ -184,7 +189,20 @@ export function XuenessWorkspacePickerDialog({
           <button type="button" aria-label={tr("关闭")} disabled={busy} onClick={onCancel}><X size={18} /></button>
         </header>
         {error && <p className="xn-project-picker__error" role="alert">{error}</p>}
-        {!browsing ? <div className="xn-project-picker__body">
+        {trusting ? <div className="xn-project-picker__trust" data-testid="workspace-trust">
+          <h3>{tr("信任这个文件夹？")}</h3>
+          <p className="xn-project-picker__trust-path" title={trusting}><Folder size={16} aria-hidden="true" />{trusting}</p>
+          <ul>
+            <li>{tr("Xueness 可以读取这个文件夹里的文件，并把内容发送给你选择的模型。")}</li>
+            <li>{tr("修改文件、运行命令时，按当前权限模式处理：需要确认的会先问你。")}</li>
+            <li>{tr("只打开你信任来源的项目：项目里的说明文件（如 AGENTS.md）会影响智能体的行为。")}</li>
+          </ul>
+          <div className="xn-project-picker__trust-actions">
+            <button type="button" onClick={() => setTrusting(null)}>{tr("取消")}</button>
+            <button type="button" className="xn-project-picker__trust-confirm" autoFocus data-testid="workspace-trust-confirm"
+              onClick={() => { const root = trusting; setTrusting(null); selectionMade.current = true; onChoose(root, trustIsolated.current); }}>{tr("信任并打开")}</button>
+          </div>
+        </div> : !browsing ? <div className="xn-project-picker__body">
           <button type="button" className="xn-project-picker__native" disabled={loading || busy || !nativeAvailable} onClick={() => void selectNative()}>
             {busy ? <LoaderCircle size={21} className="is-spinning" /> : <FolderOpen size={21} />}
             <span><strong>{tr("在此电脑添加文件夹")}</strong><small>{tr(busy ? "请在系统窗口中选择文件夹…" : "打开系统文件夹选择窗口")}</small></span>
@@ -205,7 +223,12 @@ export function XuenessWorkspacePickerDialog({
         <XuenessWorkspaceSettings
           picking
           currentRoot={currentRoot}
-          onChoose={(root, isolated) => { selectionMade.current = true; onChoose(root, isolated); }}
+          onChoose={(root, isolated) => {
+            // Same rule as the system window: a folder never opened before is confirmed first.
+            const known = root === currentRoot || catalog?.recentDirectories.some(item => item.path === root);
+            if (known) { selectionMade.current = true; onChoose(root, isolated); }
+            else { trustIsolated.current = isolated === true; setTrusting(root); }
+          }}
         />
         </>}
       </div>

@@ -15,6 +15,14 @@ export async function cancelSubagentTask(sessionId: string, taskId: string): Pro
   );
 }
 
+/** Stop a running child at its next safe boundary; it stays resumable with its progress. */
+export async function pauseSubagentTask(sessionId: string, taskId: string): Promise<{ pausing: true; taskId: string }> {
+  return post<{ pausing: true; taskId: string }>(
+    `/api/sessions/${encodeURIComponent(sessionId)}/tasks/${encodeURIComponent(taskId)}/pause`,
+    {},
+  );
+}
+
 export async function sendSubagentMessage(
   sessionId: string, taskId: string, message: string, requestId: string,
 ): Promise<{ task_id: string; childSessionId: string; receipt: { id: string; status: string }; delivery: string }> {

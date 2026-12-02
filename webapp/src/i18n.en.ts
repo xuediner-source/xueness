@@ -1091,6 +1091,8 @@ Object.assign(messages, {
   "运行结束 · 工具执行成功": "Run ended · tool execution succeeded",
   "工具成功证据未通过": "Tool success evidence did not pass",
   "工具证据尚未检查": "Tool evidence has not been checked",
+  "有工具调用没有成功": "Some tool calls did not succeed",
+  "还没核对工具结果": "Tool results not checked yet",
   "运行结束 · 工具证据未通过验证": "Run ended · tool evidence did not pass verification",
   "运行结束 · 模型工具协议失败": "Run ended · model tool protocol failed",
   "工具协议错误": "Tool protocol error",
@@ -3033,7 +3035,68 @@ messages["本会话内相同调用不再询问"] = "Allow identical calls for th
 messages["这次先拒绝"] = "Decline this operation";
 messages["告诉模型接下来应该怎么做…"] = "Tell the agent what to do next…";
 messages["审批决定"] = "Approval decision";
-messages["使用 Tab / 上下键选择，回车确认"] = "Use Tab / arrow keys to select, Enter to confirm";
+messages["用上下键或数字键选择，回车确认"] = "Use the arrow or number keys to choose, Enter to confirm";
+messages["读取了 {0} 个文件"] = "Read {0} files";
+messages["查看了 {0} 项"] = "Looked at {0} items";
+messages["允许并切换到「自动编辑」"] = "Allow and switch to Edit automatically";
+messages["之后的文件修改不再询问，命令仍需确认"] = "Later file edits no longer ask; commands still do";
+messages["允许并切换到「守护执行」"] = "Allow and switch to Guarded";
+messages["常规命令自动执行，识别为危险的命令仍每次确认"] = "Routine commands run on their own; commands recognized as dangerous still ask each time";
+messages["窗口大小未知"] = "window size unknown";
+messages["等待你批准后继续"] = "Waiting for your approval to continue";
+messages["启动子代理"] = "Start subagent";
+messages["等待子代理结果"] = "Collect subagent result";
+messages["继续子代理"] = "Resume subagent";
+messages["给子代理留言"] = "Message subagent";
+messages["取消子代理"] = "Cancel subagent";
+messages["保存记忆"] = "Save memory";
+messages["回想记忆"] = "Recall memory";
+messages["允许模型启动子代理"] = "Let the model start subagents";
+messages["模型可以把独立的只读调研交给子代理并行处理。"] = "The model can hand independent read-only research to subagents that run in parallel.";
+messages["当前关闭：模型看不到子代理工具，下面配置的子智能体不会被使用。"] = "Off: the model cannot see the subagent tool, so the subagents configured below are never used.";
+messages["单个子代理最长运行时间"] = "Longest run for one subagent";
+messages["到时子代理会停下并交回已有进展，可以继续。慢模型（每次调用 30 秒以上）建议 10 分钟或更长。"] = "When time is up the subagent stops and hands back its progress, which can be continued. For slow models (30 s or more per call), 10 minutes or longer is recommended.";
+messages["{0} 分钟"] = "{0} min";
+messages["运行结束 · 最后的检查已通过"] = "Run finished · the last check passed";
+messages["运行结束 · 结论有工具结果支撑"] = "Run finished · the answer is backed by tool results";
+messages["运行结束 · 有调用没有结果"] = "Run finished · some calls have no result";
+messages["运行结束 · {0} 个调用未成功"] = "Run finished · {0} call(s) did not succeed";
+messages["运行结束 · 有调用未成功"] = "Run finished · some calls did not succeed";
+messages["本轮没有可核对结论的检查（例如运行测试）"] = "No check in this turn backs the answer (for example, running the tests)";
+messages["未成功的调用"] = "Calls that did not succeed";
+messages["已暂停 · 可继续"] = "Paused · can continue";
+messages["多智能体"] = "Multi-agent";
+messages["暂停说明"] = "Why it paused";
+messages["单个子代理最多模型步数"] = "Most model steps for one subagent";
+messages["每一步是一次模型调用（可以包含多个工具调用）。到达上限同样会停下并交回进展。"] = "Each step is one model call (it can make several tool calls). At the limit the subagent also stops and hands back its progress.";
+messages["{0} 步"] = "{0} steps";
+messages["在下一个安全边界暂停，进展保留，之后可以继续。"] = "Pause at the next safe point; progress is kept and it can continue later.";
+messages["正在暂停…"] = "Pausing…";
+messages["后台子代理运行中 · {0}"] = "Background subagents running · {0}";
+messages["结果来源"] = "Result from";
+messages["这个会话上次用的模型「{0}」已不在模型列表里，本次改用「{1}」。"] = "This session last used \"{0}\", which is no longer in the model list; using \"{1}\" this time.";
+messages["默认模型"] = "the default model";
+messages["本轮改了 {0} 个文件"] = "Changed {0} file(s) this turn";
+messages["逐个审阅"] = "Review each";
+messages["撤销本轮修改"] = "Undo this turn's changes";
+messages["正在撤销…"] = "Undoing…";
+messages["已撤销本轮的文件修改"] = "This turn's file changes were undone";
+messages["这些文件在本轮之后又被改过，不能自动撤销：{0}"] = "These files changed again after this turn, so they can't be undone automatically: {0}";
+messages["（删除新建的文件）"] = " (removes the new file)";
+messages["把这些文件恢复到本轮开始前的内容？"] = "Restore these files to how they were before this turn?";
+messages["同时撤销这条消息之后的文件修改"] = "Also undo the file changes made after this message";
+messages["重新发送前，先把之后改过的文件恢复到这条消息发出时的内容。"] = "Before resending, files changed afterwards are restored to how they were when this message was sent.";
+messages["这些文件之后又被改过，不能自动撤销：{0}"] = "These files changed again later, so they can't be undone automatically: {0}";
+messages["信任这个文件夹？"] = "Trust this folder?";
+messages["Xueness 可以读取这个文件夹里的文件，并把内容发送给你选择的模型。"] = "Xueness can read the files in this folder and send their contents to the model you choose.";
+messages["修改文件、运行命令时，按当前权限模式处理：需要确认的会先问你。"] = "Editing files and running commands follow the current permission mode: anything that needs confirmation asks you first.";
+messages["只打开你信任来源的项目：项目里的说明文件（如 AGENTS.md）会影响智能体的行为。"] = "Only open projects from sources you trust: instruction files in the project (such as AGENTS.md) shape what the agent does.";
+messages["信任并打开"] = "Trust and open";
+messages["本轮用时与用量"] = "Time and usage this turn";
+messages["查看这个子代理"] = "Show this subagent";
+messages["1 小时"] = "1 hour";
+messages["允许模型启动子代理、运行时限，以及子代理的提示词与模型。"] = "Let the model start subagents, set their time limit, and configure their prompts and models.";
+messages["窗口大小未知：在模型设置里填写上下文窗口后显示占比"] = "Window size unknown: set the context window in model settings to see the share";
 messages["需要权限"] = "Permission required";
 messages["自动编辑文件，命令仍需确认。"] = "Edit files automatically; commands still require confirmation.";
 messages["文件、命令和联网操作跳过常规审批。"] = "Skip routine approval for files, commands and network operations.";
@@ -3654,6 +3717,30 @@ Object.assign(messages, {
   "这个模型由 {0} 提供，在那里修改。": "This model comes from {0}; change it there.",
   "此模型经网关固定使用标准档位。": "This model uses the standard runtime profile through its gateway.",
   "已将 {0} 设为默认模型": "Set {0} as the default model",
+});
+
+// Sub-sessions (sessions.sub_sessions).
+messages['list\u0004子会话'] = 'Sub-sessions';
+Object.assign(messages, {
+  "子会话": "Sub-session",
+  "开始": "Start",
+  "未开始": "Not started",
+  "等待处理": "Needs attention",
+  "由模型提议": "Proposed by the model",
+  "收起 {0} 个子会话": "Collapse {0} sub-sessions",
+  "展开 {0} 个子会话": "Expand {0} sub-sessions",
+  "新建子会话": "New sub-session",
+  "新建子会话…": "New sub-session…",
+  "子会话是同一工作区里的独立会话，显示在当前会话下方。创建后立即用当前会话的模型开始运行（完全访问权限不会继承），结束时把结果摘要报告回这里。": "A sub-session is a separate conversation in the same workspace, listed under this one. It starts right away on this conversation's model (full access is not inherited) and reports a summary of its result back here when it finishes.",
+  "子会话任务": "Sub-session task",
+  "写清楚子会话要完成的任务，它只能看到这里写的内容。": "Describe the task completely: the sub-session sees only what you write here.",
+  "正在创建…": "Creating…",
+  "创建并开始": "Create and start",
+  "父会话": "Parent conversation",
+  "来自「{0}」": "From “{0}”",
+  "允许模型提议子会话": "Let the model propose sub-sessions",
+  "模型可以把一部分工作提议为子会话：只创建、不运行，按当前权限模式确认，由你在会话中点「开始」。": "The model can propose part of the work as a sub-session: it is only created, never run, confirmed according to the current permission mode, and you start it from the conversation.",
+  "当前关闭：模型看不到子会话工具。你仍可以在会话顶栏的 ⋯ 菜单中新建子会话。": "Off: the model does not see the sub-session tool. You can still create sub-sessions from the ⋯ menu in the conversation header.",
 });
 
 }

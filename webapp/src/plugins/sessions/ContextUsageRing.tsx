@@ -54,6 +54,18 @@ export function contextUsageReading(input: ContextUsageReadingInput | null | und
   return null;
 }
 
+/** The latest request's input count on its own (reported first, then estimated). */
+export function contextUsedTokens(input: Pick<ContextUsageReadingInput, 'reportedInputTokens' | 'estimatedInputTokens'> | null | undefined): number | null {
+  if (!input) return null;
+  return tokenCount(input.reportedInputTokens, true) ?? tokenCount(input.estimatedInputTokens, true) ?? null;
+}
+
+function compactTokens(value: number): string {
+  if (value < 1000) return String(value);
+  if (value < 1_000_000) return `${(value / 1000).toFixed(value < 10_000 ? 1 : 0)}k`;
+  return `${(value / 1_000_000).toFixed(1)}M`;
+}
+
 export function contextUsagePercent(reading: ContextUsageReading | null | undefined): number | null {
   if (!reading || !Number.isSafeInteger(reading.usedTokens) || reading.usedTokens < 0 ||
       !Number.isSafeInteger(reading.capacityTokens) || reading.capacityTokens <= 0) return null;
@@ -64,12 +76,14 @@ export type ContextUsageRingProps = {
   /** The sessions/providers host must pass false when its owning plugin is ineffective. */
   enabled: boolean;
   reading?: ContextUsageReading | null;
+  /** Input size of the latest request, shown as a number when no capacity is known. */
+  usedTokens?: number | null;
 };
 
 const RING_RADIUS = 7;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
-export function ContextUsageRing({ enabled, reading }: ContextUsageRingProps): React.JSX.Element | null {
+export function ContextUsageRing({ enabled, reading, usedTokens }: ContextUsageRingProps): React.JSX.Element | null {
   const tooltipId = React.useId();
   const hostRef = React.useRef<HTMLSpanElement | null>(null);
   const tooltipRef = React.useRef<HTMLSpanElement | null>(null);
@@ -89,8 +103,10 @@ export function ContextUsageRing({ enabled, reading }: ContextUsageRingProps): R
   const percent = contextUsagePercent(reading);
   const validReading = percent !== null && reading ? reading : null;
   const known = validReading !== null;
+  const usedOnly = !known && typeof usedTokens === 'number' && Number.isSafeInteger(usedTokens) && usedTokens >= 0 ? usedTokens : null;
   const label = known
     ? `${t('上下文用量')}：${validReading.usedTokens.toLocaleString()} / ${validReading.capacityTokens.toLocaleString()} ${t('Token')}`
+    : usedOnly !== null ? `${t('上下文用量')}：${usedOnly.toLocaleString()} ${t('Token')} · ${t('窗口大小未知')}`
     : `${t('上下文用量')}：${t('不可用')}`;
   const usageOrigin = known
     ? validReading.usageSource === 'provider-reported' ? t('服务报告的 Token 用量') : t('输入数值为本地估算，不是服务商报告的实际用量。')
@@ -111,7 +127,7 @@ export function ContextUsageRing({ enabled, reading }: ContextUsageRingProps): R
         aria-valuemin={known ? 0 : undefined}
         aria-valuemax={known ? 100 : undefined}
         aria-valuenow={percent === null ? undefined : Math.round(percent)}
-        aria-valuetext={known ? label : `${t('上下文用量')}：${t('不可用')}`}
+        aria-valuetext={label}
         aria-describedby={tooltipId}
         data-testid="context-usage-ring"
         data-known={known}
@@ -131,12 +147,17 @@ export function ContextUsageRing({ enabled, reading }: ContextUsageRingProps): R
           />}
         </svg>
       </span>
+      {usedOnly !== null && <span className="xn-context-usage-ring__used" aria-hidden="true">{compactTokens(usedOnly)}</span>}
       <span ref={tooltipRef} className="xn-context-usage-ring__tooltip" role="tooltip" id={tooltipId}>
         <strong>{t('上下文用量')}</strong>
         {known ? <>
           <span>{validReading.usedTokens.toLocaleString()} / {validReading.capacityTokens.toLocaleString()} {t('Token')}</span>
           <small>{t('最近一次请求的输入上下文')}</small>
           <small>{usageOrigin} · {capacityOrigin}</small>
+        </> : usedOnly !== null ? <>
+          <span>{usedOnly.toLocaleString()} {t('Token')}</span>
+          <small>{t('最近一次请求的输入上下文')}</small>
+          <small>{t('窗口大小未知：在模型设置里填写上下文窗口后显示占比')}</small>
         </> : <span>{t('不可用')}</span>}
       </span>
     </span>

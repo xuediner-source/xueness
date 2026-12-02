@@ -30,7 +30,9 @@ export function createFileRewindApi(o: FileRewindOptions) {
         if (session.permission_mode === 'plan' || session.mode === 'plan') return [403, { error: 'File rewind is unavailable in plan mode' }];
         const result = await applyFileRewind(o.store, o.stateDir, session, messageId);
         o.onApplied?.(session, result);
-        return [200, result];
+        // The rewind is recorded on the session, so its revision moves; a caller that edits the
+        // conversation next (edit message + undo files) needs the new one.
+        return [200, { ...result, revision: o.revision(await o.store.load(sid)) }];
       } catch (error) {
         if (error instanceof FileRewindError) return [error.status, { error: error.message }];
         if (pyExceptionName(error) === 'BlockingIOError') return [409, { error: 'session is running' }];

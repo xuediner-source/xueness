@@ -15,9 +15,9 @@
 import { isDict } from "@xueness/contracts";
 import type { AdapterContext } from "./adapters.ts";
 import { contractFor, TOOL_CONTRACTS, type ToolContract } from "./contracts.ts";
-import { readPdfDescription } from "./descriptions.ts";
+import { powershellExecDescription, readPdfDescription } from "./descriptions.ts";
 import { READ_PDF_SCHEMA } from "./schemas-files.ts";
-import { isModelContractName, orderProviderVisibleTools } from "./names.ts";
+import { isModelContractName, orderProviderVisibleTools, shownToolName, type ExecShell } from "./names.ts";
 import { inputValidationError, semanticBoolean, semanticNumber } from "./validation.ts";
 
 type Row = Record<string, unknown>;
@@ -34,7 +34,7 @@ const nameOf = (tool: Row): string => isDict(tool.function) && typeof tool.funct
  * the upstream Bash schema but the host drops it, so advertising it invites a
  * call that does not do what it says.
  */
-const OMITTED_PARAMETERS: Readonly<Record<string, readonly string[]>> = { Bash: ["dangerouslyDisableSandbox"] };
+const OMITTED_PARAMETERS: Readonly<Record<string, readonly string[]>> = { Bash: ["dangerouslyDisableSandbox"], PowerShell: ["dangerouslyDisableSandbox"] };
 
 function withoutOmittedParameters(tool: Row, name: string): Row {
   const omit = OMITTED_PARAMETERS[name];
@@ -69,19 +69,24 @@ export function prepareModelToolCatalog(tools: readonly Row[]): Row[] {
   return out;
 }
 
-/** The tool table the model sees; `pdf` when the model takes PDF documents (ZCode `resolveReadInputSchema`). */
-export function modelTools(tools: readonly Row[], options: { pdf?: boolean } = {}): Row[] {
+/**
+ * The tool table the model sees; `pdf` when the model takes PDF documents (ZCode `resolveReadInputSchema`),
+ * `shell: "powershell"` when exec runs in Windows PowerShell 5.1 (the description then says so).
+ */
+export function modelTools(tools: readonly Row[], options: { pdf?: boolean; shell?: ExecShell } = {}): Row[] {
   const shown = tools.map((tool) => {
     const contract = TOOL_CONTRACTS.get(nameOf(tool));
     if (!contract) return tool;
     const strict = isDict(tool.function) && tool.function.strict === true ? { strict: true } : {};
     if (options.pdf === true && contract.internal === "read") return { type: "function", function: { name: contract.model, description: readPdfDescription(contract.description), parameters: READ_PDF_SCHEMA, ...strict } };
-    return { type: "function", function: { name: contract.model, description: contract.description, parameters: contract.schema, ...strict } };
+    const description = options.shell === "powershell" && contract.internal === "exec" ? powershellExecDescription(contract.description) : contract.description;
+    return { type: "function", function: { name: shownToolName(contract.model, options.shell), description, parameters: contract.schema, ...strict } };
   });
   return prepareModelToolCatalog(orderProviderVisibleTools(shown, nameOf));
 }
 
-function resultContent(contract: ToolContract, content: unknown, input: Row | null): unknown {
+function resultContent(contract: ToolContract, content: unknown, input: Row | null, shell?: ExecShell): unknown {
+  const name = shownToolName(contract.model, shell);
   const row = parseObject(content);
   if (!row || !Object.hasOwn(row, "ok")) return content;
   if (row.awaiting_approval === true || row.awaiting_user === true) return content;
@@ -90,11 +95,11 @@ function resultContent(contract: ToolContract, content: unknown, input: Row | nu
     : typeof row.error === "string" ? row.error : typeof error?.message === "string" ? error.message : "";
   if (row.ok === true) {
     output = contract.render?.(row.data, input, output) ?? output;
-    return output.trim() ? output : `(${contract.model} completed with no output)`;
+    return output.trim() ? output : `(${name} completed with no output)`;
   }
   const code = String(error?.code ?? row.error_code ?? "");
   output = contract.renderError?.[code]?.(input) ?? output;
-  if (contract.plainErrors?.has(code)) return output.trim() ? output : `(${contract.model} completed with no output)`;
+  if (contract.plainErrors?.has(code)) return output.trim() ? output : `(${name} completed with no output)`;
   if (output.startsWith("<tool_use_error>")) return output;
   return `<tool_use_error>${output || code || "tool failed"}</tool_use_error>`;
 }
@@ -124,17 +129,18 @@ export function modelMessages(messages: readonly Row[], context: AdapterContext)
         if (contract && typeof call.id === "string") contracts.set(call.id, { contract, input: parseObject(call.function.arguments) });
         changed = true;
         const { _model_call: _, ...rest } = call;
-        if (saved) return { ...rest, function: { ...call.function, name: saved.name, arguments: saved.arguments } };
+        // History reads under the name the model sees now (an exec call is `PowerShell` or `Bash` by the session's shell).
+        if (saved) return { ...rest, function: { ...call.function, name: contract ? shownToolName(contract.model, context.shell) : saved.name, arguments: saved.arguments } };
         const input = parseObject(call.function.arguments);
         const args = input ? JSON.stringify(contract!.toModel(input, context)) : String(call.function.arguments);
-        return { ...rest, function: { ...call.function, name: contract!.model, arguments: args } };
+        return { ...rest, function: { ...call.function, name: shownToolName(contract!.model, context.shell), arguments: args } };
       });
       return changed ? { ...message, tool_calls: calls } : message;
     }
     if (message.role === "tool" && typeof message.tool_call_id === "string") {
       const known = contracts.get(message.tool_call_id);
       if (known) {
-        const content = resultContent(known.contract, message.content, known.input);
+        const content = resultContent(known.contract, message.content, known.input, context.shell);
         return content === message.content ? message : { ...message, content };
       }
     }
@@ -156,11 +162,12 @@ export function journalCall(call: Row, context: AdapterContext): InboundCall {
   if (!isDict(call.function) || typeof call.function.name !== "string" || !isModelContractName(call.function.name)) return { call, error: null };
   const contract = contractFor(call.function.name)!;
   const raw = String(call.function.arguments ?? "");
-  const stored = (args: string): Row => ({ ...call, function: { ...call.function as Row, name: contract.internal, arguments: args }, _model_call: { name: contract.model, arguments: raw } });
+  const shown = shownToolName(contract.model, context.shell);
+  const stored = (args: string): Row => ({ ...call, function: { ...call.function as Row, name: contract.internal, arguments: args }, _model_call: { name: shown, arguments: raw } });
   const parsed = raw.trim() ? parseObject(raw) : {};
   if (!parsed) return { call: stored(raw), error: null }; // not JSON: the runner reports invalid tool arguments
   const input = coerce(contract, parsed);
-  const invalid = inputValidationError(contract.model, contract.schema, input);
+  const invalid = inputValidationError(shown, contract.schema, input);
   if (invalid) return { call: stored(raw), error: invalid };
   const internal = contract.toInternal(input, context);
   if (typeof (internal as { error?: unknown }).error === "string" && Object.keys(internal).length === 1) return { call: stored(raw), error: (internal as { error: string }).error };

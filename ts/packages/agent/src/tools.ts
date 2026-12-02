@@ -43,6 +43,28 @@ export async function runTools(context: AgentContext, runner: AgentRunnerOptions
     for (const extension of effectiveExtensions(context, extensions)) await extension.permissionRequested?.(context, request.callId);
     context.emit({ type: "approval_requested", id: request.callId, name: request.tool, kind: request.kind, subject: request.subject.slice(0, 160) });
   };
+  /**
+   * An approved call has started: its placeholder no longer waits for an answer.
+   * The journal keeps it as approval_required (a host that dies mid-execution
+   * still offers it for replay), marked `executing` so a live view drops the card.
+   */
+  const onApprovedExecution = async (callId: string): Promise<void> => {
+    const stored = results[callId];
+    if (!isDict(stored) || !isDict(stored.data) || stored.data.waiting !== true) return;
+    const resolved = { ...stored, data: { ...stored.data, waiting: false, executing: true } };
+    results[callId] = resolved;
+    const existing = toolMessage(callId);
+    if (existing) existing.content = pyJsonDumps(resolved);
+    const saved = saving.then(() => context.save());
+    saving = saved.catch(() => {});
+    await saved;
+  };
+  // Calls whose approval the user is being asked for: the wait ends once, whether approved, refused or abandoned.
+  const awaiting = new Set<string>();
+  const settled = async (callId: string): Promise<void> => {
+    if (!awaiting.delete(callId)) return;
+    for (const extension of effectiveExtensions(context, extensions)) await extension.permissionSettled?.(context, callId);
+  };
   const started = new Map<string, number>();
   const paused = (): Row => ({ ok: false, error: "not executed: run paused", retryable: false, error_code: "run_paused" });
   const prepare = async (call: Row): Promise<{ call: ToolCall; result: Row | null }> => {
@@ -132,9 +154,14 @@ export async function runTools(context: AgentContext, runner: AgentRunnerOptions
     for (const call of remaining.slice(group.start, group.end)) prepared.push(await prepare(call));
     const outcomes = await Promise.all(prepared.map(async (item): Promise<Row> => {
       if (item.result) return item.result;
-      try { return await runner.toolBridge.call(item.call, { signal: context.signal, onApprovalRequest,
-        onExecutionStarted: async (call) => { for (const extension of effectiveExtensions(context, extensions)) await extension.toolExecutionStarted?.(context, call); } }) as unknown as Row; }
+      try { return await runner.toolBridge.call(item.call, { signal: context.signal, onApprovalRequest: async (request) => { awaiting.add(request.callId); await onApprovalRequest(request); },
+        onExecutionStarted: async (call) => {
+          await onApprovedExecution(call.id);
+          await settled(call.id);
+          for (const extension of effectiveExtensions(context, extensions)) await extension.toolExecutionStarted?.(context, call);
+        } }) as unknown as Row; }
       catch (error) { return { ok: false, error: error instanceof Error ? error.name : "Error" }; }
+      finally { await settled(item.call.id); }
     }));
     for (let index = 0; index < prepared.length; index += 1) await record(prepared[index]!.call, outcomes[index]!);
     offset += group.end;

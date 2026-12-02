@@ -4,7 +4,7 @@
 
 <div align="center">
 
-# Xueness 0.2.4
+# Xueness 0.2.5
 
 </div>
 

@@ -14,9 +14,11 @@ import type { UploadTransport } from './composerAttachmentUpload';
 import { messageEditPlainText, prepareMessageEditDraft, deferMessageEditDraftRelease, restoreMessageEditDraft, type MessageEditDraft, type MessageEditAttachmentTransport } from './messageEditAttachments';
 
 /** Local edit draft. Cancel/unmount discards it without replacing the send draft. */
-export default function UserMessageEditor({ row, sessionId, enabled, attachmentTransport, previewTransport, isSessionsEffective, onEdit, onClose, evaluateKey }: {
+export default function UserMessageEditor({ row, sessionId, enabled, attachmentTransport, previewTransport, isSessionsEffective, onEdit, onClose, evaluateKey, fileRewindAvailable = false }: {
   row: Extract<TimelineRow, { kind: 'user' }>;
   sessionId?: string;
+  /** The files plugin is effective: offer to undo the file changes made after this message. */
+  fileRewindAvailable?: boolean;
   previewTransport?: AttachmentPreviewTransport;
   attachmentTransport?: MessageEditAttachmentTransport;
   enabled: boolean;
@@ -36,6 +38,8 @@ export default function UserMessageEditor({ row, sessionId, enabled, attachmentT
   const draftKey = React.useRef(`history-${crypto.randomUUID()}`);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState('');
+  const canRewind = fileRewindAvailable && !!sessionId && !!row.messageId && !attachmentTransport;
+  const [rewindFiles, setRewindFiles] = React.useState(false);
   const compositionActive = React.useRef(false);
   const enabledRef = React.useRef(enabled);
   enabledRef.current = enabled;
@@ -122,7 +126,10 @@ export default function UserMessageEditor({ row, sessionId, enabled, attachmentT
           () => alive.current && enabledRef.current && effectiveRef.current?.() !== false, attachmentTransport) };
         replacement = { preparedToken: prepared.current.token };
       }
-      const accepted = await onEdit(row, draft.text, onClose, replacement);
+      // Files first: a refused rewind (a file changed again later) keeps the message and the draft as they are.
+      // The rewind is recorded on the session, so the edit goes against the revision it returns.
+      const rewound = canRewind && rewindFiles ? await (await import('../files/fileRewindApi')).rewindFilesFrom(sessionId!, row.messageId!) : null;
+      const accepted = await onEdit(rewound?.revision ? { ...row, messageRevision: rewound.revision } : row, draft.text, onClose, replacement);
       if (accepted && alive.current) onClose();
     } catch (reason) {
       if (alive.current) setError(reason instanceof Error ? reason.message : tr('修改失败，输入已保留。'));
@@ -153,7 +160,10 @@ export default function UserMessageEditor({ row, sessionId, enabled, attachmentT
         const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; void addFiles(files);
       }} /></label>}
     {uploading && <p role="status">{tr('正在上传附件…')}</p>}
-    <p className="xn-zc-editor-note">{tr('重新发送会替换这条消息及其后续对话。工作区文件保持当前状态。')}</p>
+    {canRewind ? <label className="xn-zc-editor-note xn-zc-editor-rewind">
+      <input type="checkbox" checked={rewindFiles} disabled={saving} onChange={event => setRewindFiles(event.currentTarget.checked)} data-testid="message-edit-rewind-files" />
+      {tr('同时撤销这条消息之后的文件修改')}<small>{tr(rewindFiles ? '重新发送前，先把之后改过的文件恢复到这条消息发出时的内容。' : '重新发送会替换这条消息及其后续对话。工作区文件保持当前状态。')}</small></label>
+      : <p className="xn-zc-editor-note">{tr('重新发送会替换这条消息及其后续对话。工作区文件保持当前状态。')}</p>}
     {enabled && !restoring && draft.unavailable && <p role="alert">{tr('附件无法完整恢复，暂不能重新发送。请取消编辑以保留原消息及附件。')}</p>}
     {error && <p role="alert">{error}</p>}
     <div><button type="button" disabled={saving} onClick={onClose}>{tr('取消')}</button>

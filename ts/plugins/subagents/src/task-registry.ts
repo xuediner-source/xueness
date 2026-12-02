@@ -11,6 +11,8 @@ export const RUNNING = "running";
 export const COMPLETED = "completed";
 export const FAILED = "failed";
 export const CANCELLED = "cancelled";
+/** Stopped at its time or step limit with its progress handed back: continue it with task_resume. */
+export const PAUSED = "paused";
 type Row = Record<string, unknown>;
 
 const copy = (row: Row): Row => ({ ...row });
@@ -52,7 +54,7 @@ export class TaskRegistry {
   restore(taskId: string, input: { parentSession: unknown; root: unknown; record: Row }): void {
     if (this.#tasks.has(taskId)) return;
     const record = input.record;
-    const terminal = record.status === COMPLETED || record.status === FAILED || record.status === CANCELLED;
+    const terminal = record.status === COMPLETED || record.status === FAILED || record.status === CANCELLED || record.status === PAUSED;
     const task: Row = {
       id: taskId, parent: input.parentSession, root: String(input.root),
       agent: typeof record.agent === "string" ? record.agent : null,
@@ -82,13 +84,26 @@ export class TaskRegistry {
     // stamp would swallow the next completion reminder (C-WFL-04).
     delete task.termination;
     delete task.notified;
+    delete task.pauseRequested;
     return true;
   }
 
-  finish(taskId: string, outcome: { ok: boolean; summary?: unknown; error?: unknown; steps?: unknown }): Row {
+  /** Ask a running child to stop at its next safe boundary and stay resumable (not cancelled). */
+  requestPause(taskId: string): boolean {
+    const task = this.#tasks.get(taskId);
+    if (!task || task.status !== RUNNING) return false;
+    task.pauseRequested = true;
+    return true;
+  }
+
+  isPauseRequested(taskId: string): boolean {
+    return this.#tasks.get(taskId)?.pauseRequested === true;
+  }
+
+  finish(taskId: string, outcome: { ok: boolean; paused?: boolean; summary?: unknown; error?: unknown; steps?: unknown }): Row {
     const task = this.#tasks.get(taskId);
     if (!task) return {};
-    if (task.status !== CANCELLED) task.status = outcome.ok ? COMPLETED : FAILED;
+    if (task.status !== CANCELLED) task.status = outcome.ok ? COMPLETED : outcome.paused === true ? PAUSED : FAILED;
     task.endedAt = Date.now() / 1000;
     task.summary = pySlice(String(outcome.summary || ""), SUMMARY_MAX);
     task.error = pySlice(String(outcome.error || ""), ERROR_MAX);

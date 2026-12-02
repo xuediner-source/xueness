@@ -1,0 +1,47 @@
+/* Sub-sessions (sessions.sub_sessions): hairline orbit connectors and plain cards, no colour fills or gradients. */
+
+/* Sidebar: a child sits under its parent; a thin curved line runs down from the parent like an orbit segment. */
+.xn-shell-nav__item[data-sub-session] { position: relative; margin-left: 14px; }
+.xn-shell-nav__item[data-sub-session]::before {
+  content: ""; position: absolute; left: -9px; top: -2px; width: 7px; height: calc(50% + 2px);
+  border-left: 1px solid var(--border-strong); border-bottom: 1px solid var(--border-strong); border-bottom-left-radius: 8px;
+  pointer-events: none;
+}
+.xn-shell-nav__item[data-sub-session="child"]::after {
+  content: ""; position: absolute; left: -9px; top: 50%; bottom: -2px; border-left: 1px solid var(--border-strong); pointer-events: none;
+}
+.xn-shell-nav__sub-toggle {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px; height: 20px; margin-right: 4px; padding: 0 7px;
+  border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--fg-subtle, var(--fg-muted));
+  font-size: 11px; font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.xn-shell-nav__sub-toggle > span { font: italic 500 12px/1 Georgia, "Times New Roman", serif; }
+.xn-shell-nav__sub-toggle:hover, .xn-shell-nav__sub-toggle[aria-expanded="true"] { border-color: var(--border-strong); color: var(--fg); }
+.xn-shell-nav__sub-toggle:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 1px; }
+
+/* Parent timeline: one compact card per child, after the conversation. */
+/* Same column as the turns (.xn-zcode-conversation), with the turns' own inset. */
+.xn-sub-sessions { display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; width: min(896px, calc(100% - 48px)); margin: 14px auto 6px; padding: 0 24px; }
+.xn-sub-sessions > .xn-sub-session-card { max-width: 640px; }
+.xn-sub-sessions__heading { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--conversation-muted); font-size: 12px; font-weight: 500; }
+.xn-sub-sessions__heading::after { content: ""; flex: 1 1 auto; border-top: 1px solid var(--border); }
+.xn-sub-session-card { display: flex; align-items: flex-start; gap: 10px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--bg-panel); color: var(--conversation-muted); }
+.xn-sub-session-card__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.xn-sub-session-card__title { color: var(--conversation-fg); font-weight: 600; overflow-wrap: anywhere; }
+.xn-sub-session-card__meta { display: flex; flex-wrap: wrap; gap: 0 6px; font-size: 12px; }
+.xn-sub-session-card__meta > span + span::before { content: "·"; margin-right: 6px; }
+.xn-sub-session-card[data-phase="failed"] .xn-sub-session-card__status { color: var(--danger-fg, var(--danger)); }
+.xn-sub-session-card__report { margin: 4px 0 0; padding-left: 10px; border-left: 1px solid var(--border-strong); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.xn-sub-session-card__actions { display: flex; flex: 0 0 auto; align-self: center; gap: 6px; }
+
+/* Header: where a sub-session came from, and the brief dialog. */
+.xn-sub-session-origin { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 40%; padding: 0; border: 0; background: transparent;
+  color: var(--fg-muted); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.xn-sub-session-origin::before { content: ""; flex: 0 0 auto; width: 10px; height: 8px; border-left: 1px solid var(--border-strong); border-bottom: 1px solid var(--border-strong); border-bottom-left-radius: 6px; }
+.xn-sub-session-origin:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
+.xn-sub-session-origin:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; border-radius: 4px; }
+.xn-sub-session-dialog { width: min(520px, calc(100vw - 32px)); }
+.xn-sub-session-dialog__hint { margin: 0 0 10px; color: var(--fg-muted); font-size: 12.5px; }
+.xn-sub-session-dialog__brief { min-height: 120px; resize: vertical; font: inherit; }
+.xn-sub-session-dialog__error { margin: 8px 0 0; color: var(--danger-fg, var(--danger)); font-size: 12.5px; }

@@ -5,7 +5,7 @@ export const MAX_TOOL_MODEL_BYTES = 65536;
 export const TOOL_RESULT_KEEP_RECENT_GROUPS = 5;
 const MIN_EXPIRE_CHARS = 256;
 const COMPACTABLE_TOOLS = new Set([
-  "Read", "Bash", "Grep", "Glob", "WebFetch", "WebSearch", "Edit", "Write", "ApplyPatch",
+  "Read", "Bash", "PowerShell", "Grep", "Glob", "WebFetch", "WebSearch", "Edit", "Write", "ApplyPatch",
   "read", "exec", "grep", "glob", "web_fetch", "web_search", "edit", "write", "apply_patch", "list",
 ]);
 

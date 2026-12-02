@@ -7,10 +7,12 @@ export function messageRevision(session: Session): string {
   return "sha256:" + createHash("sha256").update(JSON.stringify(session, (_key, value: unknown) => typeof value === "bigint" ? (JSON as typeof JSON & { rawJSON(text: string): unknown }).rawJSON(value.toString()) : value)).digest("hex");
 }
 export function oneQuery(query: Dict, key: string): unknown { const v = query[key]; return Array.isArray(v) ? v[0] : v; }
+/** Hidden host notices: background task status, and sub-session reports to their parent (`sessions.sub_sessions`). */
+export const BACKGROUND_NOTICE_SOURCES: ReadonlySet<unknown> = new Set(["task_status", "sub_session_report"]);
 export function isBackgroundTaskNotice(message: unknown): boolean {
   return typeof message === "object" && message !== null && !Array.isArray(message)
     && (message as Dict).role === "user" && (message as Dict)._input_kind === "background_notice"
-    && (message as Dict)._meta_source === "task_status"
+    && BACKGROUND_NOTICE_SOURCES.has((message as Dict)._meta_source)
     && typeof (message as Dict)._background_task_notice === "string" && !!(message as Dict)._background_task_notice;
 }
 export function projectSessionMessages<T extends { messages?: unknown; archived_messages?: unknown }>(session: T): T {

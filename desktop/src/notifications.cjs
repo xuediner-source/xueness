@@ -61,7 +61,25 @@ function createDesktopNotifications({ app, Notification, ipcMain, getWindow, get
   if (platform === 'win32' && typeof app?.setAppUserModelId === 'function') {
     try { app.setAppUserModelId(app.isPackaged ? 'app.xueness.desktop' : process.execPath); } catch { /* keep the default id */ }
   }
+  // A run that waits on the user also flashes the taskbar button until the
+  // window is focused again (Windows/Linux; macOS ignores flashFrame).
+  let flashing = false;
+  const flashForAttention = request => {
+    if (flashing || !request.items.some(item => item.kind === 'approval' || item.kind === 'question')) return;
+    const window = getWindow();
+    if (!window || window.isDestroyed() || typeof window.flashFrame !== 'function') return;
+    if (typeof window.isFocused === 'function' && window.isFocused()) return;
+    try {
+      window.flashFrame(true);
+      flashing = true;
+      window.once('focus', () => {
+        flashing = false;
+        try { if (!window.isDestroyed()) window.flashFrame(false); } catch { /* window closed */ }
+      });
+    } catch { flashing = false; }
+  };
   const show = request => {
+    flashForAttention(request);
     for (const item of request.items) {
       const label = LABELS[item.kind][request.locale];
       let notification;

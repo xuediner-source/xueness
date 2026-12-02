@@ -103,7 +103,9 @@ details.xn-zc-work > .xn-zc-work-content > :nth-child(n + 6) { animation-delay: 
 .xn-cap-fold__summary { transition: background-color var(--dur-fast) ease; }
 
 /* ── Live work: shimmer on what is happening right now ──────────────────── */
-:is(.xn-zc-live, .xn-zc-work-status[data-running], .xn-zc-reasoning[data-active] > summary .xn-zc-kind, .xn-zc-kind[data-running]) {
+/* One live mark per turn: the step that runs (tool / reasoning), else the live
+ * line, else the answer caret. The work header above them stays a still timer. */
+:is(.xn-zc-live:not(.xn-zc-live--waiting), .xn-zc-reasoning[data-active] > summary .xn-zc-kind, .xn-zc-kind[data-running]) {
   color: transparent;
   background-image: linear-gradient(100deg,
     var(--conversation-muted) 0 38%,
@@ -112,11 +114,14 @@ details.xn-zc-work > .xn-zc-work-content > :nth-child(n + 6) { animation-delay: 
   background-size: 260% 100%;
   -webkit-background-clip: text;
   background-clip: text;
-  animation: xn-shimmer 2.4s linear infinite;
+  animation: xn-shimmer 2.4s linear infinite, xn-fade-in var(--dur-enter) ease-out backwards;
 }
 .xn-zc-work-status[data-running] { width: fit-content; }
+/* A running tool already shimmers in its own row; the live line goes quiet. */
+.xn-zc-turn:has(.xn-zc-kind[data-running]) .xn-zc-live, .xn-zc-live.xn-zc-live--waiting { color: var(--conversation-muted); background: none; animation: none; }
+.xn-zc-turn:has(.xn-zc-kind[data-running]) .xn-zc-live::before, .xn-zc-live.xn-zc-live--waiting::before { content: none; }
 /* The pulsing orb leads the live label so attention lands on it. */
-.xn-zc-live::before, .xn-zc-work-status[data-running]::before {
+.xn-zc-live::before {
   content: "";
   display: inline-block;
   width: 7px;
@@ -211,6 +216,9 @@ details.xn-zc-work > .xn-zc-work-content > :nth-child(n + 6) { animation-delay: 
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
   animation: xn-aurora-spin 3.6s linear infinite, xn-fade-in 600ms ease-out backwards;
 }
+/* At the tail the timeline's own live line is in view, so the edge light only
+ * returns once the reader scrolls away from it. */
+.xn-conversation:not(:has(.xn-session-back-to-bottom)) .xn-composer[data-running]::after { content: none; }
 
 /* ── Sidebar ────────────────────────────────────────────────────────────── */
 /* A running session shows an orbiting electron instead of a generic spinner. */
@@ -233,6 +241,27 @@ details.xn-zc-work > .xn-zc-work-content > :nth-child(n + 6) { animation-delay: 
   background: var(--accent-brand);
   animation: xn-caret 1.4s var(--ease-in-out-quint) infinite;
 }
+/* A working subagent: the brand orbit circles its symbol (the same motif as a busy sidebar session). */
+:is(.xn-zc-subagent[data-task-status="running"] .xn-zc-subagent__symbol, .xn-zc-subagent__symbol[data-task-status="running"])::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  border-top-color: var(--accent-brand);
+  animation: xn-orbit-spin 1.1s linear infinite;
+}
+.xn-zc-subagent[data-task-status="running"] .xn-zc-subagent__status {
+  color: transparent;
+  background-image: linear-gradient(100deg, var(--conversation-muted) 0 38%, var(--conversation-fg) 50%, var(--conversation-muted) 62% 100%);
+  background-size: 260% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: xn-shimmer 2.4s linear infinite;
+}
+/* The open session already shows its live line; its sidebar mark holds still. */
+.xn-shell-nav__link--active .xn-sidebar-status--busy::before { animation: none; border-color: color-mix(in oklab, var(--accent-brand) 45%, transparent); }
+.xn-shell-nav__link--active .xn-sidebar-status--busy::after { animation: none; opacity: .85; }
 .xn-sidebar-attention--unread { animation: xn-dot-pop 420ms var(--ease-spring) backwards; }
 .xn-sidebar-attention--pending { animation: xn-attention 1.8s ease-in-out 3; }
 .xn-shell-nav__item { transition: background-color var(--dur-fast) ease, box-shadow var(--dur-normal) ease, translate var(--dur-fast) var(--ease-out-quart); }
@@ -278,6 +307,21 @@ details.xn-zc-work > .xn-zc-work-content > :nth-child(n + 6) { animation-delay: 
   border-top-color: var(--accent-brand);
   animation: xn-orbit-spin 850ms linear infinite;
 }
+/* Opening a saved task: the shape of a conversation (a question, an answer) instead of a bare
+ * line of text. Static, and like view loading it appears only after 180 ms. */
+.xn-session-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(896px, calc(100% - 48px));
+  margin: 72px auto 0;
+  animation: xn-fade-in 320ms 180ms ease-out backwards;
+}
+.xn-session-skeleton > span { display: block; height: 12px; border-radius: 6px; background: color-mix(in oklab, var(--fg) 7%, transparent); }
+.xn-session-skeleton > .xn-session-skeleton__user { align-self: flex-end; width: 38%; height: 40px; border-radius: 14px; margin-bottom: 20px; }
+.xn-session-skeleton > span:nth-child(2) { width: 72%; }
+.xn-session-skeleton > span:nth-child(3) { width: 88%; }
+.xn-session-skeleton > span:nth-child(4) { width: 46%; }
 
 /* ── Header lifts off the thread only once the thread scrolls under it ─── */
 @supports (animation-timeline: scroll()) {

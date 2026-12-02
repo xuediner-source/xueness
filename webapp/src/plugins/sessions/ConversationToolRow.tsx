@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronRight, FileText, Pencil, Search, SquareTerminal } from 'lucide-react';
+import { Bot, ChevronRight, FileText, Pencil, Search, Sparkles, SquareTerminal } from 'lucide-react';
 import { t as tr, tf, getLocale } from '../../i18n';
 import { terminalResultForDisplay } from './XuenessTimeline';
 import { formatCommandArgv } from '../../xuenessWorkbench';
@@ -11,35 +11,50 @@ import { nativeToolPayload } from './nativeToolPayload';
 import { TOOL_DISPLAY_STATUS_LABELS } from './toolDisplayStatus';
 import { useDisclosure } from './conversationDisclosure';
 import { rowData } from './conversationRows';
+import { toolPathDisplay } from './toolPathDisplay';
+import { FileChip } from '../../ui/FileChip';
 import type { Tool } from './conversationTypes';
 
-function toolSummary(row: Tool): string {
+function toolTarget(row: Tool): { text: string; path: boolean } {
   let input = row.input;
   if (!input) { try { input = JSON.parse(row.subject) as Record<string, unknown>; } catch { /* plain subject */ } }
   for (const key of ['path', 'file_path', 'query', 'pattern', 'command', 'cmd', 'url']) {
-    if (typeof input?.[key] === 'string') return input[key] as string;
+    if (typeof input?.[key] === 'string') return { text: input[key] as string, path: key === 'path' || key === 'file_path' };
   }
-  if (Array.isArray(input?.argv)) return formatCommandArgv(input.argv);
-  if (Array.isArray(input)) return formatCommandArgv(input);
-  return row.subject;
+  if (Array.isArray(input?.argv)) return { text: formatCommandArgv(input.argv), path: false };
+  if (Array.isArray(input)) return { text: formatCommandArgv(input), path: false };
+  // File tools may carry the bare path as their subject (e.g. list).
+  const fileTool = ['read', 'list', 'write', 'edit'].includes(row.name);
+  return { text: row.subject, path: fileTool && /^(?:[A-Za-z]:[\\/]|\/|\.{0,2}[\\/]|[\w.-]+[\\/])/.test(row.subject.trim()) };
+}
+
+/** A file target: the shared file chip, its folder relative to the workspace; the full path on hover. */
+function FileTarget({ path, root }: { path: string; root?: string }) {
+  const shown = toolPathDisplay(path, root);
+  return <FileChip className="xn-zc-tool-primary xn-zc-tool-file" name={shown.name} dir={shown.dir} title={shown.full} />;
 }
 
 const toolKinds: Record<string, string> = { read: '读取', list: '列出', glob: '查找', grep: '搜索',
   exec: '执行', exec_start: '执行', write: '写入', edit: '修改', search_web: '搜索网页', web_search: '搜索网页', web_fetch: '读取网页',
-  todo_read: '读取待办', todo_write: '更新待办', ask_user: '提问', exec_output: '查看后台任务', exec_kill: '停止后台任务', exit_plan_mode: '退出计划模式', enter_plan_mode: '进入计划模式' };
+  todo_read: '读取待办', todo_write: '更新待办', ask_user: '提问', exec_output: '查看后台任务', exec_kill: '停止后台任务', exit_plan_mode: '退出计划模式', enter_plan_mode: '进入计划模式',
+  // Delegation and memory steps read as actions, not internal tool names.
+  task: '启动子代理', task_collect: '等待子代理结果', task_resume: '继续子代理', task_send_message: '给子代理留言', task_cancel: '取消子代理',
+  memory_remember: '保存记忆', memory_recall: '回想记忆' };
 const TOOL_PAYLOAD_LIMIT = 48_000;
 const TOOL_DIFF_PREVIEW_LINES = 240;
 const TOOL_SUMMARY_LIMIT = 2_000;
-export function ToolRow({ row, pending, defaultOpen, findActive = false, effectivePluginIds, onRetry }: { row: Tool; pending: boolean; defaultOpen: boolean; findActive?: boolean; effectivePluginIds?: ReadonlySet<string>; onRetry?: (row: Tool) => void | Promise<unknown> }) {
+export function ToolRow({ row, pending, defaultOpen, findActive = false, effectivePluginIds, onRetry, workspaceRoot }: { row: Tool; pending: boolean; defaultOpen: boolean; findActive?: boolean; effectivePluginIds?: ReadonlySet<string>; onRetry?: (row: Tool) => void | Promise<unknown>; workspaceRoot?: string }) {
   const disclosure = useDisclosure(`tool:${row.toolActivityId ?? row.toolCallId}`, defaultOpen);
   const open = disclosure.open || findActive;
   const renderer = resolveToolRenderer(row.name, effectivePluginIds);
   const rendererId: ToolRendererId = renderer.id;
-  const Icon = rendererId === 'exec' ? SquareTerminal : rendererId === 'edit' ? Pencil : rendererId === 'read' ? Search : FileText;
+  const Icon = rendererId === 'exec' ? SquareTerminal : rendererId === 'edit' ? Pencil : rendererId === 'read' ? Search
+    : row.name.startsWith('task') ? Bot : row.name.startsWith('memory_') ? Sparkles : FileText;
   const native = ['files', 'browser', 'workflow', 'task'].includes(rendererId);
   const nativeSummary = native ? nativeToolPayload(rendererId, row) : undefined;
+  const target = row.inputActivity || rendererId === 'fallback' || nativeSummary ? null : toolTarget(row);
   const primaryText = row.inputActivity ? '' : rendererId === 'fallback' ? '' : nativeSummary
-    ? nativeSummary.url ?? nativeSummary.fields[0]?.value ?? '' : toolSummary(row);
+    ? nativeSummary.url ?? nativeSummary.fields[0]?.value ?? '' : target?.text ?? '';
   const boundedPrimaryText = primaryText.length > TOOL_SUMMARY_LIMIT ? `${primaryText.slice(0, TOOL_SUMMARY_LIMIT)}…` : primaryText;
   const running = row.status === 'running' || row.status === 'queued';
   const failed = row.status === 'error';
@@ -73,7 +88,8 @@ export function ToolRow({ row, pending, defaultOpen, findActive = false, effecti
   return <details className="xn-zc-tool" open={open} onToggle={disclosure.onToggle} {...rowData(row)} data-tool-call-id={row.toolCallId} data-tool-renderer={rendererId}
     data-status={pending ? 'pendingApproval' : row.status} data-testid={`timeline-item-tool-${row.seq}`}>
     <summary><Icon size={16} /><span className="xn-zc-kind" data-running={running && !pending || undefined}>{tr(toolKinds[row.name] ?? row.name)}</span>
-      <span className="xn-zc-tool-primary" title={boundedPrimaryText}>{boundedPrimaryText}</span>
+      {target?.path && boundedPrimaryText ? <FileTarget path={boundedPrimaryText} root={workspaceRoot} />
+        : <span className="xn-zc-tool-primary" title={boundedPrimaryText}>{boundedPrimaryText}</span>}
       {diff && (diff.added > 0 || diff.removed > 0) && (
         <span className="xn-zc-diff-count" aria-label={tf("改动：+{0} -{1}", [diff.added, diff.removed])}>
           <span className="xn-diff-added">+{diff.added}</span>{" "}
@@ -146,6 +162,17 @@ export function ToolRow({ row, pending, defaultOpen, findActive = false, effecti
         : typeof textResult === 'string' ? <><Payload text={textResult} /><details><summary>{tr('原始工具数据')}</summary><Payload text={output} /></details></>
         : output && <Payload text={output} />}
     </div>}
+  </details>;
+}
+
+/** Consecutive successful read-only steps folded into one line (ZCode "Explored 3 items"). */
+export function ToolGroup({ rows, groupKey, forceOpen = false, children }: { rows: Tool[]; groupKey: string; forceOpen?: boolean; children: React.ReactNode }) {
+  const disclosure = useDisclosure(`tool-group:${groupKey}`, false);
+  const open = disclosure.open || forceOpen;
+  const label = rows.every(row => row.name === 'read') ? tf('读取了 {0} 个文件', [rows.length]) : tf('查看了 {0} 项', [rows.length]);
+  return <details className="xn-zc-tool xn-zc-tool-group" open={open} onToggle={disclosure.onToggle} data-testid="timeline-tool-group">
+    <summary><Search size={16} /><span className="xn-zc-kind">{label}</span><ChevronRight size={16} className="xn-zc-chevron" /></summary>
+    {open && <div className="xn-zc-tool-group__rows">{children}</div>}
   </details>;
 }
 

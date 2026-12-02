@@ -7,6 +7,7 @@ import { runErrorResponse } from "./run-errors.ts";
 import { approveSession } from "./approvals.ts";
 import { sessionBusy } from "./queue-http.ts";
 import { PreparedRefusal } from "./prepared-input.ts";
+import { recordSubSessionRun, subSessionLink } from "./sub-sessions.ts";
 import type { SessionReply } from "./http-api.ts";
 import type { LifecycleOptions, Row, RunPolicy } from "./lifecycle-types.ts";
 const SID = /^[0-9a-f]{32}$/;
@@ -88,6 +89,7 @@ export function createSessionLifecycleApi(options: LifecycleOptions) {
     const before = await options.beforeRun?.(session, data); if (before) return before;
     if (options.running.has(sid)) return [409, { error: "session run already in progress" }];
     options.running.add(sid); options.activeContext.set(sid, { model_selection: selectionRecord(effective), remote_connection: session.remote_connection ?? null, active_session: session, run_command_id: command?.id ?? null });
+    recordSubSessionRun(options.stateDir, session, false);
     try {
       const oldMode = session.permission_mode ?? "build";
       if (oldMode !== permissionMode) { const history = (session.permission_mode_history ??= []) as Row[]; history.push({ from: oldMode, to: permissionMode, at: pyUtcNow() }); session.permission_mode_history = history.slice(-50); }
@@ -98,8 +100,18 @@ export function createSessionLifecycleApi(options: LifecycleOptions) {
       const invoke = (current: Session) => runner.run(current, { ...validated.options, shouldStop: () => stopRequested.has(sid) || stopTargets.has(sid) && stopTargets.get(sid) === current.active_turn_id });
       const out = options.runQueue ? await options.runQueue(session, policy, invoke) : await invoke(session);
       await options.afterRun?.(out);
+      // A sub-session reports its outcome to its parent's sidecar (`sessions.sub_sessions`).
+      recordSubSessionRun(options.stateDir, out, true);
       return [200, { id: out.id, status: out.status, steps: out.steps, mode: out.mode ?? policy.mode, completion: out.completion, pending: pendingDenials(out, options), pending_question: out.pending_question ?? null, todos: out.todos ?? [], hook_log: out.hook_log ?? [], plugin_refused: [], tasks: options.tasks?.(sid) ?? [] }];
-    } catch (e) { if (pyExceptionName(e) === "BlockingIOError") return [409, { error: "session is in use by another process" }]; return runErrorResponse(e, traceId); }
+    } catch (e) {
+      if (pyExceptionName(e) === "BlockingIOError") return [409, { error: "session is in use by another process" }];
+      if (subSessionLink(session)) {
+        let settled: Session | null = null;
+        try { settled = store.readJournal(sid); } catch { /* the in-memory copy stands in */ }
+        recordSubSessionRun(options.stateDir, settled && settled.status !== "running" ? settled : { ...session, status: "failed" }, true);
+      }
+      return runErrorResponse(e, traceId);
+    }
     finally { runners.delete(sid); options.running.delete(sid); options.activeContext.delete(sid); stopRequested.delete(sid); stopTargets.delete(sid); }
   };
   const send = async (sid: string, data: Row, answer = false, command?: { id: string; fingerprint: string }): Promise<SessionReply | null> => {

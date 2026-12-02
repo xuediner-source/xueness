@@ -1,5 +1,7 @@
 import { definePlugin, type BundledPlugin } from "@xueness/kernel";
 import manifest from "../manifest.json" with { type: "json" };
+import type { SessionStore } from "@xueness/sessions";
+import { subSessionTool } from "./sub-session-agent.ts";
 export * from "./http-api.ts";
 export * from "./journal-http.ts";
 export * from "./session-management.ts";
@@ -70,6 +72,12 @@ export { createComposerApi, type ComposerApiOptions } from "./composer-api.ts";
 export { COMPOSER_CAPABILITIES, BUILTIN_TOOLS } from "./composer-data.ts";
 export const sessionsPlugin = definePlugin({ name: "sessions", apply() {} });
 export const sessions: BundledPlugin = { manifest, plugin: sessionsPlugin };
+export * from "./sub-sessions.ts";
+export * from "./sub-session-agent.ts";
+/** The agent host's sessions plugin: the same plugin plus `start_sub_session`, bound to the host's store. */
+export function createSessions(options: { store: SessionStore; stateDir: string }): BundledPlugin {
+  return { manifest, plugin: definePlugin({ name: "sessions", apply(ctx) { ctx.tool(subSessionTool(options)); } }) };
+}
 export * from './runtime-event-log.ts';
 export * from './runtime-event-extension.ts';
 export * from './runtime-event-api.ts';

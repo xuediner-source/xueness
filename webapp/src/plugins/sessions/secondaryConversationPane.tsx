@@ -125,7 +125,7 @@ export function SecondaryConversationPane({ sessionId, subscriberId, enabled, fi
     {invalid && <p role="alert">{tr('分屏会话投影无效')}</p>}
     {enabled && runtimeSessionId && !transport.connected && <p role="status" className="xn-pane-secondary-status" data-testid="xn-pane-secondary-connection">{tr('正在连接分屏会话…')}</p>}
     <ConversationTimelineViewport sessionId={sessionId} autoScroll rowsVersion={rows} streamingText={session?.streaming?.text} queuedMessages={session?.queued_messages}>
-      {snapshot && <ZCodeConversation sessionId={remote ? undefined : sessionId} rows={rows} compactionMarker={marker} timelineMarkers={session?.timeline_markers} collapseTools showReasoning
+      {snapshot && <ZCodeConversation sessionId={remote ? undefined : sessionId} workspaceRoot={session?.root ?? workspaceRoot} rows={rows} compactionMarker={marker} timelineMarkers={session?.timeline_markers} collapseTools showReasoning
         messageEditTransport={editTransport} messageEditSessionId={remote ? sessionId : undefined}
         messageEditPreviewTransport={editPreviewTransport}
         jsonToolProtocol={session?.model_selection?.tool_calling === 'json' && session?.streaming?.text_format !== 'markdown'}
@@ -143,7 +143,8 @@ export function SecondaryConversationPane({ sessionId, subscriberId, enabled, fi
     {session && <PaneSessionControls operationGate={operationGate} sharedCommands={sharedCommands} key={bindingKey} identity={controlIdentity} session={session}
       enabled={enabled} choices={choices ?? getRunChoices()} onChoicesChange={onChoicesChange ?? setRunChoices} remoteAdapter={adapter}
       questionTransport={workflow?.question} withdrawalTransport={workflow?.withdrawal} guidanceTransport={workflow?.guidance}
-      onRefresh={transport.refresh} readSession={readSession} onRestoreWithdrawal={value => setRestoredWithdrawal({ key: bindingKey, value })} />}
+      onRefresh={transport.refresh} readSession={readSession} onRestoreWithdrawal={value => setRestoredWithdrawal({ key: bindingKey, value })}
+      guardedAvailable={!!effectivePluginIds?.has('planning')} />}
     {identity && choices && onChoicesChange ? <PaneComposer operationGate={operationGate} sharedCommands={sharedCommands} identity={identity} choices={choices} onChoicesChange={onChoicesChange} onConfigureModels={onConfigureModels}
       restoreWithdrawal={restoredWithdrawal?.key === bindingKey ? restoredWithdrawal.value : undefined}
       draftAlias={draftAlias} allowDraftCreation={allowDraftCreation} onCreateSession={onCreateSession} onSessionPromoted={onSessionPromoted}

@@ -1,4 +1,4 @@
-import { t } from '../../i18n';
+import { t, tf } from '../../i18n';
 
 const JSON_PROTOCOL_ERROR = 'The local model could not follow the configured JSON tool protocol within the configured response limit.';
 
@@ -9,7 +9,17 @@ export type CompletionPresentationInput = {
   toolExecutionStatus?: "succeeded" | "failed" | "incomplete" | "not_applicable";
   deliveryStatus?: "passed" | "failed" | "not_assessed";
   turnId?: string;
+  evidenceSource?: "model" | "host";
+  failedCalls?: Array<{ tool: string; target: string; code: string }>;
 };
+
+const FAILED_TOOL_LABELS: Record<string, string> = { exec: '执行', edit: '修改', write: '写入', apply_patch: '修改', read: '读取', list: '列出', glob: '查找', grep: '搜索' };
+
+/** One line per call that still failed the turn, so the footer says which one and why. */
+export function failedCallLines(completion: CompletionPresentationInput): string[] {
+  return (completion.failedCalls ?? []).map(call => [t(FAILED_TOOL_LABELS[call.tool] ?? call.tool), call.target, call.code ? `（${call.code}）` : '']
+    .filter(Boolean).join(' '));
+}
 
 export type ProtocolAnswerEnvelope = { answer: string; evidence: unknown[] };
 
@@ -363,14 +373,21 @@ export function completionPresentation(completion: CompletionPresentationInput, 
   const verified = completion.status !== undefined ? completion.status === 'verified' && !hasToolFailure : completion.verified && !hasToolFailure;
   const toolSucceeded = !verified && !hasToolFailure && !jsonToolProtocol && completion.toolExecutionStatus === 'succeeded';
   // Tools that ran cleanly are not verified evidence: the title says what happened,
-  // but only a verified run is presented as OK with its details closed.
+  // but only a verified run is presented as OK with its details closed. A failure
+  // names its calls, so one refused probe is not mistaken for failed tests.
+  const failures = failedCallLines(completion);
   const ok = verified;
+  const title = verified ? (completion.evidenceSource === 'host' ? t('运行结束 · 最后的检查已通过') : t('运行结束 · 结论有工具结果支撑'))
+    : toolSucceeded ? t('运行结束 · 工具执行成功')
+      : completion.toolExecutionStatus === 'incomplete' ? t('运行结束 · 有调用没有结果')
+        : failures.length ? tf('运行结束 · {0} 个调用未成功', [failures.length]) : t('运行结束 · 有调用未成功');
   return {
-    title: t(verified ? '运行结束 · 工具成功证据通过' : toolSucceeded ? '运行结束 · 工具执行成功' : '运行结束 · 工具证据未通过验证'),
+    title,
     status: ok ? 'ok' : 'review',
-    label: t(ok ? '已结束' : '未通过验证'),
+    label: ok ? t('已结束') : toolSucceeded ? t('本轮没有可核对结论的检查（例如运行测试）') : failures.length ? t('未成功的调用') : t('未通过验证'),
     summary: cleanSummary || t('无完成总结'),
-    detailsOpen: !ok,
+    detailsOpen: !ok && !toolSucceeded,
+    failures,
   };
 }
 

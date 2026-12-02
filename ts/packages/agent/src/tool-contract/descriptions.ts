@@ -40,3 +40,16 @@ export function readPdfDescription(description: string): string {
   lines.splice(image + 1, 0, READ_PDF_DESCRIPTION_LINE);
   return lines.join("\n");
 }
+
+/**
+ * Where exec runs Windows PowerShell 5.1 the model sees it as `PowerShell` (names.ts). Saying "bash"
+ * made models write bash syntax that the dialect preflight then refused, so the description names the
+ * real shell and its common differences. Stable per platform, so the prompt prefix does not move.
+ */
+export const POWERSHELL_EXEC_LEAD = "Executes a command in Windows PowerShell 5.1 (powershell.exe) and returns its output. Commands do not run in bash.";
+export const POWERSHELL_EXEC_SECTION = "# PowerShell 5.1\n- Chain commands with `;`. `&&` and `||` do not exist in PowerShell 5.1; to stop after a failure use `if ($LASTEXITCODE -ne 0) { exit 1 }`.\n- Discard output with `$null` or `| Out-Null`, never `/dev/null`; `2>&1` works.\n- Use `Get-ChildItem`, `Get-Content`, `Select-String`, `Test-Path` and `Remove-Item -Recurse -Force` rather than `ls -la`, `cat`, `grep`, `test` and `rm -rf`.\n- Set environment variables with `$env:NAME = 'value'`; run an executable path with spaces as `& \"C:\\path\\tool.exe\" args`.";
+export function powershellExecDescription(description: string): string {
+  const [first, ...rest] = description.split("\n");
+  const lead = first?.startsWith("Executes a bash command") ? POWERSHELL_EXEC_LEAD : first ?? POWERSHELL_EXEC_LEAD;
+  return [lead, ...rest].join("\n") + "\n\n" + POWERSHELL_EXEC_SECTION;
+}

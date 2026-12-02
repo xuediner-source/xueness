@@ -106,7 +106,8 @@ export const EXITPLANMODE_SCHEMA = {
      "tool": {
       "type": "string",
       "enum": [
-       "Bash"
+       "Bash",
+       "PowerShell"
       ],
       "description": "The tool this prompt applies to"
      },

@@ -198,12 +198,15 @@ export function XuenessWorkbenchContainer() {
     setComposerCatalog(clearWorkspaceComposerCatalog);
     setComposerCatalogLoading(true);
     loadedSessionChoices.current = null;
-    updateChoices({ remote: undefined, browser: settingsValues.browserControlEnabled === true && isPluginEffective("browser") });
+    // Full access belongs to the session it was granted for: a new task starts
+    // from "变更前确认" and has to choose full access again, behind its confirmation.
+    updateChoices({ remote: undefined, browser: settingsValues.browserControlEnabled === true && isPluginEffective("browser"),
+      ...(choices.permission_mode === "yolo" ? { permission_mode: "build", acknowledge_yolo: false } : {}) });
     setRows([]);
     setDataErrors(previous => ({ ...previous, active: "" }));
     setPanel("chat");
     setHeroFocusTick((tick) => tick + 1);
-  }, [settingsValues.browserControlEnabled, isPluginEffective, updateChoices, composerRequests]);
+  }, [settingsValues.browserControlEnabled, isPluginEffective, updateChoices, composerRequests, choices.permission_mode]);
   useEffect(() => {
     if (!activeId && !session) heroInputRef.current?.focus();
   }, [heroFocusTick, activeId, session]);
@@ -265,7 +268,7 @@ export function XuenessWorkbenchContainer() {
     session={session} activeId={activeId} panel={panel} panelLabel={panelLabels[panel]} viewSwitcher={viewSwitcher} agentsAvailable={canShowPanel("subagents")}
     lightweightLayout={lightweightLayout} busy={busy} activeSessionRunning={activeSessionRunning} isPluginEffective={isPluginEffective} setPanel={setPanel}
     beginFork={fork.beginFork} contextSidepaneOpen={contextSidepaneOpen} setContextSidepaneOpen={setContextSidepaneOpen}
-    setDeliveryEditorRequest={setDeliveryEditorRequest} setShareDialogOpen={setShareDialogOpen} listActions={listActions} />;
+    setDeliveryEditorRequest={setDeliveryEditorRequest} setShareDialogOpen={setShareDialogOpen} listActions={listActions} sessions={liveSessions} selectSession={selectSession} />;
 
   // The Tavern's own space: its lobby, and its chats drawn by its own stage, without the workbench sidebar or panes.
   const { space: tavernSpace, stage: stagePresentation } = usePluginSpace({ panel, activeId, session, effective: isPluginEffective("sessions") && isPluginEffective("tavern") && canShowPanel("tavern") });
@@ -386,7 +389,7 @@ export function XuenessWorkbenchContainer() {
         effectivePluginIds={pluginAvailability.effectiveIds} sendShortcut={settingsValues.sendShortcut === 'mod-enter' ? 'mod-enter' : 'enter'}
         shortcutBindings={shortcutBindings} sessions={liveSessions} onSelectPrimary={panes.selectPrimaryPaneSession} registerSelection={panes.registerPaneSelection} registerCreation={panes.registerPaneCreation} consumeSelectionIntent={panes.consumePaneSelectionIntent}>
       {activeId && session?.id !== activeId ? (
-        <div role="status" className="xn-hero"><p>{tr("正在加载任务…")}</p></div>
+        <div role="status" aria-label={tr("正在加载任务…")} className="xn-session-skeleton"><span className="xn-session-skeleton__user" /><span /><span /><span /></div>
       ) : session ? (
         <div className="xn-conversation-container">
           <Suspense fallback={<p role="status" className="xn-view-loading">{tr("正在加载对话…")}</p>}>

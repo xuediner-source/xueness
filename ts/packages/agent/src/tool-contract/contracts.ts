@@ -9,7 +9,7 @@ import { APPLY_PATCH_DESCRIPTION, APPLY_PATCH_SCHEMA } from "./apply-patch-contr
 import { SKILL_DESCRIPTION, SKILL_SCHEMA } from "./skill-contract.ts";
 import { AGENT_DESCRIPTION, AGENT_SCHEMA } from "./agent-contract.ts";
 import * as D from "./descriptions.ts";
-import { MODEL_TOOL_NAMES } from "./names.ts";
+import { MODEL_TOOL_NAMES, POWERSHELL_EXEC_NAME } from "./names.ts";
 import * as F from "./schemas-files.ts";
 import * as O from "./schemas-other.ts";
 import { globText, grepText } from "./search-results.ts";
@@ -57,7 +57,8 @@ export const TOOL_CONTRACTS: ReadonlyMap<string, ToolContract> = new Map(Object.
   return [internal, { internal, model: MODEL_TOOL_NAMES[internal]!, ...spec, toInternal: adapter.toInternal, toModel: adapter.toModel }];
 }));
 
-/** The contract of a Xueness tool name or of its model-visible name. */
+/** The contract of a Xueness tool name or of its model-visible name (`PowerShell` is exec's name on Windows PowerShell). */
 export function contractFor(name: string): ToolContract | undefined {
-  return TOOL_CONTRACTS.get(name) ?? [...TOOL_CONTRACTS.values()].find((contract) => contract.model === name);
+  return TOOL_CONTRACTS.get(name) ?? [...TOOL_CONTRACTS.values()].find((contract) => contract.model === name)
+    ?? (name === POWERSHELL_EXEC_NAME ? TOOL_CONTRACTS.get("exec") : undefined);
 }

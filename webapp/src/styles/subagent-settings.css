@@ -2,6 +2,10 @@
 .xn-subagent-settings__row-actions input.xn-settings-switch,.xn-subagent-settings__enabled input.xn-settings-switch { width:32px!important; height:18px; }
 .xn-subagent-settings { gap: 20px; }
 .xn-subagent-settings > .xn-operation-heading { margin-bottom: 2px; }
+/* Delegation switch + time limit sit above the list, aligned with the page column. */
+.xn-subagent-run-settings { width:100%; max-width:1180px; margin:0 auto; padding:32px 36px 0; box-sizing:border-box; display:flex; flex-direction:column; gap:10px; }
+.xn-shell-layout .xn-subagent-run-settings { max-width:var(--workbench-page-width); padding:28px 28px 0; }
+.xn-subagent-run-settings + .xn-subagent-settings { padding-top:18px; }
 .xn-subagent-settings__experiment { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:12px 14px; border:1px solid var(--border); border-radius:10px; background:var(--bg-card); }
 .xn-subagent-settings__experiment strong { color:var(--fg); font-size:13px; font-weight:600; }
 .xn-subagent-settings__experiment p { margin:4px 0 0; color:var(--fg-muted); font-size:11px; line-height:1.5; }
@@ -77,6 +81,7 @@
 }
 @media(max-width:520px) {
   .xn-subagent-settings { padding:20px 16px; }
+  .xn-subagent-run-settings, .xn-shell-layout .xn-subagent-run-settings { padding:20px 14px 0; }
   .xn-subagent-settings__row { align-items:flex-start; gap:8px; padding:11px 9px; }
   .xn-subagent-settings__avatar { width:32px; height:32px; flex-basis:32px; }
   .xn-subagent-settings__copy > strong { gap:4px; }

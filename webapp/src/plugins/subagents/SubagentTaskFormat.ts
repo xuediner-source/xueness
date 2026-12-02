@@ -21,6 +21,8 @@ export function formatTaskStatus(status: string): { label: string; tone: "ok" | 
       return { label: tr("失败"), tone: "error" };
     case "cancelled":
       return { label: tr("已取消"), tone: "muted" };
+    case "paused":
+      return { label: tr("已暂停 · 可继续"), tone: "warn" };
     default:
       return { label: status, tone: "muted" };
   }

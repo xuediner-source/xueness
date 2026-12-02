@@ -43,6 +43,7 @@ import {
 } from './taskListHelpers';
 import { XuenessTaskListToolbar } from './XuenessTaskListToolbar';
 import { XuenessTaskContextMenu, XuenessProjectMenuHost } from './XuenessTaskListMenus';
+import { useSubSessionNesting } from './subSessionSidebar';
 import './task-list.css';
 export type { TaskGroup, SidebarProjectRoot, TaskProjectBucket, SidebarBucket, SidebarView, SidebarPreferences, ProjectArchivePlan } from './taskListModel';
 export { TASK_GROUP_DRAG_MIME, mergeWorkspaceBuckets, mergePurposeBuckets, mergeProjectBuckets, projectArchivePlan } from './taskListModel';
@@ -125,9 +126,10 @@ export function XuenessTaskList({
   const sorted=view==='timeline' ? timeline.flatMap(bucket=>bucket.items)
     : [...sessions].sort((a,b)=> preferences.sort==='name' ? (a.title||a.task).localeCompare(b.title||b.task) : ((Date.parse(b.updatedAt??'')||0)-(Date.parse(a.updatedAt??'')||0))*(preferences.sort==='oldest'?-1:1));
   const save=(patch:Partial<SidebarPreferences>)=>onPreferences({...preferences,...patch});
-  const rowItems=(items:SessionSummary[])=>items.map(s=>{
+  const subSessions=useSubSessionNesting(activeId); // children sit under their parent (sessions.sub_sessions)
+  const rowItems=(items:SessionSummary[])=>subSessions.nest(items).map(({session:s,fields})=>{
     const row = sessionSidebarFields(s);
-    return {
+    return { ...fields,
       id:s.id,
       label:s.title||s.task||tr('未命名任务'),
       active:s.id===activeId,
@@ -190,7 +192,7 @@ export function XuenessTaskList({
       const payload=paneDragPayload(session);
       if(payload)e.dataTransfer.setData(PANE_SESSION_DRAG_MIME,payload);
     }}
-  ><SidebarNav items={rowItems(items)} onSelect={onSelect} onRename={compact ? undefined : onRename} onDelete={compact ? undefined : onArchive}
+  ><SidebarNav items={rowItems(items)} onToggleSubSessions={subSessions.toggle} onSelect={onSelect} onRename={compact ? undefined : onRename} onDelete={compact ? undefined : onArchive}
     followSelection={!recent} testIdPrefix={recent ? 'xn-sidebar-recent-item-' : undefined} label={recent ? tr('最近会话') : undefined}
     onMenu={compact ? (id, trigger) => { const bounds=trigger.getBoundingClientRect(); openTaskMenu(id,bounds.left,bounds.bottom,trigger); } : undefined}/></div>;
   const unpinned=sorted.filter(s=>!s.pinned);

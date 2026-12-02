@@ -8,7 +8,7 @@ import { isDict, isPyIntValue, isPyNumeric, numericValue, pyJsonDumps, pyJsonLoa
 import { PyTimeoutError } from "@xueness/sessions";
 import { ChildJournal, enqueueMessage, prepareResume } from "./child-journal.ts";
 import { answerEscalation, pendingEscalations, resolveTaskIdentity } from "./message-contract.ts";
-import { CANCELLED, COMPLETED, FAILED, RUNNING, TaskRegistry } from "./task-registry.ts";
+import { CANCELLED, COMPLETED, FAILED, PAUSED, RUNNING, TaskRegistry } from "./task-registry.ts";
 import { nextOperations, operationHint, reconnectPlan, splitForCollect, TERMINATION_REASONS, TaskBudget, TaskLeases, terminateTask } from "./lifecycle.ts";
 
 export const MAX_CONCURRENT = 4;
@@ -78,7 +78,7 @@ export function contextReminder(session: Row): string {
   for (const [tid, record] of Object.entries(records)) {
     if (record.collected === true || !TASK.test(tid)) continue;
     const status = saved.get(tid)?.status;
-    rows.push({ task_id: tid, last_status: status === RUNNING || status === COMPLETED || status === FAILED || status === CANCELLED ? status : "unknown" });
+    rows.push({ task_id: tid, last_status: status === RUNNING || status === COMPLETED || status === FAILED || status === CANCELLED || status === PAUSED ? status : "unknown" });
     if (rows.length === MAX_TASKS_PER_TURN) break;
   }
   if (!rows.length) return "";
@@ -231,7 +231,7 @@ export class TaskCoordinator {
       } else if (this.stopped()) {
         terminateTask(this.registry, this.#leases, tid, { cancelled: true, reason: TERMINATION_REASONS.parent_stop, detail: "parent run stopped before the child finished", steps: outcome.steps });
       } else if (this.registry.get(tid)?.status === RUNNING) {
-        terminateTask(this.registry, this.#leases, tid, { cancelled: false, ok: outcome.ok, summary: outcome.summary, error: outcome.error, steps: outcome.steps, reason: outcome.ok ? undefined : TERMINATION_REASONS.child_error });
+        terminateTask(this.registry, this.#leases, tid, { cancelled: false, ok: outcome.ok, paused: outcome.paused, summary: outcome.summary, error: outcome.error, steps: outcome.steps, reason: outcome.ok ? undefined : TERMINATION_REASONS.child_error });
       }
       this.#budget?.settle(tid, typeof outcome.steps === "number" ? outcome.steps + 1 : undefined);
     });
@@ -286,7 +286,7 @@ export class TaskCoordinator {
       } else if (this.stopped()) {
         terminateTask(this.registry, this.#leases, tid, { cancelled: true, reason: TERMINATION_REASONS.parent_stop, detail: "parent run stopped before the resumed child finished", steps: outcome.steps });
       } else if (this.registry.get(tid)?.status === RUNNING) {
-        terminateTask(this.registry, this.#leases, tid, { cancelled: false, ok: outcome.ok, summary: outcome.summary, error: outcome.error, steps: outcome.steps, reason: outcome.ok ? undefined : TERMINATION_REASONS.child_error });
+        terminateTask(this.registry, this.#leases, tid, { cancelled: false, ok: outcome.ok, paused: outcome.paused, summary: outcome.summary, error: outcome.error, steps: outcome.steps, reason: outcome.ok ? undefined : TERMINATION_REASONS.child_error });
       }
       this.#budget?.settle(tid, typeof outcome.steps === "number" ? outcome.steps + 1 : undefined);
     }, "child recovery failed");
@@ -383,7 +383,14 @@ export class TaskCoordinator {
       for (const tid of pending) {
         for (const item of this.pendingEscalationsFor(tid)) escalations.push({ ...item, task_id: tid });
       }
-      return { ok, tasks: results, pending, delivered: split.delivered.map((row) => row.id), ...(escalations.length ? { escalations } : {}), evidence_eligible: false, ...ok ? {} : { error: "one or more subtasks failed or were cancelled" } };
+      // A child paused at its limit handed back its progress: say so, so the parent uses it or resumes it.
+      const pausedOnly = !ok && !pending.length && allTerminal.every((row) => row.status === COMPLETED || row.status === PAUSED);
+      // A wait that ended while children are still working is not a failure: nothing went wrong yet.
+      const stillRunning = !ok && pending.length > 0 && allTerminal.every((row) => row.status === COMPLETED);
+      const error = pausedOnly ? "one or more subtasks paused at their time or step limit; use the progress in their summary, or continue them with task_resume"
+        : stillRunning ? "still running: collect again later (wait only when no independent work remains)" : "one or more subtasks failed or were cancelled";
+      return { ok, tasks: results, pending, delivered: split.delivered.map((row) => row.id), ...(escalations.length ? { escalations } : {}), evidence_eligible: false,
+        ...stillRunning ? { still_running: true } : {}, ...pausedOnly ? { paused_only: true } : {}, ...ok ? {} : { error } };
     } finally {
       if (pyTruthy(wait) && isDict(this.session.subagent_wait)) this.session.subagent_wait.ended_at = Date.now() / 1000;
     }
@@ -458,11 +465,11 @@ export class TaskCoordinator {
   }
 }
 
-function settle(result: unknown): { ok: boolean; summary: string; error: string; steps: number } {
+function settle(result: unknown): { ok: boolean; paused: boolean; summary: string; error: string; steps: number } {
   if (!isDict(result)) throw new Error("subagent result");
   const text = (value: unknown): string => (typeof value === "string" ? value : value == null ? "" : String(value));
   const steps = Object.hasOwn(result, "steps") ? numericValue(result.steps) : null;
-  return { ok: result.ok === true, summary: text(result.summary), error: text(result.error), steps: steps ?? 0 };
+  return { ok: result.ok === true, paused: result.ok !== true && result.paused === true, summary: text(result.summary), error: text(result.error), steps: steps ?? 0 };
 }
 
 function pySliceDetail(detail: unknown): string {

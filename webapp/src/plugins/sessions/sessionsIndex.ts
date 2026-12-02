@@ -25,6 +25,8 @@ export type SessionSidebarSidecar = {
   unreadAt?: string | number | null;
   changeSummary?: SessionChangeSummary | null;
   remote?: SessionRemoteSummary;
+  /** The session this sub-session was started from (`sessions.sub_sessions`). */
+  parentSessionId?: string;
 };
 
 const MAX_ROWS = 200;
@@ -126,6 +128,7 @@ function sidecarFields(record: Record<string, unknown>): SessionSidebarSidecar {
   if (changes !== undefined) fields.changeSummary = changes;
   const remote = normalizeRemoteSummary(record.remote);
   if (remote !== undefined) fields.remote = remote;
+  if (typeof record.parentSessionId === 'string' && /^[0-9a-f]{32}$/u.test(record.parentSessionId)) fields.parentSessionId = record.parentSessionId;
   return fields;
 }
 
