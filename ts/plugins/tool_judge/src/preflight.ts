@@ -112,12 +112,12 @@ export class RepeatedFailureTracker {
     );
   }
 
-  recordFinished(session: object, call: { name: string; input?: unknown }, result: Row, gateOf: (name: string) => string | null): void {
+  recordFinished(session: object, call: { name: string; input?: unknown }, result: Row, gateOf: (name: string) => string | null, failed = result.ok !== true): void {
     const state = this.#state(session);
     const input = isDict(call.input) ? call.input : null;
     if (result.preflight === true || !input) return;
     const gate = gateOf(call.name);
-    if (result.ok === true) {
+    if (!failed) {
       if (call.name === "exec" || gate === "exec") state.execCount += 1;
       if (MUTATING_TOOLS.has(call.name) || (gate !== null && ["write", "edit", "exec", "mcp"].includes(gate))) {
         state.failed.clear();

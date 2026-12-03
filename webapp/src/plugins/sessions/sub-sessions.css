@@ -34,6 +34,9 @@
 .xn-sub-session-card[data-phase="failed"] .xn-sub-session-card__status { color: var(--danger-fg, var(--danger)); }
 .xn-sub-session-card__report { margin: 4px 0 0; padding-left: 10px; border-left: 1px solid var(--border-strong); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .xn-sub-session-card__actions { display: flex; flex: 0 0 auto; align-self: center; gap: 6px; }
+.xn-sub-session-card__message { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.xn-sub-session-card__message input { flex: 1 1 120px; min-width: 0; }
+.xn-sub-session-card__message [role="status"] { flex-basis: 100%; font-size: 12px; }
 
 /* Header: where a sub-session came from, and the brief dialog. */
 .xn-sub-session-origin { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 40%; padding: 0; border: 0; background: transparent;

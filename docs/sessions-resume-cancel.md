@@ -40,13 +40,13 @@
 
 设置键 `general.sessionsCancelReceiptEnabled`。
 
-`POST /api/sessions/<sid>/stop`（沿用 CSRF）。开关关闭时正文只有 `id`、`stopping`、`status`、`cancelled_tasks`。开关打开时在这四个字段之外增加：
+`POST /api/sessions/<sid>/stop`（沿用 CSRF）。基本响应包含 `id`、`stopping`、`status`、`cancelled_tasks`。当前 TypeScript 后端若在此次 Stop 中恢复了已失去租约的运行，还会返回 `recovered: true`、`stopping: false` 和 `status: "paused"`。开启取消回执会增加下表中的字段。
 
 | 字段 | 含义 |
 | --- | --- |
 | `schema` | `xueness.cancel-receipt.v1` |
 | `feature` | `sessions.cancel_receipt` |
-| `outcome` | `stop_requested`（会话正在跑）、`cancelled`（至少取消了一个任务）、`rejected`（有任务看起来在跑但 `cancel` 返回 false）、`idle`（没有可取消的东西） |
+| `outcome` | `stop_requested`（会话正在跑）、`cancelled`（已恢复中断的运行或至少取消了一个任务）、`rejected`（有任务看起来在跑但 `cancel` 返回 false）、`idle`（没有可取消的东西） |
 | `reason` | 仅 `rejected` 时为 `not_running`，仅 `idle` 时为 `nothing_running` |
 | `works` | 先是会话一行（`kind: session`），再是每个当时状态为 `running` 的任务 |
 

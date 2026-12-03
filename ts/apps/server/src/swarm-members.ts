@@ -27,7 +27,7 @@ import { createTools } from "@xueness/plugin-tools";
 import type { Session } from "@xueness/sessions";
 import { ToolBridge } from "@xueness/tool-bridge";
 import { loadAgentRuntimeConfig } from "./runtime-configuration.ts";
-import { toolJudgeFor } from "./tool-judge-host.ts";
+import { judgeToolRegistry, toolJudgeFor } from "./tool-judge-host.ts";
 
 /** One member turn may take this long before it is stopped. */
 const MEMBER_TURN_SECONDS = 900;
@@ -126,8 +126,8 @@ export function createSwarmMemberRunner(options: SwarmMemberHostOptions): Member
           lightweightRuntimeExtension({ discoveredCatalog: () => kernel.tools.list().map((tool) => tool.name), toolPolicy: () => ({ disallow: MEMBER_DISALLOWED,
             alwaysLoad: tools().filter((tool) => tool.alwaysLoad === true).map((tool) => String(tool.name)), deferred: tools().filter((tool) => tool.shouldDefer === true).map((tool) => String(tool.name)) }) }),
           toolMediaExtension(), providerRequestShapingExtension(), providerModelExecutionExtension({ admissionScope: { run: swarm.id } }),
-          toolJudgeFor({ stateDir: options.stateDir, gateOf: (name) => kernel.tools.get(name)?.gate ?? null, scope: { run: swarm.id }, override: swarm.judge, shell: posix ? "posix" : "powershell",
-            root, tracker: env.tracker, schemaOf: (name) => ((kernel.tools.get(name) as { inputSchema?: Record<string, unknown> } | undefined)?.inputSchema) ?? null,
+          toolJudgeFor({ stateDir: options.stateDir, ...judgeToolRegistry(kernel), scope: { run: swarm.id }, override: swarm.judge, shell: posix ? "posix" : "powershell",
+            root, tracker: env.tracker,
             shellInitConfigured: !!(shellConfig?.captureInit || shellConfig?.startupScript) }),
           providerToolResultBudgetExtension()] });
         const signal = options.hostSignal ? AbortSignal.any([request.signal, options.hostSignal]) : request.signal;

@@ -12,7 +12,7 @@ import type { LifecycleOptions } from "./lifecycle-types.ts";
 import { createSessionCommandsApi } from "./command-http.ts";
 import { MessageQueue } from "./queue.ts";
 import { pendingSnapshot } from "./steering.ts";
-import { reconcileInactive } from "./queue-http.ts";
+import { externalRun, reconcileInactive } from "./queue-http.ts";
 import { createSessionManagementApi } from "./management-api.ts";
 import { archiveStale, markViewed } from "./read-state.ts";
 import { appendAcceptedTurn, createAcceptedSession } from "./create-session.ts";
@@ -98,7 +98,9 @@ export function createSessionsApi(options: SessionsApiOptions) {
       if (!result) throw new Error("session command writer unavailable");
       return result;
     } });
-  const project = options.projectSession ?? (publicOptions ? (s: Session) => publicSessionPayload(s, { ...publicOptions, queueSnapshot: publicOptions.queueSnapshot ?? queueSnapshot, guidanceSnapshot: publicOptions.guidanceSnapshot ?? ((s: Session) => pendingSnapshot(s, store, options.stateDir)) }) : null);
+  const project = options.projectSession ?? (publicOptions ? (s: Session) => publicSessionPayload(s, { ...publicOptions,
+    externalRun: sid => externalRun(shared, sid), queueSnapshot: publicOptions.queueSnapshot ?? queueSnapshot,
+    guidanceSnapshot: publicOptions.guidanceSnapshot ?? ((s: Session) => pendingSnapshot(s, store, options.stateDir)) }) : null);
   const conversation = project ? createConversationApi(shared, project) : null;
   const live = project ? createSessionLiveApi(shared, project) : null;
   const transport = project ? createConversationTransportApi(shared, project) : null;

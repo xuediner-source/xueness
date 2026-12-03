@@ -1,6 +1,6 @@
 # 工具调用结果统计
 
-更新于 2026-11-13。记录端：`providers` 插件 `ts/plugins/providers/src/tool-outcomes.ts`（功能 `providers.tool_outcomes`）；汇总与界面：`usage` 插件 `ts/plugins/usage/src/tool-outcomes.ts`、`webapp/src/plugins/usage/UsageToolOutcomes.tsx`（功能 `usage.tool_outcomes`）。
+更新于 2026-12-02。`providers.tool_outcomes` 在 `ts/plugins/providers/src/tool-outcomes.ts` 记录调用结果。`usage.tool_outcomes` 在 `ts/plugins/usage/src/tool-outcomes.ts` 汇总，由 `webapp/src/plugins/usage/UsageToolOutcomes.tsx` 显示。
 
 ## 为什么要量
 
@@ -33,12 +33,15 @@
 
 每个会话在 `tool_outcomes` 里保存有上限的计数（总计、按分组、按工具、按错误代码、按模型），长会话也不会丢失早期的数据；分叉出的新会话不复制它，跨会话汇总不会重复计算。
 
+只读子代理、静态及动态工作流角色把调用记在自己的会话日志里，并归给实际执行的模型。恢复同一子会话会继续累加。父会话的 `task_collect` 计一次调用和自身耗时。成功取回的子任务失败或取消报告只传递状态，重复领取也不会增加工具失败数。错误的任务 ID、参数或其它收集操作自身的错误仍算父会话失败。
+
 ## 在哪里看
 
 「设置 → 用量」页最后的「工具调用」卡片：调用数、失败与可避免的比例、失败多花的时间及其三部分、按原因的分布、失败最多的工具、按模型的对比和错误代码。统计周期与页面上方的范围一致；一个会话只要在周期内有更新，就整体计入（不保存逐次调用的时间戳）。本机服务器常常不报告 Token 用量，这张卡片不依赖 Token 数据。
 
+`sessions` 插件启用时，用量页按每个子会话自己的日志修改时间汇总，即使父会话在所选周期之外也会计入。页面上方的会话数、步骤和 Token 沿用主会话统计口径。关闭 `providers` 后停止记录，仍可在用量页查看已保存的计数。
+
 ## 限制
 
-- 只统计功能上线之后的运行；已有会话不回填。
+- 主会话和子会话都从各自启用记录时开始累计；此前的调用不回填。
 - 恢复耗时是估算，工具耗时与解析修复耗时是实测。
-- 只统计主会话的运行。子代理和工作流角色的运行不带 `providers` 的活动扩展，目前不记录；它们的工具调用失败不在统计里。

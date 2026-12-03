@@ -23,12 +23,12 @@ import { filesReadStateExtension, filesHistoryExtension } from "@xueness/plugin-
 import { contextLensExtension } from "@xueness/plugin-context_lens";
 import { batchCallsExtension } from "@xueness/plugin-batch_calls";
 import { nativeOpsExtension, type NativeOpsBinding } from "@xueness/plugin-native_ops";
-import { providerToolResultBudgetExtension } from "@xueness/plugin-providers";
-import { providerModelExecutionExtension, providerRequestShapingExtension } from "@xueness/plugin-providers";
+import { providerActivityExtension, providerModelExecutionExtension, providerRequestShapingExtension, providerToolResultBudgetExtension } from "@xueness/plugin-providers";
 import { networkActivityExtension } from "@xueness/plugin-network";
 import { type Session } from "@xueness/sessions";
 import { loadSettings as loadUserSettings } from "@xueness/plugin-settings";
 import { ToolBridge } from "@xueness/tool-bridge";
+import { judgeToolRegistry, toolJudgeFor } from "./tool-judge-host.ts";
 
 export interface ChildRunHost {
   nativeOps?: NativeOpsBinding;
@@ -50,6 +50,7 @@ export interface ChildRunHost {
   registry?: TaskRegistry;
   hostSignal?: AbortSignal;
   executionShell?: { shell: "posix" | "powershell"; readOnlyCommands: boolean };
+  shellInitConfigured?: boolean;
 }
 
 const failure = (code: string, message: string, extra: Row = {}): ToolResult => ({ ok: false, output: message, error: { code, message }, ...extra } as ToolResult);
@@ -184,7 +185,8 @@ export async function executeChild(host: ChildRunHost, input: Row, taskId: strin
   run.childSessionId = child.id; run.parentSessionId = parent.id; run.rootSessionId = (child.delegation as Row).rootSessionId;
   recordRun(parent as Row, run);
   const isCancelled = (): boolean => cancelled() || host.registry?.isCancelled(taskId) === true;
-  const permissions = new PermissionSession({ mode: "plan", disallow: policy.denied, ...host.executionShell ?? { readOnlyCommands: platform() !== "win32", shell: platform() === "win32" ? "powershell" : "posix" } });
+  const executionShell = host.executionShell ?? { readOnlyCommands: platform() !== "win32", shell: platform() === "win32" ? "powershell" : "posix" };
+  const permissions = new PermissionSession({ mode: "plan", disallow: policy.denied, ...executionShell });
   // Its own read state (ZCode children keep their own readFileState): a child read never lets the parent edit unread.
   const toolEnv = createToolEnv({ cwd: host.env.cwd, roots: host.env.roots, artifactsDir: host.env.artifactsDir, owner: String(child.id) });
   toolEnv.modelInput = modelInputOf(provider);
@@ -209,7 +211,16 @@ export async function executeChild(host: ChildRunHost, input: Row, taskId: strin
     approver: () => ({ behavior: "deny", reason: "subagent_read_only", message: "A subagent is read-only and cannot ask for approval; report what you found instead." }) });
   // Subagent children inherit the parent's foreground admission scope: the
   // user's turn waits on them, so they must not queue behind workflow runs.
-  const base = kernelAgentHooks(host.kernel, { enabled: host.enabled, extensions: [sessionsRuntimeEventsExtension(), sessionsTurnRuntimeExtension(), sessionsStableBoundariesExtension(), sessionsCompactPersistenceExtension(), filesReadStateExtension(toolEnv.tracker), filesHistoryExtension(), networkActivityExtension(toolEnv), toolContractExtension(), batchCallsExtension, ...host.nativeOps ? [nativeOpsExtension(host.nativeOps)] : [], toolMediaExtension(), providerRequestShapingExtension(), providerModelExecutionExtension({ admissionScope: { foreground: true } }), providerToolResultBudgetExtension(), contextLensExtension(host.contextLensConfig)] });
+  const scope = { foreground: true } as const;
+  const base = kernelAgentHooks(host.kernel, { enabled: host.enabled, extensions: [
+    sessionsRuntimeEventsExtension(), sessionsTurnRuntimeExtension(), sessionsStableBoundariesExtension(), sessionsCompactPersistenceExtension(),
+    filesReadStateExtension(toolEnv.tracker), filesHistoryExtension(), networkActivityExtension(toolEnv), toolContractExtension(),
+    batchCallsExtension, ...host.nativeOps ? [nativeOpsExtension(host.nativeOps)] : [], toolMediaExtension(), providerRequestShapingExtension(),
+    providerModelExecutionExtension({ admissionScope: scope }), providerActivityExtension(),
+    toolJudgeFor({ stateDir: host.stateDir, ...judgeToolRegistry(host.kernel), scope, override: "off",
+      root, tracker: toolEnv.tracker, shell: executionShell.shell, shellInitConfigured: host.shellInitConfigured }),
+    providerToolResultBudgetExtension(), contextLensExtension(host.contextLensConfig),
+  ] });
   const hooks = { ...base, async tools(context: Parameters<typeof base.tools>[0]) { return (await base.tools(context)).filter((tool) => isDict(tool.function) && policy.allowed(String(tool.function.name))); } };
   const runner = new AgentRunner({ root, store, stateDir: host.stateDir, provider, toolBridge: bridge, hooks, hostSignal: host.hostSignal });
   const started = performance.now();

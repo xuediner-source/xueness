@@ -14,6 +14,29 @@
 
 **验收**：`npm --prefix ts run check`、`webapp typecheck`、`webapp build`（含设计门禁与启动包预算）通过；私有 overlay 测试通过。隔离状态目录的桌面实测：本机回环假模型脚本化地读、改、测、启动后台子代理与子会话；真实模型只用 spark-x2.6 复测叙述语言、「接着做」与 PowerShell 工具名。截图与逐项结果在对照报告 `research/zcode-qoder-compare/`（仓库外）。
 
+## 2026-12-02 第五轮：`App` 块回到 500 kB 以内
+
+第四轮后的功能让 `App` 块重新超过 Vite 的 500 kB 警告线（0.2.5 构建 515,010 B）。按模块统计：11-26 → 11-28 的提交加了约 3 kB；12-01 对照 ZCode / Qoder 的改进再加约 11 kB，主要是子会话（`SubSessionControls` 的新建对话框、`subSessionsApi`、`subSessionSidebar`、`git-fork` 图标），其次是容器、上下文环与侧栏项的增量。本轮把首屏用不到的部分移出启动图；行为、公开导出与 `SHARED_FRONTEND` 不变，新模块均登记在所属插件的 `manifest.json` 与 `ts/catalog/<id>.json`。
+
+- **代码显示**：设置的规范化、主题列表与 `CodeDisplayProvider` 移入 `ui/codeDisplaySettings.tsx`（`settings.appearance`），`CodeContent` / `CodePreview` 原样转出；工作台只挂载 Provider，高亮器、主题与语法加载器随画代码的视图加载。
+- **对话数据**：时间线投影（`paneConversation` 及 `timelineProjection`、`conversationJournalProjection`、`referenceRows`、`subagentRows`）在第一次打开会话时与快照请求并行加载，此后同步使用；首次等待之后照旧经过过期响应检查。
+- **会话内搜索**：匹配函数移入 `conversationFindMatches.ts`（数据层启动时需要），搜索栏与高亮留在 `ConversationFind.tsx` 随对话视图加载，原文件转出匹配函数。
+- **子会话**：新建对话框拆为 `SubSessionDialog.tsx`，打开时加载；会话 ID 校验移入 `subSessionIds.ts`，`subSessionsApi` 转出。
+- **次级面板**：面板表 `WorkbenchSecondaryPanels.tsx` 在第一次打开次级面板时加载（`WorkbenchSecondaryPanel`）；`usePanelHistory` 移入 `plugins/settings/usePanelHistory.ts` 并由原文件转出。
+- **其它**：保留草稿面板 `ComposerRecoveryPanel` 只在有保留草稿时加载；主窗格分叉请求 `sessionForkApi` 与分叉命令一样在使用时加载。
+
+**测量**（`tools/check_frontend_bundle.mjs`，gzip 估算）：
+
+| 启动图 | 0.2.5（origin/main） | 第五轮之后 |
+|---|---|---|
+| JS（gzip） | 234,528 B | 221,762 B（−5.4%） |
+| CSS（gzip） | 54,791 B | 54,791 B |
+| `App` 块 | 515,010 B / 161,570 B gzip | 475,442 B / 148,803 B gzip |
+
+起始页仍会挂载 `SessionPaneWorkbench`（第四轮起即为延后块），它静态引用的对话代码（含本轮移出的投影与代码显示）随之加载；本轮减少的是启动块本身与启动关键路径，不是首次打开时的总下载量。
+
+**验收**：`webapp typecheck`、`check:design`、`webapp build`（含 `check:plugins` 与 `check:bundle`）、`ts run check` 通过；私有 overlay `f6-lazy-split.test.ts` 通过。隔离状态的真实构建（本机回环假模型）逐项核对：起始页、发送与对话投影、代码高亮、会话内搜索、新建子会话对话框、设置与外观代码预览（改代码主题后对话里的代码块随之切换）、会话窗格里的文件面板、带 `?session=` 冷启动与追问；面板表、子会话对话框与保留草稿面板都只在用到时请求。
+
 ## 2026-11-26 第四轮：关键组件延后加载与清零超行基线
 
 继续收紧首屏启动图与剩余大文件行数；行为、键盘焦点与全部既有导出契约保持不变，未扩大 `SHARED_FRONTEND`。

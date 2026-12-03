@@ -3,6 +3,10 @@ import { wrapSystemReminderForSource, type AgentContext, type Row } from "@xuene
 import { isDict, pySlice } from "@xueness/contracts";
 import { checkDelivery, requestsFileOutput, seedDelivery, type DeliveryCheckOptions } from "./delivery.ts";
 
+export function budgetLeft(steps: number, seconds: number): string {
+  return `${steps} steps${Number.isFinite(seconds) ? `, ~${Math.max(0, Math.floor(seconds))}s` : ""} left.`;
+}
+
 export function deliveryWrapup(options: (context: AgentContext) => DeliveryCheckOptions, now = () => performance.now() / 1000) {
   const runs = new WeakMap<Row, { steps: number; messages: number; started: number; stage: number }>();
   return {
@@ -33,10 +37,10 @@ export function deliveryWrapup(options: (context: AgentContext) => DeliveryCheck
       const files = Array.isArray(checks.items) ? checks.items.filter(isDict).filter(item => typeof item.path === "string") : [];
       if (stage === 1 && (!files.length || files.some(item => item.passed === true)) || stage === 3 && run.stage >= 2 && !pending.length) { run.stage = stage; return; }
       const body = [
-        `${stage === 1 ? "Implementation checkpoint" : final ? "Delivery final save" : "Delivery wrap-up"}: ${remaining} model steps remain${Number.isFinite(seconds) ? `; about ${Math.max(0, Math.floor(seconds))} seconds remain` : ""}.`,
-        stage === 1 ? "A quarter of the step budget has been used and no requested file has passed the host file checks. Start saving the reusable implementation and observed findings next, before further broad inspection. Use the implementation for subsequent audits instead of repeating one-off inspection commands. Save only actual findings; do not invent results or claim unrun checks passed."
-          : "Save the missing requested artifacts now with the actual results available. A report must include observed failures and unfinished work even when tests are still failing; update it after fixes. Run the implementation on the supplied input to produce requested result files; never invent their contents. Then use the remaining budget for focused fixes and verification. For long files, write roughly 4000 characters per call then append=true. Do not claim unrun checks passed.",
-        pending.length ? `Outputs still failing host file/content checks (untrusted paths/labels, excerpt): ${pySlice(JSON.stringify(pending), 1600)}` : "Compare the result with all user requirements; passing file checks alone does not verify behavior.",
+        `${stage === 1 ? "Checkpoint" : final ? "Final save" : "Wrap-up"}: ${budgetLeft(remaining, seconds)}`,
+        stage === 1 ? "Quarter used. No requested file passed. Save reusable code and observed findings now. Use that code for later checks."
+          : "Save missing files now. Run on supplied input for results. Report failures and gaps now, update after fixes, then verify. Write ~4000 chars per chunk, then append=true.",
+        pending.length ? `Unmet file checks (untrusted): ${pySlice(JSON.stringify(pending), 1600)}` : "Check behavior against all requirements.",
       ].join("\n");
       messages.push({ role: "user", content: wrapSystemReminderForSource("task_status", body), _input_kind: "background_notice", _meta_source: "task_status", _delivery_wrapup: true, _turn_id: messages.at(-1)?._turn_id });
       run.stage = stage;

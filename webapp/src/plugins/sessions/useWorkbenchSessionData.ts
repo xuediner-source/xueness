@@ -15,11 +15,26 @@ import { loadSidebarSessions } from "./sessionsIndex";
 import { useConversationUpdates } from './LiveConversation';
 import { useConversationTransport } from './conversationTransport';
 import { createSingleFlightRefresh, useSessionPolling } from "./SessionPolling";
-import { buildConversationFindMatches } from './ConversationFind';
+import { buildConversationFindMatches } from './conversationFindMatches';
 import { conversationCompactionBoundary } from './conversationCompaction';
-import { projectSnapshotTimelineRows } from './paneConversation';
 import { paneSubscriptionIdentity } from './paneLayout';
 import { shouldIgnoreSessionResponse, trackSessionId, type SessionActivity } from "./workbenchSessionState";
+
+type PaneConversationModule = typeof import('./paneConversation');
+let paneConversationModule: PaneConversationModule | null = null;
+let paneConversationLoading: Promise<PaneConversationModule> | null = null;
+/** The timeline projection loads with the first conversation, not with the start page. Once loaded it is used synchronously. */
+function loadPaneConversation(): Promise<PaneConversationModule> {
+  if (!paneConversationLoading) {
+    const loading = import('./paneConversation').then(module => (paneConversationModule = module), error => {
+      paneConversationLoading = null;
+      throw error;
+    });
+    loading.catch(() => {});
+    paneConversationLoading = loading;
+  }
+  return paneConversationLoading;
+}
 
 type WorkbenchSessionDataInput = {
   activeId: string | null;
@@ -114,11 +129,14 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
     activeAbortRef.current?.abort();
     const controller = new AbortController();
     activeAbortRef.current = controller;
+    const projectionLoading = paneConversationModule ? null : loadPaneConversation();
     // Detail carries pending/approved/changed_files; the timeline carries the
     // real tool_call/tool_result sequence. Both come from the server; neither is
     // reconstructed client-side.
     const snapshot = pushedSnapshot === undefined ? await loadConversationSnapshot(id, controller.signal, {tail: 80})
       : {ok: true as const, value: parseConversationSnapshot(id, pushedSnapshot)};
+    // Only the first conversation waits for the projection; the checks below then drop a stale result as for a slow request.
+    const projection = snapshot.ok ? paneConversationModule ?? await projectionLoading : null;
     const detail = snapshot.ok ? {ok: true as const, value: snapshot.value.session} : snapshot;
     const timeline = snapshot.ok ? {ok: true as const, value: snapshot.value.timeline} : snapshot;
     const journal = snapshot.ok ? {ok: true as const, value: snapshot.value.journal} : snapshot;
@@ -150,8 +168,8 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
         trackSessionId(stoppingSessionsRef, setStoppingSessions, id, false);
       }
     }
-    if (snapshot.ok && timeline.ok) {
-      const nextRows = projectSnapshotTimelineRows(snapshot.value, pluginEffectiveRef.current('files'));
+    if (snapshot.ok && timeline.ok && projection) {
+      const nextRows = projection.projectSnapshotTimelineRows(snapshot.value, pluginEffectiveRef.current('files'));
       const prefix = olderRowsRef.current?.sessionId === id ? olderRowsRef.current : null;
       const mergedRows = mergeTimelineRowsByIdentity(prefix?.rows ?? [], nextRows);
       setRows(prevRows => stabilizeTimelineRows(prevRows, mergedRows));
@@ -175,7 +193,10 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
     const controller = new AbortController();
     olderAbortRef.current = controller;
     setOlderTranscript(previous => ({sessionId: id, hasOlder: true, loading: true, error: ''}));
-    const result = await loadOlderConversationPage(id, before, latest.revision, controller.signal);
+    // The transcript window comes from a projected snapshot, so the projection is already loaded here.
+    const [result, { projectSnapshotTimelineRows }] = await Promise.all([
+      loadOlderConversationPage(id, before, latest.revision, controller.signal), paneConversationModule ?? loadPaneConversation(),
+    ]);
     if (controller.signal.aborted || activeIdRef.current !== id || !mountedRef.current) return;
     if (!result.ok || !result.value.window) {
       setOlderTranscript(previous => ({sessionId: id, hasOlder: true, loading: false,

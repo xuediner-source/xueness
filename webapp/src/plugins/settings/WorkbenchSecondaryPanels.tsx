@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useRef, useState } from "react";
+import React, { Suspense } from "react";
 import { t as tr, tf } from "../../i18n";
 import { get, type MemoryTrack, type XuenessPlugin } from "../../xuenessApi";
 import type { WorkbenchPanel } from "../../xuenessPluginRegistry";
@@ -22,34 +22,10 @@ import {
   XuenessPluginManager, XuenessUsageSettings,
 } from "./workbenchSettingsViews";
 
-export function usePanelHistory(activeId: string | null, setActiveId: (id: string | null) => void, busy: boolean) {
-  const [panel, setPanel] = useState<WorkbenchPanel>("chat");
-  const history = useRef<{ panel: WorkbenchPanel; activeId: string | null }[]>([{ panel: "chat", activeId: null }]);
-  const historyCursor = useRef(0);
-  const historyTarget = useRef<string | null>(null);
-  const [historyPosition, setHistoryPosition] = useState({ cursor: 0, length: 1 });
-  useEffect(() => {
-    const key = `${panel}:${activeId ?? ""}`;
-    if (historyTarget.current === key) { historyTarget.current = null; return; }
-    const current = history.current[historyCursor.current];
-    if (current.panel === panel && current.activeId === activeId) return;
-    history.current = [...history.current.slice(0, historyCursor.current + 1), { panel, activeId }];
-    historyCursor.current = history.current.length - 1;
-    setHistoryPosition({ cursor: historyCursor.current, length: history.current.length });
-  }, [panel, activeId]);
-  const navigateHistory = (direction: number) => {
-    const cursor = historyCursor.current + direction;
-    const target = history.current[cursor];
-    if (!target || busy) return;
-    historyCursor.current = cursor;
-    historyTarget.current = `${target.panel}:${target.activeId ?? ""}`;
-    setPanel(target.panel); setActiveId(target.activeId);
-    setHistoryPosition({ cursor, length: history.current.length });
-  };
-  return { panel, setPanel, historyPosition, navigateHistory };
-}
+// Panel history stays in the startup bundle; this table loads when a secondary panel first opens.
+export { usePanelHistory } from "./usePanelHistory";
 
-type SecondaryPanelsInput = {
+export type SecondaryPanelsInput = {
   panel: WorkbenchPanel;
   setPanel: (panel: WorkbenchPanel) => void;
   activeId: string | null;
@@ -196,4 +172,9 @@ export function buildSecondaryPanels({
       refreshPluginCatalog={refreshPluginCatalog} togglePlugin={togglePlugin} locale={locale} busy={busy} session={session} activeId={activeId} activeIdRef={activeIdRef}
       composer={composer} providerFocusId={defaultModel.providerFocusId} setPanel={setPanel} startNewTask={startNewTask} appendTextToComposer={appendTextToComposer} setRemoteDialogOpen={setRemoteDialogOpen} />,
   };
+}
+
+/** One secondary panel from `buildSecondaryPanels`; the workbench loads this module lazily and mounts it per panel. */
+export function WorkbenchSecondaryPanel({ which, ...input }: SecondaryPanelsInput & { which: Exclude<WorkbenchPanel, "chat"> }): React.JSX.Element {
+  return <>{buildSecondaryPanels(input)[which]}</>;
 }

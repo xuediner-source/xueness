@@ -1,21 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { t as tr } from "../i18n";
+import type { CodePreviewTheme } from "./codeDisplaySettings";
 import "./code-preview.css";
 
-export const CODE_PREVIEW_THEME_OPTIONS = [
-  { value: "github-light", label: "GitHub Light" },
-  { value: "github-dark", label: "GitHub Dark" },
-  { value: "vitesse-light", label: "Vitesse Light" },
-  { value: "vitesse-dark", label: "Vitesse Dark" },
-  { value: "min-light", label: "Minimal Light" },
-  { value: "min-dark", label: "Minimal Dark" },
-  { value: "github-light-high-contrast", label: "GitHub HC Light" },
-  { value: "github-dark-high-contrast", label: "GitHub HC Dark" },
-  { value: "catppuccin-latte", label: "Catppuccin Latte" },
-  { value: "catppuccin-mocha", label: "Catppuccin Mocha" },
-] as const;
-
-export type CodePreviewTheme = (typeof CODE_PREVIEW_THEME_OPTIONS)[number]["value"];
+export { CODE_PREVIEW_THEME_OPTIONS, isCodePreviewTheme, type CodePreviewTheme } from "./codeDisplaySettings";
 export type CodePreviewMode = "light" | "dark";
 
 export const DEFAULT_CODE_PREVIEW_SOURCE = `const themePreview: ThemeConfig = {
@@ -115,10 +103,6 @@ export function loadHighlighter(themes: readonly CodePreviewTheme[], language: C
 
     return hl;
   });
-}
-
-export function isCodePreviewTheme(value: unknown): value is CodePreviewTheme {
-  return typeof value === "string" && CODE_PREVIEW_THEME_OPTIONS.some((theme) => theme.value === value);
 }
 
 export function CodePreview({

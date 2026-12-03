@@ -32,7 +32,7 @@ const blank = (): OutcomeTotals => ({ calls: 0, failed: 0, avoidable: 0, toolMs:
 function add(into: OutcomeTotals, from: unknown): void { if (isRow(from)) for (const field of FIELDS) into[field] += count(from[field]); }
 
 /** Sum the sessions whose `mtime` (seconds) falls at or after `cutoff`; null when no session has outcomes. */
-export function aggregateToolOutcomes(sessions: readonly Row[], cutoff: number | null): ToolOutcomeReport | null {
+export function aggregateToolOutcomes(sessions: Iterable<Row>, cutoff: number | null): ToolOutcomeReport | null {
   const total = blank(), groups = new Map<string, ToolOutcomeReport["groups"][number]>(), tools = new Map<string, { calls: number; failed: number }>();
   const codes = new Map<string, number>(), models = new Map<string, OutcomeTotals>();
   let used = 0;

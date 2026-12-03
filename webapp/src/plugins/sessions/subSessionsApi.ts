@@ -6,6 +6,9 @@
 import { requestGet, requestPost, sessionPath, toErrorMessage } from './sessionHttp';
 import { runSession } from './sessionWriteApi';
 import type { Result } from './workbenchTypes';
+import { isSessionId } from './subSessionIds';
+
+export { isSessionId };
 
 export type SubSessionReport = { at: string; text: string; ok: boolean };
 export type SubSessionCard = {
@@ -16,12 +19,7 @@ export type SubSessionPhase = 'pending' | 'running' | 'done' | 'failed' | 'waiti
 
 /** Dispatched on `window` whenever a parent's children may have changed; `detail.parentId` names the parent. */
 export const SUB_SESSIONS_CHANGED_EVENT = 'xueness:sub-sessions-changed';
-const SESSION_ID = /^[0-9a-f]{32}$/u;
 const text = (value: unknown, limit: number): string => typeof value === 'string' ? value.slice(0, limit) : '';
-
-export function isSessionId(value: unknown): value is string {
-  return typeof value === 'string' && SESSION_ID.test(value);
-}
 
 /** Only bounded display fields of the server's child list enter the view. */
 export function parseSubSessions(payload: unknown): SubSessionCard[] {

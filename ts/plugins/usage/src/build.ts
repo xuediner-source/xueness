@@ -14,6 +14,11 @@ export interface UsageStore {
   load(sid: string): unknown;
 }
 
+export interface UsageSources {
+  store?: UsageStore | null;
+  childToolOutcomes?(cutoff: number | null): Iterable<Record<string, unknown>>;
+}
+
 interface Bucket {
   inputTokens: number;
   outputTokens: number;
@@ -127,7 +132,7 @@ function applyTokens(bucket: Bucket, incoming: number | null, outgoing: number |
 }
 
 /** Full payload. `now` is seconds. Provider rows are filtered on their own stamp, not the session window. */
-export async function buildUsage(ctx: { store?: UsageStore | null }, rangeKey?: unknown, now?: unknown): Promise<Record<string, unknown>> {
+export async function buildUsage(ctx: UsageSources, rangeKey?: unknown, now?: unknown): Promise<Record<string, unknown>> {
   const sessions = await collectSessions(ctx.store);
   const result: Record<string, unknown> = { ...aggregate(sessions, rangeKey, now) };
   const reference = coerceNow(now);
@@ -180,7 +185,11 @@ export async function buildUsage(ctx: { store?: UsageStore | null }, rangeKey?: 
     }
   }
   // Tool-call outcomes do not depend on reported tokens: local servers often report none.
-  const toolOutcomes = aggregateToolOutcomes(sessions, cutoff);
+  function* outcomeRows() {
+    yield* sessions;
+    if (ctx.childToolOutcomes) yield* ctx.childToolOutcomes(cutoff);
+  }
+  const toolOutcomes = aggregateToolOutcomes(outcomeRows(), cutoff);
   if (toolOutcomes) result.toolOutcomes = toolOutcomes;
   if (saw) {
     const active = [...daily.keys()].filter((date) => (daily.get(date)?.totalTokens ?? 0) > 0).sort();

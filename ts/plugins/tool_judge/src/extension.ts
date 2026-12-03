@@ -201,10 +201,10 @@ export function toolJudgeExtension(ports: JudgePorts): AgentExtension {
       const name = internalToolName(call.name);
       const normalizedCall = name === call.name ? call : { ...call, name };
       const session = context.session as Row;
-      repeated.recordFinished(context.session, normalizedCall, result, ports.gateOf);
+      const { failed, avoidable } = ports.classify(name, result);
+      repeated.recordFinished(context.session, normalizedCall, result, ports.gateOf, failed);
       const record = verdictFor(session, call.id);
       if (!record || record.outcome || record.verdict === "unavailable" || record.model === "preflight" || result.awaiting_approval) return;
-      const { failed, avoidable } = ports.classify(name, result);
       record.outcome = failed ? "failed" : "ok";
       stats.outcome(session, record, failed, avoidable);
     },

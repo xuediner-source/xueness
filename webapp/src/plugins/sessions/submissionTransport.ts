@@ -19,8 +19,9 @@ export function couldHaveBeenAccepted(error: unknown): boolean {
 type QueueRequest = (path: string, body: unknown, signal: AbortSignal) => Promise<unknown>;
 
 /** Replay once with the original identity; only the queue API deduplicates it. */
-export async function submitQueuedTurn(send: QueueRequest, sessionId: string, text: string, preparedToken?: string): Promise<unknown> {
-  const body = { text, request_id: crypto.randomUUID().replaceAll('-', ''), ...(preparedToken ? { prepared_token: preparedToken } : {}) };
+export async function submitQueuedTurn(send: QueueRequest, sessionId: string, text: string, preparedToken?: string, expectedTurnId?: string): Promise<unknown> {
+  const body = { text, request_id: crypto.randomUUID().replaceAll('-', ''), ...(preparedToken ? { prepared_token: preparedToken } : {}),
+    ...(expectedTurnId ? { expected_turn_id: expectedTurnId } : {}) };
   for (let attempt = 0; ; attempt++) {
     try {
       return await send(`/api/sessions/${encodeURIComponent(sessionId)}/queue`, body, AbortSignal.timeout(20000));

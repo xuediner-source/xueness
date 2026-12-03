@@ -6,9 +6,13 @@
  * parent changes, when a child is created or started here, and every few
  * seconds while a child is running.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { t as tr, useLocale } from '../../i18n';
 import { subagentSymbol } from './subagentRows';
+import { canAdmitSessionFollowup, sessionFollowupProof } from './CommandReceiptRecovery';
+import type { SessionCommandClient } from './commandClient';
+import { loadSession } from './sessionReadApi';
+import { queueTurn } from './sessionWriteApi';
 import { listSubSessions, startSubSession, subSessionPhase, subSessionSymbolState, SUB_SESSION_PHASE_LABELS, SUB_SESSIONS_CHANGED_EVENT,
   type SubSessionCard, type SubSessionsChange } from './subSessionsApi';
 import './sub-sessions.css';
@@ -16,8 +20,44 @@ import './sub-sessions.css';
 const POLL_MS = 4000;
 type LocalRun = { running: boolean; error?: string };
 
-export function SubSessionCards({ sessionId, revision, disabled = false, onOpen }: {
+function ChildQueueMessage({ id, running, commands }: { id: string; running: boolean; commands: SessionCommandClient }) {
+  const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  if (!running && !draft && !feedback) return null;
+  const current = () => mounted.current && commands.isEffective();
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!running || sending || !draft.trim() || !current()) return;
+    setSending(true);
+    setFeedback('');
+    try {
+      const snapshot = await loadSession(id);
+      if (!snapshot.ok) throw new Error(snapshot.error);
+      const turn = snapshot.value.active_turn_id;
+      if (snapshot.value.status !== 'running' || !turn) throw new Error(tr('子会话当前轮次已结束'));
+      const proof = sessionFollowupProof(snapshot.value);
+      if (!canAdmitSessionFollowup(commands, id, proof, current)) throw new Error(tr('命令结果仍未确认，请勿重复提交。'));
+      const result = await queueTurn(id, draft.trim(), undefined, commands, proof ? { proof, current } : undefined, turn);
+      if (!result.ok) throw new Error(result.error);
+      setDraft('');
+      setFeedback(tr('已加入子会话队列'));
+    } catch (error) { setFeedback(error instanceof Error ? error.message : String(error)); }
+    finally { setSending(false); }
+  };
+  return <form className="xn-sub-session-card__message" onSubmit={submit}>
+    {(running || draft) && <><input className="xn-input" aria-label={tr('给子会话发消息')} placeholder={tr('给子会话发消息')}
+      maxLength={5000} value={draft} disabled={sending} onChange={e => { setDraft(e.target.value); setFeedback(''); }} />
+      <button type="submit" className="xn-btn xn-btn--sm xn-btn--secondary" disabled={!running || sending || !draft.trim()}>{tr('排入队列')}</button></>}
+    {feedback && <span role="status">{feedback}</span>}
+  </form>;
+}
+
+export function SubSessionCards({ sessionId, revision, commands, disabled = false, onOpen }: {
   sessionId: string;
+  commands: SessionCommandClient;
   /** Changes whenever the parent's snapshot does, so the list follows it. */
   revision: string;
   disabled?: boolean;
@@ -69,6 +109,7 @@ export function SubSessionCards({ sessionId, revision, disabled = false, onOpen 
           </span>
           {card.report?.text && <p className="xn-sub-session-card__report">{card.report.text}</p>}
           {error && <p className="xn-sub-session-dialog__error" role="alert">{error}</p>}
+          {card.available && <ChildQueueMessage id={card.id} running={phase === 'running'} commands={commands} />}
         </div>
         <div className="xn-sub-session-card__actions">
           {phase === 'pending' && <button type="button" className="xn-btn xn-btn--sm xn-btn--primary" data-testid={`sub-session-start-${card.id}`}

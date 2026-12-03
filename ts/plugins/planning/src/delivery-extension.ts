@@ -10,6 +10,9 @@ import { failureRepair } from "./failure-repair.ts";
 import { deliveryVerification } from "./delivery-verify-extension.ts";
 import { importContract } from "./delivery-verification.ts";
 export const DELIVERY_GUIDANCE = "The host registers explicit saved output paths from the task. Use delivery_plan to add missing requested outputs, content markers (contains), or source-link counts (min_links); do not register input/reference paths or repeat an already registered plan. A report written only in chat does not require a saved file unless requested. Save requested results and a truthful report during the work, including failed tests and unresolved issues; update them after fixes instead of waiting for every check to pass before creating them. Do not remove requirements to pass. Host file/content checks and successful tools do not establish behavioral correctness.";
+const LIGHTWEIGHT_DELIVERY = "Host tracks requested paths. Use delivery_plan only for missing outputs or checks (contains, min_links). Never add input paths or drop requirements. Chat-only reports need no file. Save real results and reports as you go, including failures and gaps. Update after fixes and verify behavior.";
+const IMPORT_GUIDANCE = "For the explicit Node module import contract, planning schedules delivery_verify after code changes. Fix its actual diagnostics and save missing files. A successful CLI does not prove an import passed.";
+const LIGHTWEIGHT_IMPORT = "Imports need delivery_verify after edits. Fix errors and missing files. A CLI pass is insufficient.";
 export function planningDeliveryExtension(options: (context: AgentContext) => DeliveryCheckOptions): AgentExtension {
   const repair = failureRepair(options), wrapup = deliveryWrapup(options), report = reportFinish(options, repair.pendingFailure), verification = deliveryVerification(), budget = budgetWrapup();
   return { id: "planning", capabilities: ["planning.delivery", "planning.lightweight_wrapup", "planning.budget_wrapup", "planning.report_finish", "planning.failure_repair", "planning.delivery_verification"],
@@ -23,9 +26,16 @@ export function planningDeliveryExtension(options: (context: AgentContext) => De
     beforeFinalResponse: repair.beforeFinalResponse,
     close(context) { repair.close(context); wrapup.close(context); report.close(context); verification.close(context); budget.close(context); },
     completionInstructions(context) {
-      seedDelivery(context.session);
-      const instructions = report.instructions(context);
-      return [workPolicy(context.session), ...(pyTruthy(context.session.delivery_requirements) || requestsFileOutput(context.session.task) ? [DELIVERY_GUIDANCE] : []), ...importContract(context.session).paths.length ? ["For the explicit Node module import contract, planning schedules delivery_verify after code changes. Fix its actual diagnostics and save missing files. A successful CLI does not prove an import passed."] : [], ...goalReminder(context.session) ? [goalReminder(context.session)] : [], ...instructions ? [instructions] : []];
+      const { session } = context, lightweight = session.runtime_profile === "lightweight";
+      seedDelivery(session);
+      const notes = [workPolicy(session)];
+      if (pyTruthy(session.delivery_requirements) || requestsFileOutput(session.task)) notes.push(lightweight ? LIGHTWEIGHT_DELIVERY : DELIVERY_GUIDANCE);
+      if (importContract(session).paths.length) notes.push(lightweight ? LIGHTWEIGHT_IMPORT : IMPORT_GUIDANCE);
+      const goal = goalReminder(session);
+      if (goal) notes.push(goal);
+      const reportStep = report.instructions(context);
+      if (reportStep) notes.push(reportStep);
+      return notes;
     },
     async completionChecks(context, answer) { return { planning: mergeGoalCompletion(await checkDelivery(context.root, context.session, answer, options(context)), verifyGoalCompletion(context.session, answer)), module_import: verification.checks(context) }; },
   };

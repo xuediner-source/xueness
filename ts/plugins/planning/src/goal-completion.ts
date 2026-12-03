@@ -6,6 +6,8 @@ import { goalStamp } from "./goal-runtime.ts";
 export const goalSummaryHash = (summary: string): string => createHash("sha256").update(summary, "utf8").digest("hex");
 export function goalReminder(session: Row): string {
   const goal = sanitizeGoal(session.goal); if (!goal || goal.status !== "active") return "";
+  // The lightweight goal-state reminder already carries the full objective as untrusted data.
+  if (session.runtime_profile === "lightweight") return "目标跨轮有效。按全部要求核验实际交付。未完继续，受阻说明。";
   const prefix = "会话目标：", suffix = "（持久目标，跨轮有效。完成前对照全部要求与约束，提供实际交付和验证事实；「目标已完成」等措辞不能替代核验。尚未达成请继续，受阻请说明原因。）";
   const budget = Math.max(1, 600 - pyLen(prefix) - pyLen(suffix)), text = goal.text as string;
   return prefix + (pyLen(text) <= budget ? text : pyStrip(pySlice(text, budget - 1)) + "…") + suffix;

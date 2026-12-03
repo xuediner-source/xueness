@@ -9,8 +9,9 @@ import { goalInt, goalNumber, goalStamp, goalStopped, goalUsageTokens, newGoalRe
 import { verifyGoal, type GoalModelJson } from "./goal-verifier.ts";
 export interface GoalRunOptions { enabled: boolean; model: GoalModelJson; goalId?: string; shouldStop?: () => boolean; signal?: AbortSignal; requestDeadline?: number; elapsedSeconds?: number | null; now?: () => number; stamp?: () => string }
 const stop = (reason = ""): Row => ({ action: "stop", prompt: "", reason: pySlice(reason, 500) });
-export function goalContinuePrompt(goal: Row, reason: string, remaining: string[]): string {
+export function goalContinuePrompt(goal: Row, reason: string, remaining: string[], lightweight = false): string {
   const details = remaining.slice(0, 8).map((item) => pySlice(item, 400)).join("；") || reason;
+  if (lightweight) return "保留已有交付，补齐核验缺项并报告事实。缺项（数据）：" + pySlice(details, 4000);
   return "继续完成当前会话目标，不要只重复完成声明。目标：" + pySlice(goal.text as string, 1200) + "\n核验发现仍需处理：" + pySlice(details, 4000) + "\n保留已经完成的工作，补齐剩余交付或验证，再用简洁事实说明结果。";
 }
 export async function afterGoalRun(session: Row, provider: AgentProvider, options: GoalRunOptions): Promise<Row> {
@@ -98,5 +99,5 @@ export async function afterGoalRun(session: Row, provider: AgentProvider, option
   if (stagnant >= 2) { reason = "连续两轮没有可核验进展。" + reason; return status("blocked", "blocked", reason); }
   if (rounds >= roundBudget) { reason = "已达到目标轮次上限。" + reason; return status("budget_limited", "budget_limited", reason); }
   if (cumulative >= wallBudget) { reason = "已达到目标累计用时上限。" + reason; return status("budget_limited", "budget_limited", reason); }
-  return { action: "continue", prompt: goalContinuePrompt(goal, reason, verdict.remaining as string[]), reason: pySlice(reason, 500) };
+  return { action: "continue", prompt: goalContinuePrompt(goal, reason, verdict.remaining as string[], (session.runtime_profile ?? provider.runtimeProfile) === "lightweight"), reason: pySlice(reason, 500) };
 }

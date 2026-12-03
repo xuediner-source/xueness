@@ -14,7 +14,7 @@ export interface ToolJudgeHttpOptions {
   stateDir: string;
   enabled(id: string): boolean;
   /** Saved sessions with their modification time (seconds) and judge counters. */
-  sessions(): Iterable<{ mtime: number; stats: unknown }>;
+  sessions(cutoff: number | null): Iterable<{ mtime: number; stats: unknown }>;
   now?: () => number;
 }
 export interface ToolJudgeHttp {
@@ -62,7 +62,8 @@ export function createToolJudgeHttp(options: ToolJudgeHttpOptions): ToolJudgeHtt
         const range = typeof requested === "string" && Object.hasOwn(RANGES, requested) ? requested : "30d";
         const days = RANGES[range] ?? null;
         const now = options.now?.() ?? Date.now() / 1000;
-        return [200, { range, stats: aggregateJudgeStats(options.sessions(), days === null ? null : now - days * 86_400) }];
+        const cutoff = days === null ? null : now - days * 86_400;
+        return [200, { range, stats: aggregateJudgeStats(options.sessions(cutoff), cutoff) }];
       }
       try {
         if (verb === "GET") return [200, { settings: readJudgeSettings(options.stateDir) }];

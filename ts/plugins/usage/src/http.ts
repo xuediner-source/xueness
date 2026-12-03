@@ -1,9 +1,9 @@
 /** `GET /api/usage`. Anything else stays unowned so Python still sees it. */
-import { buildUsage, type UsageStore } from "./build.ts";
+import { buildUsage, type UsageSources, type UsageStore } from "./build.ts";
 
 export const USAGE_ROUTES = ["GET /api/usage"] as const;
 
-export interface UsageHttpOptions {
+export interface UsageHttpOptions extends UsageSources {
   enabled: boolean | ((id: string) => boolean);
   store: UsageStore;
   now?: () => number;
@@ -20,7 +20,7 @@ export function createUsageHttp(options: UsageHttpOptions) {
       if (method !== "GET" || parts.length !== 2 || parts[0] !== "api" || parts[1] !== "usage") return null;
       if (!on(options.enabled, "usage")) return disabled();
       const range = query.range;
-      return [200, await buildUsage({ store: options.store }, Array.isArray(range) ? range[0] : undefined, options.now?.())];
+      return [200, await buildUsage(options, Array.isArray(range) ? range[0] : undefined, options.now?.())];
     },
   };
 }

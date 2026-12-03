@@ -39,8 +39,9 @@ export function filterStartPageWorkspaces(
 export type StartPageWorkspaceMenuProps = {
   workspaces: readonly StartPageWorkspace[];
   currentPath?: string | null;
+  pickerOpen: boolean;
   onSelectWorkspace(path: string, remoteId?: string): void;
-  onOpenFolder?(): void;
+  onOpenFolder?(opener: HTMLElement): void;
   onConnectRemote?(): void;
   onDetachProject?(): void;
   allowOpenFolder?: boolean;
@@ -51,6 +52,7 @@ export type StartPageWorkspaceMenuProps = {
 export function StartPageWorkspaceMenu({
   workspaces,
   currentPath,
+  pickerOpen,
   onSelectWorkspace,
   onOpenFolder,
   onConnectRemote,
@@ -59,6 +61,11 @@ export function StartPageWorkspaceMenu({
   allowRemote = false,
 }: StartPageWorkspaceMenuProps): React.JSX.Element {
   const [query, setQuery] = React.useState("");
+  const menu = React.useRef<HTMLDetailsElement>(null);
+  const trigger = React.useRef<HTMLElement>(null);
+  React.useLayoutEffect(() => {
+    if (pickerOpen && menu.current) menu.current.open = false;
+  }, [pickerOpen]);
   const visible = filterStartPageWorkspaces(workspaces, query);
   const current = workspaces.find(item => item.path === currentPath);
   const CurrentIcon = current?.kind === "remote" ? Cloud : House;
@@ -66,8 +73,8 @@ export function StartPageWorkspaceMenu({
   const shownLabel = (item: StartPageWorkspace) => item.label && item.label !== item.path ? item.label : startPageProjectName({ path: item.path });
   const currentLabel = current ? shownLabel(current) : currentPath ? startPageProjectName({ path: currentPath }) : tr("选择工作区");
   return (
-    <details className="xn-start-page__workspace" data-testid="xn-start-page-workspace-menu">
-      <summary data-shortcut-action="open-workspace" aria-label={tr("选择工作区")} title={currentPath || undefined}>
+    <details ref={menu} className="xn-start-page__workspace" data-testid="xn-start-page-workspace-menu">
+      <summary ref={trigger} data-shortcut-action="open-workspace" aria-label={tr("选择工作区")} title={currentPath || undefined}>
         <CurrentIcon size={15} aria-hidden="true" />
         <span>{currentLabel}</span>
       </summary>
@@ -90,7 +97,7 @@ export function StartPageWorkspaceMenu({
           {visible.length === 0 && <p className="xn-start-page__workspace-empty">{tr("没有匹配的工作区")}</p>}
         </div>
         <div className="xn-start-page__workspace-actions">
-          {allowOpenFolder && onOpenFolder && <button type="button" onClick={onOpenFolder}><FolderOpen size={14} aria-hidden="true" />{tr("打开文件夹")}</button>}
+          {allowOpenFolder && onOpenFolder && <button type="button" onClick={() => { if (trigger.current) onOpenFolder(trigger.current); }}><FolderOpen size={14} aria-hidden="true" />{tr("打开文件夹")}</button>}
           {allowRemote && onConnectRemote && <button type="button" onClick={onConnectRemote}><Cloud size={14} aria-hidden="true" />{tr("连接或重连 SSH")}</button>}
           {onDetachProject && current && current.kind !== "remote" && <button type="button" onClick={onDetachProject}><X size={14} aria-hidden="true" />{tr("脱离项目")}</button>}
         </div>
