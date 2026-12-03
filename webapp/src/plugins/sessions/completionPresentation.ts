@@ -378,7 +378,7 @@ export function completionPresentation(completion: CompletionPresentationInput, 
   const failures = failedCallLines(completion);
   const ok = verified;
   const title = verified ? (completion.evidenceSource === 'host' ? t('运行结束 · 最后的检查已通过') : t('运行结束 · 结论有工具结果支撑'))
-    : toolSucceeded ? t('运行结束 · 工具执行成功')
+    : toolSucceeded ? t('工具已运行 · 结论待核对')
       : completion.toolExecutionStatus === 'incomplete' ? t('运行结束 · 有调用没有结果')
         : failures.length ? tf('运行结束 · {0} 个调用未成功', [failures.length]) : t('运行结束 · 有调用未成功');
   return {

@@ -4,10 +4,11 @@ import { isPyOSError, isPyValueError, pyExceptionName, type Session } from "@xue
 import { pendingDenials } from "./public-session.ts";
 import { requestedSelection, selectionRecord, validateRun } from "./run-validation.ts";
 import { runErrorResponse } from "./run-errors.ts";
+import { recoverInterruptedRun } from "./run-recovery.ts";
 import { approveSession } from "./approvals.ts";
 import { sessionBusy } from "./queue-http.ts";
 import { PreparedRefusal } from "./prepared-input.ts";
-import { recordSubSessionRun, subSessionLink } from "./sub-sessions.ts";
+import { claimSubSessionContinuation, recordSubSessionRun, subSessionLink, subSessionParentIssue, type SubSessionReceipt } from "./sub-sessions.ts";
 import type { SessionReply } from "./http-api.ts";
 import type { LifecycleOptions, Row, RunPolicy } from "./lifecycle-types.ts";
 const SID = /^[0-9a-f]{32}$/;
@@ -31,13 +32,27 @@ export function createSessionLifecycleApi(options: LifecycleOptions) {
   };
   const requestStop = (sid: string, turnId?: string) => { if (turnId) stopTargets.set(sid, turnId); else stopRequested.add(sid); };
   const stop = async (sid: string, expectedTurn?: string | null): Promise<SessionReply> => {
-    const busy = options.running.has(sid), fenced = expectedTurn !== undefined;
-    let lease: Awaited<ReturnType<typeof store.lease>> | null = null;
+    const fenced = expectedTurn !== undefined;
+    const staleTurn: SessionReply = [409, { error: "active turn changed; refresh before stopping", reasonCode: "stale_turn" }];
+    let busy = false, recovered = false;
     let session: Session;
-    try { if (fenced && !busy) lease = await store.lease(sid); session = await store.load(sid); }
-    catch (e) { if (pyExceptionName(e) === "BlockingIOError") return [409, { error: "session is in use by another process", reasonCode: "stale_turn" }]; if (isPyOSError(e) || isPyValueError(e)) return [404, { error: "session not found" }]; throw e; }
-    finally { await lease?.release(); }
-    if (fenced && (expectedTurn === null && busy || expectedTurn !== null && (!busy || session.active_turn_id !== expectedTurn))) return [409, { error: "active turn changed; refresh before stopping", reasonCode: "stale_turn" }];
+    try {
+      const live = options.running.has(sid) ? await store.load(sid) : null;
+      if (live && options.running.has(sid)) {
+        busy = true;
+        session = live;
+        if (fenced && (expectedTurn === null || session.active_turn_id !== expectedTurn)) return staleTurn;
+      } else {
+        const idle = await recoverInterruptedRun(store, sid, expectedTurn);
+        if (!idle) return staleTurn;
+        ({ session, recovered } = idle);
+      }
+    } catch (e) {
+      if (pyExceptionName(e) === "BlockingIOError") return fenced ? staleTurn : sessionBusy();
+      if (pyExceptionName(e) === "FileNotFoundError") return [404, { error: "session not found" }];
+      if (isPyOSError(e) || isPyValueError(e)) return [500, { error: "cannot read or settle session" }];
+      throw e;
+    }
     if (busy) {
       requestStop(sid, fenced && expectedTurn ? expectedTurn : undefined);
       const general = options.settings?.().general;
@@ -45,16 +60,28 @@ export function createSessionLifecycleApi(options: LifecycleOptions) {
     }
     const taskWorks = options.cancelTasks?.(sid) ?? [];
     const cancelled = taskWorks.filter((r) => r.outcome === "cancelled").map((r) => r.workId);
-    const payload: Row = { id: sid, stopping: busy, status: session.status ?? null, cancelled_tasks: cancelled };
+    const payload: Row = { id: sid, stopping: busy, status: session.status ?? null, cancelled_tasks: cancelled, ...(recovered ? { recovered: true } : {}) };
     const general = options.settings?.().general;
     if (isDict(general) && general.sessionsCancelReceiptEnabled === true) {
-      const works = [{ workId: sid.slice(0, 80), kind: "session", outcome: busy ? "stop_requested" : "idle" }, ...taskWorks];
-      const outcome = busy ? "stop_requested" : cancelled.length ? "cancelled" : taskWorks.some((r) => r.outcome === "rejected") ? "rejected" : "idle";
-      Object.assign(payload, { schema: "xueness.cancel-receipt.v1", feature: "sessions.cancel_receipt", outcome, works, ...(!busy && !cancelled.length ? { reason: outcome === "rejected" ? "not_running" : "nothing_running" } : {}) });
+      const works = [{ workId: sid.slice(0, 80), kind: "session", outcome: busy ? "stop_requested" : recovered ? "cancelled" : "idle" }, ...taskWorks];
+      const outcome = busy ? "stop_requested" : recovered || cancelled.length ? "cancelled" : taskWorks.some((r) => r.outcome === "rejected") ? "rejected" : "idle";
+      Object.assign(payload, { schema: "xueness.cancel-receipt.v1", feature: "sessions.cancel_receipt", outcome, works, ...(outcome === "rejected" || outcome === "idle" ? { reason: outcome === "rejected" ? "not_running" : "nothing_running" } : {}) });
     }
     return [200, payload];
   };
-  const run = async (sid: string, data: Row, command?: { id: string; fingerprint: string }): Promise<SessionReply | null> => {
+  const autoContinueEnabled = () => {
+    if (!options.enabled("sessions") || !options.enabled("providers") || !options.enabled("settings") || !options.allowReal) return false;
+    const agent = options.settings?.().agent;
+    return isDict(agent) && agent.autoContinueParent === true;
+  };
+  const finishChildRun = (child: Session) => {
+    const receipt = recordSubSessionRun(options.stateDir, child, true);
+    if (receipt && !options.running.has(receipt.parentId) && autoContinueEnabled()) {
+      // The child's HTTP request finishes independently of the parent's model run.
+      void run(receipt.parentId, {}, undefined, receipt).catch(() => { /* The report remains available for normal delivery. */ });
+    }
+  };
+  const run = async (sid: string, data: Row, command?: { id: string; fingerprint: string }, receipt?: SubSessionReceipt): Promise<SessionReply | null> => {
     let validated: ReturnType<typeof validateRun>, selected: Row;
     try { validated = validateRun(data, options.knownTools?.() ?? ["read", "write", "edit", "list", "grep", "glob", "exec", "mcp", "task", "ask_user"]); selected = requestedSelection(data); }
     catch (e) { if (isPyValueError(e)) return [400, { error: (e as Error).message }]; throw e; }
@@ -66,6 +93,15 @@ export function createSessionLifecycleApi(options: LifecycleOptions) {
     if (options.running.has(sid)) return [409, { error: "session run already in progress" }];
     let session: Session;
     try { session = await store.load(sid); } catch (e) { if (isPyOSError(e) || isPyValueError(e)) return [404, { error: "session not found" }]; throw e; }
+    if (receipt) {
+      if (session.root !== receipt.root || subSessionParentIssue(session) || !["pending", "completed", "needs_review"].includes(String(session.status))
+        || session.active_turn_id || session.pending_question || session.current_queue_item_id || pendingDenials(session, options).length
+        || isDict(session.run_stop) && session.run_stop.code === "cancelled" || await externalRun(sid)) return null;
+      const queue = await options.queueSnapshot?.(sid);
+      if (Array.isArray(queue?.queued_messages) && queue.queued_messages.length) return null;
+      validated.policy.mode = session.mode === "plan" ? "plan" : "build";
+      if (session.permission_mode === "yolo") validated.permissionMode = "build";
+    }
     try { rejectLegacyFake(session); } catch (e) { return [409, { error: (e as Error).message }]; }
     const permissionMode = validated.permissionMode ?? session.permission_mode ?? "build";
     if (!["build", "edit", "yolo", "plan", "guarded"].includes(String(permissionMode))) return [400, { error: "saved permission mode is invalid" }];
@@ -88,6 +124,12 @@ export function createSessionLifecycleApi(options: LifecycleOptions) {
     catch (e) { return [400, { error: configurationError(e), error_code: "provider_configuration_error", trace_id: traceId }]; }
     const before = await options.beforeRun?.(session, data); if (before) return before;
     if (options.running.has(sid)) return [409, { error: "session run already in progress" }];
+    if (receipt) {
+      if (!autoContinueEnabled() || !claimSubSessionContinuation(options.stateDir, receipt)) return null;
+      // A completed session would short-circuit the driver. Resume the same turn;
+      // prepareRequest supplies the hidden report without inventing user input.
+      session.status = "pending"; session.completion = null; delete session.completion_reference_repair;
+    }
     options.running.add(sid); options.activeContext.set(sid, { model_selection: selectionRecord(effective), remote_connection: session.remote_connection ?? null, active_session: session, run_command_id: command?.id ?? null });
     recordSubSessionRun(options.stateDir, session, false);
     try {
@@ -97,18 +139,18 @@ export function createSessionLifecycleApi(options: LifecycleOptions) {
       session.model_selection = selectionRecord(effective);
       if (policy.browser !== undefined) session.browser_enabled = policy.browser;
       const runner = options.createRunner(session, provider, policy); runners.set(sid, runner);
-      const invoke = (current: Session) => runner.run(current, { ...validated.options, shouldStop: () => stopRequested.has(sid) || stopTargets.has(sid) && stopTargets.get(sid) === current.active_turn_id });
+      const invoke = (current: Session) => runner.run(current, { ...validated.options, shouldStop: () => stopRequested.has(sid) || stopTargets.has(sid) && stopTargets.get(sid) === current.active_turn_id || !!receipt && !options.enabled("sessions") });
       const out = options.runQueue ? await options.runQueue(session, policy, invoke) : await invoke(session);
       await options.afterRun?.(out);
       // A sub-session reports its outcome to its parent's sidecar (`sessions.sub_sessions`).
-      recordSubSessionRun(options.stateDir, out, true);
+      finishChildRun(out);
       return [200, { id: out.id, status: out.status, steps: out.steps, mode: out.mode ?? policy.mode, completion: out.completion, pending: pendingDenials(out, options), pending_question: out.pending_question ?? null, todos: out.todos ?? [], hook_log: out.hook_log ?? [], plugin_refused: [], tasks: options.tasks?.(sid) ?? [] }];
     } catch (e) {
       if (pyExceptionName(e) === "BlockingIOError") return [409, { error: "session is in use by another process" }];
       if (subSessionLink(session)) {
         let settled: Session | null = null;
         try { settled = store.readJournal(sid); } catch { /* the in-memory copy stands in */ }
-        recordSubSessionRun(options.stateDir, settled && settled.status !== "running" ? settled : { ...session, status: "failed" }, true);
+        finishChildRun(settled && settled.status !== "running" ? settled : { ...session, status: "failed" });
       }
       return runErrorResponse(e, traceId);
     }
@@ -151,8 +193,8 @@ export function createSessionLifecycleApi(options: LifecycleOptions) {
       if (!options.enabled("sessions")) return [403, { error: "plugin disabled or dependency unavailable: sessions", plugin: "sessions", code: "plugin_disabled" }];
       if (!isDict(data)) return [400, { error: "invalid json body", code: "invalid_json" }];
       // Live state belongs to the process holding the operating-system lease.
-      if (await externalRun(parts[2]!)) return sessionBusy();
       if (parts[3] === "stop") return stop(parts[2]!);
+      if (await externalRun(parts[2]!)) return sessionBusy();
       if (parts[3] === "run") return run(parts[2]!, data);
       if (parts[3] === "messages" || parts[3] === "answer") return send(parts[2]!, data, parts[3] === "answer");
       if (parts[3] === "approvals") return approveSession(options, parts[2]!, data);

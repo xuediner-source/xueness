@@ -28,8 +28,10 @@ async function perform(o: SessionCommandsOptions, sid: string, data: Row, receip
   let status: number, result: unknown;
   try { [status, result] = await execute(o, sid, data, fp); } catch { return UNKNOWN(commandId); }
   const body = dict(result); let ack: Row;
-  if (status >= 200 && status < 300) ack = acknowledgement(commandId, data.type === "stop" && !pyTruthy(body.stopping) && !pyTruthy(body.cancelled_tasks) ? "noop" : "accepted", { result });
-  else {
+  if (status >= 200 && status < 300) {
+    const idleStop = data.type === "stop" && !pyTruthy(body.stopping) && body.recovered !== true && !pyTruthy(body.cancelled_tasks);
+    ack = acknowledgement(commandId, idleStop ? "noop" : "accepted", { result });
+  } else {
     const reason = body.reasonCode || body.error_code || ([401, 403].includes(status) ? "forbidden" : status === 409 ? "state_conflict" : status < 500 ? "invalid_input" : "write_failed");
     ack = acknowledgement(commandId, ["stale_turn", "history_changed"].includes(reason) ? "stale" : status >= 500 ? "failed" : "rejected", { result, reason, message: body.error });
   }

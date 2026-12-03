@@ -35,7 +35,7 @@ import { createTools } from "@xueness/plugin-tools";
 import { createWorkflows, dynamicWorkflowParentExtension, workflows, WorkflowStore, type WorkerLauncher, type DynamicWorkflowService } from "@xueness/plugin-workflows";
 import { answerWorkflowActor } from "./workflow-actors.ts";
 import { createSwarm, swarm, swarmParentExtension, type SwarmModelOption, type SwarmService } from "@xueness/plugin-swarm";
-import { toolJudgeFor } from "./tool-judge-host.ts";
+import { judgeToolRegistry, toolJudgeFor } from "./tool-judge-host.ts";
 import { commandRuleIssue } from "./swarm-members.ts";
 import { loadMcpServers, pluginGrants } from "./mcp-servers.ts";
 import { auxiliaryModelAdmission, handoffModelJson, lightweightRuntimeExtension, loadSettings, ProfileStore, providerActivityExtension, providerModelExecutionExtension, providerRequestShapingExtension, requestConversationTitle, resolveSavedProvider, titleProviderSupported, zcodeCompactionExtension } from "@xueness/plugin-providers";
@@ -234,14 +234,17 @@ export function createAgentService(options: AgentServiceOptions) {
           // ZCode Gen UI: the session's visualization directory, writable without approval, outside every workspace.
           const visualizations = !remoteBound && enabled("skills") ? visualizationRoot(options.stateDir, sid) : null;
           const appliedShellConfig = JSON.parse(environment.shellConfig) as Record<string, unknown>;
+          const shell = environment.shell.dialect === "posix" ? "posix" : "powershell";
+          const shellInitConfigured = !!(appliedShellConfig.captureInit || appliedShellConfig.startupScript);
+          const executionShell = { shell, readOnlyCommands: shell === "posix" && !shellInitConfigured } as const;
           if (policy.permissionMode === 'guarded' && !enabled('planning')) throw new UnsupportedAgentConfiguration(['planning.guarded']);
           const permissions = new PermissionSession({ mode: policy.permissionMode === "yolo" ? "yolo" : policy.mode === "plan" ? "plan" : policy.permissionMode,
             guarded: request => { if (!enabled('planning')) throw new UnsupportedAgentConfiguration(['planning.guarded']); return guardedPermission(request, environment.shell.dialect === 'posix' ? 'posix' : 'powershell'); },
             allow: enabled("sessions") ? loadProjectPermissionRules(options.stateDir, String(value.root)) : [],
             // A swarm plan is approved once and explicitly; it can never become a remembered rule.
             alwaysAsk: [...options.desktopComputerUse ? OS_CUA_TOOL_NAMES : [], "swarm_start"],
-            disallow: [...policy.disallowed, ...remoteBound ? remoteLocalTools(environment.kernel.tools.list().map((tool) => tool.name)) : []], readOnlyCommands: environment.shell.dialect === "posix" && !appliedShellConfig.captureInit && !appliedShellConfig.startupScript,
-            shell: environment.shell.dialect === "posix" ? "posix" : "powershell", planDraft: policy.mode !== "plan" ? {
+            disallow: [...policy.disallowed, ...remoteBound ? remoteLocalTools(environment.kernel.tools.list().map((tool) => tool.name)) : []], ...executionShell,
+            planDraft: policy.mode !== "plan" ? {
               path: draft, matches: (subject) => isAbsolute(subject) && foldHostPath(normalize(subject)) === foldHostPath(normalize(draft)),
               denial: (kind) => `${kind} denied：当前是计划模式（Plan mode），只允许读取与搜索；请先写出计划并保存到本会话的计划草稿文件 ${draft}（此模式下唯一可写路径）。需要改动工作区或执行命令时，请让操作员切换到 build/edit/yolo 权限模式。 / Plan mode is read-only: write the plan to this session's draft file ${draft} — the only writable path in this mode — and ask the operator to switch to build, edit or full access before changing workspace files or running commands.`,
             } : null, hostWritable: visualizations ? [visualizations] : [] });
@@ -330,13 +333,12 @@ export function createAgentService(options: AgentServiceOptions) {
             // After lightweight decoding and planning's own calls, so the judge sees the step's final calls.
             toolJudgeFor({
               stateDir: options.stateDir,
-              gateOf: (name) => environment.kernel.tools.get(name)?.gate ?? null,
+              ...judgeToolRegistry(environment.kernel),
               scope: { foreground: true },
-              shell: environment.shell.dialect === "posix" ? "posix" : "powershell",
+              shell,
               root: String(value.root),
               tracker: environment.env.tracker,
-              schemaOf: (name) => ((environment.kernel.tools.get(name) as { inputSchema?: Record<string, unknown> } | undefined)?.inputSchema) ?? null,
-              shellInitConfigured: !!(appliedShellConfig.captureInit || appliedShellConfig.startupScript),
+              shellInitConfigured,
             }),
             swarmParentExtension(() => options.swarms ?? null),
             dynamicWorkflowParentExtension(() => options.dynamicWorkflows),
@@ -363,7 +365,7 @@ export function createAgentService(options: AgentServiceOptions) {
           // F08.01 model ceiling: the models of every saved provider profile; a
           // host with no saved profiles (env-configured) sets no ceiling.
           const savedModels = [...new Set(new ProfileStore(options.stateDir).list().map((record) => String(record.model ?? "").trim()).filter(Boolean))];
-          const childHost = delegation ? { kernel: environment.kernel, env: environment.env, stateDir: options.stateDir, enabled, parent: value, provider, disallowed: policy.disallowed, executionShell: { shell: environment.shell.dialect === "posix" ? "posix" as const : "powershell" as const, readOnlyCommands: environment.shell.dialect === "posix" && !appliedShellConfig.captureInit && !appliedShellConfig.startupScript },
+          const childHost = delegation ? { kernel: environment.kernel, env: environment.env, stateDir: options.stateDir, enabled, parent: value, provider, disallowed: policy.disallowed, executionShell, shellInitConfigured,
             resolveProvider, modelCeiling: savedModels.length ? savedModels : null, stopped: () => pendingCancel || !!runOptions.shouldStop?.() || closed, hostSignal: shutdown.signal, registry: options.taskRegistry, nativeOps: environment.nativeOps, contextLensConfig: () => (JSON.parse(environment.configs).context_lens ?? {}) } : null;
           const background = childHost ? backgroundChildRunner(childHost) : null;
           environment.subagents.run = childHost ? childRunner(childHost) : null;

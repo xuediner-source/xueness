@@ -62,8 +62,8 @@ export interface ToolOutcomes {
 const blank = (): OutcomeBucket => ({ calls: 0, failed: 0, avoidable: 0, toolMs: 0, failedToolMs: 0, recoveryMs: 0, protocolRepairs: 0, protocolMs: 0 });
 const ms = (seconds: number): number => Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : 0;
 
-/** The error code of a tool result, or null for a success. */
-export function outcomeCode(result: Row): string | null {
+/** The call's own error code, or null when the operation succeeded. */
+export function outcomeCode(result: Row, tool?: string): string | null {
   if (result.ok === true && !result.awaiting_approval && !(isDict(result.error) && result.error.code === "approval_required")) return null;
   if (result.awaiting_approval === true) return "approval_required";
   const error = result.error;
@@ -74,6 +74,9 @@ export function outcomeCode(result: Row): string | null {
     : typeof error === "string" && error.startsWith("unknown tool") ? "unknown_tool"
     : typeof error === "string" && error.startsWith("not executed: run paused") ? "run_paused"
     : "unknown_error";
+  // A valid collect returns a task list, including on repeat delivery. Its outer
+  // error reports child status. A refusal of the collect itself has no task list.
+  if (tool === "task_collect" && code === "agent_subagent_collect" && isDict(result.data) && Array.isArray(result.data.tasks)) return null;
   return pySlice(code.replace(/[^a-z0-9_]/giu, "_").toLowerCase(), 48);
 }
 
@@ -117,7 +120,7 @@ export class ToolOutcomeRecorder {
   #step = { calls: 0, avoidable: [] as OutcomeGroup[] };
 
   tool(session: Row, model: string, name: string, result: Row, seconds: number): void {
-    const outcomes = read(session), code = outcomeCode(result), spent = ms(seconds);
+    const outcomes = read(session), code = outcomeCode(result, name), spent = ms(seconds);
     const buckets = [outcomes.total, slot(outcomes.models, model || "(unknown model)", MAX_MODELS, blank)];
     const tool = slot(outcomes.tools, pySlice(name, 80), MAX_TOOLS, () => ({ calls: 0, failed: 0 }));
     tool.calls += 1;

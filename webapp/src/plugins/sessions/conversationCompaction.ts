@@ -141,7 +141,8 @@ export function conversationCompactionBoundary(
       continue;
     }
     if (row.kind !== 'user' && row.kind !== 'assistant') continue;
-    if (row.kind === 'assistant' && row.streaming === true) continue;
+    // A stopped stream stays in the transcript with no active message index.
+    if (row.kind === 'assistant' && (row.streaming || row.interrupted)) continue;
     if (row.messageIndex === undefined) {
       seenArchived = true;
       continue;

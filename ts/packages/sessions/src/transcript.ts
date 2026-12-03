@@ -21,6 +21,11 @@ function isMessageId(value: unknown): value is string {
  */
 export function preserveInterruptedPartial(session: unknown, turnId: unknown, options: { previousStreamId?: unknown } = {}): boolean {
   if (!isDict(session) || pyDictGet(session, "status") !== "stopped") return false;
+  return recordInterruptedPartial(session, turnId, options);
+}
+
+/** Anchor an interrupted stream to its turn for both manual stops and crash recovery. */
+export function recordInterruptedPartial(session: Row, turnId: unknown, options: { previousStreamId?: unknown } = {}): boolean {
   if (typeof turnId !== "string" || !TURN_ID.test(turnId)) return false;
   const stream = pyDictGet(session, "streaming");
   if (!isDict(stream) || pyDictGet(stream, "status") !== "interrupted") return false;

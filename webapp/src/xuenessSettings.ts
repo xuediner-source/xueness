@@ -19,7 +19,7 @@ const SECTION_OF_KEY: Record<string, string> = {
   appZoom: "appearance", theme: "appearance", colorPalette: "appearance", reduceMotion: "appearance", fontSize: "appearance", tabSize: "appearance", wordWrap: "appearance", terminalFontSize: "appearance",
   codePreviewSettings: "appearance",
   bindings: "shortcuts", shortcutScopes: "shortcuts", sendShortcut: "shortcuts", browserControlEnabled: "browser",
-  allowMcp: "agent", allowSubagents: "agent", allowHooks: "agent", allowSubSessions: "agent", subagentCancelOneEnabled: "agent", subagentMaxWallSeconds: "agent", subagentMaxSteps: "agent",
+  allowMcp: "agent", allowSubagents: "agent", allowHooks: "agent", allowSubSessions: "agent", autoContinueParent: "agent", subagentCancelOneEnabled: "agent", subagentMaxWallSeconds: "agent", subagentMaxSteps: "agent",
 };
 
 function mergeSettings(settings: Record<string, unknown>, defaults: SettingsMap): SettingsMap {

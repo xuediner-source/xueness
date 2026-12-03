@@ -35,7 +35,7 @@
     {"id": "sessions.auto_title", "name": "自动命名会话", "nameEn": "Automatic conversation titles"},
     {"id": "sessions.runtime_model_switch", "name": "运行中切换模型与推理档位", "nameEn": "Switch model and reasoning effort between requests"},
     {"id": "sessions.manual_compact", "name": "手动压缩上下文", "nameEn": "Manual deterministic context compaction"},
-    {"id": "sessions.lifecycle", "name": "会话创建、续行与停止", "nameEn": "Session creation continuation and stopping"},
+    {"id": "sessions.lifecycle", "name": "会话创建、续行、停止与中断恢复", "nameEn": "Session creation, continuation, stopping and crash recovery"},
     {"id": "sessions.management", "name": "会话标题、置顶与归档", "nameEn": "Session titles pins and archives"},
     {"id": "sessions.archived_delete", "name": "确认后永久删除归档", "nameEn": "Confirmed permanent archive deletion"},
     {"id": "sessions.portable", "name": "脱敏会话导入与导出", "nameEn": "Redacted session import and export"},
@@ -130,7 +130,9 @@
     {"id": "sessions.material_manifest", "name": "发送材料清单与准备状态", "nameEn": "Message material receipt and readiness"},
     {"id": "sessions.approval_impact", "name": "审批操作影响与本次批量范围", "nameEn": "Approval operation effects and batch scope"},
     {"id": "sessions.runtime_permissions", "name": "运行中调整权限与重启后保留待审批操作", "nameEn": "Live permission changes and durable pending approvals"},
-    {"id": "sessions.sub_sessions", "name": "子会话", "nameEn": "Sub-sessions"}
+    {"id": "sessions.sub_sessions", "name": "子会话", "nameEn": "Sub-sessions"},
+    {"id": "sessions.sub_session_messaging", "name": "给运行中的子会话排队发消息", "nameEn": "Queue messages for running sub-sessions"},
+    {"id": "sessions.sub_session_continuation", "name": "子会话完成后自动继续父会话", "nameEn": "Automatically continue the parent on a sub-session report"}
   ],
   "panels": [
     "chat"
@@ -380,11 +382,13 @@
     "plugins/sessions/SubSessionSettings.tsx"
   ],
   "modules": [
+    "child_journals",
     "runtime_event_log",
     "runtime_event_extension",
     "runtime_event_api",
     "sqlite_library",
     "session_storage",
+    "run_recovery",
     "storage_api",
     "rewind",
     "rewind_api",

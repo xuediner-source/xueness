@@ -93,8 +93,8 @@ async function update(options: SessionsApiOptions, preparedOptions: PreparedInpu
         const prefix = messages.slice(0, index); if (prefix.some((m) => !isDict(m) || !Array.isArray(m.tool_calls ?? []))) fail("earlier history is malformed", 409);
         if (pendingDenials({ messages: prefix, results: s.results ?? {} }).length) fail("earlier history has unresolved tool approvals", 409);
         const turn = 1 + prefix.filter((m) => m.role === "user").length, text = data.text as string; if (turn === 1 && pyLen(text) > 5000) fail("initial task exceeds 5000 characters");
-        const id = message._message_id, number = typeof message._turn_id === "string" && /^turn-[1-9][0-9]*$/.test(message._turn_id) ? Number(message._turn_id.slice(5)) : turn;
-        for (const m of [...messages.slice(index + 1), ...(s.archived_messages ?? []) as Row[]]) if (isDict(m) && typeof m._message_id === "string" && m._message_id && m._message_id !== id && (messages.slice(index + 1).includes(m) || typeof m._turn_id === "string" && /^turn-[1-9][0-9]*$/.test(m._turn_id) && Number(m._turn_id.slice(5)) >= number)) hidden.add(m._message_id);
+        const id = message._message_id, number = typeof message._turn_id === "string" && /^turn-[1-9][0-9]*$/.test(message._turn_id) ? BigInt(message._turn_id.slice(5)) : BigInt(turn);
+        for (const m of [...messages.slice(index + 1), ...(s.archived_messages ?? []) as Row[]]) if (isDict(m) && typeof m._message_id === "string" && m._message_id && m._message_id !== id && (messages.slice(index + 1).includes(m) || typeof m._turn_id === "string" && /^turn-[1-9][0-9]*$/.test(m._turn_id) && BigInt(m._turn_id.slice(5)) >= number)) hidden.add(m._message_id);
         if (typeof id === "string") hidden.delete(id); s.history_hidden_message_ids = [...hidden].sort(); const edited = pyDeepCopy(message);
         if (Object.hasOwn(data, "prepared_token")) {
           if (Array.isArray(message.content)) fail("original attachments cannot be fully restored; cancel editing", 409); await preserve(options, s, index, text);
@@ -104,6 +104,11 @@ async function update(options: SessionsApiOptions, preparedOptions: PreparedInpu
         } else if (Array.isArray(message.content)) edited.content = [{ type: "text", text }, ...(edited.content as unknown[]).filter((p: unknown) => !isDict(p) || p.type !== "text")];
         else edited.content = await preserve(options, s, index, text);
         s.messages = [...prefix, edited]; delete s.reply_versions;
+        if (Array.isArray(s.work_segments)) {
+          // A plain edit reuses the user message and turn IDs. Clear the old work before the rerun.
+          s.work_segments = s.work_segments.filter(row => isDict(row) && typeof row.turn_id === "string"
+            && /^turn-[1-9][0-9]*$/.test(row.turn_id) && BigInt(row.turn_id.slice(5)) < number);
+        }
         if (prepared) { for (const key of ["input_context", "input_attachments"]) s[key] = (Array.isArray(s[key]) ? s[key] : []).filter((r) => isDict(r) && isPyIntValue(r.user_turn) && Number(r.user_turn) < turn); target = bindMediaMessage(s, prepared); await reservePreparedMedia(preparedOptions, prepared, target, command); safeInputContext(s, prepared); }
         if (typeof edited._message_id === "string" && /^[A-Za-z0-9_.:-]{1,160}$/.test(edited._message_id)) s.message_edit_history = [...Array.isArray(s.message_edit_history) ? s.message_edit_history : [], { message_id: edited._message_id, revision: data.revision }].slice(-100);
         if (turn === 1) s.task = text; const calls = new Set(prefix.flatMap((m) => (m.tool_calls ?? []).filter(isDict).map((c: Row) => c.id)));

@@ -1,10 +1,10 @@
 /** Assemble feature-owned APIs; the front door owns all transport guards. */
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readdirSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createSettingsApi, createRuntimeConfigApi, declaredWorkspaceRoots, loadSettings as loadUserSettings, nativePickerCapability, PickerFailed } from "@xueness/plugin-settings";
 import { auxiliaryModelAdmission, configurationError, createProvidersApi, declaredReasoningLevels, loadSettings, requestAuxiliaryText } from "@xueness/plugin-providers";
-import { appendAcceptedQueuedTurn, createAttachmentsApi, createSessionRuntimeApi, createSessionsApi, createSessionsStore, createSessionRuntimeEventLog, createSessionStorageApi, validateSessionWorkspace, messageRevision, MediaArtifactStore, type ApprovalBuckets, type LifecycleOptions } from "@xueness/plugin-sessions";
+import { appendAcceptedQueuedTurn, createAttachmentsApi, createSessionRuntimeApi, createSessionsApi, createSessionsStore, createSessionRuntimeEventLog, createSessionStorageApi, recoverInterruptedSessions, validateSessionWorkspace, messageRevision, MediaArtifactStore, type ApprovalBuckets, type LifecycleOptions } from "@xueness/plugin-sessions";
 import { createFilesHttp, createFileRewindApi, createFileBytesApi, listLevel, statWorkspaceReference } from "@xueness/plugin-files";
 import { previewBytes } from "@xueness/plugin-office";
 import { createMemoryHttp, createMemoryDreamApi, createOceanDreamApi, type MemoryDreamService } from "@xueness/plugin-memory";
@@ -26,7 +26,7 @@ import { createShellSettingsApi } from "@xueness/plugin-shell";
 import { createMcpRuntimeApi } from "@xueness/plugin-mcp";
 import { legacyRuntimeConfig, validateAgentRuntimeConfig } from "./runtime-configuration.ts";
 import { createNetworkHttp, fetchPage, nodeNet } from "@xueness/plugin-network";
-import { createToolJudgeHttp } from "@xueness/plugin-tool_judge";
+import { toolJudgeHttpFor } from "./tool-judge-host.ts";
 import { createSwarmSessionApi, createSwarmSettingsHttp, memberSessionsDirectory, readSwarmSettings, SwarmService } from "@xueness/plugin-swarm";
 import { commandRuleIssue, createSwarmMemberRunner } from "./swarm-members.ts";
 import { createExtensionsHttp, downloadIndex, textPackageStore } from "@xueness/plugin-extensions";
@@ -93,6 +93,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const allowedRoots = (): string[] => { try { return workspaces.allowedRoots(); } catch { return workspaces.allowedRoots(false); } };
   const locks = new NativeFileLocks();
   const store = createSessionsStore(options.stateDir, { locks, enabled, env });
+  await recoverInterruptedSessions(store, enabled);
   const providers = createProvidersApi({ stateDir: options.stateDir, enabled, allowReal: options.allowReal });
   const approvals: ApprovalBuckets = new Map();
   const running = new Set<string>(), activeContext = new Map<string, Record<string, unknown>>();
@@ -246,12 +247,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const shellHttp = createShellSettingsApi({ stateDir: options.stateDir, enabled });
   const networkHttp = createNetworkHttp({ stateDir: options.stateDir, enabled, env });
   const swarmSettingsHttp = createSwarmSettingsHttp({ stateDir: options.stateDir, enabled });
-  const toolJudgeHttp = createToolJudgeHttp({ stateDir: options.stateDir, enabled, sessions: function* () {
-    if (isLink(store.directory)) return;
-    let names: string[] = [];
-    try { names = readdirSync(store.directory).filter((name) => /^[0-9a-f]{32}\.json$/.test(name)); } catch { return; }
-    for (const name of names) { try { yield { mtime: statSync(join(store.directory, name)).mtimeMs / 1000, stats: store.readJournal(name.slice(0, -5)).tool_judge_stats }; } catch { continue; } }
-  } });
+  const toolJudgeHttp = toolJudgeHttpFor(store, enabled);
   const catalogNet = nodeNet();
   const extensionsHttp = createExtensionsHttp({ stateDir: options.stateDir, projectRoot: options.projectRoot, enabled, env, importers: [skillPackageImporter({ stateDir: options.stateDir }), rulePackImporter({ store: textPackageStore(options.stateDir, "cursor-rules") }), mcpPackageImporter({ stateDir: options.stateDir }), harnessImporter({ stateDir: options.stateDir })], writeResource: (kind, data) => (kind === "skills" ? skillsHttp : kind === "hooks" ? hooksHttp : commands).dispatch("POST", ["api", "resources", kind], {}, data), optionalChanged: () => integrations.syncOptional(), downloadIndex, fetchUrl: async (url) => {
     const page = await fetchPage(catalogNet, url);

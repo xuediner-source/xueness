@@ -8,7 +8,7 @@
  * one row per child, written when the child is created and when a child run
  * starts or ends (its status, and a report: the final answer cut to 400
  * characters). The parent's next model request carries un-notified reports
- * once (see sub-session-agent.ts); nothing starts a parent run by itself.
+ * once (see sub-session-agent.ts). An opted-in idle parent can run on receipt.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -23,7 +23,8 @@ const MAX_CHILDREN = 100;
 const SID = /^[0-9a-f]{32}$/;
 export type SubSessionOrigin = "user" | "model";
 export interface SubSessionLink { parentId: string; createdAt: string; origin: SubSessionOrigin }
-export interface SubSessionReport { at: string; text: string; ok: boolean }
+export interface SubSessionReport { at: string; text: string; ok: boolean; continuationClaimed?: boolean }
+export interface SubSessionReceipt { parentId: string; childId: string; at: string; root: string }
 export interface SubSessionChild { id: string; title: string; brief: string; origin: SubSessionOrigin; createdAt: string; status: string; report?: SubSessionReport; notified?: boolean }
 export interface SubSessionRequest { brief: string; title?: string; origin: SubSessionOrigin }
 
@@ -60,7 +61,8 @@ function childRow(value: unknown): SubSessionChild | null {
     origin: value.origin === "model" ? "model" : "user", createdAt: typeof value.createdAt === "string" ? value.createdAt : "",
     status: typeof value.status === "string" && /^[a-z_]{1,40}$/.test(value.status) ? value.status : "unknown" };
   const report = value.report;
-  if (isDict(report) && typeof report.at === "string") row.report = { at: report.at, text: clipText(report.text, SUB_SESSION_TEXT_MAX), ok: report.ok === true };
+  if (isDict(report) && typeof report.at === "string") row.report = { at: report.at, text: clipText(report.text, SUB_SESSION_TEXT_MAX), ok: report.ok === true,
+    ...(report.continuationClaimed === true ? { continuationClaimed: true } : {}) };
   if (value.notified === true) row.notified = true;
   return row;
 }
@@ -75,15 +77,16 @@ export function readSubSessions(stateDir: string, parentId: string): SubSessionC
 }
 
 /** Read, change and atomically republish one parent's sidecar (synchronous, so one process never interleaves). */
-function updateSubSessions(stateDir: string, parentId: string, change: (children: SubSessionChild[]) => boolean): void {
+function updateSubSessions(stateDir: string, parentId: string, change: (children: SubSessionChild[]) => boolean): boolean {
   const children = readSubSessions(stateDir, parentId);
-  if (!change(children)) return;
+  if (!change(children)) return false;
   const path = subSessionsPath(stateDir, parentId), dir = directory(stateDir);
   if (isLink(stateDir) || isLink(dir) || isLink(path)) throw new PyValueError("sub-session record must not be a link");
   mkdirSync(dir, { recursive: true });
   const temp = `${path}.${uuid4Hex()}.tmp`;
   writeFileSync(temp, JSON.stringify({ children: children.slice(-MAX_CHILDREN) }, null, 2), "utf8");
   renameSync(temp, path);
+  return true;
 }
 
 function textOf(content: unknown): string {
@@ -106,21 +109,33 @@ export function finalReport(session: Session): SubSessionReport {
  * A sub-session run started (`running`) or ended (its status and a fresh,
  * un-notified report). Advisory: a failed sidecar write never fails the run.
  */
-export function recordSubSessionRun(stateDir: string, session: Session | null, ended: boolean): void {
+export function recordSubSessionRun(stateDir: string, session: Session | null, ended: boolean): SubSessionReceipt | null {
   const link = session ? subSessionLink(session) : null;
-  if (!session || !link || typeof session.id !== "string" || !SID.test(session.id)) return;
+  if (!session || !link || typeof session.id !== "string" || !SID.test(session.id)) return null;
   const id = session.id;
   try {
+    const report = ended ? finalReport(session) : null;
     updateSubSessions(stateDir, link.parentId, (children) => {
       let row = children.find((child) => child.id === id);
       if (!row) children.push(row = { id, title: "", brief: clipText(session.task, SUB_SESSION_TEXT_MAX), origin: link.origin, createdAt: link.createdAt, status: "pending" });
       const title = typeof session.title === "string" && session.title.trim() ? session.title : String(session.task ?? "");
       row.title = clipText(title, 120) || row.title;
       row.status = ended ? String(session.status ?? "unknown") : "running";
-      if (ended) { row.report = finalReport(session); row.notified = false; }
+      if (report) { row.report = report; row.notified = false; }
       return true;
     });
-  } catch { /* The sidecar is advisory; the child's own journal is the record. */ }
+    return report ? { parentId: link.parentId, childId: id, at: report.at, root: String(session.root) } : null;
+  } catch { return null; /* The child's journal remains the record. */ }
+}
+
+/** Claim a single automatic start. Delivery is stamped separately by prepareRequest. */
+export function claimSubSessionContinuation(stateDir: string, receipt: SubSessionReceipt): boolean {
+  return updateSubSessions(stateDir, receipt.parentId, children => {
+    const row = children.find(child => child.id === receipt.childId);
+    if (!row?.report || row.report.at !== receipt.at || row.notified || row.report.continuationClaimed) return false;
+    row.report.continuationClaimed = true;
+    return true;
+  });
 }
 
 /** Reports the parent has not been told about yet. */

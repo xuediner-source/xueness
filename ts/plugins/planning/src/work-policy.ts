@@ -9,7 +9,10 @@ For requested work:
 4. If a step fails, use its actual error to choose the next action. Do not repeat an unchanged request for an error that cannot be retried. Keep concise findings and remaining steps in available durable notes when context may be compacted.
 5. Before finishing, compare the result against every requested output. For files, check existence and required contents; for research, check requested items and source links; for code, run the relevant meaningful checks. Successful tool execution is separate from delivery completeness. Report what changed, actual verification, and anything unresolved. Do not invent proof, hide failed checks, or pad thinking time to appear thorough.
 `;
-export const LIGHTWEIGHT_WORK_POLICY = HEADER + `
-Answer ordinary chat directly. For work, identify outputs and completion conditions; keep a short plan only for dependent steps. Inspect before editing; make focused changes using available tools in the requested mode, one call at a time. Continue until complete, stopped, or genuinely blocked. Delegation alone is not completion: do independent work and collect results. Change approach after an error; do not repeat a non-retryable request unchanged. Keep brief durable notes when useful. For long files, write roughly 4000 characters per call, then append=true for subsequent chunks to avoid output truncation. Reserve time and steps for focused tests, requested saved results and the final report. Before finishing, check each requested file/content/link or relevant code check. Tool success alone is not complete delivery. State actual verification and remaining work; do not invent proof or pad thinking time.
-`;
+// Short for 16K local models; keeps the rules that change behaviour (direct chat, read before edit,
+// verify, no identical retries, honest reporting). Pinned by private-tests-overlay planning/lightweight-guidance.
+export const LIGHTWEIGHT_WORK_POLICY = `Answer plain chat directly. For work, set outputs and checks. Plan dependent steps only. Read before editing; keep edits focused.
+Work while delegates run, then collect results. Chunk long files at ~4000 chars, then append=true.
+Reserve steps and time to save outputs and verify changes, contents and links. Adapt on error; never repeat the same failing call.
+Continue until done, stopped or blocked. Report only checks you ran, and gaps. Never invent results.`;
 export function workPolicy(session: Record<string, unknown>): string { return session.runtime_profile === "lightweight" ? LIGHTWEIGHT_WORK_POLICY : STANDARD_WORK_POLICY; }

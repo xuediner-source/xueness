@@ -14,9 +14,10 @@ function lightweight(context: Parameters<NonNullable<AgentExtension["prepareRequ
 }
 
 function prepareGoalState(context: Parameters<NonNullable<AgentExtension["prepareRequest"]>>[0], request: ModelRequest, elapsedSeconds?: number): ModelRequest {
-  const reminder = goalStateReminder(context.session, elapsedSeconds);
+  const atTail = lightweight(context);
+  const reminder = goalStateReminder(context.session, elapsedSeconds, atTail);
   if (!reminder) return request;
-  if (lightweight(context)) {
+  if (atTail) {
     // The reminder carries elapsed time and token counts, so it changes every step. It rides only with the
     // per-step guidance at the end of the request: in the injected block it sat right after the system prompt,
     // where it made a local server reprocess the whole history on every step of a goal, and it was sent twice.

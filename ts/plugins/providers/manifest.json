@@ -64,7 +64,7 @@
     {"id": "providers.compatibility_checks", "name": "本地接口对话、工具与流式兼容诊断", "nameEn": "Local endpoint conversation, tool and streaming diagnostics"},
     {"id": "providers.custom_empty", "name": "自定义模型空状态", "nameEn": "Custom model empty state"},
     {"id": "providers.durable_media_input", "name": "授权持久媒体输入与请求期物化", "nameEn": "Authorized durable media input and request-time materialization"},
-    {"id": "providers.tool_outcomes", "name": "工具调用结果分类与失败耗时记录", "nameEn": "Tool-call outcome classification and failure time recording"}
+    {"id": "providers.tool_outcomes", "name": "主会话、子代理及工作流角色的工具调用结果与失败耗时", "nameEn": "Tool outcomes and failure time for conversations, subagents and workflow actors"}
   ],
   "panels": [
     "providers"

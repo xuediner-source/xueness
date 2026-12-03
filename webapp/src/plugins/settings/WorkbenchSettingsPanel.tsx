@@ -140,7 +140,8 @@ function settingsContent({ settings, isPluginEffective, capabilityKinds, capSect
       onAllowedChange={value => handleToggleCapability("allowSubagents", value)}
       onWallSecondsChange={value => void handleUpdateSetting("subagentMaxWallSeconds", value)}
       onStepsChange={value => void handleUpdateSetting("subagentMaxSteps", value)} />
-    {isPluginEffective("sessions") && <SubSessionSettings allowed={capabilities.allowSubSessions} disabled={settingsSaving} onAllowedChange={value => handleToggleCapability("allowSubSessions", value)} />}
+    {isPluginEffective("sessions") && <SubSessionSettings allowed={capabilities.allowSubSessions} disabled={settingsSaving} onAllowedChange={value => handleToggleCapability("allowSubSessions", value)}
+      autoContinue={settingsValues.autoContinueParent === true} onAutoContinueChange={value => void handleUpdateSetting("autoContinueParent", value)} />}
     <XuenessSubagentSettings
       providersEnabled={isPluginEffective("providers")}
       cancelOneEnabled={settingsValues.subagentCancelOneEnabled === true}

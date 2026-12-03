@@ -189,7 +189,7 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
               onFork={!busy && !activeSessionRunning ? row => beginFork(/^turn-[1-9][0-9]*$/u.test(row.turnId) ? Number(row.turnId.slice(5)) : undefined) : undefined}
               renderSelectionAction={selection => <ConversationSelectionActions key={`${selection.rowKey}:${selection.text}`} selection={selection}
                 sideActionDisabled={busy || activeSessionRunning} onAdd={onAddSelection} onAsk={onAskSelection} />} />
-            {isPluginEffective('sessions') && !session.sub_session_of && <Suspense fallback={null}><SubSessionCards sessionId={session.id} revision={`${session.status}:${session.steps ?? 0}`} disabled={busy} onOpen={selectSession} /></Suspense>}
+            {isPluginEffective('sessions') && !session.sub_session_of && <Suspense fallback={null}><SubSessionCards sessionId={session.id} revision={`${session.status}:${session.steps ?? 0}`} commands={sessionCommands} disabled={busy} onOpen={selectSession} /></Suspense>}
             {showInterruptedRecovery(session.status, session.streaming?.status, runError) && <SessionRecoveryNotice kind="interrupted"
               reason={tr('这次回复已中断，收到的内容已保留。')} actionLabel={tr('接着做')}
               onAction={!busy && !activeSessionRunning ? () => {

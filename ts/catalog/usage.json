@@ -45,8 +45,8 @@
     },
     {
       "id": "usage.tool_outcomes",
-      "name": "工具调用失败统计与可避免失败耗时",
-      "nameEn": "Tool-call failure statistics and avoidable failure time"
+      "name": "主会话、子代理及工作流角色的工具调用失败统计与可避免失败耗时",
+      "nameEn": "Tool failures and avoidable failure time across conversations, subagents and workflow actors"
     }
   ],
   "frontendModules": [

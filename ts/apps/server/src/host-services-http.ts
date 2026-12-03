@@ -1,6 +1,7 @@
 /** HTTP families of the host-side service plugins (diagnostics, desktop, onboarding, terminal, tools, updates, usage and the optional ones). The front door stays thin. */
 import { isDict } from "@xueness/contracts";
 import { loadSettings } from "@xueness/plugin-settings";
+import { childJournalCounters } from "@xueness/plugin-sessions";
 import { createDiagnosticsHttp } from "@xueness/plugin-diagnostics";
 import { createDesktopHttp } from "@xueness/plugin-desktop";
 import { createOnboardingHttp } from "@xueness/plugin-onboarding";
@@ -47,7 +48,8 @@ function defaultShell(stateDir: string): unknown {
 export function createHostServices(options: HostServicesOptions) {
   const { stateDir, enabled, store } = options;
   const monitorOn = (id: string): boolean => id === "model_monitor" ? modelMonitorEnabled(stateDir, enabled("providers")) : enabled(id);
-  const usageHttp = createUsageHttp({ enabled, store });
+  const usageHttp = createUsageHttp({ enabled, store, childToolOutcomes: (cutoff) =>
+    enabled("sessions") ? childJournalCounters(store.directory, "tool_outcomes", cutoff) : [] });
   const modelMonitorHttp = createOptionalMonitor({ stateDir, enabled: monitorOn, env: process.env });
   const tavernHttp = createOptionalTavern({ stateDir, enabled, env: process.env });
   const onboardingHttp = createOnboardingHttp({ stateDir, enabled, desktop: !!options.desktopToken });

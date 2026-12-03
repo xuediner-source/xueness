@@ -13,7 +13,7 @@ import { isDict } from "@xueness/contracts";
 import {
   CompactionError, getUsageTotalTokens, isModelContextExceededError, MAX_CONSECUTIVE_RAPID_REFILLS, estimateMessageTokens, RAPID_REFILL_TOOL_TURN_THRESHOLD,
   rapidRefillMessage, resolveModelLimits, resolveNormalRequestMaxOutputTokens, shouldAutoCompact,
-  type AgentContext, type AgentExtension, type AutoCompactTokenOverride, type LocalMicrocompactPolicyConfig, type RebuildRequest, type Row,
+  type AgentContext, type AgentExtension, type AutoCompactPolicyConfig, type AutoCompactTokenOverride, type LocalMicrocompactPolicyConfig, type RebuildRequest, type Row,
 } from "@xueness/agent";
 import { isStreamStop } from "@xueness/providers";
 import { auxiliaryModelAdmission } from "./aux-admission.ts";
@@ -50,9 +50,12 @@ export function usageTokenOverride(session: Row): AutoCompactTokenOverride | und
   return { source: "provider_usage", tokenCount: anchor.totalTokens + incremental, baseTokenCount: anchor.totalTokens, incrementalTokenCount: incremental };
 }
 
-export function autoCompactConfig(provider: AgentContext["provider"]): { contextWindow: number; maxOutputTokens: number } {
+export function autoCompactConfig(provider: AgentContext["provider"]): { contextWindow: number; maxOutputTokens: number; enabled?: boolean } {
   const limits = resolveModelLimits(provider);
-  return { contextWindow: limits.contextWindow, maxOutputTokens: resolveNormalRequestMaxOutputTokens({ modelMaxOutputTokens: limits.maxOutputTokens }) };
+  // The generic 200K fallback says nothing about this model's capacity. Without a run cap,
+  // let the provider signal overflow so compactAfterOverflow can summarize and retry.
+  return { contextWindow: limits.contextWindow, maxOutputTokens: resolveNormalRequestMaxOutputTokens({ modelMaxOutputTokens: limits.maxOutputTokens }),
+    ...(limits.source === "default" ? { enabled: false } : {}) };
 }
 
 const runSignal = (context: AgentContext): AbortSignal => AbortSignal.any([context.signal, context.hostSignal].filter((signal): signal is AbortSignal => !!signal));
@@ -76,9 +79,16 @@ export function zcodeCompactionExtension(config: ZCodeCompactionOptions = {}): A
       const state = stateOf(context.session);
       if (state.toolBatchPending) { state.toolBatchPending = false; state.reactiveUsed = false; if (state.tracking) state.tracking.toolTurnsSinceCompact += 1; }
       if (state.justCompacted) return false;
-      const decision = shouldAutoCompact({ messages: request.messages, config: autoCompactConfig(context.provider), consecutiveFailures: state.failures, tokenOverride: usageTokenOverride(context.session) });
-      const cap = context.options.maxTokens;
-      const capped = typeof cap === "number" && Number.isInteger(cap) && cap > 0 && decision.reason === "below_threshold" && decision.tokenCount >= cap;
+      const maxTokens = context.options.maxTokens;
+      const cap = typeof maxTokens === "number" && Number.isInteger(maxTokens) && maxTokens > 0 ? maxTokens : undefined;
+      let policy: AutoCompactPolicyConfig = autoCompactConfig(context.provider);
+      if (policy.enabled === false) {
+        if (cap === undefined) return false;
+        // A caller-supplied input cap already excludes output headroom.
+        policy = { contextWindow: cap, maxOutputTokens: 0, bufferTokens: 0 };
+      }
+      const decision = shouldAutoCompact({ messages: request.messages, config: policy, consecutiveFailures: state.failures, tokenOverride: usageTokenOverride(context.session) });
+      const capped = cap !== undefined && decision.reason === "below_threshold" && decision.tokenCount >= cap;
       if (!decision.shouldCompact && !capped) return false;
       const rapid = evaluateRapidRefill(state.tracking);
       if (rapid.shouldBlock) throw new CompactionError("compact_rapid_refill", rapidRefillMessage(), false);

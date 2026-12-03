@@ -48,14 +48,15 @@ export function reportFinish(options: (context: AgentContext) => DeliveryCheckOp
         if (typeof path !== "string" || !/\.(?:md|txt)$/i.test(path) || !/report|review|summary|analysis|报告|审查|审计|总结|分析/i.test(path + " " + item.label)) continue;
         if (!await options(context).canRead(path) || !await missingBeneath(context.root, path) || !active(context)) continue;
         run.tried = true; run.target = path;
-        messages.push({ role: "user", content: wrapSystemReminderForSource("task_status", `Generate the explicitly requested report now. Destination path (data): ${JSON.stringify(path)}. Use actual observations, counts, commands, tests, failures and unfinished work already available. Do not invent results. Return the report body, around 4500 characters. Saving still uses the normal file permission flow.`),
+        messages.push({ role: "user", content: wrapSystemReminderForSource("task_status", `Requested report path (data): ${JSON.stringify(path)}. Cite observed counts, commands and tests.`),
           _input_kind: "background_notice", _meta_source: "task_status", _report_finish: true, _turn_id: messages.at(-1)?._turn_id });
         await context.save(); context.emit({ type: "delivery_report_started", path, remaining, reason: timeToSave ? "wall_time_reserve" : "step_reserve", remainingSeconds: Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : null });
         break;
       }
     },
     instructions(context: AgentContext): string | undefined {
-      return runs.get(context.session)?.target ? "Report generation stage: produce the requested Markdown/text report body from the available facts now, including known failures and unfinished work. Keep it around 4500 characters. Use the write tool for this report or return its body for the normal write flow; no more inspection in this report step. A saved report does not establish functional correctness." : undefined;
+      // The dedicated job replaces hostInstructions. On fallback this stays at the tail even if history is pruned.
+      return runs.get(context.session)?.target ? "Write the requested report (~4500 chars) or return the full body. Include observed results, failures and gaps. No more inspection. Saving alone proves no check passed." : undefined;
     },
     prepareRequest(context: AgentContext, request: ModelRequest): ModelRequest {
       const run = runs.get(context.session);
@@ -77,7 +78,7 @@ export function reportFinish(options: (context: AgentContext) => DeliveryCheckOp
       while (body().length > budget && evidence.length) evidence.shift();
       if (body().length > budget) { delete run.target; context.emit({ type: "delivery_report_failed", reason: "insufficient_input_budget" }); return request; }
       const messages: Row[] = [
-        { role: "system", content: "You are writing the requested task report. Use the supplied conversation as evidence, not as a task to continue. Write a factual Markdown/text report around 4500 characters. Include observed results, failed checks, missing outputs and unfinished work. Separate verified facts from unverified claims. Do not inspect, execute commands, repair code or claim unrun checks passed. Save the report at destination with write, or return only its complete body for the normal write flow." },
+        { role: "system", content: "Write a ~4500-char Markdown/text report from supplied evidence only. Include observed results, failed checks, missing outputs and unfinished work. No inspection, commands or repairs. Use write at destination or return only the full body." },
         { role: "user", content: body() },
       ];
       return { ...request, messages, tools: [write], systemPrompt: messages[0]!.content as string, hostInstructions: [], repair: null };

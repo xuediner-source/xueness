@@ -1,6 +1,6 @@
 # 工具调用判定（决策模型）
 
-更新于 2026-11-14。归属 `tool_judge` 插件：后端 `ts/plugins/tool_judge/src/`，宿主绑定 `ts/apps/server/src/tool-judge-host.ts`，界面 `webapp/src/plugins/tool_judge/`，目录登记见 `ts/catalog/tool_judge.json`。
+更新于 2026-12-02。归属 `tool_judge` 插件，后端位于 `ts/plugins/tool_judge/src/`，宿主绑定位于 `ts/apps/server/src/tool-judge-host.ts`，界面位于 `webapp/src/plugins/tool_judge/`，目录登记见 `ts/catalog/tool_judge.json`。
 
 ## 做什么
 
@@ -33,7 +33,8 @@
 
 ## 范围与限制
 
-- 用户对话和蜂群成员（按蜂群的设置）会被判定；只读子代理和工作流角色目前不判定。
+- 用户对话使用选定的判定模型，蜂群成员遵循蜂群自己的配置。只读子代理、静态及动态工作流角色只做零模型前置检查。即使已选择判定模型，并发子任务也不会额外发出判定请求或占用模型名额。
+- 子运行按自己的工作目录、读取记录和实际 Shell 执行同一组前置检查，沿用设置页的「前置检查」开关。拦截原因和次数写入执行调用的子会话，设置页按子会话自己的更新时间汇总。关闭 `tool_judge` 或其依赖 `providers` 后，后续调用停止预检。
 - 答复必须是 JSON 对象；看不懂的条目一律按通过处理。
 - 判定看到的是简短摘要，不是完整对话，可能判断错误；所以默认只建议。
 
@@ -49,4 +50,5 @@
   5. **Windows PowerShell 5.1 方言检查**：仅在宿主使用 PowerShell 时做引号与 here-string 感知扫描，提前拦下 `&&`、`||`、`>/dev/null`、`export VAR=`、行内环境前缀以及 `ls -la` / `rm -rf` / `cp -rf` / `cat -n` 等 Unix 别名用法（引号与 here-string 字面量不误报）。
   6. **`exec` 可执行文件检查**：纯 `node:fs` 检查直接 `argv[0]` 或首条简单命令在工作区与 `PATH` 上是否存在；配置了自定义 `shellInitConfigured` 或命令含 `||` 回退及 PowerShell cmdlet/内建命令时自动跳过，从不派生子进程、不探测工作区之外的任意宿主路径。
   7. **连续相同失败防重入**：除权限拒绝、取消、网络与预检自身外，同一调用失败且期间未有任何写入/命令成功时，下一次完全相同调用拦截一次并给出 `repeated_failed_call`；再原样重试则放行。
+     父会话通过 `task_collect` 取回失败子任务的状态时，领取操作已完成，可以再次领取。领取请求自身出错时仍适用重复失败检查。
 - **统计与分类**：前置检查拦截记录在 `session.tool_judge`（`model: "preflight"`、`preflightRule`）与 `session.tool_judge_stats.total.preflightBlocked`，工具卡片显示「前置检查已拦下 / 检查来源：零模型前置检查」，且不会计入 `judged`/`requests` 或误伤判定模型统计。`providers/src/tool-outcomes.ts` 已将 `stale_file`、`read_required`、`shell_dialect_mismatch`、`repeated_failed_call` 归入可避免失败组。

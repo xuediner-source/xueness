@@ -156,14 +156,14 @@ export async function sendTurn(
 }
 
 /** Add a user turn to the active run's FIFO queue. The prepared token is one-use. */
-export async function queueTurn(id: string, text: string, preparedToken?: string, commands?: SessionCommandClient, followup?: FollowupAdmission): Promise<SubmissionResult<QueuedMessage>> {
+export async function queueTurn(id: string, text: string, preparedToken?: string, commands?: SessionCommandClient, followup?: FollowupAdmission, expectedTurnId = followup?.proof.expectedTurnId): Promise<SubmissionResult<QueuedMessage>> {
   try {
     if (followup && (!commands || !followup.current())) throw Object.assign(new Error('The observed follow-up turn is no longer current'), {requestNotSent:true});
     const body = { text, request_id: crypto.randomUUID().replaceAll('-', ''), ...(preparedToken ? { prepared_token: preparedToken } : {}),
-      ...(followup ? {expected_turn_id: followup.proof.expectedTurnId} : {}) };
+      ...(expectedTurnId ? {expected_turn_id: expectedTurnId} : {}) };
     const payload = commands
       ? await commands.submit(id, 'queue', body, signal => requestPost(sessionPath(id, '/queue'), body, signal, followup?.current), undefined, followup)
-      : await submitQueuedTurn((path, legacyBody, signal) => requestPost(path, legacyBody, signal), id, text, preparedToken);
+      : await submitQueuedTurn((path, legacyBody, signal) => requestPost(path, legacyBody, signal), id, text, preparedToken, expectedTurnId);
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new DeliveryUnconfirmedError();
     const record = payload as Record<string, unknown>;
     const item = record.item && typeof record.item === "object" && !Array.isArray(record.item)

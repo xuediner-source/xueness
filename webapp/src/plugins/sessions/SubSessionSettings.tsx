@@ -9,8 +9,10 @@ import React from 'react';
 import { t as tr, useLocale } from '../../i18n';
 import '../../styles/subagent-settings.css';
 
-export function SubSessionSettings({ allowed, disabled = false, onAllowedChange }: {
+export function SubSessionSettings({ allowed, autoContinue, disabled = false, onAllowedChange, onAutoContinueChange }: {
   allowed: boolean;
+  autoContinue: boolean;
+  onAutoContinueChange(value: boolean): void;
   disabled?: boolean;
   onAllowedChange(allowed: boolean): void;
 }): React.JSX.Element {
@@ -25,6 +27,12 @@ export function SubSessionSettings({ allowed, disabled = false, onAllowedChange 
       <input type="checkbox" role="switch" className="xn-settings-switch" aria-label={tr('允许模型提议子会话')}
         data-testid="sub-session-allow-switch" checked={allowed} disabled={disabled}
         onChange={event => onAllowedChange(event.currentTarget.checked)} />
+    </div>
+    <div className="xn-subagent-settings__experiment">
+      <div><strong>{tr('子会话完成后自动继续父会话')}</strong>
+        <p>{tr('收到报告时，空闲的父会话会发起一次模型请求。自动续行不会使用完全访问权限。')}</p></div>
+      <input type="checkbox" role="switch" className="xn-settings-switch" aria-label={tr('子会话完成后自动继续父会话')}
+        checked={autoContinue} disabled={disabled} onChange={event => onAutoContinueChange(event.currentTarget.checked)} />
     </div>
   </div>;
 }

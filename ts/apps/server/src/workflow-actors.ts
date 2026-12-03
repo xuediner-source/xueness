@@ -22,7 +22,7 @@ import { UNTRUSTED_PREAMBLE } from "@xueness/plugin-memory";
 import { createNetwork, networkActivityExtension } from "@xueness/plugin-network";
 import { createOffice } from "@xueness/plugin-office";
 import { createPlanning } from "@xueness/plugin-planning";
-import { ProfileStore, providerModelExecutionExtension, providerRequestShapingExtension, resolveSavedProvider } from "@xueness/plugin-providers";
+import { ProfileStore, providerActivityExtension, providerModelExecutionExtension, providerRequestShapingExtension, resolveSavedProvider } from "@xueness/plugin-providers";
 import { createShell, shellBackgroundExtension, loadShellConfig, type ShellRuntimeBinding } from "@xueness/plugin-shell";
 import { createSessionsStore, sessionsTurnRuntimeExtension, sessionsRuntimeEventsExtension, sessionsStableBoundariesExtension, sessionsCompactPersistenceExtension } from "@xueness/plugin-sessions";
 import { createProviderResultTools, providerToolResultBudgetExtension } from "@xueness/plugin-providers";
@@ -31,6 +31,7 @@ import type { AgentNodeHost, WorkflowStore } from "@xueness/plugin-workflows";
 import { type Session } from "@xueness/sessions";
 import { loadAgentRuntimeConfig } from "./runtime-configuration.ts";
 import { ToolBridge } from "@xueness/tool-bridge";
+import { judgeToolRegistry, toolJudgeFor } from "./tool-judge-host.ts";
 
 /** `run(..., max_steps=20, ...)`. */
 const ACTOR_MAX_STEPS = 20;
@@ -92,14 +93,24 @@ export function createActorHost(options: ActorHostOptions): AgentNodeHost {
       try {
         await host.start();
         // `Gate(cwd, allow_write=writable, allow_edit=writable, mode='build' if writable else 'plan')`.
-        const permissions = new PermissionSession({ mode: request.writable ? "edit" : "plan", disallow: [], readOnlyCommands: shellBinding.dialect === "posix" && !shellConfig.captureInit && !shellConfig.startupScript, shell: shellBinding.dialect === "posix" ? "posix" : "powershell" });
+        const shell = shellBinding.dialect === "posix" ? "posix" : "powershell";
+        const shellInitConfigured = !!(shellConfig?.captureInit || shellConfig?.startupScript);
+        const permissions = new PermissionSession({ mode: request.writable ? "edit" : "plan", disallow: [], readOnlyCommands: shell === "posix" && !shellInitConfigured, shell });
         const env = createToolEnv({ cwd: root, artifactsDir: artifacts, owner: String(session.id) });
         env.modelInput = modelInputOf(provider);
         env.currentSession = () => session;
         const bridge = new ToolBridge({ kernel, permissions, env });
         // Workflow actors are governed traffic: they queue per workflow run id
         // and rotate fairly against other runs and models under the shared cap.
-        const hooks = kernelAgentHooks(kernel, { enabled: options.enabled, extensions: [sessionsRuntimeEventsExtension(), sessionsTurnRuntimeExtension(), sessionsStableBoundariesExtension(), sessionsCompactPersistenceExtension(), filesReadStateExtension(env.tracker), filesHistoryExtension(), shellBackgroundExtension(shellBinding), networkActivityExtension(env), toolContractExtension(), dependencyMemory(request.context, options.enabled), toolMediaExtension(), providerRequestShapingExtension(), providerModelExecutionExtension({ admissionScope: { run: request.runId ?? "workflow-actor" } }), providerToolResultBudgetExtension()] });
+        const scope = { run: request.runId ?? "workflow-actor" };
+        const hooks = kernelAgentHooks(kernel, { enabled: options.enabled, extensions: [
+          sessionsRuntimeEventsExtension(), sessionsTurnRuntimeExtension(), sessionsStableBoundariesExtension(), sessionsCompactPersistenceExtension(),
+          filesReadStateExtension(env.tracker), filesHistoryExtension(), shellBackgroundExtension(shellBinding), networkActivityExtension(env),
+          toolContractExtension(), dependencyMemory(request.context, options.enabled), toolMediaExtension(), providerRequestShapingExtension(),
+          providerModelExecutionExtension({ admissionScope: scope }), providerActivityExtension(),
+          toolJudgeFor({ stateDir: options.stateDir, ...judgeToolRegistry(kernel), scope, override: "off", root, tracker: env.tracker, shell, shellInitConfigured }),
+          providerToolResultBudgetExtension(),
+        ] });
         const hostSignal = request.signal ? AbortSignal.any([request.signal, ...options.hostSignal ? [options.hostSignal] : []]) : options.hostSignal;
         const runner = new AgentRunner({ root, store, stateDir: options.stateDir, provider, toolBridge: bridge, hooks, hostSignal });
         return await runner.run(session, { maxSteps: ACTOR_MAX_STEPS, maxWallSeconds: request.timeoutSeconds, shouldStop: request.shouldStop, ...request.signal ? { signal: request.signal } : {} }) as Row;

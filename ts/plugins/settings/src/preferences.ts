@@ -121,8 +121,9 @@ export function validate(section: string, values: Record<string, unknown>): Reco
   }
   if (section === "browser" && has(values, "browserControlEnabled") && typeof values.browserControlEnabled !== "boolean") fail("browserControlEnabled must be boolean");
   if (section === "agent" && has(values, "subagentCancelOneEnabled") && typeof values.subagentCancelOneEnabled !== "boolean") fail("subagentCancelOneEnabled must be boolean");
-  // Sub-sessions the model may propose (sessions.sub_sessions); missing means off.
-  if (section === "agent" && has(values, "allowSubSessions") && typeof values.allowSubSessions !== "boolean") fail("allowSubSessions must be boolean");
+  if (section === "agent") for (const key of ["allowSubSessions", "autoContinueParent"]) {
+    if (has(values, key) && typeof values[key] !== "boolean") fail(`${key} must be boolean`);
+  }
   if (section === "agent" && has(values, "subagentMaxWallSeconds") && !isInt(values.subagentMaxWallSeconds, 60, 3600)) fail("subagentMaxWallSeconds must be an integer from 60 to 3600");
   if (section === "agent" && has(values, "subagentMaxSteps") && !isInt(values.subagentMaxSteps, 2, 40)) fail("subagentMaxSteps must be an integer from 2 to 40");
   if (section === "appearance") {

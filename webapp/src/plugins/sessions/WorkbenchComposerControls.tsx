@@ -174,6 +174,7 @@ export function WorkbenchWorkspaceContext({ composer, workspace, isPluginEffecti
   const startPageWorkspaceMenu = (
     <Suspense fallback={null}><StartPageWorkspaceMenu
       workspaces={emptyStateWorkspaces}
+      pickerOpen={workspace.workspacePicking}
       currentPath={choices.remote ? `remote:${choices.remote}` : (draftRoot ?? composerCatalog.root)}
       allowOpenFolder={isPluginEffective("files") && isPluginEffective("settings")}
       allowRemote={isPluginEffective("remote")}
@@ -184,8 +185,9 @@ export function WorkbenchWorkspaceContext({ composer, workspace, isPluginEffecti
           chooseWorkspace(path);
         }
       }}
-      onOpenFolder={() => {
+      onOpenFolder={opener => {
         if (!isPluginEffective("files") || !isPluginEffective("settings") || busy || branchBusy) return;
+        workspace.workspacePickerOpener.current = opener;
         setWorkspacePickerMode("workspace");
         setWorkspacePicking(true);
       }}

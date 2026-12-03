@@ -11,6 +11,7 @@ import { subSessionLink } from "./sub-sessions.ts";
 const ONE_SHOT = new Set(["always_ask", "ask_rule", "remote_exec", "plan_exit", "guarded"]);
 type Dict = Record<string, unknown>;
 export type ApprovalBuckets = Map<string, Map<string, Map<string, string>>>;
+export const INTERRUPTED_APPROVAL_REASON = "运行已中断，待审批操作已保留；确认后继续。";
 export interface ToolInfo { kind?: string; subject: string; preview?: string; }
 export interface PublicSessionOptions {
   enabled: (id: string) => boolean;
@@ -23,6 +24,7 @@ export interface PublicSessionOptions {
   /** How a plugin-owned chat presents itself (names, pictures, opening line); see `publicPresentation`. */
   presentation?: (session: Session) => unknown;
   running?: ReadonlySet<string>;
+  externalRun?: (sid: string) => Promise<boolean>;
   activeContext?: ReadonlyMap<string, Dict>;
 }
 export function defaultToolInfo(name: string, args: Dict): ToolInfo | null {
@@ -162,8 +164,10 @@ export function publicPresentation(raw: unknown): Dict | null {
 export async function publicSessionPayload(s: Session, options: PublicSessionOptions): Promise<Dict> {
   const buckets = options.approvals.get(String(s.id)), approved: Dict = {};
   for (const kind of ["write", "edit", "exec", "mcp"]) approved[kind] = [...(buckets?.get(kind)?.values() ?? [])].sort();
-  const runLive = !options.running || options.running.has(String(s.id));
-  const pending: Dict[] = pendingDenials(s, options)
+  const denials = pendingDenials(s, options);
+  const runLive = !options.running || options.running.has(String(s.id))
+    || (denials.some(call => call.waiting || call.executing) && await options.externalRun?.(String(s.id)) === true);
+  const pending: Dict[] = denials
     .filter((p) => !(runLive && p.executing === true))
     .map((p) => ({ ...p, granted: buckets?.get(String(p.kind || p.name))?.get(String(p.tool_call_id)) === p.subject }));
   const compacting = ['started', 'retrying'].includes(String((Array.isArray(s.compact_timeline) ? s.compact_timeline.filter(isDict) : []).at(-1)?.status));
@@ -172,7 +176,7 @@ export async function publicSessionPayload(s: Session, options: PublicSessionOpt
   result.sub_session_of = subSessionLink(s);
   if (!runLive && pending.some(p => p.waiting || p.executing)) {
     for (const item of pending) { delete item.waiting; delete item.executing; }
-    result.status = "paused"; result.pause_code = "approval_required"; result.pause_reason = "运行已中断，待审批操作已保留；确认后继续。";
+    result.status = "paused"; result.pause_code = "approval_required"; result.pause_reason = INTERRUPTED_APPROVAL_REASON;
   }
   if (isDict(s.model_selection)) { const selection: Dict = {}; for (const key of ["provider_id", "model", "reasoning_effort"]) if (Object.hasOwn(s.model_selection, key) && (typeof s.model_selection[key] === "string" || s.model_selection[key] === null)) selection[key] = s.model_selection[key]; if (["native", "json"].includes(String(s.tool_calling))) selection.tool_calling = s.tool_calling; result.model_selection = selection; }
   if (isDict(s.remote_connection) && typeof s.remote_connection.id === "string" && typeof s.remote_connection.digest === "string" && s.remote_connection.digest.length === 64) result.remote_connection = { id: s.remote_connection.id, digest: s.remote_connection.digest };
