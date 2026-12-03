@@ -377,6 +377,7 @@
     "plugins/sessions/CurrentTurnInput.tsx",
     "plugins/sessions/steeringApi.ts",
     "plugins/sessions/ConversationFind.tsx",
+    "plugins/sessions/conversationFindMatches.ts",
     "plugins/sessions/ConversationSelectionActions.tsx",
     "plugins/sessions/ConversationSharing.tsx",
     "plugins/sessions/toolRenderers.tsx",
@@ -470,6 +471,8 @@
     "plugins/sessions/subSessionSidebar.tsx",
     "plugins/sessions/SubSessionCards.tsx",
     "plugins/sessions/SubSessionControls.tsx",
+    "plugins/sessions/SubSessionDialog.tsx",
+    "plugins/sessions/subSessionIds.ts",
     "plugins/sessions/SubSessionSettings.tsx"
   ]
 }

@@ -5,58 +5,20 @@
  * child starts its first run (the user asked for it) and stays on the parent,
  * whose card for the child follows the run.
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { GitFork } from 'lucide-react';
 import { t as tr, tf, useLocale } from '../../i18n';
-import { isImeComposingEvent } from '../../xuenessShortcutDisplay';
 import type { SessionSummary, WorkbenchSession } from '../../xuenessWorkbench';
-import { createSubSession, isSessionId } from './subSessionsApi';
+import { isSessionId } from './subSessionIds';
 import './sub-sessions.css';
 
-const BRIEF_MAX = 5000;
+// The brief dialog and the create call load when the user opens it.
+const SubSessionDialog = lazy(() => import('./SubSessionDialog').then(module => ({ default: module.SubSessionDialog })));
 
 /** Whether `session` may take a new sub-session from the header: local, and not itself a sub-session. */
 export function canStartSubSession(session: WorkbenchSession): boolean {
   return !session.sub_session_of && !session.remote_connection;
-}
-
-function SubSessionDialog({ parentId, onClose, onCreated }: { parentId: string; onClose: () => void; onCreated?: () => void }): React.JSX.Element {
-  const [brief, setBrief] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const inputRef = useRef<HTMLTextAreaElement | null>(null);
-  useEffect(() => { inputRef.current?.focus(); }, []);
-  const value = brief.trim();
-  const submit = async () => {
-    if (!value || busy) return;
-    setBusy(true); setError('');
-    const result = await createSubSession(parentId, value);
-    setBusy(false);
-    if (!result.ok) { setError(result.error); return; }
-    onClose(); onCreated?.();
-  };
-  return <div className="xn-dialog-overlay" role="presentation" onClick={event => { event.stopPropagation(); if (!busy) onClose(); }}>
-    <div className="xn-dialog xn-sub-session-dialog" role="dialog" aria-modal="true" aria-label={tr('新建子会话')} data-testid="sub-session-dialog"
-      onClick={event => event.stopPropagation()}
-      onKeyDown={event => {
-        event.stopPropagation();
-        if (event.key === 'Escape' && !isImeComposingEvent(event) && !busy) { event.preventDefault(); onClose(); }
-        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !isImeComposingEvent(event)) { event.preventDefault(); void submit(); }
-      }}>
-      <h2 className="xn-dialog__title">{tr('新建子会话')}</h2>
-      <p className="xn-sub-session-dialog__hint">{tr('子会话是同一工作区里的独立会话，显示在当前会话下方。创建后立即用当前会话的模型开始运行（完全访问权限不会继承），结束时把结果摘要报告回这里。')}</p>
-      <textarea ref={inputRef} className="xn-dialog__input xn-sub-session-dialog__brief" aria-label={tr('子会话任务')} data-testid="sub-session-brief"
-        placeholder={tr('写清楚子会话要完成的任务，它只能看到这里写的内容。')} maxLength={BRIEF_MAX} value={brief} disabled={busy}
-        onChange={event => setBrief(event.target.value)} />
-      {error && <p className="xn-sub-session-dialog__error" role="alert">{error}</p>}
-      <div className="xn-dialog__actions">
-        <button type="button" className="xn-btn xn-btn--md xn-btn--secondary" disabled={busy} onClick={onClose}>{tr('取消')}</button>
-        <button type="button" className="xn-btn xn-btn--md xn-btn--primary" data-testid="sub-session-create" disabled={!value || busy}
-          onClick={() => void submit()}>{tr(busy ? '正在创建…' : '创建并开始')}</button>
-      </div>
-    </div>
-  </div>;
 }
 
 /** 「新建子会话…」 in the conversation header's ⋯ menu. The dialog renders outside the menu, which closes on click. */
@@ -69,7 +31,7 @@ export function NewSubSessionMenuItem({ session, disabled = false, onCreated }: 
     <button type="button" className="xn-conv-header__action" data-testid="sub-session-new" disabled={disabled}
       onClick={() => { opener.current = document.querySelector<HTMLElement>('.xn-conv-header__more > summary'); setOpen(true); }}>
       <GitFork size={14} aria-hidden="true" /><span>{tr('新建子会话…')}</span></button>
-    {open && createPortal(<SubSessionDialog parentId={session.id} onClose={close} onCreated={onCreated} />, document.body)}
+    {open && createPortal(<Suspense fallback={null}><SubSessionDialog parentId={session.id} onClose={close} onCreated={onCreated} /></Suspense>, document.body)}
   </>;
 }
 

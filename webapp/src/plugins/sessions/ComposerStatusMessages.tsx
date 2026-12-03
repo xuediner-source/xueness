@@ -1,16 +1,18 @@
-import React from "react";
+import React, { lazy, Suspense } from "react";
 import { t as tr } from '../../i18n';
 import type { AttachmentRef, RemoteAttachmentEndpoint } from "./composerAttachmentRef";
 import { editorAttachmentRefs } from "./composerAttachmentRef";
 import { getComposerAttachmentUploadStore } from './composerAttachmentUploadStore';
 import { attachmentOwnerMatches, composerDraftIdentityIsOwned, composerReferenceIsOwned, hasUnscopedComposerAttachments } from './composerAttachmentDraft';
 import { recoverComposerDraft } from './composerRecovery';
-import { ComposerRecoveryPanel } from './ComposerRecoveryPanel';
 import type { ComposerCapability } from "../../xuenessComposer";
 import type { ComposerMention, ComposerModelRecovery, ComposerStartActions } from './composerInputHelpers';
 import type { ComposerDraftState } from './composerTypes';
 import { attachmentPublishers, missingAttachmentDrafts } from './composerAttachmentRegistry';
 import type { ComposerDraftsRef, ComposerUploadOwner, ComposerUploadStore, UpdateComposerDraft } from './composerHandlerTypes';
+
+// Kept drafts are rare; their panel loads only when there is one to show (it renders nothing for none).
+const ComposerRecoveryPanel = lazy(() => import('./ComposerRecoveryPanel').then(module => ({ default: module.ComposerRecoveryPanel })));
 
 export function ComposerStatusMessages({
   ownerMismatch, legacyAttachmentBusy, attachmentError, draft, uploadStore, uploadOwner, updateCurrentDraft,
@@ -64,7 +66,7 @@ export function ComposerStatusMessages({
         <span>{tr('正在发送…')}</span>
         <p className="xn-composer-recovery__preview">{draft.pendingSubmission.draft.text || tr('附件与上下文')}</p>
       </div>}
-      <ComposerRecoveryPanel drafts={draft.recoverableDrafts ?? []}
+      {(draft.recoverableDrafts?.length ?? 0) > 0 && <Suspense fallback={null}><ComposerRecoveryPanel drafts={draft.recoverableDrafts ?? []}
         references={availableMentions}
         capabilities={capabilities}
         attachmentState={recovered => !recovered.attachmentOwner ? 'unknown-scope'
@@ -89,7 +91,7 @@ export function ComposerStatusMessages({
             manager.invalidate();
             for (const ref of editorAttachmentRefs(discarded.attachments)) disposeRef(ref, owner);
           }
-        }} />
+        }} /></Suspense>}
     </>
   );
 }
