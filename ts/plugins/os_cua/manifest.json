@@ -2,7 +2,7 @@
   "apiVersion": 2,
   "id": "os_cua",
   "name": "OS Computer Use",
-  "description": "macOS 与 Windows 桌面计算机使用，支持窗口列表、截图、辅助功能树和受审批约束的单步输入。",
+  "description": "macOS 与 Windows 桌面计算机使用：窗口与应用、截图、辅助功能树、按 ref 的 UI Automation 操作、动作回执与变化回报，均受审批约束。",
   "version": "1.0.0",
   "defaultEnabled": false,
   "dependencies": [
@@ -43,6 +43,12 @@
       "gate": "exec",
       "mutating": false,
       "concurrencySafe": false
+    },
+    {
+      "name": "os_apps",
+      "gate": "exec",
+      "mutating": true,
+      "concurrencySafe": false
     }
   ],
   "features": [
@@ -53,8 +59,8 @@
     },
     {
       "id": "os_cua.input",
-      "name": "指定窗口点击、滚动、快捷键与 Unicode 输入",
-      "nameEn": "Targeted clicks, scrolling, keyboard shortcuts and Unicode input"
+      "name": "指定窗口点击（可带修饰键与次数）、拖拽、横纵滚动、组合键与 Unicode 输入",
+      "nameEn": "Targeted clicks (with modifiers and counts), drag, vertical and horizontal scrolling, key chords and Unicode input"
     },
     {
       "id": "os_cua.windows",
@@ -83,8 +89,8 @@
     },
     {
       "id": "os_cua.element_actions",
-      "name": "按快照 ref 点击，直接设值与选择列表项（Windows UI Automation）",
-      "nameEn": "Click by snapshot ref, set field values and select list items (Windows UI Automation)"
+      "name": "按 ref 经 UI Automation 点击（不抢前台）、设值（含滑块）与选择列表项（Windows）",
+      "nameEn": "Act on refs through UI Automation without taking the foreground, set values (sliders too) and select list items (Windows)"
     },
     {
       "id": "os_cua.readback",
@@ -95,6 +101,31 @@
       "id": "os_cua.app_tiers",
       "name": "拒绝密码框输入；终端窗口只能点击，浏览器窗口不接受输入",
       "nameEn": "Refuse password-field input; terminals take clicks only, browser windows take no input"
+    },
+    {
+      "id": "os_cua.view_changes",
+      "name": "动作后直接回报窗口变化；元素 ref 在多次观察之间保持不变",
+      "nameEn": "Window changes reported after each action; element refs stay stable across views"
+    },
+    {
+      "id": "os_cua.dialogs",
+      "name": "跟随窗口弹出的对话框，对话框关闭后回到原窗口",
+      "nameEn": "Follow dialogs a window opens, and return to the window when they close"
+    },
+    {
+      "id": "os_cua.receipts",
+      "name": "动作回执（已接受 / 可能已发出 / 未发出）与下一步提示，不盲目重做",
+      "nameEn": "Action receipts (accepted, possibly sent, not sent) with next steps; nothing is repeated blindly"
+    },
+    {
+      "id": "os_cua.image_coords",
+      "name": "按截图像素直接点击，窗口移动或缩放后拒绝过时坐标",
+      "nameEn": "Click by screenshot pixels as they are; stale points are refused after the window moves or resizes"
+    },
+    {
+      "id": "os_cua.apps",
+      "name": "按开始菜单名称列出与打开应用",
+      "nameEn": "List and open applications by Start-menu name"
     }
   ],
   "backendAssets": [
@@ -103,6 +134,7 @@
     "native/Windows.swift",
     "native/Screen.swift",
     "native/Input.swift",
-    "native/windows-worker.ps1"
+    "native/windows-worker.ps1",
+    "native/windows-cua.cs"
   ]
 }

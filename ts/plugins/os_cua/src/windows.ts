@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import type { Context } from "@xueness/kernel";
 import type { HelperProcess, HelperRequest } from "./helper.ts";
 import { runServedHelper } from "./served-helper.ts";
-import { unwiredAdapter, type OsAdapterPort, type OsInputOutcome, type OsSnapshot, type OsWindow, type ScreenCapture } from "./platform.ts";
+import { unwiredAdapter, type OsAdapterPort, type OsApp, type OsInputOutcome, type OsOpenedApp, type OsSnapshot, type OsWindow, type ScreenCapture } from "./platform.ts";
 
 const SCRIPT = fileURLToPath(new URL("../native/windows-worker.ps1", import.meta.url));
 
@@ -56,5 +56,8 @@ export function createWindowsAdapter(ctx: Context, enabled: () => boolean): OsAd
     captureScreen: (options, signal) => run<ScreenCapture>({ command: "screenshot", ...options }, signal),
     inspectWindow: (windowId, signal, options) => run<OsSnapshot>({ command: "snapshot", windowId, ...(options?.filter ? { filter: options.filter } : {}) }, signal),
     performInput: (action, signal) => run<OsInputOutcome>({ command: "input", action }, signal),
+    // Start-menu (AppsFolder) applications; opening goes through Explorer, so the app is not a child of the helper.
+    listApps: (signal) => run<OsApp[]>({ command: "apps" }, signal),
+    openApp: (name, signal) => run<OsOpenedApp>({ command: "open_app", name }, signal),
   };
 }

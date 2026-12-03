@@ -9,7 +9,8 @@ import { MAX_PNG_BASE64 } from "./tools.ts";
 
 const MAX_REPLY = MAX_PNG_BASE64 + 4096;
 
-export type HelperRequest = { command: "windows" } | { command: "screenshot"; windowId?: string } | { command: "snapshot"; windowId?: string; filter?: SnapshotFilter } | { command: "input"; action: AdapterInputAction };
+export type HelperRequest = { command: "windows" } | { command: "screenshot"; windowId?: string } | { command: "snapshot"; windowId?: string; filter?: SnapshotFilter } | { command: "input"; action: AdapterInputAction }
+  | { command: "apps" } | { command: "open_app"; name: string };
 type Reply<T> = { ok: true; value: T } | { ok: false; code: string; message: string };
 export interface HelperProcess {
   /** Executable and arguments of the bundled helper. */

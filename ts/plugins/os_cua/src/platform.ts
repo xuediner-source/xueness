@@ -26,34 +26,55 @@ export type KeyModifier = typeof KEY_MODIFIERS[number];
  * os_snapshot of the same window; `set_value` and `select` always name a ref. `element` is a description
  * for the person approving the action.
  */
+/** Pointer coordinates are window points, or pixels of the latest os_screenshot of that window (`image`). */
+type Coords = { coords?: "window" | "image" };
+/** `auto` acts on a ref through UI Automation where the element offers it, `a11y` only that way, `event` only with real input. */
+export type InputStrategy = "auto" | "a11y" | "event";
+type Common = { windowId?: string; element?: string; strategy?: InputStrategy };
 export type OsInputAction =
-  | { type: "click"; x?: number; y?: number; ref?: string; button?: "left" | "right" | "middle"; windowId?: string; element?: string }
-  | { type: "double_click"; x?: number; y?: number; ref?: string; windowId?: string; element?: string }
-  | { type: "scroll"; x?: number; y?: number; ref?: string; deltaY: number; windowId?: string; element?: string }
-  | { type: "key"; key: string; modifiers?: KeyModifier[]; ref?: string; windowId?: string; element?: string }
-  | { type: "text"; text: string; ref?: string; windowId?: string; element?: string }
-  | { type: "set_value"; ref: string; text: string; windowId?: string; element?: string }
-  | { type: "select"; ref: string; option: string; windowId?: string; element?: string };
+  | ({ type: "click"; x?: number; y?: number; ref?: string; button?: "left" | "right" | "middle"; modifiers?: KeyModifier[]; count?: number } & Common & Coords)
+  | ({ type: "double_click"; x?: number; y?: number; ref?: string } & Common & Coords)
+  | ({ type: "scroll"; x?: number; y?: number; ref?: string; deltaY: number; deltaX?: number } & Common & Coords)
+  | ({ type: "drag"; x?: number; y?: number; ref?: string; toX?: number; toY?: number; toRef?: string; modifiers?: KeyModifier[] } & Common & Coords)
+  | ({ type: "key"; key: string; modifiers?: KeyModifier[]; repeat?: number; ref?: string } & Common)
+  | ({ type: "text"; text: string; ref?: string } & Common)
+  | ({ type: "set_value"; ref: string; text: string } & Common)
+  | ({ type: "select"; ref: string; option: string } & Common);
 
 /**
  * What an adapter receives: refs resolved by the plugin. An adapter with `elementActions` gets the element's
  * runtime id (`rid`) and finds the element again itself; others get the snapshot's point as `x`, `y`.
+ * `expect` is the window's bounds when the points were taken from a screenshot: a moved or resized window
+ * makes them stale, and the adapter refuses before sending anything.
  */
+type AdapterCommon = { windowId?: string; strategy?: InputStrategy; expect?: OsBounds };
 export type AdapterInputAction =
-  | { type: "click"; x: number; y: number; rid?: string; button?: "left" | "right" | "middle"; windowId?: string }
-  | { type: "double_click"; x: number; y: number; rid?: string; windowId?: string }
-  | { type: "scroll"; x: number; y: number; rid?: string; deltaY: number; windowId?: string }
-  | { type: "key"; key: string; modifiers?: KeyModifier[]; rid?: string; windowId?: string }
-  | { type: "text"; text: string; rid?: string; windowId?: string }
-  | { type: "set_value"; rid: string; text: string; windowId?: string }
-  | { type: "select"; rid: string; option: string; windowId?: string };
+  | ({ type: "click"; x: number; y: number; rid?: string; button?: "left" | "right" | "middle"; modifiers?: KeyModifier[]; count?: number } & AdapterCommon)
+  | ({ type: "double_click"; x: number; y: number; rid?: string } & AdapterCommon)
+  | ({ type: "scroll"; x: number; y: number; rid?: string; deltaY: number; deltaX?: number } & AdapterCommon)
+  | ({ type: "drag"; x: number; y: number; rid?: string; toX: number; toY: number; toRid?: string; modifiers?: KeyModifier[] } & AdapterCommon)
+  | ({ type: "key"; key: string; modifiers?: KeyModifier[]; repeat?: number; rid?: string } & AdapterCommon)
+  | ({ type: "text"; text: string; rid?: string } & AdapterCommon)
+  | ({ type: "set_value"; rid: string; text: string } & AdapterCommon)
+  | ({ type: "select"; rid: string; option: string } & AdapterCommon);
 
 /** One element as the adapter reports it after input (labels and states, never a password value). */
-export interface OsElementBrief { role: string; label?: string; value?: string; toggle?: string; selected?: boolean; password?: boolean; otherApp?: boolean }
+export interface OsElementBrief { role: string; label?: string; value?: string; toggle?: string; selected?: boolean; expanded?: boolean; password?: boolean; otherApp?: boolean }
+/**
+ * How far an action got (ZCode's receipt): `accepted` the app took it, `possibly_sent` it may have reached the
+ * app but the outcome is unknown (never repeat it without observing first), `not_sent` nothing was sent.
+ */
+export type DispatchStatus = "accepted" | "possibly_sent" | "not_sent";
 export interface OsInputOutcome {
   applied: boolean;
+  /** `ui_automation` when a pattern of the element did the work, `input` for real pointer or keyboard input. */
+  path?: "ui_automation" | "input";
+  /** Set when the UI Automation call was still running at its deadline (a modal dialog it opened, say). */
+  pending?: boolean;
+  /** For set_value: whether the field reads back the requested value. */
+  confirmed?: boolean;
   /** Read back after the input settled. */
-  after?: { targetInFront?: boolean; frontWindow?: string; focused?: OsElementBrief; target?: OsElementBrief; targetGone?: boolean };
+  after?: { targetInFront?: boolean; frontWindow?: string; focused?: OsElementBrief; target?: OsElementBrief; targetGone?: boolean; dialog?: OsWindow };
 }
 
 export interface ScreenCapture {
@@ -66,15 +87,20 @@ export interface ScreenCapture {
 
 export interface OsSnapshotNode {
   depth: number; role: string; label?: string; enabled?: boolean; point?: { x: number; y: number };
-  /** Snapshot-local ref (`w7`) and, on adapters with element actions, the element's runtime id. */
+  /** Element ref (`w7`), stable across views of the window where the adapter gives runtime ids (`rid`). */
   ref?: string; rid?: string;
-  value?: string; toggle?: string; selected?: boolean; password?: boolean;
+  value?: string; toggle?: string; selected?: boolean; expanded?: boolean; password?: boolean;
 }
 export interface OsSnapshot {
   window: OsWindow;
   nodes: OsSnapshotNode[];
   truncated: boolean;
+  /** A dialog the window owns that takes input instead of it (a modal message box, a file dialog). */
+  dialog?: OsWindow;
 }
+/** An installed application as the Start menu lists it, and what opening one did. */
+export interface OsApp { name: string }
+export interface OsOpenedApp { name: string; windows: OsWindow[] }
 export type SnapshotFilter = "all" | "interactive";
 
 /** What a platform adapter implements; `windowId` on input maps window-relative coordinates. */
@@ -88,6 +114,9 @@ export interface OsAdapterPort {
   captureScreen(options: { windowId?: string }, signal?: AbortSignal): Promise<ScreenCapture>;
   inspectWindow?(windowId: string, signal?: AbortSignal, options?: { filter?: SnapshotFilter }): Promise<OsSnapshot>;
   performInput(action: AdapterInputAction, signal?: AbortSignal): Promise<OsInputOutcome>;
+  /** Installed applications by Start-menu name, and opening one by its exact name. */
+  listApps?(signal?: AbortSignal): Promise<OsApp[]>;
+  openApp?(name: string, signal?: AbortSignal): Promise<OsOpenedApp>;
 }
 
 export interface AdapterAvailability {
