@@ -60,15 +60,15 @@
   "tavern": {
     "id": "tavern",
     "packageId": "xueness-tavern",
-    "version": "2.5.2",
-    "sha256": "3d61b9dcf89f6eadfd530a042d46a61e7da045bcb2822928dedfcae8bea3a130",
-    "bytes": 365426,
-    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-tavern-2.5.2-3d61b9dcf89f6ead.json.gz",
+    "version": "2.5.3",
+    "sha256": "fe52c1f646dd931e208d13c788874c173c33dffe98485f94e0c175a842a6e804",
+    "bytes": 378162,
+    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-tavern-2.5.3-fe52c1f646dd931e.json.gz",
     "files": [
       {
         "path": "backend/manifest.json",
         "bytes": 4712,
-        "sha256": "de9df67bda4afa469e0e9650a54d3d631b0081ee08c17a839cc374062c1a7dd6",
+        "sha256": "bf7ad488c1a0578d199619e41d5fdf7b7962c48032f3db27acdb40e4d0d717c8",
         "executable": false
       },
       {
@@ -79,50 +79,50 @@
       },
       {
         "path": "backend/src/assemble.ts",
-        "bytes": 14580,
-        "sha256": "8d2fc9ff30f8f21df104d44bd57be28d8a82916d3bf718713f310f9e36ab4aeb",
+        "bytes": 16552,
+        "sha256": "52a3f0dc7cbf7bf26ddb778d5bf9a17b9cb9ea5b3de79265e55c0692d055789b",
         "executable": false
       },
       {
         "path": "backend/src/cards.ts",
-        "bytes": 14069,
-        "sha256": "78c402e475e21c5f8231cb578ad36c70f3e92c6acfe22230dd5aee3b8d466606",
+        "bytes": 14552,
+        "sha256": "6060329e462e90f473c58a05210d683174e05904e5e560f51fe173ea065a8617",
         "executable": false
       },
       {
         "path": "backend/src/http.ts",
-        "bytes": 15396,
-        "sha256": "4c089b937b93fd3f7654dde0a80dcd5290643512344460a876328af75020d3b4",
+        "bytes": 18099,
+        "sha256": "f08a64e02b27bbc444408c2dd4717a8564ec05e3aa94419ab73f18d6d8d107b0",
         "executable": false
       },
       {
         "path": "backend/src/index.ts",
-        "bytes": 1675,
-        "sha256": "6dbd95b04970ad7cb02c4bfd0a9d0b24de5c1a57b8678bb0c3b0ddfae19d2051",
+        "bytes": 2205,
+        "sha256": "61d70afcef4cea025f9196cd195c2eaca634125fa60342e49c64d82ff3d6b142",
         "executable": false
       },
       {
         "path": "backend/src/memory.ts",
-        "bytes": 14771,
-        "sha256": "961315df0c7e72556d551476b8df1728f75d108f509ce91652bc7db6e0f120f2",
+        "bytes": 16821,
+        "sha256": "59be1b0b3b2f48a1074f53d4c037012355461a90e1763340abc6982f5480ffb1",
         "executable": false
       },
       {
         "path": "backend/src/presets.ts",
-        "bytes": 13115,
-        "sha256": "0eeb817e56bd59708933e0f4ccf660c58263cd54ceadad8dd9445f787db45f09",
+        "bytes": 13132,
+        "sha256": "f6aabc0254ac4a6516bbe05de278c6806b8b41a23c3d78ac61d505a778d5058d",
         "executable": false
       },
       {
         "path": "backend/src/prompt.ts",
-        "bytes": 3195,
-        "sha256": "c60e3a88414442c1c46eae2192fe8457f53f33bc5bacf7c9e6895dfc89492fc2",
+        "bytes": 3905,
+        "sha256": "d2ee45961172cc307cdff6c6f63fe82845314f062c6c84dd37921683955a863a",
         "executable": false
       },
       {
         "path": "backend/src/roleplay.ts",
-        "bytes": 15976,
-        "sha256": "029cd38b711026c450ed6bb5805d0ce0f8db9b5516cf2d567624683248352728",
+        "bytes": 17062,
+        "sha256": "3667150d5d94fbbeb2f10f656c3f97fced51cdcb3ab1f437d9db786a0397ba34",
         "executable": false
       },
       {
