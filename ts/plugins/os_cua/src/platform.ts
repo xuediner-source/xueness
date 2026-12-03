@@ -21,12 +21,40 @@ export interface OsWindow {
 export const KEY_MODIFIERS = ["cmd", "ctrl", "alt", "shift"] as const;
 export type KeyModifier = typeof KEY_MODIFIERS[number];
 
+/**
+ * What the model asks for. Pointer actions name a point (`x`, `y`) or an element `ref` from the latest
+ * os_snapshot of the same window; `set_value` and `select` always name a ref. `element` is a description
+ * for the person approving the action.
+ */
 export type OsInputAction =
-  | { type: "click"; x: number; y: number; button?: "left" | "right" | "middle"; windowId?: string }
-  | { type: "double_click"; x: number; y: number; windowId?: string }
-  | { type: "scroll"; x: number; y: number; deltaY: number; windowId?: string }
-  | { type: "key"; key: string; modifiers?: KeyModifier[]; windowId?: string }
-  | { type: "text"; text: string; windowId?: string };
+  | { type: "click"; x?: number; y?: number; ref?: string; button?: "left" | "right" | "middle"; windowId?: string; element?: string }
+  | { type: "double_click"; x?: number; y?: number; ref?: string; windowId?: string; element?: string }
+  | { type: "scroll"; x?: number; y?: number; ref?: string; deltaY: number; windowId?: string; element?: string }
+  | { type: "key"; key: string; modifiers?: KeyModifier[]; ref?: string; windowId?: string; element?: string }
+  | { type: "text"; text: string; ref?: string; windowId?: string; element?: string }
+  | { type: "set_value"; ref: string; text: string; windowId?: string; element?: string }
+  | { type: "select"; ref: string; option: string; windowId?: string; element?: string };
+
+/**
+ * What an adapter receives: refs resolved by the plugin. An adapter with `elementActions` gets the element's
+ * runtime id (`rid`) and finds the element again itself; others get the snapshot's point as `x`, `y`.
+ */
+export type AdapterInputAction =
+  | { type: "click"; x: number; y: number; rid?: string; button?: "left" | "right" | "middle"; windowId?: string }
+  | { type: "double_click"; x: number; y: number; rid?: string; windowId?: string }
+  | { type: "scroll"; x: number; y: number; rid?: string; deltaY: number; windowId?: string }
+  | { type: "key"; key: string; modifiers?: KeyModifier[]; rid?: string; windowId?: string }
+  | { type: "text"; text: string; rid?: string; windowId?: string }
+  | { type: "set_value"; rid: string; text: string; windowId?: string }
+  | { type: "select"; rid: string; option: string; windowId?: string };
+
+/** One element as the adapter reports it after input (labels and states, never a password value). */
+export interface OsElementBrief { role: string; label?: string; value?: string; toggle?: string; selected?: boolean; password?: boolean; otherApp?: boolean }
+export interface OsInputOutcome {
+  applied: boolean;
+  /** Read back after the input settled. */
+  after?: { targetInFront?: boolean; frontWindow?: string; focused?: OsElementBrief; target?: OsElementBrief; targetGone?: boolean };
+}
 
 export interface ScreenCapture {
   pngBase64: string;
@@ -36,21 +64,30 @@ export interface ScreenCapture {
   bounds?: OsBounds;
 }
 
+export interface OsSnapshotNode {
+  depth: number; role: string; label?: string; enabled?: boolean; point?: { x: number; y: number };
+  /** Snapshot-local ref (`w7`) and, on adapters with element actions, the element's runtime id. */
+  ref?: string; rid?: string;
+  value?: string; toggle?: string; selected?: boolean; password?: boolean;
+}
 export interface OsSnapshot {
   window: OsWindow;
-  nodes: { depth: number; role: string; label?: string; enabled?: boolean; point?: { x: number; y: number } }[];
+  nodes: OsSnapshotNode[];
   truncated: boolean;
 }
+export type SnapshotFilter = "all" | "interactive";
 
 /** What a platform adapter implements; `windowId` on input maps window-relative coordinates. */
 export interface OsAdapterPort {
   platform: string;
   available: boolean;
   unavailableReason?: string;
+  /** The adapter finds snapshot elements again by `rid` and supports `set_value` and `select`. */
+  elementActions?: boolean;
   listWindows(signal?: AbortSignal): Promise<OsWindow[]>;
   captureScreen(options: { windowId?: string }, signal?: AbortSignal): Promise<ScreenCapture>;
-  inspectWindow?(windowId: string, signal?: AbortSignal): Promise<OsSnapshot>;
-  performInput(action: OsInputAction, signal?: AbortSignal): Promise<{ applied: boolean }>;
+  inspectWindow?(windowId: string, signal?: AbortSignal, options?: { filter?: SnapshotFilter }): Promise<OsSnapshot>;
+  performInput(action: AdapterInputAction, signal?: AbortSignal): Promise<OsInputOutcome>;
 }
 
 export interface AdapterAvailability {

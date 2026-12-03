@@ -80,6 +80,21 @@
       "id": "os_cua.accessibility",
       "name": "指定窗口的辅助功能树与控件坐标",
       "nameEn": "Window accessibility tree and control coordinates"
+    },
+    {
+      "id": "os_cua.element_actions",
+      "name": "按快照 ref 点击，直接设值与选择列表项（Windows UI Automation）",
+      "nameEn": "Click by snapshot ref, set field values and select list items (Windows UI Automation)"
+    },
+    {
+      "id": "os_cua.readback",
+      "name": "输入后回读目标与焦点控件的状态",
+      "nameEn": "Read back the target and focused control after input"
+    },
+    {
+      "id": "os_cua.app_tiers",
+      "name": "拒绝密码框输入；终端窗口只能点击，浏览器窗口不接受输入",
+      "nameEn": "Refuse password-field input; terminals take clicks only, browser windows take no input"
     }
   ],
   "backendAssets": [

@@ -60,6 +60,11 @@ export function nativeToolPayload(kind: ToolRendererId, row: ToolRow): NativeToo
         if (path) line(`${path}${n !== undefined ? `:${n}` : ''}${typeof hit.text === 'string' ? `  ${text(hit.text, 800)}` : ''}`);
       }
     }
+  } else if (kind === 'browser' && typeof row.output === 'string') {
+    // Browser tools answer the model in plain text (page header, untrusted-content notice, snapshot).
+    field('操作', row.name);
+    result.url = safeNativeToolUrl(input.url);
+    line(row.output);
   } else if (kind === 'browser') {
     field('操作', row.name);
     field('页面', output.title);

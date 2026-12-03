@@ -3,7 +3,7 @@ import { release } from "node:os";
 import { fileURLToPath } from "node:url";
 import type { Context } from "@xueness/kernel";
 import { runHelper, type HelperProcess, type HelperRequest } from "./helper.ts";
-import { unwiredAdapter, type OsAdapterPort, type OsSnapshot, type OsWindow, type ScreenCapture } from "./platform.ts";
+import { unwiredAdapter, type OsAdapterPort, type OsInputOutcome, type OsSnapshot, type OsWindow, type ScreenCapture } from "./platform.ts";
 
 const HELPER = fileURLToPath(new URL("../native/xueness-os-cua", import.meta.url));
 const PROCESS: HelperProcess = { command: HELPER, args: [], env: {}, label: "macOS", timeoutMs: 12_000 };
@@ -21,6 +21,7 @@ export function createMacOsAdapter(ctx: Context, enabled: () => boolean): OsAdap
     listWindows: (signal) => run<OsWindow[]>({ command: "windows" }, signal),
     captureScreen: (options, signal) => run<ScreenCapture>({ command: "screenshot", ...options }, signal),
     inspectWindow: (windowId, signal) => run<OsSnapshot>({ command: "snapshot", windowId }, signal),
-    performInput: (action, signal) => run<{ applied: boolean }>({ command: "input", action }, signal),
+    // No element actions here: the plugin resolves refs to snapshot points before input reaches the Swift helper.
+    performInput: (action, signal) => run<OsInputOutcome>({ command: "input", action }, signal),
   };
 }

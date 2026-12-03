@@ -11,8 +11,8 @@ import { browserTools } from "./tools.ts";
 import { shutdown, workerFor, type StartOptions } from "./registry.ts";
 import type { WorkerSpawn } from "./worker.ts";
 
-export { formatSnapshot, MAX_SNAPSHOT_CHARS, MAX_SNAPSHOT_DEPTH, MAX_SNAPSHOT_NAME, MAX_SNAPSHOT_NODES, MAX_SNAPSHOT_SCAN } from "./snapshot.ts";
-export { browserTools, browserSubject, checkArguments, shapeResult, toolDescription, schemaOf, b64Valid, ACTIONS, MAX_SCREENSHOT_PNG, type BrowserAction } from "./tools.ts";
+export { formatFind, formatSnapshot, MAX_AFTER_ACTION_CHARS, MAX_SNAPSHOT_CHARS, MAX_SNAPSHOT_DEPTH, MAX_SNAPSHOT_NAME, MAX_SNAPSHOT_NODES, MAX_SNAPSHOT_SCAN } from "./snapshot.ts";
+export { browserTools, browserSubject, checkArguments, modelText, shapeResult, toolDescription, schemaOf, b64Valid, workerCommand as browserWorkerCommand, ACTIONS, MAX_SCREENSHOT_PNG, NOTICE as BROWSER_UNTRUSTED_NOTICE, type BrowserAction } from "./tools.ts";
 export { publicHttpsShape } from "./url.ts";
 export { BrowserWorker, BRIDGE, managedProfile, prepareProfile, workerCommand, workerEnvironment, MAX_REQUEST, MAX_RESPONSE, type WorkerSpawn } from "./worker.ts";
 export { currentWorker, heldElsewhere, shutdown as shutdownBrowser, withBrowserLock, workerFor } from "./registry.ts";

@@ -13,8 +13,9 @@ import { release } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Context } from "@xueness/kernel";
-import { runHelper, type HelperProcess, type HelperRequest } from "./helper.ts";
-import { unwiredAdapter, type OsAdapterPort, type OsSnapshot, type OsWindow, type ScreenCapture } from "./platform.ts";
+import type { HelperProcess, HelperRequest } from "./helper.ts";
+import { runServedHelper } from "./served-helper.ts";
+import { unwiredAdapter, type OsAdapterPort, type OsInputOutcome, type OsSnapshot, type OsWindow, type ScreenCapture } from "./platform.ts";
 
 const SCRIPT = fileURLToPath(new URL("../native/windows-worker.ps1", import.meta.url));
 
@@ -32,7 +33,9 @@ function helperProcess(): HelperProcess | null {
   env.PATH = [join(root, "System32"), root, join(root, "System32", "WindowsPowerShell", "v1.0")].join(";");
   return {
     command: shell, args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", SCRIPT], env, label: "Windows",
-    // Each call compiles the interop layer first, which takes a second or two.
+    // Long-lived: the interop layer is compiled once when the helper starts (a second or two, longer on a busy
+    // machine), then each action is one line in and one line out.
+    serveArgs: ["-Serve"], startTimeoutMs: 45_000,
     timeoutMs: 20_000,
   };
 }
@@ -43,13 +46,15 @@ export function createWindowsAdapter(ctx: Context, enabled: () => boolean): OsAd
   if (Number(release().split(".")[0]) < 10) return { ...unavailable, unavailableReason: "Windows 10 or later is required" };
   const helper = helperProcess();
   if (!helper) return { ...unavailable, unavailableReason: "Windows PowerShell or the packaged Windows helper is missing" };
-  const run = <T>(request: HelperRequest, signal?: AbortSignal): Promise<T> => runHelper<T>(ctx, helper, request, enabled, signal);
+  const run = <T>(request: HelperRequest, signal?: AbortSignal): Promise<T> => runServedHelper<T>(ctx, helper, request, enabled, signal);
   return {
     platform: "win32",
     available: true,
+    // UI Automation runtime ids find snapshot elements again; ValuePattern / SelectionItemPattern back set_value and select.
+    elementActions: true,
     listWindows: (signal) => run<OsWindow[]>({ command: "windows" }, signal),
     captureScreen: (options, signal) => run<ScreenCapture>({ command: "screenshot", ...options }, signal),
-    inspectWindow: (windowId, signal) => run<OsSnapshot>({ command: "snapshot", windowId }, signal),
-    performInput: (action, signal) => run<{ applied: boolean }>({ command: "input", action }, signal),
+    inspectWindow: (windowId, signal, options) => run<OsSnapshot>({ command: "snapshot", windowId, ...(options?.filter ? { filter: options.filter } : {}) }, signal),
+    performInput: (action, signal) => run<OsInputOutcome>({ command: "input", action }, signal),
   };
 }

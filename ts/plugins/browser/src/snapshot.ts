@@ -13,6 +13,9 @@ export const MAX_SNAPSHOT_DEPTH = 24;
 export const MAX_SNAPSHOT_NAME = 120;
 export const MAX_SNAPSHOT_CHARS = 12_000;
 export const MAX_SNAPSHOT_SCAN = 5000;
+export const MAX_SNAPSHOT_VALUE = 200;
+/** Snapshots returned after an action are smaller; browser_snapshot / browser_find read more. */
+export const MAX_AFTER_ACTION_CHARS = 6000;
 
 const ROLE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 // Python's `\d` on str is any Unicode decimal digit (category Nd).
@@ -58,8 +61,15 @@ function render(role: string, name: string, node: Node, depth: number): string {
   if (node.disabled === true) flags.push("disabled");
   if (node.checked === true) flags.push("checked");
   else if (node.checked === "mixed") flags.push("checked=mixed");
+  if (node.selected === true) flags.push("selected");
+  if (node.expanded === true) flags.push("expanded");
+  else if (node.expanded === false) flags.push("collapsed");
   if (isPyInt(node.level) && node.level >= 1 && node.level <= 9) flags.push("level=" + String(node.level));
   head += flags.map((flag) => " [" + flag + "]").join("");
+  // Field values (credential fields only say that a value is present) and https link targets.
+  if (node.masked === true) head += " = [hidden]";
+  else if (typeof node.value === "string" && node.value) head += " = " + pyJsonDumps(pySlice(node.value.replace(SPACE_RUN, " "), MAX_SNAPSHOT_VALUE));
+  if (role === "link" && typeof node.url === "string" && /^https:\/\/[^\s]{1,300}$/i.test(node.url)) head += " -> " + node.url;
   return "  ".repeat(depth) + "- " + head;
 }
 
@@ -72,13 +82,13 @@ function marker(nodeTruncated: boolean, charTruncated: boolean, kept: number, se
   return `[truncated: ${label}]`;
 }
 
-function withMarker(lines: string[], nodeTruncated: boolean, charTruncated: boolean, seen: number, scanHit: boolean): [string, number, boolean] {
+function withMarker(lines: string[], nodeTruncated: boolean, charTruncated: boolean, seen: number, scanHit: boolean, maxChars: number): [string, number, boolean] {
   if (!nodeTruncated && !charTruncated) return [lines.join("\n"), lines.length, false];
   for (;;) {
     const mark = marker(nodeTruncated, charTruncated, lines.length, seen, scanHit);
     const tree = [...lines, mark].join("\n");
-    if (pyLen(tree) <= MAX_SNAPSHOT_CHARS) return [tree, lines.length, charTruncated];
-    if (!lines.length) return [pySlice(mark, MAX_SNAPSHOT_CHARS), 0, true];
+    if (pyLen(tree) <= maxChars) return [tree, lines.length, charTruncated];
+    if (!lines.length) return [pySlice(mark, maxChars), 0, true];
     lines.pop();
     charTruncated = true;
     nodeTruncated = true;
@@ -86,7 +96,8 @@ function withMarker(lines: string[], nodeTruncated: boolean, charTruncated: bool
 }
 
 /** A bounded indented tree for one untrusted aria-node list; anything but a list is rejected. */
-export function formatSnapshot(nodes: unknown, options: { reportedTotal?: unknown; reportedTruncated?: boolean } = {}): FormattedSnapshot {
+export function formatSnapshot(nodes: unknown, options: { reportedTotal?: unknown; reportedTruncated?: boolean; maxChars?: number } = {}): FormattedSnapshot {
+  const maxChars = Math.min(options.maxChars ?? MAX_SNAPSHOT_CHARS, MAX_SNAPSHOT_CHARS);
   if (!Array.isArray(nodes)) throw Object.assign(new Error("invalid snapshot"), { code: "invalid_argument" });
   const lines: string[] = [];
   let used = 0, kept = 0, seen = 0, walked = 0;
@@ -110,7 +121,7 @@ export function formatSnapshot(nodes: unknown, options: { reportedTotal?: unknow
     else {
       const line = render(role, name, node, depth);
       const extra = pyLen(line) + (lines.length ? 1 : 0);
-      if (used + extra > MAX_SNAPSHOT_CHARS) { charTruncated = true; nodeTruncated = true; }
+      if (used + extra > maxChars) { charTruncated = true; nodeTruncated = true; }
       else { lines.push(line); used += extra; kept += 1; }
     }
     if (!children.length) continue;
@@ -121,6 +132,23 @@ export function formatSnapshot(nodes: unknown, options: { reportedTotal?: unknow
   const total = options.reportedTotal;
   if (isPyInt(total) && total >= 0 && total <= MAX_SNAPSHOT_SCAN && total > seen) seen = total;
   if (options.reportedTruncated || seen > kept) nodeTruncated = true;
-  const [tree, count, chars] = withMarker(lines, nodeTruncated, charTruncated, seen, scanHit);
+  const [tree, count, chars] = withMarker(lines, nodeTruncated, charTruncated, seen, scanHit, maxChars);
   return { tree, nodeCount: count, totalNodes: seen, truncated: nodeTruncated || chars, charTruncated: chars };
+}
+
+/** `browser_find` matches: each under its path from the root, refs kept. Untrusted page text, bounded. */
+export function formatFind(matches: unknown, total: unknown, truncated: boolean): string {
+  if (!Array.isArray(matches) || !matches.length) return "No matching elements.";
+  const lines: string[] = [];
+  for (const item of matches.slice(0, 20)) {
+    if (!isDict(item)) continue;
+    const [role, name] = roleAndName(item);
+    if (!role) continue;
+    const path = Array.isArray(item.path) ? item.path.filter((part): part is string => typeof part === "string").map((part) => pySlice(part.replace(SPACE_RUN, " "), 120)) : [];
+    if (path.length) lines.push(path.join(" > "));
+    lines.push(render(role, name, item, path.length ? 1 : 0));
+  }
+  const count = isPyInt(total) && total >= lines.length ? total : matches.length;
+  if (truncated) lines.push(`[showing ${Math.min(matches.length, 20)} of ${count} matches; refine the text]`);
+  return pySlice(lines.join("\n"), MAX_SNAPSHOT_CHARS);
 }

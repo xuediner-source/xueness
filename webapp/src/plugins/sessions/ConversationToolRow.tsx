@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bot, ChevronRight, FileText, Pencil, Search, Sparkles, SquareTerminal } from 'lucide-react';
+import { Bot, ChevronRight, FileText, Globe, Pencil, Search, Sparkles, SquareTerminal } from 'lucide-react';
 import { t as tr, tf, getLocale } from '../../i18n';
 import { terminalResultForDisplay } from './XuenessTimeline';
 import { formatCommandArgv } from '../../xuenessWorkbench';
@@ -13,6 +13,8 @@ import { useDisclosure } from './conversationDisclosure';
 import { rowData } from './conversationRows';
 import { toolPathDisplay } from './toolPathDisplay';
 import { FileChip } from '../../ui/FileChip';
+import { browserStep } from '../browser/browserStepView';
+import { BrowserToolStep } from '../browser/BrowserToolStep';
 import type { Tool } from './conversationTypes';
 
 function toolTarget(row: Tool): { text: string; path: boolean } {
@@ -48,17 +50,22 @@ export function ToolRow({ row, pending, defaultOpen, findActive = false, effecti
   const open = disclosure.open || findActive;
   const renderer = resolveToolRenderer(row.name, effectivePluginIds);
   const rendererId: ToolRendererId = renderer.id;
+  // Browser steps read as an action on a page (verb, target, page, reason when it failed), not as raw tool fields.
+  const step = React.useMemo(() => rendererId === 'browser' ? browserStep(row, { t: tr, f: tf }) : null, [rendererId, row]);
   const Icon = rendererId === 'exec' ? SquareTerminal : rendererId === 'edit' ? Pencil : rendererId === 'read' ? Search
-    : row.name.startsWith('task') ? Bot : row.name.startsWith('memory_') ? Sparkles : FileText;
+    : rendererId === 'browser' ? Globe : row.name.startsWith('task') ? Bot : row.name.startsWith('memory_') ? Sparkles : FileText;
+  const kind = step ? step.verb : tr(toolKinds[row.name] ?? row.name);
   const native = ['files', 'browser', 'workflow', 'task'].includes(rendererId);
-  const nativeSummary = native ? nativeToolPayload(rendererId, row) : undefined;
-  const target = row.inputActivity || rendererId === 'fallback' || nativeSummary ? null : toolTarget(row);
-  const primaryText = row.inputActivity ? '' : rendererId === 'fallback' ? '' : nativeSummary
+  const nativeSummary = native && !step ? nativeToolPayload(rendererId, row) : undefined;
+  const target = row.inputActivity || rendererId === 'fallback' || nativeSummary || step ? null : toolTarget(row);
+  const primaryText = row.inputActivity ? '' : rendererId === 'fallback' ? '' : step ? step.target : nativeSummary
     ? nativeSummary.url ?? nativeSummary.fields[0]?.value ?? '' : target?.text ?? '';
   const boundedPrimaryText = primaryText.length > TOOL_SUMMARY_LIMIT ? `${primaryText.slice(0, TOOL_SUMMARY_LIMIT)}…` : primaryText;
   const running = row.status === 'running' || row.status === 'queued';
   const failed = row.status === 'error';
-  const status = row.inputActivity ? (getLocale() === 'en' ? 'Receiving tool input' : '正在接收工具输入') : pending ? tr('等待批准') : row.status === 'ok' ? undefined : tr(TOOL_DISPLAY_STATUS_LABELS[row.status]);
+  const baseStatus = row.inputActivity ? (getLocale() === 'en' ? 'Receiving tool input' : '正在接收工具输入') : pending ? tr('等待批准') : row.status === 'ok' ? undefined : tr(TOOL_DISPLAY_STATUS_LABELS[row.status]);
+  // A failed browser step says why on the row itself.
+  const status = baseStatus && step?.failure?.short ? `${baseStatus} · ${step.failure.short}` : baseStatus;
   const summarize = (value: unknown) => {
     let text: string;
     try { text = typeof value === 'string' ? value : JSON.stringify(value, null, 2) ?? ''; }
@@ -77,7 +84,7 @@ export function ToolRow({ row, pending, defaultOpen, findActive = false, effecti
 
   if (row.inputActivity) return <details className="xn-zc-tool" open={open} onToggle={disclosure.onToggle} {...rowData(row)}
     data-tool-call-id={row.toolCallId} data-tool-renderer={rendererId} data-tool-phase="input_streaming" data-status="running">
-    <summary><Icon size={16} /><span className="xn-zc-kind">{tr(toolKinds[row.name] ?? row.name)}</span>
+    <summary><Icon size={16} /><span className="xn-zc-kind">{kind}</span>
       <ToolStatusShell status="running">{status} · {row.inputActivity.inputChars} {getLocale() === 'en' ? 'characters' : '字符'}</ToolStatusShell>
       <ChevronRight size={16} className="xn-zc-chevron" /></summary>
     {open && <div className="xn-zc-tool-body">{rendererId !== 'fallback' && row.inputActivity.partialInput
@@ -87,7 +94,7 @@ export function ToolRow({ row, pending, defaultOpen, findActive = false, effecti
 
   return <details className="xn-zc-tool" open={open} onToggle={disclosure.onToggle} {...rowData(row)} data-tool-call-id={row.toolCallId} data-tool-renderer={rendererId}
     data-status={pending ? 'pendingApproval' : row.status} data-testid={`timeline-item-tool-${row.seq}`}>
-    <summary><Icon size={16} /><span className="xn-zc-kind" data-running={running && !pending || undefined}>{tr(toolKinds[row.name] ?? row.name)}</span>
+    <summary><Icon size={16} /><span className="xn-zc-kind" data-running={running && !pending || undefined}>{kind}</span>
       {target?.path && boundedPrimaryText ? <FileTarget path={boundedPrimaryText} root={workspaceRoot} />
         : <span className="xn-zc-tool-primary" title={boundedPrimaryText}>{boundedPrimaryText}</span>}
       {diff && (diff.added > 0 || diff.removed > 0) && (
@@ -151,7 +158,7 @@ export function ToolRow({ row, pending, defaultOpen, findActive = false, effecti
         </section>
       )}
       {rendererId === 'fallback' && <p className="xn-zc-tool-safe-summary" role="note">{tr(renderer.safeLabel)}</p>}
-      {(native || rendererId === 'read') && <NativeToolCallCard kind={rendererId} row={row} />}
+      {step ? <BrowserToolStep step={step} /> : (native || rendererId === 'read') && <NativeToolCallCard kind={rendererId} row={row} />}
       {detailsAvailable && row.input && <details><summary>{tr('输入参数')}</summary><pre>{summarize(row.input)}</pre></details>}
       {detailsAvailable && row.error && <p role="alert">{row.errorCode ? `[${row.errorCode.slice(0, 100)}] ` : ''}{row.error.slice(0, TOOL_PAYLOAD_LIMIT)}</p>}
       {terminal ? <section aria-label={tr('终端输出')}><pre className="xn-zc-command">$ {boundedPrimaryText}</pre>
