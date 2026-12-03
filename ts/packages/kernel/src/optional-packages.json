@@ -154,10 +154,10 @@
   "magpie@win32-x64": {
     "id": "magpie",
     "packageId": "xueness-magpie",
-    "version": "1.2.0",
-    "sha256": "f8dea5475824519ab10a6869637a72b00f6327995bc22c72b24aa709b93b40a9",
-    "bytes": 140273924,
-    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-magpie-1.2.0-win32-x64-f8dea5475824519a.json.gz",
+    "version": "1.2.1",
+    "sha256": "70d49e496df125bbeaeef64ae2bc801dc52b7e170dc1f8175e6b8b59f810b4a7",
+    "bytes": 140281368,
+    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-magpie-1.2.1-win32-x64-70d49e496df125bb.json.gz",
     "files": [
       {
         "path": "backend/assets/LICENSE-magpie.txt",
@@ -180,7 +180,7 @@
       {
         "path": "backend/manifest.json",
         "bytes": 2254,
-        "sha256": "ab6ab005a21f3a265c64be046c1c6bc3312526f0e30d4cf242641bc154868ce0",
+        "sha256": "985c43f7f2864b79dd246acfbd6749fd29b25f68138d903ead143a2eecb2c606",
         "executable": false
       },
       {
@@ -191,8 +191,8 @@
       },
       {
         "path": "backend/src/api.ts",
-        "bytes": 21647,
-        "sha256": "7aed4bb3b85edbc166e825d2ac683f5a1c4ca3e0582315310845e1843cff8bdb",
+        "bytes": 21875,
+        "sha256": "9f991ca45721738a5a98192ddde363503717a304cff80fbdabac974f891ce4bb",
         "executable": false
       },
       {
@@ -215,8 +215,8 @@
       },
       {
         "path": "backend/src/layout.ts",
-        "bytes": 5416,
-        "sha256": "12668c64878d05f4bcf11e25c6764e3c0d8f299c829dca73faa728b37a33e0db",
+        "bytes": 6805,
+        "sha256": "6500fcd64d8b1578515154731c99eaa63919134cce2a1eadd91b293908c794f4",
         "executable": false
       },
       {
@@ -239,8 +239,8 @@
       },
       {
         "path": "backend/src/supervisor.ts",
-        "bytes": 13101,
-        "sha256": "d245f1879b99613267eda522890e6332d9dcfa6ff2b4c943cfb5298a2b2a4e22",
+        "bytes": 16806,
+        "sha256": "bb3d0d58b5f1a6750d0728991d25d2faf4b1fed6ee85f07a8935e1b6a560b5bb",
         "executable": false
       },
       {
@@ -251,8 +251,8 @@
       },
       {
         "path": "frontend/optional-magpie.js",
-        "bytes": 18577,
-        "sha256": "7e5a22095f023067f6860f11ba93b1f2e8c8260810636ea820412232a00aacd8",
+        "bytes": 18838,
+        "sha256": "f82259d0dd594e5591feafe3499b58f7a7e708d5c7ed6cdcfa0765058386924e",
         "executable": false
       }
     ]
@@ -260,10 +260,10 @@
   "magpie@win32-arm64": {
     "id": "magpie",
     "packageId": "xueness-magpie",
-    "version": "1.2.0",
-    "sha256": "6b147e7b887a96e8e68592cbe418377850913f4f7cccc4efce6196255c86886c",
-    "bytes": 128314968,
-    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-magpie-1.2.0-win32-arm64-6b147e7b887a96e8.json.gz",
+    "version": "1.2.1",
+    "sha256": "374f10915ad63a2f766839592468b59d261bb1fde5ce88b2cebfbb77cf1519c6",
+    "bytes": 128322412,
+    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-magpie-1.2.1-win32-arm64-374f10915ad63a2f.json.gz",
     "files": [
       {
         "path": "backend/assets/LICENSE-magpie.txt",
@@ -286,7 +286,7 @@
       {
         "path": "backend/manifest.json",
         "bytes": 2254,
-        "sha256": "ab6ab005a21f3a265c64be046c1c6bc3312526f0e30d4cf242641bc154868ce0",
+        "sha256": "985c43f7f2864b79dd246acfbd6749fd29b25f68138d903ead143a2eecb2c606",
         "executable": false
       },
       {
@@ -297,8 +297,8 @@
       },
       {
         "path": "backend/src/api.ts",
-        "bytes": 21647,
-        "sha256": "7aed4bb3b85edbc166e825d2ac683f5a1c4ca3e0582315310845e1843cff8bdb",
+        "bytes": 21875,
+        "sha256": "9f991ca45721738a5a98192ddde363503717a304cff80fbdabac974f891ce4bb",
         "executable": false
       },
       {
@@ -321,8 +321,8 @@
       },
       {
         "path": "backend/src/layout.ts",
-        "bytes": 5416,
-        "sha256": "12668c64878d05f4bcf11e25c6764e3c0d8f299c829dca73faa728b37a33e0db",
+        "bytes": 6805,
+        "sha256": "6500fcd64d8b1578515154731c99eaa63919134cce2a1eadd91b293908c794f4",
         "executable": false
       },
       {
@@ -345,8 +345,8 @@
       },
       {
         "path": "backend/src/supervisor.ts",
-        "bytes": 13101,
-        "sha256": "d245f1879b99613267eda522890e6332d9dcfa6ff2b4c943cfb5298a2b2a4e22",
+        "bytes": 16806,
+        "sha256": "bb3d0d58b5f1a6750d0728991d25d2faf4b1fed6ee85f07a8935e1b6a560b5bb",
         "executable": false
       },
       {
@@ -357,8 +357,8 @@
       },
       {
         "path": "frontend/optional-magpie.js",
-        "bytes": 18577,
-        "sha256": "7e5a22095f023067f6860f11ba93b1f2e8c8260810636ea820412232a00aacd8",
+        "bytes": 18838,
+        "sha256": "f82259d0dd594e5591feafe3499b58f7a7e708d5c7ed6cdcfa0765058386924e",
         "executable": false
       }
     ]
@@ -366,10 +366,10 @@
   "magpie@linux-x64": {
     "id": "magpie",
     "packageId": "xueness-magpie",
-    "version": "1.2.0",
-    "sha256": "3f5ee59e64768f34f921c7f49e50df62f0ba883146f4ab52e48bc1a9a01401b3",
-    "bytes": 137088812,
-    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-magpie-1.2.0-linux-x64-3f5ee59e64768f34.json.gz",
+    "version": "1.2.1",
+    "sha256": "e4b6bc0512bcd699466b155b5cdd03e06c533c0b07debc6c7548ea523c199fa6",
+    "bytes": 137096256,
+    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-magpie-1.2.1-linux-x64-e4b6bc0512bcd699.json.gz",
     "files": [
       {
         "path": "backend/assets/LICENSE-magpie.txt",
@@ -392,7 +392,7 @@
       {
         "path": "backend/manifest.json",
         "bytes": 2254,
-        "sha256": "ab6ab005a21f3a265c64be046c1c6bc3312526f0e30d4cf242641bc154868ce0",
+        "sha256": "985c43f7f2864b79dd246acfbd6749fd29b25f68138d903ead143a2eecb2c606",
         "executable": false
       },
       {
@@ -403,8 +403,8 @@
       },
       {
         "path": "backend/src/api.ts",
-        "bytes": 21647,
-        "sha256": "7aed4bb3b85edbc166e825d2ac683f5a1c4ca3e0582315310845e1843cff8bdb",
+        "bytes": 21875,
+        "sha256": "9f991ca45721738a5a98192ddde363503717a304cff80fbdabac974f891ce4bb",
         "executable": false
       },
       {
@@ -427,8 +427,8 @@
       },
       {
         "path": "backend/src/layout.ts",
-        "bytes": 5416,
-        "sha256": "12668c64878d05f4bcf11e25c6764e3c0d8f299c829dca73faa728b37a33e0db",
+        "bytes": 6805,
+        "sha256": "6500fcd64d8b1578515154731c99eaa63919134cce2a1eadd91b293908c794f4",
         "executable": false
       },
       {
@@ -451,8 +451,8 @@
       },
       {
         "path": "backend/src/supervisor.ts",
-        "bytes": 13101,
-        "sha256": "d245f1879b99613267eda522890e6332d9dcfa6ff2b4c943cfb5298a2b2a4e22",
+        "bytes": 16806,
+        "sha256": "bb3d0d58b5f1a6750d0728991d25d2faf4b1fed6ee85f07a8935e1b6a560b5bb",
         "executable": false
       },
       {
@@ -463,8 +463,8 @@
       },
       {
         "path": "frontend/optional-magpie.js",
-        "bytes": 18577,
-        "sha256": "7e5a22095f023067f6860f11ba93b1f2e8c8260810636ea820412232a00aacd8",
+        "bytes": 18838,
+        "sha256": "f82259d0dd594e5591feafe3499b58f7a7e708d5c7ed6cdcfa0765058386924e",
         "executable": false
       }
     ]
@@ -472,10 +472,10 @@
   "magpie@linux-arm64": {
     "id": "magpie",
     "packageId": "xueness-magpie",
-    "version": "1.2.0",
-    "sha256": "3fc40ce354bf92d30aaf2b434437cf59b73f9c5a5abb2a49fe33efc93b51a908",
-    "bytes": 126231680,
-    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-magpie-1.2.0-linux-arm64-3fc40ce354bf92d3.json.gz",
+    "version": "1.2.1",
+    "sha256": "d4427d073f72dd5abe9b744921e85793310463199584b6f68fc37cdff2dcd71f",
+    "bytes": 126239124,
+    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-magpie-1.2.1-linux-arm64-d4427d073f72dd5a.json.gz",
     "files": [
       {
         "path": "backend/assets/LICENSE-magpie.txt",
@@ -498,7 +498,7 @@
       {
         "path": "backend/manifest.json",
         "bytes": 2254,
-        "sha256": "ab6ab005a21f3a265c64be046c1c6bc3312526f0e30d4cf242641bc154868ce0",
+        "sha256": "985c43f7f2864b79dd246acfbd6749fd29b25f68138d903ead143a2eecb2c606",
         "executable": false
       },
       {
@@ -509,8 +509,8 @@
       },
       {
         "path": "backend/src/api.ts",
-        "bytes": 21647,
-        "sha256": "7aed4bb3b85edbc166e825d2ac683f5a1c4ca3e0582315310845e1843cff8bdb",
+        "bytes": 21875,
+        "sha256": "9f991ca45721738a5a98192ddde363503717a304cff80fbdabac974f891ce4bb",
         "executable": false
       },
       {
@@ -533,8 +533,8 @@
       },
       {
         "path": "backend/src/layout.ts",
-        "bytes": 5416,
-        "sha256": "12668c64878d05f4bcf11e25c6764e3c0d8f299c829dca73faa728b37a33e0db",
+        "bytes": 6805,
+        "sha256": "6500fcd64d8b1578515154731c99eaa63919134cce2a1eadd91b293908c794f4",
         "executable": false
       },
       {
@@ -557,8 +557,8 @@
       },
       {
         "path": "backend/src/supervisor.ts",
-        "bytes": 13101,
-        "sha256": "d245f1879b99613267eda522890e6332d9dcfa6ff2b4c943cfb5298a2b2a4e22",
+        "bytes": 16806,
+        "sha256": "bb3d0d58b5f1a6750d0728991d25d2faf4b1fed6ee85f07a8935e1b6a560b5bb",
         "executable": false
       },
       {
@@ -569,8 +569,8 @@
       },
       {
         "path": "frontend/optional-magpie.js",
-        "bytes": 18577,
-        "sha256": "7e5a22095f023067f6860f11ba93b1f2e8c8260810636ea820412232a00aacd8",
+        "bytes": 18838,
+        "sha256": "f82259d0dd594e5591feafe3499b58f7a7e708d5c7ed6cdcfa0765058386924e",
         "executable": false
       }
     ]
@@ -578,10 +578,10 @@
   "magpie@darwin-x64": {
     "id": "magpie",
     "packageId": "xueness-magpie",
-    "version": "1.2.0",
-    "sha256": "a7cd7beef0321c61865c1aa877f2452b50f289ecf12b2bb6809dd6a6eb89a223",
-    "bytes": 139313620,
-    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-magpie-1.2.0-darwin-x64-a7cd7beef0321c61.json.gz",
+    "version": "1.2.1",
+    "sha256": "5d6deb5e38e65201982189c3112d9c55ae9568043b99166054851baebfae65f5",
+    "bytes": 139321064,
+    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-magpie-1.2.1-darwin-x64-5d6deb5e38e65201.json.gz",
     "files": [
       {
         "path": "backend/assets/LICENSE-magpie.txt",
@@ -604,7 +604,7 @@
       {
         "path": "backend/manifest.json",
         "bytes": 2254,
-        "sha256": "ab6ab005a21f3a265c64be046c1c6bc3312526f0e30d4cf242641bc154868ce0",
+        "sha256": "985c43f7f2864b79dd246acfbd6749fd29b25f68138d903ead143a2eecb2c606",
         "executable": false
       },
       {
@@ -615,8 +615,8 @@
       },
       {
         "path": "backend/src/api.ts",
-        "bytes": 21647,
-        "sha256": "7aed4bb3b85edbc166e825d2ac683f5a1c4ca3e0582315310845e1843cff8bdb",
+        "bytes": 21875,
+        "sha256": "9f991ca45721738a5a98192ddde363503717a304cff80fbdabac974f891ce4bb",
         "executable": false
       },
       {
@@ -639,8 +639,8 @@
       },
       {
         "path": "backend/src/layout.ts",
-        "bytes": 5416,
-        "sha256": "12668c64878d05f4bcf11e25c6764e3c0d8f299c829dca73faa728b37a33e0db",
+        "bytes": 6805,
+        "sha256": "6500fcd64d8b1578515154731c99eaa63919134cce2a1eadd91b293908c794f4",
         "executable": false
       },
       {
@@ -663,8 +663,8 @@
       },
       {
         "path": "backend/src/supervisor.ts",
-        "bytes": 13101,
-        "sha256": "d245f1879b99613267eda522890e6332d9dcfa6ff2b4c943cfb5298a2b2a4e22",
+        "bytes": 16806,
+        "sha256": "bb3d0d58b5f1a6750d0728991d25d2faf4b1fed6ee85f07a8935e1b6a560b5bb",
         "executable": false
       },
       {
@@ -675,8 +675,8 @@
       },
       {
         "path": "frontend/optional-magpie.js",
-        "bytes": 18577,
-        "sha256": "7e5a22095f023067f6860f11ba93b1f2e8c8260810636ea820412232a00aacd8",
+        "bytes": 18838,
+        "sha256": "f82259d0dd594e5591feafe3499b58f7a7e708d5c7ed6cdcfa0765058386924e",
         "executable": false
       }
     ]
@@ -684,10 +684,10 @@
   "magpie@darwin-arm64": {
     "id": "magpie",
     "packageId": "xueness-magpie",
-    "version": "1.2.0",
-    "sha256": "845206e58525fa819fcc245e4c51777f841d44d8fc4c6846b2ae72787e265dfe",
-    "bytes": 129442136,
-    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-magpie-1.2.0-darwin-arm64-845206e58525fa81.json.gz",
+    "version": "1.2.1",
+    "sha256": "1c31d1523501b5038217394bb3655dc1c11584617b153fea50f4b039511d6d06",
+    "bytes": 129449580,
+    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-magpie-1.2.1-darwin-arm64-1c31d1523501b503.json.gz",
     "files": [
       {
         "path": "backend/assets/LICENSE-magpie.txt",
@@ -710,7 +710,7 @@
       {
         "path": "backend/manifest.json",
         "bytes": 2254,
-        "sha256": "ab6ab005a21f3a265c64be046c1c6bc3312526f0e30d4cf242641bc154868ce0",
+        "sha256": "985c43f7f2864b79dd246acfbd6749fd29b25f68138d903ead143a2eecb2c606",
         "executable": false
       },
       {
@@ -721,8 +721,8 @@
       },
       {
         "path": "backend/src/api.ts",
-        "bytes": 21647,
-        "sha256": "7aed4bb3b85edbc166e825d2ac683f5a1c4ca3e0582315310845e1843cff8bdb",
+        "bytes": 21875,
+        "sha256": "9f991ca45721738a5a98192ddde363503717a304cff80fbdabac974f891ce4bb",
         "executable": false
       },
       {
@@ -745,8 +745,8 @@
       },
       {
         "path": "backend/src/layout.ts",
-        "bytes": 5416,
-        "sha256": "12668c64878d05f4bcf11e25c6764e3c0d8f299c829dca73faa728b37a33e0db",
+        "bytes": 6805,
+        "sha256": "6500fcd64d8b1578515154731c99eaa63919134cce2a1eadd91b293908c794f4",
         "executable": false
       },
       {
@@ -769,8 +769,8 @@
       },
       {
         "path": "backend/src/supervisor.ts",
-        "bytes": 13101,
-        "sha256": "d245f1879b99613267eda522890e6332d9dcfa6ff2b4c943cfb5298a2b2a4e22",
+        "bytes": 16806,
+        "sha256": "bb3d0d58b5f1a6750d0728991d25d2faf4b1fed6ee85f07a8935e1b6a560b5bb",
         "executable": false
       },
       {
@@ -781,8 +781,8 @@
       },
       {
         "path": "frontend/optional-magpie.js",
-        "bytes": 18577,
-        "sha256": "7e5a22095f023067f6860f11ba93b1f2e8c8260810636ea820412232a00aacd8",
+        "bytes": 18838,
+        "sha256": "f82259d0dd594e5591feafe3499b58f7a7e708d5c7ed6cdcfa0765058386924e",
         "executable": false
       }
     ]
