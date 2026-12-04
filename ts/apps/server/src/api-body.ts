@@ -56,7 +56,7 @@ export interface ApiDispatcher {
   owns(method: string, parts: readonly string[]): boolean;
   /** Decode this route's body losslessly (integral floats, large integers), as Python's `json.loads` does. */
   lossless?(method: string, parts: readonly string[]): boolean;
-  dispatch(method: string, parts: string[], query: Record<string, string[]>, data: Record<string, unknown>, request?: { accept?: string; lastEventId?: string; signal?: AbortSignal; remoteAddress?: string; hostCapability?: string | null }): Promise<[number, unknown, string?, Record<string, string>?] | null>;
+  dispatch(method: string, parts: string[], query: Record<string, string[]>, data: Record<string, unknown>, request?: { accept?: string; lastEventId?: string; signal?: AbortSignal; remoteAddress?: string; hostCapability?: string | null; device?: string }): Promise<[number, unknown, string?, Record<string, string>?] | null>;
   readonly csrfToken: string;
   readonly routes?: readonly string[];
   /** Optional plugin owner serves only build-pinned asset names and bytes. */

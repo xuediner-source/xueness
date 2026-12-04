@@ -7,8 +7,9 @@
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createNetServer, type Server as NetServer, type Socket } from "node:net";
+import { createServer as createTlsServer } from "node:tls";
 import { bodyLimitFor, pyStrip } from "@xueness/contracts";
-import { checkRequest } from "./guards.ts";
+import { checkRequest, tokenMatches, type GuardFailure } from "./guards.ts";
 import {
   applyHeadLimits, expireHead, frontSocketHead, HEADER_DEADLINE_MS, HEADER_IDLE_MS, headReceived, isHeadTimeout, trackHeadLimits,
   type HeadOutcomes,
@@ -34,8 +35,21 @@ export interface FrontDoorSettings {
   headerDeadlineMs?: number;
 }
 
+/**
+ * A door that admits its own callers (the phone remote's LAN door): it replaces the desktop-token and loopback
+ * Host checks. `device` names the admitted caller for the routes; `csrf: false` exempts the one request that
+ * cannot hold a CSRF token yet (pairing). Mutations are otherwise CSRF-checked as on the desktop door.
+ */
+export type DoorAdmission = { device: string; csrf?: boolean } | { device: null; csrf: false };
+export type DoorAuthorizer = (req: IncomingMessage, path: string, mutation: boolean) => GuardFailure | DoorAdmission;
+
 export interface FrontDoorOptions extends FrontDoorSettings {
   webappDir: string;
+  authorize?: DoorAuthorizer;
+  /** Serve HTTPS with this certificate and key (PEM). */
+  tls?: { cert: string; key: string };
+  /** The page `/` answers (default index.html; `/index.html` always answers the workbench). */
+  rootFile?: string;
   /** Manifest route family -> owning plugin (status only). */
   families?: Record<string, string>;
   describeBackend?: () => Record<string, unknown>;
@@ -137,12 +151,23 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
     }
     const mutation = req.method !== "GET";
     let close = framing.bodyUnread;
-    const failure = checkRequest(req.headersDistinct, { desktopToken: settings.desktopToken,
-      ...(mutation && options.api ? { csrfToken: options.api.csrfToken } : {}),
-    });
-    if (failure) {
-      sendJson(res, failure.status, failure.payload, { close });
-      return;
+    let device: string | null = null;
+    if (options.authorize) {
+      const admitted = options.authorize(req, path, mutation);
+      if ("status" in admitted) { sendJson(res, admitted.status, admitted.payload, { close }); return; }
+      device = admitted.device;
+      if (mutation && options.api && admitted.csrf !== false && !tokenMatches(req.headersDistinct["x-csrf-token"] ?? [], options.api.csrfToken)) {
+        sendJson(res, 403, { error: "csrf token required", code: "csrf_required" }, { close });
+        return;
+      }
+    } else {
+      const failure = checkRequest(req.headersDistinct, { desktopToken: settings.desktopToken,
+        ...(mutation && options.api ? { csrfToken: options.api.csrfToken } : {}),
+      });
+      if (failure) {
+        sendJson(res, failure.status, failure.payload, { close });
+        return;
+      }
     }
     if (!staticGet) {
       const controller = new AbortController(), abort = () => controller.abort();
@@ -151,7 +176,7 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
         const body = mutation ? await readApiBody(req, res, { idleMs: options.bodyIdleMs, deadlineMs: options.bodyDeadlineMs, lossless: options.api?.lossless?.(req.method ?? "GET", location.parts) === true }) : { data: {}, raw: Buffer.alloc(0), close };
         close = body.close;
         const hostHeader = req.headers["x-xueness-host-capability"];
-        const result = !apiOwned ? coreReply(req.method ?? "GET", path) : await options.api!.dispatch(req.method ?? "GET", location.parts, location.query, body.data, { accept: req.headers.accept, lastEventId: req.headersDistinct["last-event-id"]?.join(", "), signal: controller.signal, hostCapability: Array.isArray(hostHeader) ? hostHeader[0] ?? null : hostHeader ?? null, ...(req.socket.remoteAddress ? { remoteAddress: req.socket.remoteAddress } : {}) });
+        const result = !apiOwned ? coreReply(req.method ?? "GET", path) : await options.api!.dispatch(req.method ?? "GET", location.parts, location.query, body.data, { accept: req.headers.accept, lastEventId: req.headersDistinct["last-event-id"]?.join(", "), signal: controller.signal, hostCapability: Array.isArray(hostHeader) ? hostHeader[0] ?? null : hostHeader ?? null, ...(req.socket.remoteAddress ? { remoteAddress: req.socket.remoteAddress } : {}), ...(device ? { device } : {}) });
         if (result?.[2] && isAsyncBody(result[1])) await sendStream(res, result[0], result[1], result[2], controller.signal, { close });
         else if (result?.[2]) sendBody(res, result[0], Buffer.isBuffer(result[1]) ? result[1] : Buffer.from(String(result[1])), result[2], { close, ...(result[3] ? { headers: result[3] } : {}) });
         else if (result) sendJson(res, result[0], result[1], { close });
@@ -167,7 +192,7 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
       sendJson(res, 200, status(), { close });
       return;
     }
-    const result = await serveStatic(path, settings.webappDir, options.api?.asset);
+    const result = await serveStatic(path, settings.webappDir, options.api?.asset, options.rootFile);
     if (!result) sendJson(res, 404, { error: "not found" }, { close });
     else if (result.kind === "file") sendBody(res, 200, result.body, result.contentType, { close });
     else sendJson(res, result.status, result.payload, { close });
@@ -229,7 +254,8 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
   // The TCP front owns each socket before the HTTP parser attaches: Bun's
   // parser never surfaces head bytes (nor its own timeouts) to JavaScript, so
   // heads are counted and timed here; Node's parser runs on as before.
-  const front = createNetServer((socket: Socket) => {
+  // TLS doors hand the decrypted socket to the same head tracking and HTTP parser.
+  const accept = (socket: Socket) => {
     sockets.add(socket);
     if (process.env.XUENESS_HEAD_DEBUG && !frontDebugWired) {
       frontDebugWired = true;
@@ -244,7 +270,10 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
     socket.once("close", () => sockets.delete(socket));
     frontSocketHead(socket, limits, outcomes);
     server.emit("connection", socket);
-  });
+  };
+  const front: NetServer = options.tls
+    ? createTlsServer({ cert: options.tls.cert, key: options.tls.key, minVersion: "TLSv1.2", handshakeTimeout: 10_000 }, accept)
+    : createNetServer(accept);
   return Object.assign(front, {
     configure,
     stats: (): FrontDoorStats => ({ ...counts }),
