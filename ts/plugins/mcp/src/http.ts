@@ -57,6 +57,7 @@ export async function* sseEvents(body: ReadableStream<Uint8Array>, limit = MAX_B
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let buffer = "";
   let total = 0;
+  let eventBytes = 0;
   let event = "message";
   let data: string[] = [];
   for await (const chunk of body) {
@@ -68,10 +69,14 @@ export async function* sseEvents(body: ReadableStream<Uint8Array>, limit = MAX_B
       buffer = buffer.slice(newline + 1);
       if (line.length > MAX_LINE) throw new McpTransportError("MCP event line too long");
       if (line.startsWith("event:")) event = line.slice(6).trim();
-      else if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
-      else if (!line && data.length) {
+      else if (line.startsWith("data:")) {
+        const payload = line.slice(5).trimStart();
+        eventBytes += Buffer.byteLength(payload, "utf8") + 1;
+        if (eventBytes > MAX_BODY) throw new McpTransportError("MCP event too large");
+        data.push(payload);
+      } else if (!line && data.length) {
         yield { event, data: data.join("\n") };
-        event = "message"; data = [];
+        event = "message"; data = []; eventBytes = 0;
       } else if (!line) event = "message";
     }
     if (buffer.length > MAX_LINE) throw new McpTransportError("MCP event line too long");
@@ -231,40 +236,44 @@ export class SseTransport implements Transport {
     this.channel = new RpcChannel((message, signal) => this.#post(message, signal));
     const channel = this.channel;
     const url = checkedUrl(this.#server);
+    const headers = await this.#headers("text/event-stream").catch(() => { throw new McpTransportError("SSE MCP initialization failed"); });
     const abort = new AbortController();
     this.#abort = abort;
     // The connect timeout must not end the stream itself, so it aborts only until the endpoint arrives.
     const connecting = setTimeout(() => abort.abort(), this.#timeoutMs);
-    const response = await this.#ctx.fetch(url, { method: "GET", headers: { ...await this.#headers("text/event-stream") }, redirect: "error", signal: abort.signal })
-      .catch(() => { clearTimeout(connecting); throw new McpTransportError("SSE MCP initialization failed"); });
-    if (!(response.headers.get("content-type") ?? "").includes("text/event-stream") || !response.body) {
-      clearTimeout(connecting);
-      await response.body?.cancel().catch(() => {});
-      throw new McpTransportError("SSE MCP initialization failed");
-    }
-    let ready!: (ok: boolean) => void;
-    const endpoint = new Promise<boolean>((resolve) => (ready = resolve));
-    const base = new URL(url);
-    void (async () => {
-      try {
-        for await (const { event, data } of sseEvents(response.body!, Number.MAX_SAFE_INTEGER)) {
-          if (event === "endpoint") {
-            const target = new URL(data, base);
-            if (target.protocol !== base.protocol || target.hostname !== base.hostname || target.port !== base.port || target.username || target.password || target.hash) throw new McpTransportError("cross-origin SSE endpoint");
-            this.#endpoint = target.href;
-            ready(true);
-          } else if (event === "message") {
-            let parsed: unknown;
-            try { parsed = JSON.parse(data); } catch { continue; }
-            channel.receive(parsed);
+    let response: Response;
+    try {
+      response = await this.#ctx.fetch(url, { method: "GET", headers, redirect: "error", signal: abort.signal })
+        .catch(() => { throw new McpTransportError("SSE MCP initialization failed"); });
+      if (!(response.headers.get("content-type") ?? "").includes("text/event-stream") || !response.body) {
+        await response.body?.cancel().catch(() => {});
+        throw new McpTransportError("SSE MCP initialization failed");
+      }
+      let ready!: (ok: boolean) => void;
+      const endpoint = new Promise<boolean>((resolve) => (ready = resolve));
+      const base = new URL(url);
+      void (async () => {
+        try {
+          for await (const { event, data } of sseEvents(response.body!, Number.MAX_SAFE_INTEGER)) {
+            if (event === "endpoint") {
+              const target = new URL(data, base);
+              if (target.protocol !== base.protocol || target.hostname !== base.hostname || target.port !== base.port || target.username || target.password || target.hash) throw new McpTransportError("cross-origin SSE endpoint");
+              this.#endpoint = target.href;
+              ready(true);
+            } else if (event === "message") {
+              let parsed: unknown;
+              try { parsed = JSON.parse(data); } catch { continue; }
+              channel.receive(parsed);
+            }
           }
-        }
-      } catch { /* the connection is gone */ }
-      finally { this.#started = false; channel.close(new McpTransportError("SSE MCP disconnected")); ready(false); }
-    })();
-    const ok = await endpoint;
-    clearTimeout(connecting);
-    if (!ok || !this.#endpoint) { await this.close(); throw new McpTransportError("SSE MCP initialization failed"); }
+        } catch { /* the connection is gone */ }
+        finally { this.#started = false; channel.close(new McpTransportError("SSE MCP disconnected")); ready(false); }
+      })();
+      const ok = await endpoint;
+      if (!ok || !this.#endpoint) { await this.close(); throw new McpTransportError("SSE MCP initialization failed"); }
+    } finally {
+      clearTimeout(connecting);
+    }
   }
 
   async close(): Promise<void> {

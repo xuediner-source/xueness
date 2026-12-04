@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { t as tr } from "../i18n";
 import { listPlugins, setPluginEnabled, type XuenessPlugin } from "../xuenessApi";
 import { isImeComposingEvent, isModKeyPressed } from "../xuenessShortcutDisplay";
@@ -51,9 +52,15 @@ export function useModalFocusScope({
     const isTopmost = () => Array.from(document.querySelectorAll<HTMLElement>('[aria-modal="true"]')).at(-1) === dialog;
     const focusInitial = () => (initialFocusRef?.current ?? focusable()[0] ?? dialog).focus({ preventScroll: true });
     const focusFrame = window.requestAnimationFrame(focusInitial);
+    let refocusing = false;
     const keepFocusInside = (event: FocusEvent) => {
-      if (!isTopmost() || dialog.contains(event.target as Node)) return;
-      focusInitial();
+      if (refocusing || !isTopmost() || dialog.contains(event.target as Node)) return;
+      refocusing = true;
+      try {
+        focusInitial();
+      } finally {
+        refocusing = false;
+      }
     };
     const trapTab = (event: KeyboardEvent) => {
       if (!isTopmost() || event.key !== "Tab") return;
@@ -92,29 +99,124 @@ export function useModalFocusScope({
  * passes its own trigger list). Errors keep the last value; nothing loads while
  * the panel or its plugin is off.
  */
-export function usePanelResource<T>(active: boolean, load: () => Promise<{ ok: true; value: T } | { ok: false; error: string }>, initial: T, deps: React.DependencyList) {
+export function usePanelResource<T>(
+  active: boolean,
+  load: () => Promise<{ ok: true; value: T } | { ok: false; error: string }>,
+  initial: T,
+  deps: React.DependencyList,
+) {
   const mountedRef = React.useRef(true);
+  const requestSeqRef = React.useRef(0);
   React.useEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; };
+    return () => {
+      mountedRef.current = false;
+      requestSeqRef.current += 1;
+    };
   }, []);
   const [value, setValue] = React.useState<T>(initial);
   const [error, setError] = React.useState("");
   const [loading, setLoading] = React.useState(false);
   React.useEffect(() => {
-    if (!active) return;
+    const seq = ++requestSeqRef.current;
+    let cancelled = false;
+    if (!active) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     void (async () => {
-      const res = await load();
-      if (!mountedRef.current) return;
-      setLoading(false);
-      if (res.ok) {
-        setValue(res.value);
-        setError("");
-      } else setError(res.error);
+      try {
+        const res = await load();
+        if (cancelled || !mountedRef.current || seq !== requestSeqRef.current) return;
+        setLoading(false);
+        if (res.ok) {
+          setValue(res.value);
+          setError("");
+        } else {
+          setError(res.error);
+        }
+      } catch (reason) {
+        if (cancelled || !mountedRef.current || seq !== requestSeqRef.current) return;
+        setLoading(false);
+        setError(reason instanceof Error ? reason.message : String(reason));
+      }
     })();
+    return () => {
+      cancelled = true;
+      if (requestSeqRef.current === seq) requestSeqRef.current += 1;
+    };
   }, deps);
   return { value, error, loading };
+}
+
+export function ConfirmActionDialog({
+  open,
+  title,
+  description,
+  confirmLabel,
+  cancelLabel,
+  busy = false,
+  danger = false,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean;
+  title: string;
+  description: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  busy?: boolean;
+  danger?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}): React.JSX.Element | null {
+  const dialogRef = useRef<HTMLElement | null>(null);
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+  const titleId = useId();
+  const descId = useId();
+  useModalFocusScope({ open, dialogRef, initialFocusRef: cancelRef });
+  if (!open) return null;
+  const content = (
+    <div
+      className="xn-confirm-backdrop"
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !busy) onCancel();
+      }}
+    >
+      <section
+        ref={dialogRef}
+        className="xn-confirm-dialog"
+        tabIndex={-1}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descId}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          if (!shouldDismissModalOnEscape(event, busy)) { event.stopPropagation(); return; }
+          event.preventDefault();
+          event.stopPropagation();
+          onCancel();
+        }}
+      >
+        <h3 id={titleId} className="xn-confirm-dialog__title">{title}</h3>
+        <p id={descId} className="xn-confirm-dialog__desc">{description}</p>
+        <div className="xn-confirm-dialog__actions">
+          <button ref={cancelRef} type="button" className="xn-confirm-dialog__btn" disabled={busy} onClick={onCancel}>{cancelLabel ?? tr("取消")}</button>
+          <button
+            type="button"
+            className={danger ? "xn-confirm-dialog__btn xn-confirm-dialog__btn--danger" : "xn-confirm-dialog__btn xn-confirm-dialog__btn--primary"}
+            disabled={busy}
+            onClick={onConfirm}
+          >
+            {confirmLabel ?? tr("确认")}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+  return typeof document !== "undefined" && document.body ? createPortal(content, document.body) : content;
 }
 
 export function shouldDismissModalOnEscape(event: {
@@ -157,33 +259,38 @@ export function usePluginCatalog() {
   pluginEffectiveRef.current = isPluginEffective;
   const isSessionsEffective = useCallback(() => pluginEffectiveRef.current("sessions"), []);
   const mountedRef = useRef(true);
+  const catalogSeqRef = useRef(0);
   useEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; };
+    return () => {
+      mountedRef.current = false;
+      catalogSeqRef.current += 1;
+    };
   }, []);
 
   const refreshPluginCatalog = useCallback(async () => {
+    const seq = ++catalogSeqRef.current;
     setPluginCatalogLoading(true);
     try {
       const result = await listPlugins();
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || seq !== catalogSeqRef.current) return;
       setPluginCatalog(result.plugins);
       setPluginCatalogError("");
     } catch (reason) {
-      if (!mountedRef.current) return;
-      setPluginCatalog([]);
+      if (!mountedRef.current || seq !== catalogSeqRef.current) return;
       setPluginCatalogError(reason instanceof Error ? reason.message : String(reason));
     } finally {
-      if (mountedRef.current) {
+      if (mountedRef.current && seq === catalogSeqRef.current) {
         setPluginCatalogReady(true);
         setPluginCatalogLoading(false);
       }
     }
   }, []);
   const togglePlugin = useCallback(async (id: string, enabled: boolean) => {
+    const seq = ++catalogSeqRef.current;
     try {
       const result = await setPluginEnabled(id, enabled);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || seq !== catalogSeqRef.current) return;
       setPluginCatalog(result.plugins);
       setPluginCatalogError("");
       setPluginCatalogReady(true);

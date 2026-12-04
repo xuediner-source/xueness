@@ -12,8 +12,12 @@ import { ZipArchive } from "./zip.ts";
 
 export const MAX_PREVIEW_BYTES = 8_000_000;
 
+export interface PreviewLimits { maxTableRows?: number; maxTableCols?: number }
+
 /** Bound before serialization, accounting per leaf (Python's second pass). */
-function bound(sections: Row[]): { sections: Row[]; truncated: boolean } {
+function bound(sections: Row[], limits?: PreviewLimits): { sections: Row[]; truncated: boolean } {
+  const maxRows = limits?.maxTableRows ?? 200;
+  const maxCols = limits?.maxTableCols ?? 50;
   let remaining = 400000, truncated = false;
   const bounded: Row[] = [];
   for (const section of sections) {
@@ -47,11 +51,11 @@ function bound(sections: Row[]): { sections: Row[]; truncated: boolean } {
       }
       if ("table" in block) {
         const table = block.table as string[][], rows: string[][] = [];
-        if (table.length > 200 || table.slice(0, 200).some((row) => row.length > 50)) truncated = true;
-        for (const row of table.slice(0, 200)) {
+        if (table.length > maxRows || table.slice(0, maxRows).some((row) => row.length > maxCols)) truncated = true;
+        for (const row of table.slice(0, maxRows)) {
           if (remaining <= 0) { truncated = true; break; }
           const cells: string[] = [];
-          for (const cell of row.slice(0, 50)) {
+          for (const cell of row.slice(0, maxCols)) {
             if (remaining <= 0) { truncated = true; break; }
             const text = pySlice(cell, Math.max(0, remaining - 10));
             truncated ||= pyLen(text) < pyLen(cell);
@@ -63,7 +67,7 @@ function bound(sections: Row[]): { sections: Row[]; truncated: boolean } {
         truncated ||= rows.length < table.length;
         output.table = rows;
         if ("cellStyles" in block) output.cellStyles = (block.cellStyles as Row[][]).slice(0, rows.length).map((row, index) => row.slice(0, index < rows.length ? rows[index]!.length : 0));
-        if ("columns" in block) output.columns = (block.columns as Row[]).slice(0, 50);
+        if ("columns" in block) output.columns = (block.columns as Row[]).slice(0, maxCols);
         if ("mergedRanges" in block) output.mergedRanges = (block.mergedRanges as string[]).slice(0, 200);
       }
       if ("images" in block) {
@@ -78,7 +82,7 @@ function bound(sections: Row[]): { sections: Row[]; truncated: boolean } {
   return { sections: bounded, truncated };
 }
 
-export function previewBytes(data: Buffer, suffix: string): Row {
+export function previewBytes(data: Buffer, suffix: string, limits?: PreviewLimits): Row {
   if (data.length > MAX_PREVIEW_BYTES) throw new Error("Office file too large");
   const kind = suffix.toLowerCase();
   const archive = new ZipArchive(data);
@@ -88,9 +92,9 @@ export function previewBytes(data: Buffer, suffix: string): Row {
   let parsed: { sections: Row[]; truncated: boolean };
   if (kind === ".docx") parsed = previewWord(pkg, truncation, budget);
   else if (kind === ".pptx") parsed = previewSlides(pkg, truncation, budget);
-  else if (kind === ".xlsx") parsed = previewSheets(pkg, truncation);
+  else if (kind === ".xlsx") parsed = previewSheets(pkg, truncation, limits);
   else throw new Error("unsupported Office format");
-  const result = bound(parsed.sections);
+  const result = bound(parsed.sections, limits);
   const truncated = parsed.truncated || truncation.value || result.truncated || budget.truncated;
   return { kind: kind.slice(1), sections: result.sections, truncated, imageCount: budget.images.length };
 }

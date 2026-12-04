@@ -35,7 +35,7 @@ export interface SessionClientOptions {
   factory?: Spawner;
 }
 
-interface Slot { settle(error: Error | null, value?: unknown): void }
+interface Slot { settle(error: Error | null, value?: unknown): void; cancel?: { isSet(): boolean } | null }
 
 /** Python truthiness for the `request_id or uuid4().hex` fallback. */
 function falsy(value: unknown): boolean {
@@ -49,7 +49,9 @@ export class SessionClient {
   private readonly pending = new Map<string, Slot>();
   private readonly proc: ChildProcess;
   private readonly untrack: () => void;
-  private buffer = Buffer.alloc(0);
+  private chunks: Buffer[] = [];
+  private bufferedBytes = 0;
+  private cancelTimer: ReturnType<typeof setInterval> | null = null;
   private writes: Promise<void> = Promise.resolve();
 
   private readonly options: SessionClientOptions;
@@ -62,7 +64,7 @@ export class SessionClient {
     const factory: Spawner = options.factory ?? ((file, args, spawnOptions) => spawn(file, [...args], spawnOptions));
     this.proc = factory(argv[0]!, argv.slice(1), { cwd: options.root, env: sshEnv(), stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell: false, detached: process.platform !== "win32" });
     this.untrack = trackChild(this.proc);
-    this.proc.once("exit", () => this.untrack());
+    this.proc.once("exit", () => { this.untrack(); this.close("remote transport ended"); });
     this.proc.on("error", () => this.close("remote transport ended"));
     this.proc.stdin?.on("error", () => this.close("write failed"));
     this.proc.stdout?.on("data", (chunk: Buffer) => this.read(chunk));
@@ -85,19 +87,19 @@ export class SessionClient {
     if (!this.alive) throw new TransportError("connection unavailable");
     if (this.pending.has(rid)) throw new TransportError("request id already in flight");
     if (this.pending.size >= MAX_PENDING) throw new TransportError("too many pending requests");
-    const timeout = Math.min(Math.max(Number(opts.timeout ?? 30), 0.01), 120) * 1000;
+    if (opts.cancel?.isSet()) throw new TransportError("request cancelled; outcome may be unknown");
+    const rawTimeout = Number(opts.timeout ?? 30);
+    const timeout = Math.min(Math.max(Number.isFinite(rawTimeout) ? rawTimeout : 30, 0.01), 120) * 1000;
     return new Promise<unknown>((resolveRequest, rejectRequest) => {
       let finished = false;
       const finish = (error: Error | null, value?: unknown): void => {
         if (finished) return;
-        finished = true; clearTimeout(timer); clearInterval(poll); this.pending.delete(rid);
+        finished = true; clearTimeout(timer); this.pending.delete(rid); this.syncCancelTimer();
         if (error) rejectRequest(error); else resolveRequest(value);
       };
-      this.pending.set(rid, { settle: finish });
+      this.pending.set(rid, { settle: finish, cancel: opts.cancel ?? null });
       const timer = setTimeout(() => { const error = new TransportError("request timed out; outcome may be unknown"); finish(error); this.close("request timed out"); }, timeout);
-      const poll = setInterval(() => {
-        if (opts.cancel?.isSet()) { const error = new TransportError("request cancelled; outcome may be unknown"); finish(error); this.close("request cancelled"); }
-      }, 50);
+      this.syncCancelTimer();
       // Writes are serialized; a broken pipe closes the connection.
       this.writes = this.writes.then(() => new Promise<void>((done) => {
         if (this.closed || !this.pending.has(rid)) return done();
@@ -108,18 +110,54 @@ export class SessionClient {
     });
   }
 
+  private syncCancelTimer(): void {
+    let any = false;
+    for (const slot of this.pending.values()) if (slot.cancel) { any = true; break; }
+    if (any && !this.cancelTimer && !this.closed) {
+      this.cancelTimer = setInterval(() => {
+        for (const slot of [...this.pending.values()]) {
+          if (slot.cancel?.isSet()) {
+            slot.settle(new TransportError("request cancelled; outcome may be unknown"));
+            this.close("request cancelled");
+            return;
+          }
+        }
+      }, 50);
+      this.cancelTimer.unref?.();
+    } else if (!any && this.cancelTimer) {
+      clearInterval(this.cancelTimer);
+      this.cancelTimer = null;
+    }
+  }
+
   private read(chunk: Buffer): void {
     if (this.closed) return;
     try {
-      this.buffer = this.buffer.length ? Buffer.concat([this.buffer, chunk]) : Buffer.from(chunk);
-      let end: number;
-      while ((end = this.buffer.indexOf(0x0a)) >= 0) {
-        if (end + 1 > MAX_FRAME_BYTES) throw new TransportError("remote frame too large");
-        const line = this.buffer.subarray(0, end); this.buffer = this.buffer.subarray(end + 1);
+      let start = 0;
+      for (;;) {
+        const end = chunk.indexOf(0x0a, start);
+        if (end < 0) {
+          const tail = start === 0 ? Buffer.from(chunk) : Buffer.from(chunk.subarray(start));
+          if (this.bufferedBytes + tail.length >= MAX_FRAME_BYTES) throw new TransportError("remote frame too large");
+          if (tail.length > 0) { this.chunks.push(tail); this.bufferedBytes += tail.length; }
+          return;
+        }
+        const seg = chunk.subarray(start, end);
+        const lineLen = this.bufferedBytes + seg.length;
+        if (lineLen + 1 > MAX_FRAME_BYTES) throw new TransportError("remote frame too large");
+        let line: Buffer;
+        if (this.chunks.length) {
+          if (seg.length > 0) this.chunks.push(seg);
+          line = Buffer.concat(this.chunks, lineLen);
+          this.chunks = [];
+          this.bufferedBytes = 0;
+        } else {
+          line = seg;
+        }
+        start = end + 1;
         this.frame(pyJsonLoads(pyDecodeUtf8(line), { rejectNonFinite: true }));
         if (this.closed) return;
       }
-      if (this.buffer.length >= MAX_FRAME_BYTES) throw new TransportError("remote frame too large");
     } catch {
       this.close("remote transport ended");
     }
@@ -140,6 +178,8 @@ export class SessionClient {
   close(reason = "disconnected"): void {
     if (this.closed) return;
     this.closed = true; this.reason = reason;
+    if (this.cancelTimer) { clearInterval(this.cancelTimer); this.cancelTimer = null; }
+    this.chunks = []; this.bufferedBytes = 0;
     for (const slot of [...this.pending.values()]) slot.settle(new TransportError(reason + "; outcome may be unknown"));
     this.pending.clear();
     killTree(this.proc, "SIGTERM");

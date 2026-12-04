@@ -20,9 +20,13 @@ async function locked<T>(key: string, body: () => Promise<T> | T): Promise<T> {
   const previous = locks.get(key) ?? Promise.resolve();
   let release: () => void = () => undefined;
   const gate = new Promise<void>((resolveGate) => { release = resolveGate; });
-  locks.set(key, previous.then(() => gate));
+  const tail = previous.then(() => gate);
+  locks.set(key, tail);
   await previous;
-  try { return await body(); } finally { release(); }
+  try { return await body(); } finally {
+    release();
+    if (locks.get(key) === tail) locks.delete(key);
+  }
 }
 
 export async function removeSettledLogs(stateDir: string, olderThanDays: number, now = Date.now() / 1000): Promise<number> {
@@ -34,10 +38,23 @@ export async function removeSettledLogs(stateDir: string, olderThanDays: number,
   let removed = 0;
   let names: string[] = [];
   try { names = readdirSync(directory); } catch { return 0; }
+  const logsById = new Map<string, string[]>();
+  for (const logName of names) {
+    if (!logName.endsWith(".log")) continue;
+    const dot = logName.indexOf(".");
+    if (dot !== 32 || logName.length < 37) continue;
+    const id = logName.slice(0, 32);
+    if (!ID.test(id)) continue;
+    const bucket = logsById.get(id);
+    if (bucket) bucket.push(logName);
+    else logsById.set(id, [logName]);
+  }
   for (const name of names) {
     if (!name.endsWith(".json")) continue;
     const id = name.slice(0, -5);
     if (!ID.test(id) || isLink(join(directory, name))) continue;
+    const logs = logsById.get(id);
+    if (!logs || logs.length === 0) continue;
     await locked(id, () => {
       let row: unknown;
       try { row = pyJsonLoads(readFileSync(join(directory, name), "utf8")); } catch { return; }
@@ -45,9 +62,8 @@ export async function removeSettledLogs(stateDir: string, olderThanDays: number,
       const status = row.status;
       const updated = row.updated_at;
       if (typeof status === "string" && ACTIVE.has(status)) return;
-      if (typeof updated === "number" && updated >= cutoff) return;
-      for (const logName of names) {
-        if (!logName.startsWith(`${id}.`) || !logName.endsWith(".log") || logName.length < id.length + 5) continue;
+      if (typeof updated !== "number" || !Number.isFinite(updated) || updated >= cutoff) return;
+      for (const logName of logs) {
         const logPath = join(directory, logName);
         if (isLink(logPath)) continue;
         try { unlinkSync(logPath); removed += 1; } catch { /* already gone */ }

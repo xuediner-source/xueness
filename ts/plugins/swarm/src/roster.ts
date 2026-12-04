@@ -4,12 +4,13 @@
  * while preserving Xueness's user-approved scope ceiling (`approvedOwns`,
  * `approvedCommands`, `approvedModels`) for non-user callers.
  */
+import { CHANNEL_LIMIT } from "./channels.ts";
+import { clip, SwarmServiceError } from "./errors.ts";
 import {
   NAME, normalizeChannelName, normalizeModel, normalizeOwnedPath,
   ownershipOverlaps, pathWithinApproved, PLAN_LIMITS, PlanError, RESERVED_NAMES, validateReassignment,
   type ModelChoice, type Role,
 } from "./plan.ts";
-import { SwarmServiceError } from "./service.ts";
 import { TERMINAL, type MemberRecord, type SwarmRecord } from "./store.ts";
 
 export interface SwarmModelOption {
@@ -33,8 +34,6 @@ export interface AddMemberInput {
   fork?: string;
   model?: unknown;
 }
-
-const clip = (text: string, max: number): string => (Array.from(text).length <= max ? text : Array.from(text).slice(0, max - 1).join("") + "…");
 
 export function checkKillPermission(record: SwarmRecord, target: MemberRecord, by: string): void {
   if (target.role === "coordinator") {
@@ -288,6 +287,7 @@ export function prepareAddedMembers(
   for (const member of added) {
     for (const chan of member.channels) {
       if (chan !== "*" && chan !== "main" && !recordChannels.some((c) => c.name === chan)) {
+        if (recordChannels.length >= CHANNEL_LIMIT) throw new SwarmServiceError(400, `too many channels (limit ${CHANNEL_LIMIT})`);
         recordChannels.push({ name: chan, topic: "", createdBy: member.name });
       }
     }

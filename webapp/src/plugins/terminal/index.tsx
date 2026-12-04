@@ -35,9 +35,17 @@ function getRemoteTerminalRegistry(adapter: RemoteSessionAdapter) {
   const registry = createTerminalRegistry(createRemoteTerminalTransport(adapter, () => terminalEnabled && remoteEnabled, cleanupStorage), storage);
   remoteRegistries.set(adapter.runtimeKey, registry);
   registry.setEnabled(terminalEnabled && remoteEnabled && adapter.isCurrent());
-  const unsubscribe = adapter.subscribe(() => {
-    if (!adapter.isCurrent()) { registry.setEnabled(false); if (!registry.hasPendingCleanup()) { remoteRegistries.delete(adapter.runtimeKey); unsubscribe(); } }
-  });
+  const retire = () => {
+    if (adapter.isCurrent()) return;
+    registry.setEnabled(false);
+    if (!registry.hasPendingCleanup()) {
+      remoteRegistries.delete(adapter.runtimeKey);
+      unsubscribeAdapter();
+      unsubscribeRegistry();
+    }
+  };
+  const unsubscribeAdapter = adapter.subscribe(retire);
+  const unsubscribeRegistry = registry.subscribe(retire);
   return registry;
 }
 export function getTerminalRegistry() {
@@ -132,7 +140,7 @@ export function TerminalPanel({ sessionId, workspaceId, remote = false, remoteAd
         <button type="button" aria-label={`${tr('关闭终端')} ${tab.title}`} title={tr('关闭标签并终止进程')} onClick={() => registry.close(tab)}>×</button>
       </span>)}</div>
       <OperationStatus status={active ? active.status === 'stopped' ? 'closed' : 'running' : 'pending'} />
-      <div className="xn-operations-actions"><button className="xn-operation-primary" disabled={!sessionId || !workspace || unavailable || creating} onClick={create}>{creating ? tr('正在打开…') : tr('新建终端')}</button></div>
+      <div className="xn-operations-actions"><button type="button" className="xn-operation-primary" disabled={!sessionId || !workspace || unavailable || creating} onClick={create}>{creating ? tr('正在打开…') : tr('新建终端')}</button></div>
     </div><div className="xn-terminal-canvas">
       {active && !unavailable ? <TerminalView key={active.tabId} entry={active} registry={registry} fontSize={fontSize} fontFamily={fontFamily} /> : <div className="xn-terminal-empty"><IconTerminal size={36} /><h3>{sessionId ? tr('终端已就绪') : tr('请先选择一个会话')}</h3><p>{tr('新建终端需要明确操作。切换工作区或隐藏面板会保留终端；关闭标签会终止进程。')}</p></div>}
     </div><footer className="xn-terminal-footer"><span>{tr('工作区独立标签 · 隐藏时保留进程 · 关闭标签终止')}</span><kbd>Ctrl + C</kbd></footer></div>

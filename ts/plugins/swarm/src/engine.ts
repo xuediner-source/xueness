@@ -10,7 +10,8 @@
  * the exact reason (member quota/error, unanswered `#seq`, or unreviewed worker
  * report) instead of emitting a generic nudge.
  */
-import { memberChannels, type Post } from "./board.ts";
+import { memberChannels, type Post, type PostKind } from "./board.ts";
+import { clip } from "./errors.ts";
 import { classifyFailure, type MemberRecord, type SwarmRecord } from "./store.ts";
 
 export function pendingFor(member: MemberRecord, posts: readonly Post[]): Post[] {
@@ -47,14 +48,22 @@ export function chooseToRun(record: SwarmRecord, posts: readonly Post[], running
     .map(({ member }) => member.name);
 }
 
-export interface MemberPostStat { posts: number; lastPostSeq: number; lastPostAt: string | null; unread: number }
+export interface MemberPostStat { posts: number; lastPostSeq: number; lastPostAt: string | null; lastPostText?: string; lastPostKind?: PostKind; unread: number }
 
 export function memberStats(record: SwarmRecord, posts: readonly Post[]): Map<string, MemberPostStat> {
   const out = new Map<string, MemberPostStat>();
   for (const m of record.members) out.set(m.name, { posts: 0, lastPostSeq: 0, lastPostAt: null, unread: 0 });
   for (const post of posts) {
     const sender = out.get(post.from);
-    if (sender) { sender.posts += 1; sender.lastPostSeq = post.seq; sender.lastPostAt = post.at; }
+    if (sender) {
+      sender.posts += 1;
+      if (post.seq >= sender.lastPostSeq) {
+        sender.lastPostSeq = post.seq;
+        sender.lastPostAt = post.at;
+        sender.lastPostText = clip(post.text.trim(), 240);
+        sender.lastPostKind = post.kind;
+      }
+    }
     const chan = post.channel ?? "main";
     for (const m of record.members) {
       if (m.name === post.from || post.seq <= m.delivered) continue;
@@ -127,10 +136,22 @@ export type MonitorAction = { kind: "none" } | { kind: "nudge"; text: string } |
 
 export const NUDGE_TEXT = "Everyone is idle but the swarm is not finished. Read the board, give the remaining work to a member with board_post, ask @verifier to check finished work, or call swarm_finish if the goal is met or cannot be met.";
 
+export function remainingWallMs(record: SwarmRecord, nowMs: number): number | null {
+  const started = Date.parse(record.startedAt);
+  if (!Number.isFinite(started)) return null;
+  return Math.max(0, started + record.limits.wallMinutes * 60_000 - nowMs);
+}
+
+export function wallExpired(record: SwarmRecord, nowMs: number): boolean {
+  const started = Date.parse(record.startedAt);
+  if (!Number.isFinite(started)) return false;
+  const budgetMs = record.limits.wallMinutes * 60_000;
+  return budgetMs > 0 ? nowMs - started >= budgetMs : nowMs - started > 0;
+}
+
 export function monitorCheck(record: SwarmRecord, posts: readonly Post[], running: ReadonlySet<string>, nowMs: number): MonitorAction {
   if (record.status !== "running") return { kind: "none" };
-  const started = Date.parse(record.startedAt);
-  if (Number.isFinite(started) && nowMs - started > record.limits.wallMinutes * 60_000) return { kind: "stall", reason: "wall_clock" };
+  if (wallExpired(record, nowMs)) return { kind: "stall", reason: "wall_clock" };
   if (running.size) return { kind: "none" };
   if (record.members.some((member) => wakes(member, pendingFor(member, posts), record))) return { kind: "none" };
   const coordinator = record.members.find((member) => member.role === "coordinator");

@@ -18,6 +18,7 @@ import manifest from "../manifest.json" with { type: "json" };
 import { swarmTools, type SwarmBinding } from "./tools.ts";
 
 export * from "./plan.ts";
+export * from "./channels.ts";
 export * from "./board.ts";
 export * from "./store.ts";
 export * from "./engine.ts";

@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const { createHash, randomUUID } = require('node:crypto');
 const { Transform, Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
-const { join } = require('node:path');
+const { join, dirname, basename, resolve } = require('node:path');
 const { performance } = require('node:perf_hooks');
 
 const OWNER = 'xuediner-source';
@@ -18,6 +18,8 @@ const REDIRECT_HOSTS = new Set([
   'objects.githubusercontent.com',
 ]);
 const AUTO_CHECK_MS = 6 * 60 * 60 * 1000;
+const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+const DEFAULT_IDLE_TIMEOUT_MS = 30_000;
 const MAX_DMG_BYTES = 2 * 1024 * 1024 * 1024;
 const MAX_CHECKSUMS_BYTES = 64 * 1024;
 const MAX_RELEASE_METADATA_BYTES = 1024 * 1024;
@@ -93,6 +95,8 @@ class UpdateCoordinator {
       monotonicNow = () => performance.now(),
       createCancellationToken,
       checkIntervalMs = AUTO_CHECK_MS,
+      requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+      idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS,
       setIntervalFn = setInterval,
       clearIntervalFn = clearInterval,
       userDataPath,
@@ -120,6 +124,8 @@ class UpdateCoordinator {
       return new CancellationToken();
     });
     this.checkIntervalMs = checkIntervalMs;
+    this.requestTimeoutMs = Number.isFinite(requestTimeoutMs) && requestTimeoutMs > 0 ? requestTimeoutMs : DEFAULT_REQUEST_TIMEOUT_MS;
+    this.idleTimeoutMs = Number.isFinite(idleTimeoutMs) && idleTimeoutMs > 0 ? idleTimeoutMs : DEFAULT_IDLE_TIMEOUT_MS;
     this.setIntervalFn = setIntervalFn;
     this.clearIntervalFn = clearIntervalFn;
     this.userDataPath = userDataPath || (() => app?.getPath?.('userData'));
@@ -127,6 +133,7 @@ class UpdateCoordinator {
     this.enabled = false;
     this.disposed = false;
     this.installCommitted = false;
+    this.installPromise = null;
     this.policyGeneration = 0;
     this.timer = null;
     this.checkPromise = null;
@@ -483,7 +490,16 @@ class UpdateCoordinator {
 
   async checkElectronRelease() {
     if (!this.autoUpdater) throw new Error('更新服务不可用。');
-    const result = await this.autoUpdater.checkForUpdates();
+    let timer = null;
+    const result = await Promise.race([
+      Promise.resolve().then(() => this.autoUpdater.checkForUpdates()),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('检查更新超时，请稍后重试。')), this.requestTimeoutMs);
+        timer.unref?.();
+      }),
+    ]).finally(() => {
+      if (timer) clearTimeout(timer);
+    });
     const info = result?.updateInfo || result?.versionInfo;
     if (result?.isUpdateAvailable === false) return { current: true };
     const version = normalizeVersion(info?.version);
@@ -608,7 +624,19 @@ class UpdateCoordinator {
     let total = 0;
     try {
       while (true) {
-        const result = await reader.read();
+        let timer = null;
+        const result = await Promise.race([
+          reader.read(),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => {
+              void reader.cancel().catch(() => {});
+              reject(new Error('更新响应超时。'));
+            }, this.idleTimeoutMs);
+            timer.unref?.();
+          }),
+        ]).finally(() => {
+          if (timer) clearTimeout(timer);
+        });
         if (result.done) break;
         total += result.value.byteLength;
         if (total > maxBytes) {
@@ -689,7 +717,7 @@ class UpdateCoordinator {
     let previousSampleAt = null;
     let previousTransferredBytes = null;
     this.manualDownloadController = controller;
-    this.manualDownloadPromise = this.downloadTrustedDmg(version, controller.signal, progress => {
+    const task = this.downloadTrustedDmg(version, controller.signal, progress => {
       if (generation !== this.downloadGeneration || !this.enabled) return;
       const sampledAt = progress.sampledAt;
       const elapsedMs = Number.isFinite(sampledAt) && Number.isFinite(previousSampleAt)
@@ -718,8 +746,12 @@ class UpdateCoordinator {
           await fs.rm(path, { force: true }).catch(() => {});
           return;
         }
+        const previousPath = this.manualInstallerPath;
         this.manualInstallerPath = path;
         this.downloadedVersion = version;
+        if (previousPath && previousPath !== path) {
+          await fs.rm(previousPath, { force: true }).catch(() => {});
+        }
         this.setState({
           phase: 'ready',
           version,
@@ -737,8 +769,39 @@ class UpdateCoordinator {
       })
       .finally(() => {
         if (this.manualDownloadController === controller) this.manualDownloadController = null;
-        this.manualDownloadPromise = null;
+        if (this.manualDownloadPromise === task) this.manualDownloadPromise = null;
       });
+    this.manualDownloadPromise = task;
+  }
+
+  async ensureSafeUpdatesDir() {
+    const baseDir = this.userDataPath();
+    if (!baseDir || typeof baseDir !== 'string') throw new Error('更新目录不可用。');
+    const baseStat = await fs.lstat(baseDir).catch(() => null);
+    if (baseStat && (!baseStat.isDirectory() || baseStat.isSymbolicLink())) {
+      throw new Error('更新目录不安全。');
+    }
+    const folder = join(baseDir, 'updates');
+    await fs.mkdir(folder, { recursive: true, mode: 0o700 });
+    const folderStat = await fs.lstat(folder);
+    if (!folderStat.isDirectory() || folderStat.isSymbolicLink()) {
+      throw new Error('更新目录不能为符号链接。');
+    }
+    return folder;
+  }
+
+  async pruneOldDmgs(folder, keepPath = null) {
+    try {
+      const entries = await fs.readdir(folder, { withFileTypes: true });
+      const keepName = keepPath ? basename(keepPath) : null;
+      for (const entry of entries) {
+        if (!entry.isFile() || entry.isSymbolicLink()) continue;
+        if (entry.name === keepName) continue;
+        if (entry.name.endsWith('.dmg') || entry.name.endsWith('.dmg.partial')) {
+          await fs.rm(join(folder, entry.name), { force: true }).catch(() => {});
+        }
+      }
+    } catch { /* best-effort cleanup */ }
   }
 
   async downloadTrustedDmg(version, signal, onProgress) {
@@ -762,8 +825,27 @@ class UpdateCoordinator {
     let transferred = 0;
     const sha256 = createHash('sha256');
     const monotonicNow = this.monotonicNow;
+    const idleController = new AbortController();
+    let idleTimer = null;
+    const resetIdleTimer = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => idleController.abort(new Error('DMG 下载超时。')), this.idleTimeoutMs);
+      idleTimer.unref?.();
+    };
+    const clearIdleTimer = () => {
+      if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+    };
+    const combinedSignal = signal && typeof AbortSignal.any === 'function'
+      ? AbortSignal.any([signal, idleController.signal])
+      : idleController.signal;
+    const forwardAbort = () => idleController.abort(signal?.reason);
+    if (signal && typeof AbortSignal.any !== 'function') {
+      if (signal.aborted) forwardAbort();
+      else signal.addEventListener('abort', forwardAbort, { once: true });
+    }
     const meter = new Transform({
       transform(chunk, _encoding, callback) {
+        resetIdleTimer();
         transferred += chunk.length;
         if (transferred > release.size || transferred > MAX_DMG_BYTES) {
           callback(new Error('DMG 文件超过发布记录的大小。'));
@@ -780,24 +862,36 @@ class UpdateCoordinator {
       },
     });
     try {
-      const folder = join(this.userDataPath(), 'updates');
-      await fs.mkdir(folder, { recursive: true, mode: 0o700 });
+      const folder = await this.ensureSafeUpdatesDir();
       const finalPath = join(folder, 'Xueness-' + version + '-macos-' + this.arch + '-' + randomUUID() + '.dmg');
       tempPath = finalPath + '.partial';
+      resetIdleTimer();
       await pipeline(
         Readable.fromWeb(response.body),
         meter,
         createWriteStream(tempPath, { flags: 'wx', mode: 0o600 }),
-        { signal },
+        { signal: combinedSignal },
       );
+      clearIdleTimer();
       if (transferred !== release.size) throw new Error('DMG 文件大小与发布记录不符。');
       if (sha256.digest('hex') !== release.sha256) throw new Error('DMG 的 SHA-256 校验失败。');
       await fs.rename(tempPath, finalPath);
+      tempPath = null;
+      await this.pruneOldDmgs(folder, finalPath);
       return finalPath;
     } catch (error) {
+      clearIdleTimer();
       await cancelResponseBody(response);
       if (tempPath) await fs.rm(tempPath, { force: true }).catch(() => {});
+      if (idleController.signal.aborted && !signal?.aborted) {
+        throw new Error('DMG 下载超时，请稍后重试。');
+      }
       throw error;
+    } finally {
+      clearIdleTimer();
+      if (signal && typeof AbortSignal.any !== 'function') {
+        signal.removeEventListener('abort', forwardAbort);
+      }
     }
   }
 
@@ -811,17 +905,26 @@ class UpdateCoordinator {
         signal,
         isAllowedUrl: supportsRedirect,
         maxRedirects: 5,
+        requestTimeoutMs: this.requestTimeoutMs,
+        idleTimeoutMs: this.idleTimeoutMs,
       });
     }
     for (let redirects = 0; redirects <= 5; redirects += 1) {
       if (!supportsRedirect(current)) throw new Error('更新资产下载地址不可信。');
+      const timeoutSignal = typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(this.requestTimeoutMs)
+        : null;
+      const hopSignal = signal && timeoutSignal && typeof AbortSignal.any === 'function'
+        ? AbortSignal.any([signal, timeoutSignal])
+        : (signal || timeoutSignal || undefined);
       const response = await this.fetchImpl(current, {
         redirect: 'manual',
         headers: requestHeaders,
-        signal,
+        signal: hopSignal,
       });
       if (![301, 302, 303, 307, 308].includes(response.status)) return response;
       const location = response.headers?.get?.('location');
+      await cancelResponseBody(response);
       if (!location) throw new Error('更新资产重定向无效。');
       current = new URL(location, current);
     }
@@ -833,6 +936,13 @@ class UpdateCoordinator {
     const filePath = this.manualInstallerPath;
     if (!release || release.version !== version || !filePath || !release.sha256) return false;
     try {
+      const expectedFolder = resolve(join(this.userDataPath(), 'updates'));
+      const parentDir = resolve(dirname(filePath));
+      if (parentDir !== expectedFolder) return false;
+      const baseStat = await fs.lstat(this.userDataPath());
+      if (!baseStat.isDirectory() || baseStat.isSymbolicLink()) return false;
+      const dirStat = await fs.lstat(parentDir);
+      if (!dirStat.isDirectory() || dirStat.isSymbolicLink()) return false;
       const info = await fs.lstat(filePath);
       if (!info.isFile() || info.isSymbolicLink() || info.size !== release.size) return false;
       const digest = createHash('sha256');
@@ -848,7 +958,16 @@ class UpdateCoordinator {
     }
   }
 
-  async install(version, acknowledge) {
+  install(version, acknowledge) {
+    if (this.installPromise) return this.installPromise;
+    const task = this._runInstall(version, acknowledge).finally(() => {
+      if (this.installPromise === task) this.installPromise = null;
+    });
+    this.installPromise = task;
+    return task;
+  }
+
+  async _runInstall(version, acknowledge) {
     if (!(await this.policyEnabled()) || !this.enabled || this.disposed) return this.status();
     const policyGeneration = this.policyGeneration;
     const normalized = normalizeVersion(version);
@@ -911,6 +1030,12 @@ class UpdateCoordinator {
       if (typeof preparation?.afterReply === 'function') await preparation.afterReply();
       else if (typeof preparation?.afterAck === 'function') await preparation.afterAck();
       if (isManualMac) {
+        if (!(await this.verifyMacInstaller(normalized))) {
+          this.manualInstallerPath = null;
+          this.downloadedVersion = null;
+          this.setState({ phase: 'error', version: normalized, percent: 100, reason: 'DMG 完整性检查失败，已阻止打开。' });
+          return this.status();
+        }
         const openError = await this.shell.openPath(this.manualInstallerPath);
         if (openError) {
           this.setState({ phase: 'ready', version: normalized, percent: 100, reason: '无法打开 DMG，请稍后重试。' });
@@ -982,6 +1107,9 @@ class UpdateCoordinator {
     this.activeCheckGeneration = null;
     this.downloadGeneration += 1;
     this.activeUpdaterDownload = null;
+    this.updaterDownloadPromise = null;
+    this.downloadedVersion = null;
+    this.manualInstallerPath = null;
     if (this.checkAbortController) {
       this.checkAbortController.abort();
       this.checkAbortController = null;

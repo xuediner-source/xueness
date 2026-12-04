@@ -7,6 +7,8 @@ import { numericValue, pyLen, pySlice, pyTruthy, uuid4Hex } from "@xueness/contr
 
 const SUMMARY_MAX = 4000;
 const ERROR_MAX = 500;
+const DEFAULT_MAX_SETTLED = 500;
+const DEFAULT_SETTLED_TTL_MS = 60 * 60 * 1000;
 export const RUNNING = "running";
 export const COMPLETED = "completed";
 export const FAILED = "failed";
@@ -17,9 +19,61 @@ type Row = Record<string, unknown>;
 
 const copy = (row: Row): Row => ({ ...row });
 
+export interface TaskRegistryOptions {
+  maxSettled?: number;
+  settledTtlMs?: number;
+  now?: () => number;
+}
+
 export class TaskRegistry {
   readonly #tasks = new Map<string, Row>();
+  readonly #touchedAt = new Map<string, number>();
   readonly #coordinators = new Map<string, object>();
+  readonly #maxSettled: number;
+  readonly #settledTtlMs: number;
+  readonly #now: () => number;
+  #lastPruneAt = 0;
+
+  constructor(options: TaskRegistryOptions = {}) {
+    this.#maxSettled = Math.max(1, options.maxSettled ?? DEFAULT_MAX_SETTLED);
+    this.#settledTtlMs = Math.max(1, options.settledTtlMs ?? DEFAULT_SETTLED_TTL_MS);
+    this.#now = options.now ?? (() => Date.now());
+  }
+
+  #touch(taskId: string): void {
+    this.#touchedAt.set(taskId, this.#now());
+  }
+
+  #isSettled(task: Row): boolean {
+    return task.status !== RUNNING && task.workerActive !== true;
+  }
+
+  #prune(force = false): void {
+    const now = this.#now();
+    const interval = Math.min(60_000, this.#settledTtlMs);
+    if (!force && this.#tasks.size <= this.#maxSettled && now - this.#lastPruneAt < interval) return;
+    this.#lastPruneAt = now;
+    const settled: { id: string; bound: boolean; touched: number }[] = [];
+    for (const [id, task] of this.#tasks) {
+      if (!this.#isSettled(task)) continue;
+      const touched = this.#touchedAt.get(id) ?? 0;
+      const bound = typeof task.parent === "string" && this.#coordinators.has(task.parent);
+      if (!bound && now - touched >= this.#settledTtlMs) {
+        this.#tasks.delete(id);
+        this.#touchedAt.delete(id);
+        continue;
+      }
+      settled.push({ id, bound, touched });
+    }
+    if (settled.length <= this.#maxSettled) return;
+    settled.sort((a, b) => Number(a.bound) - Number(b.bound) || a.touched - b.touched);
+    const excess = settled.length - this.#maxSettled;
+    for (let i = 0; i < excess; i += 1) {
+      const id = settled[i]!.id;
+      this.#tasks.delete(id);
+      this.#touchedAt.delete(id);
+    }
+  }
 
   static newId(): string {
     return "task-" + uuid4Hex();
@@ -39,6 +93,8 @@ export class TaskRegistry {
       task.endedAt = existing.endedAt;
     }
     this.#tasks.set(taskId, task);
+    this.#touch(taskId);
+    this.#prune();
     return copy(task);
   }
 
@@ -49,6 +105,7 @@ export class TaskRegistry {
       if (key === "id" || key === "parent" || key === "startedAt") continue;
       task[key] = value;
     }
+    this.#touch(taskId);
   }
 
   restore(taskId: string, input: { parentSession: unknown; root: unknown; record: Row }): void {
@@ -69,6 +126,8 @@ export class TaskRegistry {
       if (Object.hasOwn(record, key)) task[key] = record[key];
     }
     this.#tasks.set(taskId, task);
+    this.#touch(taskId);
+    this.#prune();
   }
 
   restart(taskId: string): boolean {
@@ -85,6 +144,7 @@ export class TaskRegistry {
     delete task.termination;
     delete task.notified;
     delete task.pauseRequested;
+    this.#touch(taskId);
     return true;
   }
 
@@ -108,6 +168,8 @@ export class TaskRegistry {
     task.summary = pySlice(String(outcome.summary || ""), SUMMARY_MAX);
     task.error = pySlice(String(outcome.error || ""), ERROR_MAX);
     if (outcome.steps !== undefined) task.steps = outcome.steps;
+    this.#touch(taskId);
+    this.#prune();
     return copy(task);
   }
 
@@ -117,6 +179,7 @@ export class TaskRegistry {
   }
 
   list(parentSession?: unknown): Row[] {
+    this.#prune();
     const tasks = [...this.#tasks.values()].filter((task) => parentSession === undefined || task.parent === parentSession).map(copy);
     tasks.sort(compareTasks);
     return tasks;
@@ -127,6 +190,8 @@ export class TaskRegistry {
     if (!task || task.status !== RUNNING) return false;
     task.status = CANCELLED;
     task.endedAt = Date.now() / 1000;
+    this.#touch(taskId);
+    this.#prune();
     return true;
   }
 
@@ -136,10 +201,12 @@ export class TaskRegistry {
 
   forget(taskId: string): void {
     this.#tasks.delete(taskId);
+    this.#touchedAt.delete(taskId);
   }
 
   clear(): void {
     this.#tasks.clear();
+    this.#touchedAt.clear();
     this.#coordinators.clear();
   }
 

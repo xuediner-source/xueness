@@ -6,6 +6,9 @@ import { fsyncDirectory, mkstemp, protectPrivateFile, replaceFile, writeAll } fr
 import { Owner } from "./media-owner.ts";
 import { IMAGE_MIMES, MAX_DISK_BYTES, MAX_IMAGE_BYTES, MAX_RECORDS, MAX_STAGED_BYTES, MediaArtifactError, MediaDatabase, readMedia, type MediaDb, type MediaRef } from "./media-db.ts";
 
+const OS_STRAY_FILES = new Set([".ds_store", "thumbs.db", "desktop.ini"]);
+const isStrayOsFile = (name: string): boolean => OS_STRAY_FILES.has(name.toLowerCase()) || name.startsWith("._");
+
 export const commandIssued = (id: string): number | null => /^c_([0-9]{13})_([0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(id) ? Number(id.slice(2, 15)) : null;
 export class MediaArtifactStore extends MediaDatabase {
   importBytes(owner: Owner, bytes: Uint8Array, options: { name: string; mimeType: string; size: number }): Promise<MediaRef> {
@@ -13,16 +16,10 @@ export class MediaArtifactStore extends MediaDatabase {
     if (!(owner instanceof Owner) || !IMAGE_MIMES.has(mimeType) || !Number.isInteger(size) || size <= 0 || size > MAX_IMAGE_BYTES) throw new MediaArtifactError("invalid media import");
     if (typeof name !== "string" || !name || pyLen(name) > 512 || name.includes("\0")) throw new MediaArtifactError("invalid media name");
     return this.transaction((db) => {
-      this.collect(db);
+      const { usedBytes } = this.collect(db);
       if (Object.keys(db.artifacts).length >= MAX_RECORDS) throw new MediaArtifactError("media record budget exceeded");
-      let used = 0;
-      for (const name of readdirSync(this.blobs)) {
-        const s = lstatSync(join(this.blobs, name));
-        if (!s.isFile() || s.nlink !== 1) throw new MediaArtifactError("invalid media blob");
-        used += s.size;
-      }
       const staged = Object.values(db.artifacts).filter((r) => r.owners.some((o) => JSON.parse(o)[0] === "draft")).reduce((n, r) => n + r.size, 0);
-      if (used + size > MAX_DISK_BYTES || owner.kind === "draft" && staged + size > MAX_STAGED_BYTES) throw new MediaArtifactError("media storage budget exceeded");
+      if (usedBytes + size > MAX_DISK_BYTES || owner.kind === "draft" && staged + size > MAX_STAGED_BYTES) throw new MediaArtifactError("media storage budget exceeded");
       const id = randomBytes(24).toString("hex");
       const record = { id, name, mimeType, size, sha256: "", owners: [owner.token()] };
       this.quota(db, owner, [record]);
@@ -33,7 +30,10 @@ export class MediaArtifactStore extends MediaDatabase {
         record.sha256 = createHash("sha256").update(bytes).digest("hex");
         replaceFile(temp.path, join(this.blobs, id + ".bin")); fsyncDirectory(this.blobs);
         db.artifacts[id] = record; this.save(db); return this.ref(record);
-      } finally { if (fd !== null) closeSync(fd); if (existsSync(temp.path)) unlinkSync(temp.path); }
+      } finally {
+        if (fd !== null) { try { closeSync(fd); } catch { /* ignore */ } }
+        try { if (existsSync(temp.path)) unlinkSync(temp.path); } catch { /* Preserve primary error. */ }
+      }
     });
   }
   listOwned(owner: Owner): Promise<MediaRef[]> {
@@ -112,18 +112,30 @@ export class MediaArtifactStore extends MediaDatabase {
     }
     if (removed.length) { for (const key of removed) delete db.admissions[key]; db.retiredCommandBefore = retired; this.save(db); }
   }
-  collect(db: MediaDb): { removedBlobs: number; retainedArtifacts: number; retainedAdmissions: number } {
+  collect(db: MediaDb): { removedBlobs: number; retainedArtifacts: number; retainedAdmissions: number; usedBytes: number } {
     const names = readdirSync(this.blobs);
     if (names.length > MAX_RECORDS * 2) throw new MediaArtifactError("media cleanup scan budget exceeded");
-    for (const name of names) { const s = lstatSync(join(this.blobs, name)); if (!s.isFile() || s.nlink !== 1 || s.isSymbolicLink() || !(/^[a-f0-9]{48}\.bin$/.test(name) || name.startsWith(".import-"))) throw new MediaArtifactError("invalid orphan media file"); }
+    const inspected: { name: string; size: number }[] = [];
+    for (const name of names) {
+      if (isStrayOsFile(name)) continue;
+      const s = lstatSync(join(this.blobs, name));
+      if (!s.isFile() || s.nlink !== 1 || s.isSymbolicLink() || !(/^[a-f0-9]{48}\.bin$/.test(name) || name.startsWith(".import-"))) {
+        throw new MediaArtifactError("invalid orphan media file");
+      }
+      inspected.push({ name, size: s.size });
+    }
     this.pruneReceipts(db);
     const dead = Object.keys(db.artifacts).filter((id) => db.artifacts[id]!.owners.length === 0);
     for (const id of dead) delete db.artifacts[id];
     if (dead.length) this.save(db);
-    let removedBlobs = 0;
-    for (const name of names) { if (name.endsWith(".bin") && db.artifacts[name.slice(0, -4)]) continue; unlinkSync(join(this.blobs, name)); removedBlobs++; }
+    let removedBlobs = 0, usedBytes = 0;
+    for (const { name, size } of inspected) {
+      if (name.endsWith(".bin") && db.artifacts[name.slice(0, -4)]) { usedBytes += size; continue; }
+      unlinkSync(join(this.blobs, name));
+      removedBlobs++;
+    }
     if (removedBlobs) fsyncDirectory(this.blobs);
-    return { removedBlobs, retainedArtifacts: Object.keys(db.artifacts).length, retainedAdmissions: Object.keys(db.admissions).length };
+    return { removedBlobs, retainedArtifacts: Object.keys(db.artifacts).length, retainedAdmissions: Object.keys(db.admissions).length, usedBytes };
   }
   reconcile() { return this.transaction((db) => this.collect(db)); }
 }

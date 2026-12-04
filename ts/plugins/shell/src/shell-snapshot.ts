@@ -2,12 +2,10 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, rmdir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { promisify } from "node:util";
-import { execFile as execFileCallback, type ExecFileOptionsWithStringEncoding } from "node:child_process";
+import { runProcess } from "@xueness/engine-tools";
 
 const SNAPSHOT_TIMEOUT_MS = 10_000;
 const SNAPSHOT_MAX_BUFFER_BYTES = 2 * 1024 * 1024;
-const execFileAsync = promisify(execFileCallback);
 
 export interface ShellInitSnapshotRequest {
   rootDir: string;
@@ -29,12 +27,16 @@ export class ShellInitSnapshotManager {
   private readonly directories = new Set<string>();
 
   getOrCreate(request: ShellInitSnapshotRequest): Promise<ShellInitSnapshot> {
-    const home = request.env.HOME || request.env.USERPROFILE || "";
-    const rcPath = join(home, ".bashrc");
+    const home = (request.env.HOME || request.env.USERPROFILE || "").trim();
+    const rcPath = home ? join(home, ".bashrc") : "";
     const pending = this.signature(request.executable, home, rcPath).then((signature) => {
       const cached = this.cache.get(signature.key);
       if (cached) return cached;
-      const creation = this.create(request, rcPath, signature.fileKey);
+      let creation!: Promise<ShellInitSnapshot>;
+      creation = this.create(request, rcPath, signature.fileKey).catch((error) => {
+        if (this.cache.get(signature.key) === creation) this.cache.delete(signature.key);
+        throw error;
+      });
       this.cache.set(signature.key, creation);
       return creation;
     });
@@ -42,23 +44,42 @@ export class ShellInitSnapshotManager {
   }
 
   async cleanup(): Promise<void> {
+    let firstError: unknown;
+    const remainingFiles = new Set<string>();
     for (const path of this.files) {
-      try { await unlink(path); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+      try { await unlink(path); } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+          firstError ??= error;
+          remainingFiles.add(path);
+        }
+      }
     }
     this.files.clear();
+    for (const path of remainingFiles) this.files.add(path);
+    const remainingDirs = new Set<string>();
     for (const path of this.directories) {
-      try { await rmdir(path); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT" && (error as NodeJS.ErrnoException).code !== "ENOTEMPTY") throw error; }
+      try { await rmdir(path); } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== "ENOENT" && code !== "ENOTEMPTY") {
+          firstError ??= error;
+          remainingDirs.add(path);
+        }
+      }
     }
     this.directories.clear();
+    for (const path of remainingDirs) this.directories.add(path);
+    if (firstError) throw firstError;
   }
 
   private async signature(executable: string, home: string, rcPath: string): Promise<{ key: string; fileKey: string }> {
     let rcStat: { mtimeMs: number; size: number } | undefined;
-    try {
-      const info = await stat(rcPath);
-      if (info.isFile()) rcStat = { mtimeMs: info.mtimeMs, size: info.size };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    if (rcPath) {
+      try {
+        const info = await stat(rcPath);
+        if (info.isFile()) rcStat = { mtimeMs: info.mtimeMs, size: info.size };
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
     }
     const key = JSON.stringify([executable, home, rcPath, rcStat?.mtimeMs ?? null, rcStat?.size ?? null]);
     return { key, fileKey: createHash("sha256").update(key).digest("hex").slice(0, 20) };
@@ -71,19 +92,24 @@ export class ShellInitSnapshotManager {
     const snapshotPath = join(directory, `${fileKey}.sh`);
     this.files.add(snapshotPath);
     const shellPath = process.platform === "win32" ? windowsPathToBashPath(snapshotPath) : snapshotPath;
-    const rcShellPath = process.platform === "win32" ? windowsPathToBashPath(rcPath) : rcPath;
-    const script = buildSnapshotScript({ snapshotPath: shellPath, rcPath: rcShellPath, rcExists: existsSync(rcPath) });
-    const options: ExecFileOptionsWithStringEncoding = {
-      encoding: "utf8", env: request.env, cwd: request.cwd, ...(request.signal ? { signal: request.signal } : {}),
-      maxBuffer: SNAPSHOT_MAX_BUFFER_BYTES, timeout: SNAPSHOT_TIMEOUT_MS, windowsHide: true,
-    };
-    try {
-      await execFileAsync(request.executable, ["--noprofile", "--norc", "-c", script], options);
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : String(cause);
-      const error = new Error(request.signal?.aborted ? "command cancelled while capturing bash initialization" : `could not capture bash initialization: ${message}`) as Error & { code: string };
-      error.code = request.signal?.aborted ? "command_cancelled" : "shell_init_failed";
-      throw error;
+    const rcShellPath = rcPath ? (process.platform === "win32" ? windowsPathToBashPath(rcPath) : rcPath) : "";
+    const script = buildSnapshotScript({ snapshotPath: shellPath, rcPath: rcShellPath, rcExists: rcPath ? existsSync(rcPath) : false });
+    const result = await runProcess({
+      file: request.executable,
+      args: ["--noprofile", "--norc", "-c", script],
+      cwd: request.cwd,
+      env: request.env,
+      timeoutMs: SNAPSHOT_TIMEOUT_MS,
+      maxCaptureBytes: SNAPSHOT_MAX_BUFFER_BYTES,
+      ...(request.signal ? { signal: request.signal } : {}),
+    });
+    if (result.cancelled) {
+      throw Object.assign(new Error("command cancelled while capturing bash initialization"), { code: "command_cancelled" });
+    }
+    if (result.spawnError || result.timedOut || result.exitCode !== 0) {
+      const detail = result.spawnError?.message
+        ?? (result.timedOut ? `timed out after ${SNAPSHOT_TIMEOUT_MS}ms` : (result.stderr.text.trim() || `exit code ${result.exitCode}`));
+      throw Object.assign(new Error(`could not capture bash initialization: ${detail}`), { code: "shell_init_failed" });
     }
     const info = await stat(snapshotPath);
     if (!info.isFile()) throw Object.assign(new Error("bash initialization snapshot was not created"), { code: "shell_init_failed" });

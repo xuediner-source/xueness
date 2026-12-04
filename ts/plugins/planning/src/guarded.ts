@@ -1,5 +1,5 @@
 /** Finite command checks for guarded mode. This is a prompt matcher, not an OS sandbox. */
-import { parseShell } from "@xueness/contracts";
+import { parseShell, shellScript } from "@xueness/contracts";
 
 export type GuardedShell = "posix" | "git-bash" | "powershell" | "cmd";
 export type GuardedCommandResult =
@@ -70,44 +70,73 @@ export function guardedPermission(request: GuardedRequest, shell: GuardedShell):
 }
 
 function isShellCommand(name: string, args: string[], shell: GuardedShell): boolean {
-  const posix = new Set(["sh", "bash", "dash", "zsh", "ksh"]);
-  if (shell !== "powershell" && posix.has(name)) return /^-[a-z]*c[a-z]*$/i.test(args[0] ?? "");
+  if (shell !== "powershell" && shellScript([name, ...args]) !== null) return true;
   if (shell === "powershell" && ["powershell", "pwsh"].includes(name)) {
     return args.some((arg) => /^-(?:c|command|encodedcommand)$/i.test(arg));
   }
   return false;
 }
 
-/** Unwrap only common, unambiguous sudo/env/command forms. */
+const POSIX_WRAPPERS = new Set(["env", "command", "doas", "nohup", "time", "nice", "timeout", "stdbuf", "xargs"]);
+
+/** Unwrap common, unambiguous wrapper commands (sudo, env, nice, timeout, stdbuf, xargs, etc.). */
 function unwrap(input: string[], powershell: boolean): string[] | null {
   let words = [...input];
-  for (let depth = 0; depth < 4; depth += 1) {
+  for (let depth = 0; depth < 8; depth += 1) {
     const name = basename(words[0] ?? "");
-    if (name === "sudo" || (!powershell && name === "env") || (!powershell && name === "command")) {
-      let i = 1;
-      while (i < words.length && (words[i] ?? "").startsWith("-") && words[i] !== "--") {
-        const opt = words[i++] ?? "";
-        const key = opt.split("=", 1)[0]?.toLowerCase() ?? opt.toLowerCase();
-        if (name === "command") {
-          if (key !== "-p") return null;
-        } else if (name === "env") {
-          if (["-i", "--ignore-environment", "-0", "--null", "-v", "--debug"].includes(key)) continue;
-          if (["-u", "--unset", "-c", "--chdir"].includes(key)) { if (!opt.includes("=")) i += 1; }
-          else return null;
-        } else {
-          if (["-e", "--preserve-env", "-H", "--set-home", "-n", "--non-interactive", "-s", "--stdin", "-a", "--askpass", "-b", "--background", "-k", "--reset-timestamp"].includes(key)) continue;
-          if (["-u", "--user", "-g", "--group", "-h", "--host", "-p", "--prompt", "-c", "--close-from", "-t", "--command-timeout", "-d", "--chdir", "-r", "--chroot"].includes(key)) { if (!opt.includes("=")) i += 1; }
-          else return null;
-        }
-        if (i > words.length) return null;
+    if (name !== "sudo" && (powershell || !POSIX_WRAPPERS.has(name))) return words;
+    let i = 1;
+    while (i < words.length && (words[i] ?? "").startsWith("-") && words[i] !== "--") {
+      const opt = words[i++] ?? "";
+      const rawKey = opt.split("=", 1)[0] ?? opt;
+      const key = rawKey.startsWith("--") ? rawKey.toLowerCase() : rawKey;
+      if (name === "command") {
+        if (!/^-p+$/.test(opt)) return null;
+      } else if (name === "nohup") {
+        return null;
+      } else if (name === "time") {
+        if (["-p", "--portability", "-v", "--verbose", "-q", "--quiet", "-a", "--append"].includes(key)) continue;
+        if (["-f", "--format", "-o", "--output"].includes(key)) { if (!opt.includes("=")) i += 1; }
+        else return null;
+      } else if (name === "nice") {
+        if (key === "-n" || key === "--adjustment") { if (!opt.includes("=")) i += 1; }
+        else if (/^(?:-n-?\d+|-\d+)$/.test(opt)) continue;
+        else return null;
+      } else if (name === "timeout") {
+        if (["--preserve-status", "--foreground", "-v", "--verbose"].includes(key)) continue;
+        if (["-s", "--signal", "-k", "--kill-after"].includes(key)) { if (!opt.includes("=")) i += 1; }
+        else if (/^-[sk].+/.test(opt)) continue;
+        else return null;
+      } else if (name === "stdbuf") {
+        if (["-i", "-o", "-e", "--input", "--output", "--error"].includes(key)) { if (!opt.includes("=")) i += 1; }
+        else if (/^-[ioe].+/.test(opt)) continue;
+        else return null;
+      } else if (name === "doas") {
+        if (["-L", "-n", "-s"].includes(key)) continue;
+        if (["-C", "-u"].includes(key)) i += 1;
+        else return null;
+      } else if (name === "xargs") {
+        if (["-0", "--null", "-r", "--no-run-if-empty", "-t", "--verbose", "-p", "--interactive", "-x", "--exit", "-o", "--open-tty"].includes(key)) continue;
+        if (["-a", "--arg-file", "-d", "--delimiter", "-E", "-e", "--eof", "-I", "-i", "--replace", "-L", "--max-lines", "-l", "-n", "--max-args", "-P", "--max-procs", "-s", "--max-chars", "--process-slot-var"].includes(key)) {
+          if (!opt.includes("=")) i += 1;
+        } else if (/^-[adEeIiLlnsP].+/.test(opt)) continue;
+        else return null;
+      } else if (name === "env") {
+        if (["-i", "--ignore-environment", "-0", "--null", "-v", "--debug"].includes(key)) continue;
+        if (["-u", "--unset", "-C", "--chdir"].includes(key)) { if (!opt.includes("=")) i += 1; }
+        else return null;
+      } else {
+        if (["-E", "--preserve-env", "-H", "--set-home", "-n", "--non-interactive", "-s", "--stdin", "-A", "--askpass", "-b", "--background", "-k", "--reset-timestamp"].includes(key)) continue;
+        if (["-u", "--user", "-g", "--group", "-h", "--host", "-p", "--prompt", "-C", "--close-from", "-T", "--command-timeout", "-D", "--chdir", "-R", "--chroot"].includes(key)) { if (!opt.includes("=")) i += 1; }
+        else return null;
       }
-      if (words[i] === "--") i += 1;
-      words = words.slice(i);
-      if (name === "sudo" || name === "env") while (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0] ?? "")) words.shift();
-      if (!words.length) return null;
-      continue;
+      if (i > words.length) return null;
     }
-    return words;
+    if (words[i] === "--") i += 1;
+    if (name === "timeout") i += 1;
+    words = words.slice(i);
+    if (name === "sudo" || name === "env") while (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0] ?? "")) words.shift();
+    if (!words.length) return null;
   }
   return null;
 }
@@ -151,13 +180,24 @@ function matchRm(args: string[]): GuardedCommandResult {
   return recursive || targets >= 2 ? MATCH("remove-tree") : unsupported ? UNSUPPORTED : NOT_MATCHED;
 }
 
+const GIT_KNOWN_FLAGS = new Set([
+  "-q", "--quiet", "-v", "--verbose", "-h", "--help", "--soft", "--mixed", "--merge", "--keep", "-p", "--patch",
+  "-x", "-X", "-i", "--interactive", "--no-force", "--no-mirror", "--no-force-with-lease", "--all", "--branches",
+  "--tags", "--prune", "--atomic", "--no-atomic", "--porcelain", "--follow-tags", "--no-follow-tags", "-u",
+  "--set-upstream", "--thin", "--no-thin", "--progress", "--no-progress", "--ipv4", "-4", "--ipv6", "-6", "-f",
+  "--ours", "--theirs", "-m", "--ignore-other-worktrees", "--recurse-submodules", "--no-recurse-submodules",
+  "--overlay", "--no-overlay", "-W", "--worktree", "--no-worktree", "-S", "--staged", "--no-staged", "--ignore-unmerged",
+]);
+const GIT_BUNDLE_SAFE = new Set(["q", "v", "h", "p", "x", "X", "i", "u", "4", "6", "m", "W", "S"]);
+
 function matchGit(args: string[]): GuardedCommandResult {
   let i = 0;
   while (i < args.length && args[i]!.startsWith("-") && args[i] !== "-") {
     const arg = args[i++]!;
-    const key = arg.split("=", 1)[0]!.toLowerCase();
-    if (["--no-pager", "-p", "--paginate", "--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs", "--icase-pathspecs", "--bare", "--no-replace-objects", "--no-optional-locks"].includes(key)) continue;
-    const valued = ["-c", "--config-env", "--git-dir", "--work-tree", "--namespace", "--super-prefix"];
+    const rawKey = arg.split("=", 1)[0]!;
+    const key = rawKey.startsWith("--") ? rawKey.toLowerCase() : rawKey;
+    if (["--no-pager", "-p", "-P", "--paginate", "--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs", "--icase-pathspecs", "--bare", "--no-replace-objects", "--no-optional-locks"].includes(key)) continue;
+    const valued = ["-c", "-C", "--config-env", "--git-dir", "--work-tree", "--namespace", "--super-prefix"];
     if (valued.includes(key)) { if (!arg.includes("=")) i += 1; }
     else return UNSUPPORTED;
     if (i > args.length) return UNSUPPORTED;
@@ -178,28 +218,36 @@ function matchGitCommand(command: string, args: string[]): GuardedCommandResult 
     const arg = args[i]!;
     if (!endOptions && arg === "--") { endOptions = true; continue; }
     if (endOptions || !arg.startsWith("-") || arg === "-") { operands.push(arg); continue; }
-    const key = arg.split("=", 1)[0]!.toLowerCase();
+    const rawKey = arg.split("=", 1)[0]!;
+    const key = rawKey.startsWith("--") ? rawKey.toLowerCase() : rawKey;
     if (values.has(key)) { if (!arg.includes("=")) i += 1; if (i >= args.length) unknown = true; continue; }
     if (key === "--hard") hard = true;
     else if (command === "branch" && ["--delete", "-d", "-D"].includes(key)) deleteBranch = true;
     else if (command === "push" && ["--delete", "-d"].includes(key)) pushDelete = true;
-    else if (["--force", "--mirror", "--force-with-lease"].includes(key)) force = true;
+    else if (command === "clean" && key === "-d") continue;
+    else if (["--force", "--mirror", "--force-with-lease", "-f"].includes(key)) force = true;
     else if (key === "--dry-run" || key === "-n") dryRun = true;
     else if (key === "--no-dry-run") dryRun = false;
-    else if (["-q", "--quiet", "-v", "--verbose", "-h", "--help", "--soft", "--mixed", "--merge", "--keep", "-p", "--patch", "-n", "--no-dry-run", "-x", "-X", "-i", "--interactive", "--no-force", "--no-mirror", "--no-force-with-lease", "--all", "--branches", "--tags", "--prune", "--atomic", "--no-atomic", "--porcelain", "--follow-tags", "--no-follow-tags", "-u", "--set-upstream", "--thin", "--no-thin", "--progress", "--no-progress", "--ipv4", "-4", "--ipv6", "-6", "-f", "--ours", "--theirs", "-m", "--merge", "--ignore-other-worktrees", "--recurse-submodules", "--no-recurse-submodules", "--overlay", "--no-overlay", "-W", "--worktree", "--no-worktree", "-S", "--staged", "--no-staged", "--ignore-unmerged"].includes(key)) {
-      if (key === "-f" || key === "--force") force = true;
-      // Bundled short options are conservatively scanned for force/delete evidence.
-      if (/^-[^-]{2,}$/.test(arg)) {
-        if (arg.slice(1).includes("f")) force = true;
-        if (arg.slice(1).includes("D") || arg.slice(1).includes("d")) deleteBranch = true;
+    else if (GIT_KNOWN_FLAGS.has(key)) continue;
+    else if (/^-[^-]{2,}$/.test(arg)) {
+      for (const ch of arg.slice(1)) {
+        if (ch === "f") force = true;
+        else if (ch === "n") dryRun = true;
+        else if (ch === "d") {
+          if (command === "branch") deleteBranch = true;
+          else if (command === "push") pushDelete = true;
+          else if (command !== "clean") unknown = true;
+        } else if (ch === "D") {
+          if (command === "branch") deleteBranch = true;
+          else unknown = true;
+        } else if (!GIT_BUNDLE_SAFE.has(ch)) unknown = true;
       }
-    }
-    else unknown = true;
+    } else unknown = true;
   }
   if (command === "reset" && hard) return MATCH("git-reset-hard");
   if (command === "clean" && force && !dryRun) return MATCH("git-clean-force");
   if (command === "push" && !dryRun && (force || operands.some((word) => word.startsWith("+")))) return MATCH("git-push-force");
-  if (command === "push" && !dryRun && pushDelete) return MATCH("git-branch-delete");
+  if (command === "push" && !dryRun && (pushDelete || operands.some((word) => word.startsWith(":") && word.length > 1))) return MATCH("git-branch-delete");
   if (command === "branch" && deleteBranch) return MATCH("git-branch-delete");
   if (command === "checkout") {
     if (force || (operands.length > 0 && (endOptions || operands.some((word) => [".", "./", ":/"].includes(word))))) return MATCH("git-checkout-discard");
@@ -212,6 +260,7 @@ const FIND_FLAGS = new Set("-H -L -P -O0 -O1 -O2 -O3 -depth -d -x -xdev -mount -
 const FIND_VALUES = new Set("-D -f -name -iname -path -ipath -wholename -iwholename -regex -iregex -regextype -type -xtype -size -user -group -uid -gid -perm -links -inum -samefile -newer -anewer -cnewer -atime -ctime -mtime -amin -cmin -mmin -used -maxdepth -mindepth -printf -fprint -fprint0 -fls -files0-from".split(" "));
 function matchFind(args: string[]): GuardedCommandResult {
   let expression = false;
+  let unsupported = false;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i]!;
     if (!expression && !arg.startsWith("-") && !["!", "("].includes(arg)) continue;
@@ -220,13 +269,24 @@ function matchFind(args: string[]): GuardedCommandResult {
     expression = true;
     if (arg === "-delete") return MATCH("find-delete");
     if (["-exec", "-execdir", "-ok", "-okdir"].includes(arg)) {
+      const start = i + 1;
       let closed = false;
       while (++i < args.length) if (args[i] === ";" || (args[i] === "+" && args[i - 1] === "{}" && ["-exec", "-execdir"].includes(arg))) { closed = true; break; }
       if (!closed) return UNSUPPORTED;
+      const innerWords = args.slice(start, i);
+      const unwrapped = innerWords.length ? unwrap(innerWords, false) : null;
+      if (!unwrapped) { unsupported = true; continue; }
+      const [innerName, ...innerArgs] = unwrapped;
+      const base = basename(innerName ?? "");
+      if (!base || isShellCommand(base, innerArgs, "posix")) { unsupported = true; continue; }
+      const innerResult = matchPosix(base, innerArgs);
+      if (innerResult.status === "matched") return innerResult;
+      if (base === "rm" && innerArgs.some((word) => word.includes("{}"))) return MATCH("find-delete");
+      if (innerResult.status === "unsupported") unsupported = true;
     } else if (FIND_VALUES.has(arg) || /^-newer[acmBt][acmBt]$/.test(arg)) { if (!args[++i]) return UNSUPPORTED; }
     else if (!FIND_FLAGS.has(arg)) return UNSUPPORTED;
   }
-  return NOT_MATCHED;
+  return unsupported ? UNSUPPORTED : NOT_MATCHED;
 }
 
 const RSYNC_DELETE = new Set(["--delete", "--del", "--delete-before", "--delete-during", "--delete-delay", "--delete-after", "--delete-excluded"]);
@@ -239,7 +299,7 @@ function matchRsync(args: string[]): GuardedCommandResult {
 
 function matchPowerShell(name: string, args: string[]): GuardedCommandResult {
   if (["clear-disk", "format-volume", "initialize-disk", "remove-partition"].includes(name)) return MATCH(`powershell-${name}`);
-  if (!["remove-item", "ri", "del", "rm"].includes(name)) return NOT_MATCHED;
+  if (!["remove-item", "ri", "del", "rm", "rd", "rmdir", "erase"].includes(name)) return NOT_MATCHED;
   if (args.length === 0) return UNSUPPORTED;
   let recurse = false, targets = 0, glob = false, unsupported = false;
   const takesValue = new Set(["path", "literalpath", "include", "exclude", "filter", "stream", "erroraction", "warningaction", "informationaction", "progressaction", "credential"]);

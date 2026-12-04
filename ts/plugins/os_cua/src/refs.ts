@@ -17,7 +17,7 @@ export interface ViewChanges { added: OsSnapshotNode[]; changed: OsSnapshotNode[
 
 /** What a person (or model) can see change on one element. */
 const signature = (node: OsSnapshotNode): string => JSON.stringify([node.role, node.label ?? null, node.value ?? null, node.toggle ?? null,
-  node.selected ?? null, node.enabled ?? null, node.password ?? null, node.expanded ?? null, node.point?.x ?? null, node.point?.y ?? null]);
+  node.selected ?? null, node.enabled ?? null, node.password ?? null, node.expanded ?? null, node.focused ?? null, node.point?.x ?? null, node.point?.y ?? null]);
 
 export class RefBooks {
   readonly #books = new Map<string, Book>();

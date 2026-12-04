@@ -31,6 +31,6 @@ export function BrowserToolStep({ step }: { step: BrowserStep }): React.JSX.Elem
     {step.links && step.links.length > 0 && <ul className="xn-browser-step__links">
       {step.links.map((link, index) => <li key={index}><span>{link.text || link.href}</span></li>)}
     </ul>}
-    {!step.failure && !step.page && !lines.length && !step.screenshot && <p className="xn-browser-step__note">{tr('无可显示的结构化结果')}</p>}
+    {!step.failure && !step.page && !lines.length && !step.screenshot && !step.links?.length && <p className="xn-browser-step__note">{tr('无可显示的结构化结果')}</p>}
   </section>;
 }

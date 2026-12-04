@@ -162,9 +162,11 @@ export async function runAgent(cli: Cli, host: ApplicationApi, io: RunIo, sessio
   io.terminal.watch();
   try {
     const runner = host.agent.createRunner(session, prepared.provider, prepared.policy);
+    const sid = String(session.id);
+    io.terminal.onCancel = () => { runner.cancel(sid); };
     const a = cli.args;
     return await runner.run(session, { maxSteps: a.steps, ...(a.max_chars !== null ? { maxChars: a.max_chars } : {}), ...(a.max_tokens !== null ? { maxTokens: a.max_tokens } : {}), ...(a.max_wall_seconds !== null ? { maxWallSeconds: a.max_wall_seconds } : {}), ...(extra.attended ? { attended: true } : {}), shouldStop: () => io.terminal.stopRequested });
-  } finally { io.terminal.running = false; io.sink = () => {}; }
+  } finally { io.terminal.onCancel = null; io.terminal.running = false; io.sink = () => {}; }
 }
 
 export function printSummary(s: Row, json: boolean): void {

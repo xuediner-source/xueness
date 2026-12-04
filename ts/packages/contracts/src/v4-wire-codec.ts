@@ -12,12 +12,14 @@ import { PROTOCOL_V4_LIMITS, V4_WIRE_PROTOCOL_VERSION } from './v4-core.ts';
 import { crc32WireBytes, encodeWireBytesBase64 } from './v4-binary.ts';
 import type { V4TopicFrameDeliveryKind, V4TopicWireChecksum, V4TopicWireFrame } from './v4-wire.ts';
 
+const UTF8_ENCODER = new TextEncoder();
+
 export function utf8JsonByteLength(value: unknown): number {
-  return new TextEncoder().encode(JSON.stringify(value)).byteLength;
+  return UTF8_ENCODER.encode(JSON.stringify(value)).byteLength;
 }
 
 export function encodeWireJson(value: unknown): Uint8Array {
-  return new TextEncoder().encode(JSON.stringify(value));
+  return UTF8_ENCODER.encode(JSON.stringify(value));
 }
 
 export class V4TopicWireFrameEncodingError extends Error {
@@ -87,22 +89,32 @@ function findFragmentByteBudget(params: {
   checksum: V4TopicWireChecksum;
   maxPhysicalFrameBytes: number;
 }): number {
-  let low = 1;
-  let high = Math.min(params.logicalBytes, params.maxPhysicalFrameBytes);
-  let best = 0;
   const worstCount = params.logicalBytes;
+  const maxCandidate = Math.min(params.logicalBytes, params.maxPhysicalFrameBytes);
+  const measure = (dataBase64: string): number => params.options.measurePhysicalFrameBytes(makeFragment({
+    options: params.options,
+    fragmentIndex: Math.max(0, worstCount - 1),
+    fragmentCount: worstCount,
+    logicalBytes: params.logicalBytes,
+    checksum: params.checksum,
+    dataBase64,
+  }));
+  // O(1) framing overhead calculation: base64 adds 4 ASCII bytes per 3 raw bytes.
+  const emptyOverhead = measure('');
+  const availableBase64Bytes = params.maxPhysicalFrameBytes - emptyOverhead;
+  if (availableBase64Bytes < 4) return 0;
+  const estimated = Math.min(maxCandidate, Math.floor(availableBase64Bytes / 4) * 3);
+  if (estimated >= 1 && measure('A'.repeat(4 * Math.ceil(estimated / 3))) <= params.maxPhysicalFrameBytes) {
+    if (estimated >= maxCandidate || measure('A'.repeat(4 * Math.ceil((estimated + 1) / 3))) > params.maxPhysicalFrameBytes) {
+      return estimated;
+    }
+  }
+  let low = 1;
+  let high = maxCandidate;
+  let best = 0;
   while (low <= high) {
     const candidate = Math.floor((low + high) / 2);
-    const dataBase64 = 'A'.repeat(4 * Math.ceil(candidate / 3));
-    const wire = makeFragment({
-      options: params.options,
-      fragmentIndex: Math.max(0, worstCount - 1),
-      fragmentCount: worstCount,
-      logicalBytes: params.logicalBytes,
-      checksum: params.checksum,
-      dataBase64,
-    });
-    if (params.options.measurePhysicalFrameBytes(wire) <= params.maxPhysicalFrameBytes) {
+    if (measure('A'.repeat(4 * Math.ceil(candidate / 3))) <= params.maxPhysicalFrameBytes) {
       best = candidate;
       low = candidate + 1;
     } else {

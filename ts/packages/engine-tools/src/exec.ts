@@ -24,7 +24,8 @@ export const EXEC_DEFAULT_TIMEOUT_MS = 120_000;
 export const EXEC_MAX_TIMEOUT_MS = 600_000;
 export const EXEC_MAX_CAPTURE_BYTES = 24 * 1024;
 /** Environment variables that look like credentials are not passed to commands. */
-export const SECRET_ENV_PATTERN = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL/i;
+export const SECRET_ENV_PATTERN = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PGPASS|MYSQL_PWD|AUTHORIZATION|COOKIE|JWT|(?:^|_)PASS(?:$|_)|(?:^|_)AUTH$/i;
+const URL_USERINFO_PATTERN = /([A-Za-z][A-Za-z0-9+.-]*:\/\/)[^/\s@]+@/g;
 /** git reads these as one set and refuses to run when GIT_CONFIG_COUNT names an entry that is missing. */
 const GIT_CONFIG_ENV = /^GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+)$/i;
 
@@ -93,11 +94,12 @@ export function commandEnv(base: NodeJS.ProcessEnv, options: ExecOptions = {}): 
   let gitConfigScrubbed = false;
   for (const [name, value] of Object.entries(base)) {
     if (value === undefined) continue;
-    if ((options.scrubEnv ?? true) && SECRET_ENV_PATTERN.test(name) && !pass.has(name)) {
+    const scrub = (options.scrubEnv ?? true) && !pass.has(name);
+    if (scrub && SECRET_ENV_PATTERN.test(name)) {
       if (GIT_CONFIG_ENV.test(name)) gitConfigScrubbed = true;
       continue;
     }
-    env[name] = value;
+    env[name] = scrub ? value.replace(URL_USERINFO_PATTERN, "$1") : value;
   }
   // GIT_CONFIG_KEY_<n> matches the pattern; dropping it alone breaks every git command, so drop the whole set.
   if (gitConfigScrubbed) for (const name of Object.keys(env)) if (GIT_CONFIG_ENV.test(name)) delete env[name];
@@ -180,9 +182,12 @@ export function isAutoBackgroundEligible(input: Pick<ExecInput, "command" | "arg
   return command.length > 0 && command.split(/\s+/)[0] !== "sleep";
 }
 
-/** What the call runs, as one line: the shell command, or the argv words quoted. */
-export function execSubject(input: Pick<ExecInput, "command" | "argv">): string {
-  return input.command ?? (input.argv ?? []).map(shellQuote).join(" ");
+/** What the call runs, as one line: the shell command (with non-root cwd), or the argv words quoted. */
+export function execSubject(input: Pick<ExecInput, "command" | "argv" | "cwd">): string {
+  const body = input.command ?? (input.argv ?? []).map(shellQuote).join(" ");
+  const cwd = input.cwd?.trim();
+  if (!body || !cwd || cwd === "." || cwd === "./" || cwd === ".\\") return body;
+  return `cd ${shellQuote(cwd)} && ${body}`;
 }
 
 export function createExecTool(options: ExecOptions = {}): ToolDefinition<ExecInput, ExecData | BackgroundTaskInfo> {

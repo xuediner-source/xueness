@@ -11,9 +11,10 @@
  *
  * Each family maps its own failure ladder to the statuses Python returns.
  */
-import { isDict, pySlice, pyStr } from "@xueness/contracts";
+import { isDict, pySlice, pyStr, PyValueError } from "@xueness/contracts";
 import { isPyKeyError, isPyOSError, isPyValueError } from "@xueness/sessions";
 import { OffPeakQueue } from "./off-peak-queue.ts";
+import { checkAllowedRoot } from "./off-peak-state.ts";
 import { pick, PluginDisabled, requireEnabled, type Row } from "./off-peak.ts";
 import { Automations, type WorkflowBridge } from "./store.ts";
 
@@ -26,6 +27,8 @@ export interface AutomationHttpOptions {
   /** `require_enabled` probe; unbound means on. */
   enabled?: () => boolean;
   bridge?: WorkflowBridge;
+  /** Permitted workspace roots; when provided, every cron/off-peak root must sit inside one. */
+  allowedRoots?: () => readonly string[];
 }
 
 export const AUTOMATION_ROUTES: readonly string[] = [
@@ -45,6 +48,20 @@ export function createAutomationHttp(options: AutomationHttpOptions) {
     return parts.length >= 2 && parts[0] === "api" && parts[1] === "automations";
   };
 
+  const checkRoot = (value: unknown): void => {
+    if (!options.allowedRoots) return;
+    if (typeof value !== "string" || !value) throw new PyValueError("workspace root not permitted");
+    checkAllowedRoot(value, options.allowedRoots());
+  };
+  const permitsRoot = (value: unknown): boolean => {
+    if (!options.allowedRoots) return true;
+    try { checkRoot(value); return true; } catch (error) {
+      if (isPyValueError(error)) return false;
+      throw error;
+    }
+  };
+  const scheduleRootOf = (row: Row): unknown => (isDict(row.workflow) ? row.workflow.root : null);
+
   /** `off_peak.http` plus its own failure ladder. */
   const offPeak = (method: string, parts: readonly string[], data: Row): Reply => {
     try {
@@ -52,9 +69,16 @@ export function createAutomationHttp(options: AutomationHttpOptions) {
       const queue = new OffPeakQueue(options.stateDir, {
         allowRealHost: options.allowRealHost,
         ...(options.bridge ? { bridge: options.bridge } : {}),
+        ...(options.allowedRoots ? { allowedRoots: options.allowedRoots } : {}),
       });
       if (parts.length === 3) {
-        if (method === "GET") return [200, queue.overview()];
+        if (method === "GET") {
+          const overview = queue.overview();
+          if (options.allowedRoots && Array.isArray(overview.tasks)) {
+            overview.tasks = (overview.tasks as Row[]).filter((task) => permitsRoot(pick(task, "root")));
+          }
+          return [200, overview];
+        }
         if (method === "POST") return [201, { task: queue.add(data) }];
         return [405, { error: "method not allowed" }];
       }
@@ -64,11 +88,16 @@ export function createAutomationHttp(options: AutomationHttpOptions) {
         return [405, { error: "method not allowed" }];
       }
       if (parts.length === 4 && method === "DELETE") {
-        return [200, { cancelled: pick(queue.cancel(parts[3] as string), "id") }];
+        const taskId = parts[3] as string;
+        const existing = queue.get(taskId);
+        if (existing !== undefined) checkRoot(pick(existing, "root"));
+        return [200, { cancelled: pick(queue.cancel(taskId), "id") }];
       }
       if (parts.length === 5 && method === "POST") {
         const taskId = parts[3] as string;
         const action = parts[4] as string;
+        const existing = queue.get(taskId);
+        if (existing !== undefined) checkRoot(pick(existing, "root"));
         if (action === "run") return [200, { result: queue.runNow(taskId) }];
         if (action === "approve") {
           if (data.allowReal === true && !options.allowRealHost) return [403, { error: "real provider disabled by host" }];
@@ -91,21 +120,43 @@ export function createAutomationHttp(options: AutomationHttpOptions) {
       const store = new Automations(options.stateDir, {
         ...(options.enabled ? { enabled: options.enabled } : {}),
         ...(options.bridge ? { bridge: options.bridge } : {}),
+        ...(options.allowedRoots ? { allowedRoots: options.allowedRoots } : {}),
       });
+      const checkExistingSchedule = (aid: string): void => {
+        if (!options.allowedRoots) return;
+        const existing = store.list().find((row) => isDict(row) && pick(row, "id") === aid);
+        if (existing !== undefined) checkRoot(scheduleRootOf(existing));
+      };
       if (parts.length === 2) {
-        if (method === "GET") return [200, { automations: store.list() }];
+        if (method === "GET") {
+          const rows = store.list();
+          return [200, { automations: options.allowedRoots ? rows.filter((row) => isDict(row) && permitsRoot(scheduleRootOf(row))) : rows }];
+        }
         if (method === "POST") return [201, { automation: store.save(data) }];
       }
       if (parts.length === 3) {
-        if (method === "PATCH" || method === "POST") return [200, { automation: store.save(data, parts[2] as string) }];
-        if (method === "DELETE") return [200, store.delete(parts[2] as string)];
+        const aid = parts[2] as string;
+        if (method === "PATCH" || method === "POST") {
+          checkExistingSchedule(aid);
+          return [200, { automation: store.save(data, aid) }];
+        }
+        if (method === "DELETE") {
+          checkExistingSchedule(aid);
+          return [200, store.delete(aid)];
+        }
       }
       if (parts.length === 4 && method === "POST") {
+        const aid = parts[2] as string;
         if (parts[3] === "run") {
-          return [200, { run: store.run(parts[2] as string, { allowRealHost: options.allowRealHost, bridge: options.bridge }) }];
+          checkExistingSchedule(aid);
+          return [200, { run: store.run(aid, { allowRealHost: options.allowRealHost, bridge: options.bridge }) }];
         }
-        if (parts[3] === "approve" && data.allowReal === true && !options.allowRealHost) return [403, { error: "real provider disabled by host" }];
-        if (parts[3] === "approve" && data.confirmed === true) return [200, { automation: store.approve(parts[2] as string, data.allowReal) }];
+        if (parts[3] === "approve") {
+          checkExistingSchedule(aid);
+          if (data.allowReal === true && !options.allowRealHost) return [403, { error: "real provider disabled by host" }];
+          if (data.confirmed !== true) return [400, { error: "approval must name the saved plan" }];
+          return [200, { automation: store.approve(aid, data.allowReal) }];
+        }
       }
       return [405, { error: "method not allowed" }];
     } catch (error) {

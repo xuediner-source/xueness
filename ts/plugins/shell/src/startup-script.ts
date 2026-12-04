@@ -32,14 +32,31 @@ export class StartupScriptManager {
   }
 
   async cleanup(): Promise<void> {
+    let firstError: unknown;
+    const remainingFiles = new Set<string>();
     for (const path of this.files) {
-      try { await unlink(path); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+      try { await unlink(path); } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+          firstError ??= error;
+          remainingFiles.add(path);
+        }
+      }
     }
     this.files.clear();
+    for (const path of remainingFiles) this.files.add(path);
+    const remainingDirs = new Set<string>();
     for (const path of this.directories) {
-      try { await rmdir(path); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT" && (error as NodeJS.ErrnoException).code !== "ENOTEMPTY") throw error; }
+      try { await rmdir(path); } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== "ENOENT" && code !== "ENOTEMPTY") {
+          firstError ??= error;
+          remainingDirs.add(path);
+        }
+      }
     }
     this.directories.clear();
+    for (const path of remainingDirs) this.directories.add(path);
+    if (firstError) throw firstError;
   }
 }
 

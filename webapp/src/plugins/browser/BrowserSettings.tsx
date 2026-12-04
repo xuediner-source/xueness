@@ -6,6 +6,24 @@ import { shouldDismissModalOnEscape, useModalFocusScope } from "../shared";
 import { DesktopBrowserImport, browserRuntimeLabel, readBrowserRuntime, type BrowserRuntime } from './DesktopBrowserImport';
 
 export type BrowserDataOperation = "cache" | "all";
+export interface BrowserRuntimePolicySettings {
+  headed: boolean;
+  allowLocalhost: boolean;
+  allowProxyFakeIp: boolean;
+  allowEvaluate: boolean;
+  viewportWidth: number;
+  viewportHeight: number;
+}
+
+export async function readBrowserPolicySettings(): Promise<BrowserRuntimePolicySettings> {
+  const result = await get<{ settings: BrowserRuntimePolicySettings }>("/api/browser/settings");
+  return result.settings;
+}
+
+export async function updateBrowserPolicySetting(patch: Partial<BrowserRuntimePolicySettings>): Promise<BrowserRuntimePolicySettings> {
+  const result = await post<{ ok: boolean; settings: BrowserRuntimePolicySettings }>("/api/browser/settings", patch);
+  return result.settings;
+}
 
 export async function readBrowserProfilePresent(): Promise<boolean> {
   const result = await get<{ profilePresent: boolean }>("/api/browser/data");
@@ -29,6 +47,8 @@ export function BrowserSettings({ enabled, onEnabledChange, disabled = false }: 
   const [togglePending, setTogglePending] = useState(false);
   const [importPending, setImportPending] = useState(false);
   const [runtime, setRuntime] = useState<BrowserRuntime | null>(null);
+  const [policy, setPolicy] = useState<BrowserRuntimePolicySettings | null>(null);
+  const [policyPending, setPolicyPending] = useState<keyof BrowserRuntimePolicySettings | null>(null);
   const [operationPending, setOperationPending] = useState<BrowserDataOperation | null>(null);
   const [profilePresent, setProfilePresent] = useState<boolean | null>(null);
   const [profileLoading, setProfileLoading] = useState(enabled);
@@ -59,11 +79,15 @@ export function BrowserSettings({ enabled, onEnabledChange, disabled = false }: 
     if (!enabled) {
       setProfilePresent(null);
       setProfileLoading(false);
+      setPolicy(null);
       setError("");
       return;
     }
     let current = true;
     setProfileLoading(true);
+    void readBrowserPolicySettings()
+      .then((settings) => { if (current && requestId === profileRequestId.current) setPolicy(settings); })
+      .catch(() => {});
     void readBrowserProfilePresent()
       .then((present) => { if (current && requestId === profileRequestId.current) setProfilePresent(present); })
       .catch((cause: unknown) => { if (current && requestId === profileRequestId.current) setError(cause instanceof Error ? cause.message : String(cause)); })
@@ -84,6 +108,23 @@ export function BrowserSettings({ enabled, onEnabledChange, disabled = false }: 
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setTogglePending(false);
+    }
+  };
+
+  const togglePolicyFlag = async (key: "headed" | "allowLocalhost" | "allowProxyFakeIp" | "allowEvaluate") => {
+    if (!enabled || disabled || !policy || policyPending || togglePending || importPending || operationPending !== null) return;
+    const next = !policy[key];
+    setPolicyPending(key);
+    setError("");
+    setNotice("");
+    try {
+      const updated = await updateBrowserPolicySetting({ [key]: next });
+      setPolicy(updated);
+      setNotice(tr("浏览器运行策略已更新；若后台工作进程曾运行，将在下次调用时自动应用。"));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setPolicyPending(null);
     }
   };
 
@@ -157,6 +198,44 @@ export function BrowserSettings({ enabled, onEnabledChange, disabled = false }: 
           <DesktopBrowserImport enabled={enabled} disabled={disabled || togglePending || operationPending !== null} runtime={runtime} onImported={imported} onPendingChange={setImportPending} />
         </div>
       </section>
+
+      {enabled && policy && (
+        <section className="xn-browser-settings__group" aria-labelledby="xn-browser-policy-title">
+          <div className="xn-browser-settings__group-heading">
+            <div>
+              <h4 id="xn-browser-policy-title">{tr("浏览器安全与运行时策略")}</h4>
+              <p>{tr("按状态目录持久保存；严格隐私限制默认关闭，需明确授权后启用。")}</p>
+            </div>
+          </div>
+          <div className="xn-browser-settings__card">
+            {([
+              ["headed", tr("显示可视化浏览器窗口（有头模式）"), tr("弹出真实的 Chrome/Edge 窗口，方便直观观察或手动登录；关闭时使用后台无头模式。")],
+              ["allowLocalhost", tr("允许访问本机开发服务（localhost / 127.0.0.1）"), tr("放行本机回环地址，便于在本地调试和验收 Web 应用；其他内网/私网 IP 仍保持禁止。")],
+              ["allowProxyFakeIp", tr("兼容系统代理 FakeIP（198.18.0.0/15）"), tr("使用 TUN/FakeIP 代理模式时允许解析到 198.18.x.x 及代理 HTTP 目标；常规环境保持关闭。")],
+              ["allowEvaluate", tr("允许页面脚本执行（browser_evaluate）"), tr("仅调试复杂页面状态时开启；默认拒绝模型执行任意页面脚本。")],
+            ] as const).map(([key, title, desc]) => (
+              <div className="xn-browser-settings__row" key={key}>
+                <div className="xn-browser-settings__row-copy">
+                  <div className="xn-browser-settings__control-heading">
+                    <h5>{title}</h5>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-label={title}
+                      aria-checked={policy[key]}
+                      aria-busy={policyPending === key}
+                      className={`xn-browser-settings__switch${policy[key] ? " is-on" : ""}`}
+                      disabled={disabled || policyPending !== null || togglePending || importPending || operationPending !== null}
+                      onClick={() => void togglePolicyFlag(key)}
+                    ><span /></button>
+                  </div>
+                  <p>{desc}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="xn-browser-settings__group" aria-labelledby="xn-browser-data-title">
         <div className="xn-browser-settings__group-heading">

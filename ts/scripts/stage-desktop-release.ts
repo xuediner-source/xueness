@@ -33,6 +33,75 @@ const digest = (algorithm: string, path: string, encoding: "hex" | "base64" = "h
 export interface Yaml { load(text: string): unknown; dump(value: unknown, options?: object): string }
 type Row = Record<string, any>;
 
+function parseScalar(raw: string): unknown {
+  const s = raw.trim();
+  if (!s) return "";
+  if ((s.startsWith("'") && s.endsWith("'")) || (s.startsWith('"') && s.endsWith('"'))) {
+    return s.startsWith('"') ? JSON.parse(s) : s.slice(1, -1).replace(/''/g, "'");
+  }
+  if (s === "true") return true;
+  if (s === "false") return false;
+  if (s === "null" || s === "~") return null;
+  if (/^-?\d+(?:\.\d+)?$/.test(s)) return Number(s);
+  return s;
+}
+
+function formatScalar(value: unknown): string {
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (value === null || value === undefined) return "null";
+  const s = String(value);
+  return /[:#\n'"{}\[\],&*!?|>%@`]|^\s|\s$/.test(s) ? `'${s.replace(/'/g, "''")}'` : s;
+}
+
+/** Minimal zero-dependency YAML codec for electron-builder latest*.yml feeds. */
+export const fallbackFeedYaml: Yaml = {
+  load(text: string): unknown {
+    const out: Row = {};
+    let listKey: string | null = null;
+    let item: Row | null = null;
+    for (const rawLine of text.split(/\r?\n/)) {
+      if (!rawLine.trim() || /^\s*#/.test(rawLine)) continue;
+      const top = /^([A-Za-z0-9_.-]+):\s*(.*)$/.exec(rawLine);
+      if (top) {
+        const [, key, rest] = top;
+        if (rest === "") { out[key!] = []; listKey = key!; item = null; }
+        else { out[key!] = parseScalar(rest!); listKey = null; item = null; }
+        continue;
+      }
+      if (!listKey) continue;
+      const start = /^\s+-\s+([A-Za-z0-9_.-]+):\s*(.*)$/.exec(rawLine);
+      if (start) {
+        item = { [start[1]!]: parseScalar(start[2]!) };
+        (out[listKey] as Row[]).push(item);
+        continue;
+      }
+      const prop = /^\s+([A-Za-z0-9_.-]+):\s*(.*)$/.exec(rawLine);
+      if (prop && item) item[prop[1]!] = parseScalar(prop[2]!);
+    }
+    return out;
+  },
+  dump(value: unknown): string {
+    const lines: string[] = [];
+    for (const [key, entry] of Object.entries((value ?? {}) as Row)) {
+      if (Array.isArray(entry)) {
+        lines.push(`${key}:`);
+        for (const row of entry) {
+          const pairs = Object.entries((row ?? {}) as Row);
+          pairs.forEach(([k, v], idx) => lines.push(`${idx === 0 ? "  - " : "    "}${k}: ${formatScalar(v)}`));
+        }
+      } else {
+        lines.push(`${key}: ${formatScalar(entry)}`);
+      }
+    }
+    return lines.join("\n") + "\n";
+  },
+};
+
+function loadDefaultYaml(root: string): Yaml {
+  try { return createRequire(join(root, "desktop", "package.json"))("js-yaml") as Yaml; }
+  catch { return fallbackFeedYaml; }
+}
+
 export function checkRun(run: Row, commit: string): void {
   if (run.status !== "completed" || run.conclusion !== "success") fail(`build run is ${run.status}/${run.conclusion}, not completed/success`);
   if (run.headSha !== commit) fail(`build run built ${run.headSha}, not ${commit}`);
@@ -115,7 +184,7 @@ export function stage(options: StageOptions = {}): { tag: string; files: string[
     checkRun(JSON.parse(gh(["run", "view", runId, "--json", "status,conclusion,headSha,workflowName"])), commit);
     gh(["run", "download", runId, "--dir", downloads]);
   }
-  const yaml = options.yaml ?? createRequire(join(root, "desktop", "package.json"))("js-yaml") as Yaml;
+  const yaml = options.yaml ?? loadDefaultYaml(root);
   const { assets, sums } = collectAssets(downloads, yaml, join(work, "release"));
   for (const file of assets.keys()) if (/\d+\.\d+\.\d+/.test(file) && !file.includes(version)) fail(`${file} is not version ${version}`);
   const notes = join(work, "notes.md");

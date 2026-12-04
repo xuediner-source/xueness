@@ -50,7 +50,8 @@ type Section = Row & { blocks?: Row[]; name?: string };
 
 export function readOffice(data: Buffer, format: Exclude<OfficeFormat, "pdf">): { document: Row; truncated: boolean } {
   safeZip(data);
-  const preview = previewBytes(data, `.${format}`), sections = (preview.sections ?? []) as Section[];
+  const limits = format === "xlsx" ? { maxTableRows: MAX_ROWS, maxTableCols: MAX_COLUMNS } : undefined;
+  const preview = previewBytes(data, `.${format}`, limits), sections = (preview.sections ?? []) as Section[];
   let truncated = Boolean(preview.truncated || preview.imageCount);
   const clip = (value: unknown, limit = MAX_TEXT_CHARS): string => { const text = String(value); if (pyLen(text) > limit) truncated = true; return pySlice(text, limit); };
   if (format === "docx") {

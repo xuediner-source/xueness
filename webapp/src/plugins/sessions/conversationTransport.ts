@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { readJsonResponse } from '../../xuenessApi';
+import type { ConversationSnapshot } from '../../xuenessWorkbench';
 import { ConversationProjectionStore, type ConversationCursor } from './conversationProjectionStore';
 import type { ConversationWatchDelivery, ConversationWatchHub } from './conversationWatch';
 import { startSessionPolling, type SessionPollingOptions } from './SessionPolling';
@@ -9,7 +10,7 @@ export type ConversationTransportOptions = Pick<SessionPollingOptions,
   sessionId: string;
   enabled?: boolean;
   isEnabled?: () => boolean;
-  accept: (snapshot: unknown) => void;
+  accept: (snapshot: unknown, parsed?: ConversationSnapshot) => void;
   connected?: (value: boolean, logEpoch: string | null) => void;
   request?: (path: string, signal: AbortSignal) => Promise<unknown>;
   /** Pane identity. It never changes the conversation topic or resume query. */
@@ -139,7 +140,7 @@ export function startConversationTransport({ sessionId, enabled = true, isEnable
       if (!active() || controller.signal.aborted) { controller.abort(); stop(); return; }
       const result = store.apply(payload, projection => {
         setConnected(true, projection.logEpoch);
-        accept(projection.snapshot);
+        accept(projection.snapshot, projection.parsed);
       });
       if (!active()) { stop(); return; }
       if (result.kind !== 'resync') {
@@ -194,7 +195,7 @@ export function startConversationTransport({ sessionId, enabled = true, isEnable
     if (delivery.kind === 'error') { failed(new Error(`HTTP ${delivery.status}`)); return; }
     const result = store.apply(delivery.envelope, projection => {
       setConnected(true, projection.logEpoch);
-      accept(projection.snapshot);
+      accept(projection.snapshot, projection.parsed);
     });
     if (!active()) { stop(); return; }
     if (result.kind !== 'resync') {
@@ -239,7 +240,7 @@ export function startConversationTransport({ sessionId, enabled = true, isEnable
 
 /** Ownership refs change before publishing, so late legacy reads can be
  * ignored synchronously while React renders the new connection state. */
-export function useConversationTransport(sessionId: string | null, enabled: boolean, accept: (snapshot: unknown) => void,
+export function useConversationTransport(sessionId: string | null, enabled: boolean, accept: (snapshot: unknown, parsed?: ConversationSnapshot) => void,
   options?: { subscriberId?: string | null; retryOnError?: boolean; request?: ConversationTransportOptions['request'];
     /** Connection generation. It must never become part of a persisted draft address. */
     runtimeKey?: string; isEnabled?: () => boolean;
@@ -278,7 +279,7 @@ export function useConversationTransport(sessionId: string | null, enabled: bool
       && isEnabledRef.current?.() !== false;
     const transport = startConversationTransport({ sessionId: id, subscriberId, retryOnError, request, watch,
       isEnabled: isCurrent,
-      accept: snapshot => { if (isCurrent()) acceptRef.current(snapshot); },
+      accept: (snapshot, parsed) => { if (isCurrent()) acceptRef.current(snapshot, parsed); },
       connected: (value, logEpoch) => {
         if (!isCurrent()) return;
         authoritativeRef.current = value;

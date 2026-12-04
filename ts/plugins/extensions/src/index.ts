@@ -8,18 +8,22 @@
  * answers 500). `sync_services` runs in Python after the apply body is built;
  * the host owns that side effect. State writes here are in-process.
  */
-import { definePlugin, type BundledPlugin } from "@xueness/kernel";
-import { resourceDispatch } from "@xueness/sessions";
-import { optionalArtifactByPackage, optionalAsset } from "@xueness/kernel";
+import { join } from "node:path";
+import { isDict } from "@xueness/contracts";
+import { definePlugin, optionalArtifactByPackage, optionalAsset, type BundledPlugin } from "@xueness/kernel";
+import { resourceDispatch, withFileLockSync, type FileLockProvider } from "@xueness/sessions";
 import manifest from "../manifest.json" with { type: "json" };
-import { dispatchMarketplace, NetworkError, type FetchUrlResult } from "./marketplace.ts";
+import { dispatchMarketplace, marketplaceCatalog, NetworkError, versionAtMost, type FetchUrlResult } from "./marketplace.ts";
 import { dispatchProfiles } from "./profiles.ts";
-import { dispatchValidate, type ExtensionsReply } from "./validate.ts";
-import { marketplaceCatalog } from "./marketplace.ts";
-import { downloadArtifact, fetchOfficialArtifact, refreshOfficialIndex, removeOfficialArtifact, type ArtifactDownload, type IndexDownload } from "./official-install.ts";
+import { dispatchValidate, validateManifestDocument, type ExtensionsReply } from "./validate.ts";
+import {
+  activateOfficialArtifact, downloadArtifact, refreshOfficialIndex, removeOfficialArtifact, rollbackStagedArtifact, stageOfficialArtifact,
+  type ArtifactDownload, type IndexDownload,
+} from "./official-install.ts";
 import { installAll } from "./sdk.ts";
 import { readState, writeState } from "./runtime.ts";
 import { uninstallPackage } from "./components.ts";
+import { contributionIssues } from "./contribution.ts";
 import { dispatchImports, IMPORT_ROUTES, nativeImporter, ownsImports, type PackageImporter } from "./imports.ts";
 import type { ResourceWriter } from "./activation.ts";
 
@@ -55,6 +59,69 @@ export interface ExtensionsHttpOptions {
   importers?: readonly PackageImporter[];
   /** Writes one resource through the plugin that owns its kind (skills, commands). */
   writeResource?: ResourceWriter;
+  locks?: FileLockProvider;
+}
+
+const RESOURCE_META_KEYS = new Set(["createOnly", "createdAt", "updatedAt"]);
+
+function validatePluginDoc(id: unknown, raw: Record<string, unknown>, forbidEnabled: boolean): string | null {
+  if (typeof id !== "string" || optionalArtifactByPackage(id) !== null) return "official plugin manifests must be managed through the marketplace";
+  if (forbidEnabled && raw.enabled === true) return "newly written plugin manifests must start disabled";
+  const candidate: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) if (!RESOURCE_META_KEYS.has(key)) candidate[key] = value;
+  candidate.id = id;
+  const issues = contributionIssues(candidate);
+  if (issues.length) return issues[0]!.message;
+  const [docErrors] = validateManifestDocument(candidate);
+  if (docErrors.length) return docErrors[0]!.message;
+  return null;
+}
+
+function validatePluginResourceWrite(stateDir: string, method: string, parts: readonly string[], data: unknown): ExtensionsReply | null {
+  const verb = method.toUpperCase();
+  if (verb === "GET") return null;
+  if (verb === "DELETE") {
+    if (optionalArtifactByPackage(parts[3] ?? "") !== null) return [400, { error: "official plugins must be uninstalled through the marketplace" }];
+    return null;
+  }
+  if (!isDict(data)) return [400, { error: "plugin manifest body must be a JSON object" }];
+  if (verb === "POST") {
+    const issue = validatePluginDoc(data.id, data, true);
+    return issue ? [400, { error: issue }] : null;
+  }
+  if (verb === "PUT") {
+    if (!Array.isArray(data.items)) return [400, { error: "items must be an array" }];
+    const list = resourceDispatch(stateDir, "GET", ["api", "resources", "plugins"], {});
+    const existing = list && list[0] === 200 && isDict(list[1]) && Array.isArray(list[1].items) ? list[1].items.filter(isDict) : [];
+    const existingById = new Map(existing.map((item) => [String(item.id), item]));
+    const incomingIds = new Set<string>();
+    for (const item of data.items) {
+      if (!isDict(item)) return [400, { error: "each item must be a JSON object" }];
+      const id = String(item.id ?? "");
+      incomingIds.add(id);
+      const prior = existingById.get(id);
+      const issue = validatePluginDoc(item.id, item, prior?.enabled !== true);
+      if (issue) return [400, { error: issue }];
+    }
+    for (const id of existingById.keys()) {
+      if (optionalArtifactByPackage(id) !== null && !incomingIds.has(id)) {
+        return [400, { error: "official plugin manifests must be managed through the marketplace" }];
+      }
+    }
+    return null;
+  }
+  if (verb === "PATCH" && parts.length === 4) {
+    const id = parts[3] ?? "";
+    if (optionalArtifactByPackage(id) !== null) return [400, { error: "official plugin manifests must be managed through the marketplace" }];
+    const list = resourceDispatch(stateDir, "GET", ["api", "resources", "plugins"], {});
+    const existing = list && list[0] === 200 && isDict(list[1]) && Array.isArray(list[1].items)
+      ? list[1].items.find((item) => isDict(item) && item.id === id) as Record<string, unknown> | undefined : undefined;
+    if (!existing) return null;
+    const merged: Record<string, unknown> = { ...existing, ...data, id };
+    const issue = validatePluginDoc(id, merged, false);
+    return issue ? [400, { error: issue }] : null;
+  }
+  return null;
 }
 
 export const EXTENSIONS_ROUTES = [
@@ -118,13 +185,24 @@ export function createExtensionsHttp(options: ExtensionsHttpOptions) {
       if (artifact && method === "POST" && ["install", "update", "uninstall"].includes(parts[4]!)) {
         if (installing.has(artifact.id)) return [409, { error: "This plugin already has an operation in progress" }];
         installing.add(artifact.id);
+        const withStateLock = async <T>(body: () => T): Promise<T> => {
+          if (options.locks) {
+            const handle = await options.locks.acquire(options.stateDir, ".plugin-state.lock", 30);
+            try { return body(); } finally { handle.release(); }
+          }
+          return withFileLockSync(join(options.stateDir, ".plugin-state.lock"), { timeoutSeconds: 10 }, body);
+        };
         try {
           if (parts[4] === "uninstall") {
-            const state = readState(options.stateDir); state.enabled[artifact.id] = false; writeState(options.stateDir, state.enabled, state.profile);
+            await withStateLock(() => {
+              const state = readState(options.stateDir);
+              state.enabled[artifact.id] = false;
+              writeState(options.stateDir, state.enabled, state.profile);
+            });
             await options.optionalChanged?.(artifact.id);
+            removeOfficialArtifact(options.stateDir, artifact.packageId);
             const removed = uninstallPackage(options.stateDir, artifact.packageId);
             if (!removed.ok) return [400, { error: removed.error }];
-            removeOfficialArtifact(options.stateDir, artifact.packageId);
             return [200, { ...removed, marketplace: marketplaceCatalog(options.stateDir, marketOptions) }];
           }
           const item = marketplaceCatalog(options.stateDir, marketOptions).find(row => row.id === artifact.packageId);
@@ -132,20 +210,38 @@ export function createExtensionsHttp(options: ExtensionsHttpOptions) {
           if (!item || !data || typeof data !== "object" || (data as Record<string, unknown>).sha256 !== item.sha256) return [400, { error: "Catalog changed; review this plugin again" }];
           const update = parts[4] === "update";
           if (Boolean(item.installedVersion) !== update) return [400, { error: "Refresh the catalog before installing" }];
-          if (item.installedVersion === item.version && item.needsRepair !== true) return [400, { error: "No newer plugin version available" }];
-          await fetchOfficialArtifact(options.stateDir, artifact.packageId, options.downloadArtifact ?? downloadArtifact);
-          // A new install starts switched off; an update keeps the plugin's switch as it was.
-          if (!update) { const state = readState(options.stateDir); state.enabled[artifact.id] = false; writeState(options.stateDir, state.enabled, state.profile); }
-          const installed = installAll(options.stateDir, [{ ...(item.manifest as Record<string, unknown>), enabled: false }]);
-          if (!installed.ok) throw new Error("Plugin manifest could not be saved");
-          await options.optionalChanged?.(artifact.id);
-          return [200, { ...installed, marketplace: marketplaceCatalog(options.stateDir, marketOptions) }];
+          if (update && item.installedVersion && versionAtMost(String(item.version), String(item.installedVersion)) && item.needsRepair !== true) {
+            return [400, { error: "No newer plugin version available" }];
+          }
+          const staged = await stageOfficialArtifact(options.stateDir, artifact.packageId, options.downloadArtifact ?? downloadArtifact);
+          try {
+            // Persist manifest and initial disabled switch before switching active.json so failure rolls back cleanly.
+            const installed = await withStateLock(() => {
+              if (!update) {
+                const state = readState(options.stateDir);
+                state.enabled[artifact.id] = false;
+                writeState(options.stateDir, state.enabled, state.profile);
+              }
+              return installAll(options.stateDir, [{ ...(item.manifest as Record<string, unknown>), enabled: false }]);
+            });
+            if (!installed.ok) throw new Error("Plugin manifest could not be saved");
+            activateOfficialArtifact(options.stateDir, staged.artifact);
+            await options.optionalChanged?.(artifact.id);
+            return [200, { ...installed, marketplace: marketplaceCatalog(options.stateDir, marketOptions) }];
+          } catch (error) {
+            rollbackStagedArtifact(options.stateDir, staged);
+            throw error;
+          }
         } catch (error) { return [400, { error: error instanceof Error ? error.message : "Plugin download failed" }]; }
         finally { installing.delete(artifact.id); }
       }
       const market = dispatchMarketplace(method, parts, data, options.stateDir, marketOptions);
       if (market) return market;
-      if (parts[1] === "resources" && parts[2] === "plugins") return resourceDispatch(options.stateDir, method, parts, data);
+      if (parts[1] === "resources" && parts[2] === "plugins") {
+        const refused = validatePluginResourceWrite(options.stateDir, method, parts, data);
+        if (refused) return refused;
+        return resourceDispatch(options.stateDir, method, parts, data);
+      }
       return null;
     },
   };

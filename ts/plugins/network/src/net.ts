@@ -33,7 +33,8 @@ export interface NodeNetOptions {
 
 class Coded extends Error { readonly code: string; constructor(code: string, message: string) { super(message); this.code = code; } }
 
-function body(response: IncomingMessage, limit: number, timeoutMs: number): Promise<Buffer> {
+function body(response: IncomingMessage, limit: number, timeoutMs: number, earlyError: Error | null): Promise<Buffer> {
+  if (earlyError) return Promise.reject(earlyError);
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0, done = false;
@@ -47,6 +48,9 @@ function body(response: IncomingMessage, limit: number, timeoutMs: number): Prom
     response.on("aborted", () => finish(new Coded("ECONNRESET", "incomplete read")));
     response.on("error", (error) => finish(error));
     response.on("close", () => finish(response.complete ? null : new Coded("ECONNRESET", "incomplete read")));
+    if (response.destroyed || response.readableEnded) {
+      finish(response.errored ?? (response.complete ? null : new Coded("ECONNRESET", "incomplete read")));
+    }
   });
 }
 
@@ -72,14 +76,18 @@ export function nodeNet(options: NodeNetOptions = {}): Net {
         });
         const timer = (): void => { request.destroy(new Coded("ETIMEDOUT", "timed out")); };
         request.setTimeout(exchange.timeoutMs, timer);
-        request.once("error", reject);
+        let settled = false;
+        request.on("error", (error) => { if (!settled) { settled = true; reject(error); } });
         request.once("response", (response: IncomingMessage) => {
+          settled = true;
           request.setTimeout(0);
+          let earlyError: Error | null = null;
+          response.on("error", (error) => { earlyError ??= error; });
           const header = response.headers["content-type"];
           const location = response.headers.location;
           resolve({ status: response.statusCode ?? 0, contentType: Array.isArray(header) ? header.join(", ") : header ?? "",
             ...(typeof location === "string" ? { location } : {}),
-            read: (limit) => body(response, limit, exchange.timeoutMs), close: () => { response.destroy(); request.destroy(); } });
+            read: (limit) => body(response, limit, exchange.timeoutMs, earlyError), close: () => { response.destroy(); request.destroy(); } });
         });
         request.end(exchange.body);
       });

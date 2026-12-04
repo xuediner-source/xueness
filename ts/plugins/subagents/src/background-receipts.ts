@@ -10,11 +10,11 @@
  */
 import { wrapSystemReminderForSource } from "@xueness/agent";
 import { isDict } from "@xueness/contracts";
-import { CANCELLED, COMPLETED, FAILED } from "./task-registry.ts";
+import { CANCELLED, COMPLETED, FAILED, PAUSED } from "./task-registry.ts";
 import type { Row } from "./definitions.ts";
 
 export const SUBAGENT_NOTICE_SOURCE = "task_status";
-const TERMINAL_STATUSES = new Set<string>([COMPLETED, FAILED, CANCELLED]);
+const TERMINAL_STATUSES = new Set<string>([COMPLETED, FAILED, CANCELLED, PAUSED]);
 const MAX_NOTICES = 8;
 const TASK_ID = /^task-[A-Za-z0-9_-]{1,160}$/;
 

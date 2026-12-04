@@ -15,14 +15,19 @@
  */
 import { randomBytes } from "node:crypto";
 import { BOARD_MAX, deliveryText, extractCitations, POST_CHARS, resolveAddress, type Post, type PostKind } from "./board.ts";
-import { chooseToRun, monitorCheck, pendingFor } from "./engine.ts";
+import { applyChannelOp, applySwarmThreads, buildInitialChannels, ensureChannelOnPost, gradeVerification, stallNotice, type ChannelOpInput } from "./channels.ts";
+import { chooseToRun, monitorCheck, pendingFor, remainingWallMs, wallExpired } from "./engine.ts";
+import { clip, SwarmServiceError } from "./errors.ts";
 import { normalizeChannelName, planDigest, type ModelChoice, type SwarmPlan } from "./plan.ts";
 import { roleCard } from "./prompts.ts";
 import { applyMemberReassignment, applySwarmTitle, checkKillPermission, checkModelSwitchPermission, prepareAddedMembers, type AddMemberInput } from "./roster.ts";
+import { SwarmRunTracker } from "./runtime-state.ts";
 import type { SwarmSettings } from "./settings.ts";
-import { appendPost, classifyFailure, listSwarms, loadSwarm, memberSessionsDirectory, readPosts, saveSwarm, TERMINAL, type CriterionResult, type MemberRecord, type SwarmChannel, type SwarmRecord, type SwarmStatus } from "./store.ts";
+import { appendPost, classifyFailure, listSwarms, loadSwarm, memberSessionsDirectory, readPosts, saveSwarm, TERMINAL, type CriterionResult, type MemberRecord, type SwarmRecord, type SwarmStatus } from "./store.ts";
 
-export interface MemberRunRequest { swarm: SwarmRecord; member: MemberRecord; input: string; firstTurn: boolean; sessionsDir: string; signal: AbortSignal; shouldStop(): boolean }
+export { SwarmServiceError };
+
+export interface MemberRunRequest { swarm: SwarmRecord; member: MemberRecord; input: string; firstTurn: boolean; sessionsDir: string; signal: AbortSignal; shouldStop(): boolean; maxWallSeconds?: number }
 export interface MemberRunResult { sessionId: string; steps: number; final: string | null; error: string | null }
 export interface MemberRunner { run(request: MemberRunRequest): Promise<MemberRunResult> }
 export interface SwarmServiceOptions {
@@ -35,12 +40,7 @@ export interface SwarmServiceOptions {
   foldCase?: boolean;
   commandIssue?(rule: string): string | null;
 }
-export class SwarmServiceError extends Error {
-  readonly status: number;
-  constructor(status: number, message: string) { super(message); this.name = "SwarmServiceError"; this.status = status; }
-}
 
-const clip = (text: string, max: number): string => (Array.from(text).length <= max ? text : Array.from(text).slice(0, max - 1).join("") + "…");
 /** Whether a process id is still running (signal 0 only probes). */
 function alive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
@@ -49,7 +49,7 @@ function alive(pid: number): boolean {
 export class SwarmService {
   readonly stateDir: string;
   readonly #options: SwarmServiceOptions;
-  readonly #runs = new Map<string, Map<string, AbortController>>();
+  readonly #tracker = new SwarmRunTracker();
   readonly #pending = new Set<Promise<void>>();
   #ticking = false; #again = false; #closed = false;
 
@@ -66,34 +66,32 @@ export class SwarmService {
   }
 
   get(id: string): SwarmRecord { return this.#load(id); }
-  list(parentSessionId?: string): SwarmRecord[] { return listSwarms(this.stateDir).filter((record) => !parentSessionId || record.parentSessionId === parentSessionId); }
+  list(parentSessionId?: string): SwarmRecord[] { return listSwarms(this.stateDir, 200, parentSessionId ? (record) => record.parentSessionId === parentSessionId : undefined); }
   posts(id: string, after = 0): Post[] { this.#load(id); return readPosts(this.stateDir, id, after); }
-  running(id: string): string[] { return [...this.#runs.get(id)?.keys() ?? []]; }
+  running(id: string): string[] { return this.#tracker.running(id); }
 
   start(input: { parentSessionId: string; root: string; plan: SwarmPlan; local: boolean; title?: string }): SwarmRecord {
     if (!this.#on()) throw new SwarmServiceError(403, "plugin disabled or dependency unavailable: swarm");
     const settings = this.#options.settings();
     if (input.plan.members.length > settings.maxMembers) throw new SwarmServiceError(400, `a swarm is limited to ${settings.maxMembers} members by the swarm settings`);
     const now = this.#iso();
-    const channels: SwarmChannel[] = [{ name: "main", topic: "General swarm board", createdBy: "system" }];
-    for (const member of input.plan.members) {
-      for (const chan of member.channels) {
-        if (chan !== "*" && chan !== "main" && !channels.some((c) => c.name === chan)) channels.push({ name: chan, topic: "", createdBy: member.name });
-      }
-    }
+    const channels = buildInitialChannels(input.plan.members);
     const approvedOwns = [...new Set(input.plan.members.flatMap((m) => m.owns))];
     const approvedCommands = [...new Set(input.plan.members.flatMap((m) => m.commands))];
     const title = input.title?.trim() ? clip(input.title.trim(), 120) : undefined;
     const record: SwarmRecord = {
       v: 1, id: `swarm-${randomBytes(6).toString("hex")}`, parentSessionId: input.parentSessionId, root: input.root, status: "running", pauseReason: null,
       createdAt: now, updatedAt: now, startedAt: now, digest: planDigest(input.plan), goal: input.plan.goal, judge: input.plan.judge,
-      ...(title ? { title } : {}), ...(input.plan.acceptance?.length ? { acceptance: [...input.plan.acceptance] } : {}), channels, approvedOwns, approvedCommands,
+      ...(title ? { title } : {}), ...(input.plan.acceptance?.length ? { acceptance: [...input.plan.acceptance] } : {}),
+      ...(input.plan.threads?.length ? { threads: input.plan.threads.map((t) => ({ ...t, members: [...t.members] })) } : {}),
+      channels, approvedOwns, approvedCommands,
       approvedModels: input.plan.members.flatMap((m) => m.model ? [{ providerId: m.model.providerId, model: m.model.model ?? null }] : []),
       limits: { maxActive: settings.maxActive ?? (input.local ? 1 : 2), memberMaxSteps: settings.memberMaxSteps, memberMaxTurns: settings.memberMaxTurns, nudgeLimit: settings.nudgeLimit, wallMinutes: settings.wallMinutes },
       members: input.plan.members.map((member) => ({ ...member, sessionId: null, state: "waiting", delivered: 0, turns: 0, steps: 0, summary: "", lastActiveAt: null, error: null, wakeMode: "mentions", failureKind: null, forkFromSessionId: null })),
       monitor: { nudges: 0, lastProgressSeq: 0 }, verification: null, outcome: null, noticed: {}, ownerPid: process.pid,
     };
     saveSwarm(this.stateDir, record);
+    this.#tracker.markActive(record.id);
     this.post(record.id, "system", ["all"], `Swarm started. Goal: ${record.goal}\nEach member has its role card. The coordinator assigns and checks the work; workers report on the board.`, "system");
     return this.#load(record.id);
   }
@@ -106,14 +104,7 @@ export class SwarmService {
     if (!body || Array.from(body).length > POST_CHARS) throw new SwarmServiceError(400, `a post needs 1..${POST_CHARS} characters`);
     let chan = "main";
     try { chan = normalizeChannelName(channel || "main", "channel"); } catch (error) { throw new SwarmServiceError(400, (error as Error).message); }
-    const channels = record.channels ? [...record.channels] : [{ name: "main", topic: "General swarm board", createdBy: "system" }];
-    const existingChan = channels.find((c) => c.name === chan);
-    if (existingChan?.archived) throw new SwarmServiceError(409, `channel #${chan} is archived`);
-    if (!existingChan && chan !== "main") {
-      if (channels.length >= 20) throw new SwarmServiceError(400, "too many channels (limit 20)");
-      channels.push({ name: chan, topic: "", createdBy: from });
-      record.channels = channels;
-    }
+    const createdChan = ensureChannelOnPost(record, chan, from);
     if (from !== "user" && from !== "system") this.#member(record, from);
     let resolved;
     const inlineText = kind === "post" || kind === "user" ? body : "";
@@ -127,7 +118,7 @@ export class SwarmService {
       ...(citations.length ? { citations } : {}),
     };
     appendPost(this.stateDir, id, post);
-    if (from !== "system" || !existingChan) {
+    if (from !== "system" || createdChan) {
       if (from !== "system") { record.monitor.lastProgressSeq = post.seq; record.monitor.nudges = 0; }
       saveSwarm(this.stateDir, record);
     }
@@ -140,7 +131,8 @@ export class SwarmService {
     record.status = status; record.pauseReason = reason;
     for (const member of record.members) if (member.state === "active") member.state = "waiting";
     saveSwarm(this.stateDir, record);
-    for (const controller of this.#runs.get(id)?.values() ?? []) controller.abort();
+    if (status !== "running") this.#tracker.markInactive(id);
+    this.#tracker.abortSwarm(id);
     if (note) { const seq = (readPosts(this.stateDir, id).at(-1)?.seq ?? 0) + 1; if (seq <= BOARD_MAX) appendPost(this.stateDir, id, { seq, at: this.#iso(), from: "system", kind: "system", to: { names: ["user"], groups: [], all: false }, recipients: [], text: note }); }
     return this.#load(id);
   }
@@ -159,6 +151,7 @@ export class SwarmService {
     record.status = "running"; record.pauseReason = null; record.monitor.nudges = 0; record.startedAt = this.#iso(); record.ownerPid = process.pid;
     for (const m of record.members) if (m.state !== "killed" && m.error) { m.error = null; m.failureKind = null; }
     saveSwarm(this.stateDir, record);
+    this.#tracker.markActive(id);
     this.post(id, "system", ["coordinator"], "The user resumed the swarm. Read the board and continue from where the work stopped.", "system");
     return this.#load(id);
   }
@@ -169,7 +162,7 @@ export class SwarmService {
     checkKillPermission(record, member, by);
     member.state = "killed"; member.error = clip(reason || "stopped", 300); member.failureKind = classifyFailure(member.error);
     saveSwarm(this.stateDir, record);
-    this.#runs.get(id)?.get(name)?.abort();
+    this.#tracker.abortMember(id, name);
     if (!TERMINAL.has(record.status)) this.post(id, "system", ["coordinator"], `@${name} was stopped by ${by === "user" ? "the user" : `@${by}`}: ${member.error}`, "system");
     return this.#load(id);
   }
@@ -177,6 +170,22 @@ export class SwarmService {
   setTitle(id: string, title: string, by = "user"): SwarmRecord {
     const record = this.#load(id);
     applySwarmTitle(record, title, by);
+    saveSwarm(this.stateDir, record);
+    return this.#load(id);
+  }
+
+  manageChannel(id: string, input: ChannelOpInput, by = "user"): SwarmRecord {
+    if (!this.#on()) throw new SwarmServiceError(403, "plugin disabled or dependency unavailable: swarm");
+    const record = this.#load(id);
+    applyChannelOp(record, input, by);
+    saveSwarm(this.stateDir, record);
+    return this.#load(id);
+  }
+
+  setThreads(id: string, threads: unknown, by = "user"): SwarmRecord {
+    if (!this.#on()) throw new SwarmServiceError(403, "plugin disabled or dependency unavailable: swarm");
+    const record = this.#load(id);
+    applySwarmThreads(record, threads, by);
     saveSwarm(this.stateDir, record);
     return this.#load(id);
   }
@@ -242,6 +251,7 @@ export class SwarmService {
     if (hadError && member.state === "done") member.state = "waiting";
     if (record.status === "stalled" && (member.role === "coordinator" || hadError)) {
       record.status = "running"; record.pauseReason = null; record.monitor.nudges = 0; record.startedAt = this.#iso(); record.ownerPid = process.pid;
+      this.#tracker.markActive(id);
     }
     saveSwarm(this.stateDir, record);
     const label = model ? `${model.providerId}${model.model ? `/${model.model}` : ""}` : "inherit (session default)";
@@ -265,7 +275,7 @@ export class SwarmService {
       commandIssue: this.#options.commandIssue,
       requireApprovedModel: (model, caller) => this.#requireApprovedModel(record, model, caller),
     });
-    this.#runs.get(id)?.get(source.name)?.abort();
+    this.#tracker.abortMember(id, source.name);
     saveSwarm(this.stateDir, record);
     this.post(id, "system", [target.name], note, "system");
     return this.#load(id);
@@ -287,18 +297,7 @@ export class SwarmService {
   verify(id: string, name: string, verdict: "pass" | "fail", findings: string, results: readonly CriterionResult[] = []): void {
     const record = this.#load(id);
     if (this.#member(record, name).role !== "verifier") throw new SwarmServiceError(403, "only the verifier reports a verdict");
-    const contract = record.acceptance ?? [];
-    let criteria: CriterionResult[] | undefined;
-    if (contract.length) {
-      const byNumber = new Map(results.map((item) => [item.criterion, item]));
-      const missing = contract.map((_, index) => index + 1).filter((number) => !byNumber.has(number));
-      if (missing.length) throw new SwarmServiceError(400, `grade every acceptance criterion; missing: ${missing.join(", ")}`);
-      criteria = contract.map((_, index) => { const item = byNumber.get(index + 1)!; return { criterion: index + 1, met: item.met === true, evidence: clip(String(item.evidence ?? "").trim(), 600) }; });
-      const bare = criteria.filter((item) => !item.evidence).map((item) => item.criterion);
-      if (bare.length) throw new SwarmServiceError(400, `say what you checked for criterion ${bare.join(", ")} (a file you read or a command you ran)`);
-      const unmet = criteria.filter((item) => !item.met).map((item) => item.criterion);
-      if (verdict === "pass" && unmet.length) throw new SwarmServiceError(400, `the verdict cannot be pass while criterion ${unmet.join(", ")} is not met`);
-    }
+    const criteria = gradeVerification(record.acceptance ?? [], results, verdict);
     record.verification = { verdict, findings: clip(findings.trim(), 4000), at: this.#iso(), ...(criteria ? { criteria } : {}) };
     saveSwarm(this.stateDir, record);
     const graded = criteria ? ` [${criteria.map((item) => `${item.criterion}:${item.met ? "met" : "NOT MET"}`).join(" ")}]` : "";
@@ -349,8 +348,9 @@ export class SwarmService {
 
   async close(): Promise<void> {
     this.#closed = true;
-    for (const runs of this.#runs.values()) for (const controller of runs.values()) controller.abort();
+    this.#tracker.abortAll();
     await Promise.allSettled([...this.#pending]);
+    this.#tracker.clearAll();
   }
 
   /** Schedule a tick soon; ticks never overlap. */
@@ -364,58 +364,63 @@ export class SwarmService {
   }
 
   #tickOnce(): void {
-    for (const record of this.list().filter((item) => item.status === "running" && item.ownerPid === process.pid)) {
+    for (const id of this.#tracker.activeIds(this.stateDir)) {
+      let record: SwarmRecord;
+      try { record = this.#load(id); } catch { this.#tracker.markInactive(id); continue; }
+      if (record.status !== "running" || record.ownerPid !== process.pid) { this.#tracker.markInactive(id); continue; }
       if (!this.#on()) { this.#setStatus(record.id, "paused", "plugin_disabled", "Swarm paused: the swarm plugin was disabled."); continue; }
+      if (wallExpired(record, this.#now())) { this.#setStatus(record.id, "stalled", "wall_clock", stallNotice("wall_clock")); continue; }
       if (!this.#options.runner) continue;
       const running = new Set(this.running(record.id));
       const posts = readPosts(this.stateDir, record.id);
       const chosen = chooseToRun(record, posts, running);
       for (const name of chosen) this.#launch(record.id, name, posts);
-      if (chosen.length || running.size) continue;
+      if (chosen.length || running.size) { this.#tracker.scheduleWallTimer(record, this.#now(), () => { if (!this.#closed) this.kick(); }); continue; }
+      this.#tracker.clearWallTimer(record.id);
       const action = monitorCheck(record, posts, running, this.#now());
       if (action.kind === "nudge") {
         record.monitor.nudges += 1;
         saveSwarm(this.stateDir, record);
         this.post(record.id, "system", ["coordinator"], action.text, "system");
       } else if (action.kind === "stall") {
-        const msg = action.reason === "wall_clock"
-          ? "Swarm stalled: it reached its time limit. Resume it to continue."
-          : action.reason === "coordinator_quota"
-            ? "Swarm stalled: the coordinator hit a quota or rate limit. Switch its model or resume to continue."
-            : action.reason === "coordinator_error"
-              ? "Swarm stalled: the coordinator failed. Switch its model, inspect its error, or resume to continue."
-              : "Swarm stalled: nobody is working and the coordinator did not finish. Read the board, then resume or stop it.";
-        this.#setStatus(record.id, "stalled", action.reason, msg);
+        this.#setStatus(record.id, "stalled", action.reason, stallNotice(action.reason));
       }
     }
   }
 
   #launch(id: string, name: string, posts: readonly Post[]): void {
     const record = this.#load(id);
+    if (wallExpired(record, this.#now())) { this.#setStatus(id, "stalled", "wall_clock", stallNotice("wall_clock")); return; }
+    const remainingMs = remainingWallMs(record, this.#now());
+    const maxWallSeconds = remainingMs === null ? undefined : Math.max(1, Math.ceil(remainingMs / 1000));
     const member = this.#member(record, name);
     const pending = pendingFor(member, posts);
     const firstTurn = member.turns === 0 && !member.sessionId;
     const input = [firstTurn ? roleCard(record, member) : "", deliveryText(pending, posts)].filter(Boolean).join("\n\n");
     member.state = "active"; member.delivered = Math.max(member.delivered, ...pending.map((post) => post.seq)); member.lastActiveAt = this.#iso();
     saveSwarm(this.stateDir, record);
+    this.#tracker.scheduleWallTimer(record, this.#now(), () => { if (!this.#closed) this.kick(); });
     const controller = new AbortController();
-    const runs = this.#runs.get(id) ?? new Map<string, AbortController>();
-    runs.set(name, controller); this.#runs.set(id, runs);
+    this.#tracker.addRun(id, name, controller);
     const runner = this.#options.runner!;
     const task = (async () => {
       let result: MemberRunResult;
       try {
         result = await runner.run({ swarm: record, member, input, firstTurn, sessionsDir: memberSessionsDirectory(this.stateDir, id), signal: controller.signal,
-          shouldStop: () => controller.signal.aborted || this.#closed || !this.#on() });
+          ...(maxWallSeconds !== undefined ? { maxWallSeconds } : {}),
+          shouldStop: () => controller.signal.aborted || this.#closed || !this.#on() || wallExpired(record, this.#now()) });
       } catch (error) { result = { sessionId: member.sessionId ?? "", steps: 0, final: null, error: clip(error instanceof Error ? error.message : String(error), 300) }; }
-      finally { this.#runs.get(id)?.delete(name); }
+      finally { this.#tracker.removeRun(id, name); }
       let fresh: SwarmRecord;
       try { fresh = this.#load(id); } catch { return; }
       const current = fresh.members.find((item) => item.name === name);
       if (current) {
         current.sessionId = result.sessionId || current.sessionId; current.turns += 1; current.steps += result.steps;
-        current.lastActiveAt = this.#iso(); current.error = result.error; current.failureKind = classifyFailure(result.error);
-        if (current.state === "active") current.state = "waiting";
+        current.lastActiveAt = this.#iso();
+        if (current.state !== "killed") {
+          current.error = result.error; current.failureKind = classifyFailure(result.error);
+          if (current.state === "active") current.state = "waiting";
+        }
         saveSwarm(this.stateDir, fresh);
         if (result.error && !TERMINAL.has(fresh.status) && current.state !== "killed" && current.role !== "coordinator") {
           try {

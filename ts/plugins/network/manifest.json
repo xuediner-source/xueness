@@ -59,5 +59,8 @@
   ],
   "modules": [
     "fetch_runtime"
+  ],
+  "httpFamilies": [
+    "network"
   ]
 }

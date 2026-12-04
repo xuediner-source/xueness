@@ -79,7 +79,7 @@ export function concurrentFairness(workers: number, claims: number): { perWorker
   const perWorker = Array.from({ length: Math.max(1, Math.floor(workers)) }, () => 0);
   let next = 0;
   while (next < claims) {
-    const slot = next % workers;
+    const slot = next % perWorker.length;
     perWorker[slot]! += 1;
     next += 1;
   }

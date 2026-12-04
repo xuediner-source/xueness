@@ -5,6 +5,7 @@
  * and bash-semantics.ts (`isRuntimeReadOnlyBashCommand`).
  */
 import { evaluateBashReadonlyPolicy } from "./readonly-argv.ts";
+import { stripSafeCommandWrappers, unwrapCommand } from "./readonly-argv-io.ts";
 import type { ReadonlyCommandPart } from "./readonly-argv-types.ts";
 
 /** `true` / `false` when the argv policy has an opinion, `undefined` when the command is unknown to it. */
@@ -38,29 +39,22 @@ export function gitAndDirectoryChange(commands: readonly { readonly words: reado
 }
 
 function leafProgram(words: readonly string[]): string {
-  let current = [...words];
-  for (;;) {
-    const wrapped = current[0];
-    if (wrapped === "noglob" && current.length > 1) {
-      current = current.slice(1);
+  let current: readonly string[] = words;
+  for (let depth = 0; depth < 8 && current.length > 0; depth += 1) {
+    const unwrapped = unwrapCommand(current);
+    if (unwrapped) {
+      if (!unwrapped.length) return (current[0] ?? "").replace(/^.*[\\/]/, "");
+      current = unwrapped;
       continue;
     }
-    if (wrapped === "builtin") {
-      const index = current[1] === "--" ? 2 : 1;
-      if (index >= current.length) return wrapped;
-      current = current.slice(index);
+    const stripped = stripSafeCommandWrappers(current);
+    if (stripped.length && stripped.length < current.length) {
+      current = stripped;
       continue;
     }
-    if (wrapped === "command") {
-      let index = 1;
-      while (current[index] !== undefined && /^-p+$/.test(current[index] ?? "")) index += 1;
-      if (current[index] === "--") index += 1;
-      if (index >= current.length || (current[index] ?? "").startsWith("-")) return wrapped;
-      current = current.slice(index);
-      continue;
-    }
-    return wrapped ?? "";
+    return (current[0] ?? "").replace(/^.*[\\/]/, "");
   }
+  return (current[0] ?? "").replace(/^.*[\\/]/, "");
 }
 
 /** Reason when the argv policy rejects a command the older classifier would have allowed. */

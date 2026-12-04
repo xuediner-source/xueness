@@ -13,9 +13,11 @@
  * Unknown means "ask", never "allow".
  */
 import { argvPolicyReadOnly, gitAndDirectoryChange, stricterArgvReason } from "./readonly-argv-bridge.ts";
-import { isSafeEnvAssignment, isUnsafeWindowsUncPath, stripSafeCommandWrappers } from "./readonly-argv-io.ts";
+import { isSafeEnvAssignment, isUnsafeWindowsUncPath, stripSafeCommandWrappers, unwrapCommand } from "./readonly-argv-io.ts";
 import { READONLY_ALLOW_ANY_ARG_COMMANDS } from "./readonly-argv-simple.ts";
 import { parseShell, shellScript, type Redirect, type SimpleCommand } from "./shell-parse.ts";
+
+export { unwrapCommand };
 
 export interface Classification {
   readOnly: boolean;
@@ -206,9 +208,8 @@ const npm: Check = (args) => {
   const [sub, ...rest] = args;
   if (sub === undefined) return "no npm command";
   if ((VERSION_FLAGS.has(sub) || sub === "version") && !rest.length) return null;
-  if (["ls", "list", "ll", "la", "view", "info", "show", "v", "outdated", "explain", "why", "root", "prefix"].includes(sub)) return null;
+  if (["ls", "list", "ll", "la", "explain", "why", "root", "prefix"].includes(sub)) return null;
   if (sub === "config" && (rest[0] === "get" || rest[0] === "list" || rest[0] === "ls")) return null;
-  if (sub === "audit" && !rest.includes("fix")) return null;
   return `npm ${sub}`;
 };
 
@@ -238,29 +239,16 @@ const READERS: Record<string, Check> = {
   rg: without(["--pre"]),
 };
 
-/** Wrappers that run the rest of the line unchanged: their inner command decides. */
-export function unwrapCommand(words: readonly string[]): string[] | null {
-  const [head, ...rest] = words;
-  if (head === "nohup" || head === "time") return rest;
-  if (head === "nice") return rest[0] === "-n" ? rest.slice(2) : /^-\d+$/.test(rest[0] ?? "") ? rest.slice(1) : rest;
-  if (head === "timeout") {
-    let i = 0;
-    while (i < rest.length && (rest[i] as string).startsWith("-")) i += rest[i] === "-s" || rest[i] === "-k" || rest[i] === "--signal" || rest[i] === "--kill-after" ? 2 : 1;
-    return rest.slice(i + 1);
-  }
-  if (head === "stdbuf") return rest.slice(rest.findIndex((arg) => !arg.startsWith("-")) >>> 0);
-  return null;
-}
-
 /** Commands whose arguments are not files. */
 const NO_FILE_ARGS = new Set(["echo", "printf", "true", "false", "sleep", "seq", "which", "type", "command", "basename", "dirname", "test", "["]);
-/** An absolute or home path, also as an option value (`-f/etc/x`, `--file=~/x`), or a `..` segment. */
-const OUTSIDE = /^(?:-[A-Za-z]+)?(?:~|\/(?!dev\/null$))|=(?:~|\/)|(?:^|[/=])\.\.(?:\/|$)/;
+/** An absolute, home, Windows drive or UNC path (also as option value), or a `..` segment. */
+const OUTSIDE = /^(?:-[A-Za-z]+)?(?:~|\/(?!dev\/null$)|\\)|^(?:-[A-Za-z]+)?[A-Za-z]:[\\/]|^[A-Za-z]:|=(?:~|\/|\\|[A-Za-z]:)|(?:^|[/\\=])\.\.(?:[/\\]|$)/;
 /** Readers whose first operand is a pattern or a script (`sed -n '/x/p' f`), unless `-e`/`-f` give it. */
 const PATTERN_FIRST = new Set(["grep", "egrep", "fgrep", "rg", "sed", "jq"]);
 
 function pathArgs(program: string, args: readonly string[]): readonly string[] {
   if (NO_FILE_ARGS.has(program)) return [];
+  if (program === "rg" && args.includes("--files")) return args;
   if (!PATTERN_FIRST.has(program) || args.some((arg) => /^-(?:e|f|-regexp|-file|-expression|-from-file)/.test(arg))) return args;
   const index = args.findIndex((arg) => !arg.startsWith("-"));
   return index < 0 ? args : [...args.slice(0, index), ...args.slice(index + 1)];
@@ -318,7 +306,8 @@ function classifyWords(words: readonly string[], depth: number, expands: readonl
   if (expands[0]) return { readOnly: false, reason: "the command name is a pattern" };
   if (program.includes("/")) return { readOnly: false, reason: `runs a program by path (${program})` };
   const script = shellScript(words);
-  if (script !== null && depth < 2) {
+  const unsafeShellRc = args.some((arg) => arg === "--rcfile" || arg === "--init-file" || arg.startsWith("--rcfile=") || arg.startsWith("--init-file="));
+  if (script !== null && !unsafeShellRc && depth < 2) {
     const verdict = classifyShellCommand(script, depth + 1);
     return verdict.readOnly ? { readOnly: true, reason: verdict.reason } : verdict;
   }

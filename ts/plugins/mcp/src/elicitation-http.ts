@@ -76,15 +76,13 @@ export function createElicitationHttp(o: ElicitationHttpOptions) {
     owns,
     async dispatch(method: string, parts: string[], query: Query, data: unknown): Promise<Reply | null> {
       if (!owns(method, parts)) return null;
+      const plugin = unavailable(o.enabled);
+      if (plugin) return disabled(plugin);
       if (!SESSION.test(parts[2] ?? "")) return [404, { error: "session not found" }];
       const verb = method.toUpperCase();
       if (verb === "GET") {
         let ms = 0;
         try { ms = waitMs(query); } catch (error) { return [400, { error: error instanceof Error ? error.message : "invalid elicitation wait" }]; }
-        if (ms) {
-          const plugin = unavailable(o.enabled);
-          if (plugin) return disabled(plugin);
-        }
         let pub = pendingPublic(parts[2]!, o.stateDir);
         if (!pub && ms) {
           const watcher = acquire(o.stateDir, parts[2]!);

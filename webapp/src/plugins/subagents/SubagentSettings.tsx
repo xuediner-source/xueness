@@ -3,6 +3,7 @@ import { Bot, Folder, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { createResource, deleteResource, listResources, listProviders, patchResource } from "../../xuenessApi";
 import type { ProviderSummary, ResourceItem } from "../../xuenessApi";
 import { Select } from "../../ui/Select";
+import { ConfirmActionDialog } from "../shared";
 import { t as tr, useLocale, type Locale } from "../../i18n";
 import "../../styles/operations.css";
 import "../../styles/subagent-settings.css";
@@ -12,13 +13,12 @@ export type SubagentColor = (typeof SUBAGENT_COLORS)[number];
 
 /** These are actual Xueness tool-registry names, so the saved whitelist is executable. */
 export const SUBAGENT_TOOL_OPTIONS = [
-  "read", "list", "glob", "grep", "read_session_context", "write", "edit", "exec",
-  "todo_read", "todo_write", "ask_user", "workflow_create", "workflow_amend",
-  "workflow_run", "workflow_status", "background_exec", "background_status",
-  "background_cancel", "background_logs", "workflow_answer_actor", "web_fetch",
-  "web_search", "browser_navigate", "browser_navigate_back", "browser_inspect", "browser_snapshot",
-  "browser_find", "browser_click", "browser_fill", "browser_fill_form", "browser_select_option",
-  "browser_press_key", "browser_wait_for", "browser_screenshot", "remote_exec",
+  "read", "list", "glob", "grep", "read_session_context", "write", "edit", "exec", "todo_read", "todo_write", "ask_user",
+  "workflow_create", "workflow_amend", "workflow_run", "workflow_status", "background_exec", "background_status", "background_cancel",
+  "background_logs", "workflow_answer_actor", "web_fetch", "web_search", "browser_navigate", "browser_navigate_back",
+  "browser_navigate_forward", "browser_reload", "browser_tabs", "browser_inspect", "browser_snapshot", "browser_find", "browser_click",
+  "browser_hover", "browser_scroll", "browser_drag", "browser_fill", "browser_type", "browser_fill_form", "browser_select_option",
+  "browser_press_key", "browser_dialog", "browser_upload", "browser_resize", "browser_wait_for", "browser_diagnostics", "browser_evaluate", "browser_screenshot", "remote_exec",
 ] as const;
 
 export type SubagentResource = ResourceItem & {
@@ -93,7 +93,7 @@ const COPY = {
   profileUnavailable: ["模型配置不可用", "Model profile unavailable"],
   missingProfileKey: ["未配置密钥", "API key missing"],
   colorNames: ["黄色", "红色", "橙色", "绿色", "青色", "蓝色", "紫色", "粉色"],
-  toolLabelsZh: ["读取文件", "列出文件", "路径匹配", "内容搜索", "读取历史", "写入文件", "编辑文件", "执行命令", "读取待办", "更新待办", "询问用户", "创建工作流", "修改工作流", "运行工作流", "查看工作流", "后台执行", "查看后台任务", "取消后台任务", "查看后台日志", "回复工作流", "网页读取", "网页搜索", "浏览器导航", "检查页面", "点击页面", "填写页面", "页面截图", "远程命令"],
+  toolLabelsZh: ["读取文件", "列出文件", "路径匹配", "内容搜索", "读取历史", "写入文件", "编辑文件", "执行命令", "读取待办", "更新待办", "询问用户", "创建工作流", "修改工作流", "运行工作流", "查看工作流", "后台执行", "查看后台任务", "取消后台任务", "查看后台日志", "回复工作流", "网页读取", "网页搜索", "浏览器导航", "浏览器后退", "浏览器前进", "刷新页面", "管理标签页", "检查页面", "读取元素树", "查找元素", "点击页面", "悬停元素", "滚动页面", "拖拽元素", "填写输入", "逐键输入", "批量填表", "选择下拉项", "发送按键", "处理弹窗", "上传文件", "调整视口", "等待条件", "查看诊断", "执行脚本", "页面截图", "远程命令"],
 } as const;
 
 function copy(locale: Locale, key: keyof typeof COPY): string {
@@ -213,6 +213,7 @@ export function XuenessSubagentSettings({
   const [profileError, setProfileError] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<SubagentDraft | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<SubagentResource | null>(null);
   const [idTouched, setIdTouched] = useState(false);
   const loader = useRef<ReturnType<typeof createSubagentSettingsLoader> | null>(null);
   if (!loader.current) loader.current = createSubagentSettingsLoader();
@@ -319,8 +320,7 @@ export function XuenessSubagentSettings({
     finally { if (mounted.current) setBusy(false); }
   };
 
-  const remove = async (item: SubagentResource) => {
-    if (!window.confirm(copy(locale, "deleteConfirm"))) return;
+  const executeRemove = async (item: SubagentResource) => {
     setBusy(true); setError("");
     try { await deleteResource("subagents", item.id); if (!mounted.current) return; if (editingId === item.id) cancel(); await refresh(); }
     catch (reason) { if (mounted.current) setError(reason instanceof Error ? reason.message : String(reason)); }
@@ -384,7 +384,7 @@ export function XuenessSubagentSettings({
 
       <label className="xn-subagent-settings__field"><span>{copy(locale, "prompt")}</span><textarea required rows={4} value={draft.systemPrompt} placeholder={copy(locale, "promptPlaceholder")} onChange={event => setDraftField("systemPrompt", event.target.value)} /></label>
       <label className="xn-subagent-settings__enabled"><span>{copy(locale, "enabled")}</span><input className="xn-settings-switch" type="checkbox" role="switch" aria-label={copy(locale, "enabledAria")} checked={draft.enabled} onChange={event => setDraftField("enabled", event.target.checked)} /></label>
-      <footer className="xn-subagent-settings__actions">{editingId && <button type="button" className="xn-operation-danger" disabled={busy} onClick={() => { const item = items.find(value => value.id === editingId); if (item) void remove(item); }}><Trash2 size={15} />{copy(locale, "delete")}</button>}<span /> <button type="button" disabled={busy} onClick={cancel}>{copy(locale, "cancel")}</button><button type="submit" className="xn-operation-primary" disabled={busy}>{copy(locale, "save")}</button></footer>
+      <footer className="xn-subagent-settings__actions">{editingId && <button type="button" className="xn-operation-danger" disabled={busy} onClick={() => { const item = items.find(value => value.id === editingId); if (item) setPendingDelete(item); }}><Trash2 size={15} />{copy(locale, "delete")}</button>}<span /> <button type="button" disabled={busy} onClick={cancel}>{copy(locale, "cancel")}</button><button type="submit" className="xn-operation-primary" disabled={busy}>{copy(locale, "save")}</button></footer>
     </form> : <>
       <div className="xn-subagent-settings__toolbar"><span className="xn-subagent-settings__scope"><Folder size={15} />{copy(locale, "globalScope")}</span><label><Search size={16} aria-hidden="true" /><input type="search" aria-label={copy(locale, "search")} placeholder={copy(locale, "search")} value={query} onChange={event => setQuery(event.target.value)} /></label></div>
       <div className="xn-subagent-settings__list-header"><div><strong>{visibleItems.length}</strong> {copy(locale, "title")}</div><div><button type="button" disabled={loading || busy} aria-label={copy(locale, "refresh")} title={copy(locale, "refresh")} onClick={() => void refresh()}><RefreshCw size={15} /></button><button type="button" className="xn-operation-primary" disabled={busy} onClick={startCreate}><Plus size={15} />{copy(locale, "add")}</button></div></div>
@@ -404,5 +404,20 @@ export function XuenessSubagentSettings({
         </article>;
       })}</div> : <div className="xn-subagent-settings__empty"><Bot size={24} /><strong>{copy(locale, items.length ? "noMatches" : "empty")}</strong>{!items.length && <span>{copy(locale, "emptyHint")}</span>}</div>}
     </>}
+    <ConfirmActionDialog
+      open={pendingDelete !== null}
+      title={copy(locale, "delete")}
+      description={copy(locale, "deleteConfirm")}
+      confirmLabel={copy(locale, "delete")}
+      cancelLabel={copy(locale, "cancel")}
+      busy={busy}
+      danger
+      onCancel={() => setPendingDelete(null)}
+      onConfirm={() => {
+        const target = pendingDelete;
+        setPendingDelete(null);
+        if (target) void executeRemove(target);
+      }}
+    />
   </div>;
 }

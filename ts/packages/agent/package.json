@@ -12,7 +12,6 @@
     "@xueness/kernel": "0.2.1",
     "@xueness/providers": "0.2.1",
     "@xueness/sessions": "0.2.1",
-    "@xueness/tool-bridge": "0.2.1",
-    "typescript": "~5.9.3"
+    "@xueness/tool-bridge": "0.2.1"
   }
 }

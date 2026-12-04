@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { t as tr } from '../../i18n';
 import { categories, categoryLabel, compact, duration, format, label } from './labels';
 import { DonutCard, color } from './charts';
 import { DashboardSummary } from './DashboardSummary';
@@ -48,7 +49,7 @@ export function ContextView({ data, onPreferences }: { data: ContextLensView; on
         </div>)}</div>}
       </div>
       <section className="xl-card xl-current"><div className="xl-card-title"><h3>{label('currentContext')}</h3><small>{data.requests.at(-1)?.model}</small></div>
-        <div className="xl-context-headline"><span><strong>{data.current.hostEstimatedTokens === null ? '≈' : ''}{compact(occupied)}</strong> / {data.current.contextWindow ? compact(data.current.contextWindow) : '—'} tokens</span><span><strong>{pct === null ? '—' : `${pct.toFixed(1)}%`}</strong> {label('contextUsage')}</span></div>
+        <div className="xl-context-headline"><span><strong>{data.current.hostEstimatedTokens === null ? '≈' : ''}{compact(occupied)}</strong> / {data.current.contextWindow ? compact(data.current.contextWindow) : '—'} {tr('Token')}</span><span><strong>{pct === null ? '—' : `${pct.toFixed(1)}%`}</strong> {label('contextUsage')}</span></div>
         <div className="xl-capacity" role="img" aria-label={`${label('contextUsage')} ${pct === null ? label('unknown') : pct.toFixed(1) + '%'}`}><div style={{ width: `${pct === null ? 100 : Math.min(100, pct)}%` }}><Composition values={data.current.composition} legend={false} /></div></div>
         <Composition values={data.current.composition} />
         <p className="xl-note xl-card-note">{label('source')}</p>

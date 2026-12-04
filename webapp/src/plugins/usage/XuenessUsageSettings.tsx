@@ -1,7 +1,19 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import type { UsageDailySummary, UsageModelSummary, UsageSummary } from "../../xuenessApi";
-import { loadUsage } from "../../xuenessWorkspace";
+import {
+  formatUsageCompact as formatCompact,
+  formatUsageCosts as formatCosts,
+  formatUsageCount as formatCount,
+  formatUsageDate as formatDate,
+  formatUsageMonth as formatMonth,
+  getUsage,
+  usageDayIndex as dayIndex,
+  usageDayKey as dayKey,
+  usageLocalTodayKey as localTodayKey,
+  type UsageDailySummary,
+  type UsageModelSummary,
+  type UsageSummary,
+} from "./usageApi";
 import { t as tr, tf, useLocale } from "../../i18n";
 import { UsageToolOutcomes } from "./UsageToolOutcomes";
 import "../../styles/usage-settings.css";
@@ -26,21 +38,6 @@ export type UsageHeatmapCell = {
 };
 
 export type UsageHeatmapWeek = { month: string; days: UsageHeatmapCell[] };
-
-function dayIndex(date: string): number | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  if (!match) return null;
-  const value = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-  return Number.isFinite(value) ? Math.floor(value / 86_400_000) : null;
-}
-
-function dayKey(index: number): string {
-  return new Date(index * 86_400_000).toISOString().slice(0, 10);
-}
-
-function localTodayKey(now = new Date()): string {
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-}
 
 export function buildUsageChartDays(
   usage: UsageSummary | null,
@@ -126,42 +123,6 @@ export function buildUsageHeatmapWeeks(
   }));
 }
 
-function formatCompact(value: number, locale: string): string {
-  return new Intl.NumberFormat(locale === "en" ? "en-US" : "zh-CN", {
-    notation: "compact",
-    maximumFractionDigits: 1,
-  }).format(Number.isFinite(value) ? value : 0);
-}
-
-function formatCount(value: number, locale: string): string {
-  return new Intl.NumberFormat(locale === "en" ? "en-US" : "zh-CN", {
-    maximumFractionDigits: 0,
-  }).format(Number.isFinite(value) ? value : 0);
-}
-
-function formatDate(date: string, locale: string, options?: Intl.DateTimeFormatOptions): string {
-  const index = dayIndex(date);
-  if (index === null) return date;
-  return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "zh-CN", {
-    month: "short", day: "numeric", timeZone: "UTC", ...options,
-  }).format(new Date(index * 86_400_000));
-}
-
-function formatMonth(date: string, locale: string): string {
-  const index = dayIndex(date);
-  return index === null ? "" : new Intl.DateTimeFormat(locale === "en" ? "en-US" : "zh-CN", {
-    month: "short", timeZone: "UTC",
-  }).format(new Date(index * 86_400_000));
-}
-
-function formatCosts(costs: Record<string, number> | undefined): string {
-  return Object.entries(costs ?? {})
-    .filter(([, amount]) => Number.isFinite(amount) && amount >= 0)
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([currency, amount]) => `${amount.toLocaleString(undefined, { maximumFractionDigits: 6 })} ${currency}`)
-    .join(" · ");
-}
-
 function hasReportedUsage(usage: UsageSummary | null): boolean {
   if (!usage) return false;
   return Boolean(
@@ -175,17 +136,29 @@ function hasReportedUsage(usage: UsageSummary | null): boolean {
 function useUsageSnapshot(range: string): [UsageResultState, () => Promise<void>] {
   const [state, setState] = useState<UsageResultState>({ usage: null, error: "", loading: true });
   const requestId = useRef(0);
+  const controllerRef = useRef<AbortController | null>(null);
   const refresh = useCallback(async () => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
     const currentId = ++requestId.current;
     setState((current) => ({ ...current, loading: true, error: "" }));
-    const result = await loadUsage(range);
-    if (currentId !== requestId.current) return;
-    if (result.ok) setState({ usage: result.value, error: "", loading: false });
-    else setState((current) => ({ ...current, error: result.error, loading: false }));
+    try {
+      const value = await getUsage(range, controller.signal);
+      if (currentId !== requestId.current || controller.signal.aborted) return;
+      setState({ usage: value, error: "", loading: false });
+    } catch (error) {
+      if (currentId !== requestId.current || controller.signal.aborted) return;
+      setState((current) => ({ ...current, error: error instanceof Error ? error.message : String(error), loading: false }));
+    }
   }, [range]);
   useEffect(() => {
     void refresh();
-    return () => { requestId.current += 1; };
+    return () => {
+      requestId.current += 1;
+      controllerRef.current?.abort();
+      controllerRef.current = null;
+    };
   }, [refresh]);
   return [state, refresh];
 }
@@ -196,13 +169,18 @@ export function XuenessUsageSettings(): React.JSX.Element {
   const [period, refreshPeriod] = useUsageSnapshot(range);
   const [lifetime, refreshLifetime] = useUsageSnapshot("all");
   const [refreshing, setRefreshing] = useState(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const refresh = async () => {
     setRefreshing(true);
     try {
       await Promise.all([refreshPeriod(), refreshLifetime()]);
     } finally {
-      setRefreshing(false);
+      if (mountedRef.current) setRefreshing(false);
     }
   };
 
@@ -250,12 +228,25 @@ export function XuenessUsageSettingsView({
   // those values beneath the newly selected range tab.
   const usage = period.usage?.range === range ? period.usage : null;
   const all = lifetime.usage;
-  const chartDays = buildUsageChartDays(usage, range, now);
-  const heatmapWeeks = buildUsageHeatmapWeeks(all?.dailyUsage, now);
-  const chartMaximum = Math.max(0, ...chartDays.map((day) => day.totalTokens));
+  const todayKey = localTodayKey(now);
+  const anchorDate = useMemo(() => {
+    const [y, m, d] = todayKey.split("-").map(Number);
+    return new Date(y, (m || 1) - 1, d || 1);
+  }, [todayKey]);
+  const chartDays = useMemo(() => buildUsageChartDays(usage, range, anchorDate), [usage, range, anchorDate]);
+  const heatmapWeeks = useMemo(() => buildUsageHeatmapWeeks(all?.dailyUsage, anchorDate), [all?.dailyUsage, anchorDate]);
+  const chartMaximum = useMemo(() => {
+    let max = 0;
+    for (const day of chartDays) if (day.totalTokens > max) max = day.totalTokens;
+    return max;
+  }, [chartDays]);
   const activity = all?.tokenActivity;
   const models = usage?.models ?? [];
-  const largestModel = Math.max(0, ...models.map((model) => model.totalTokens));
+  const largestModel = useMemo(() => {
+    let max = 0;
+    for (const model of models) if (model.totalTokens > max) max = model.totalTokens;
+    return max;
+  }, [models]);
 
   return (
     <section className="xn-usage-settings" data-testid="xn-usage-settings">

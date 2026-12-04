@@ -16,7 +16,8 @@ const W_ARRAY = "[1 [207 270 342 467 462 797 710 239 374] 10 [374 423 605 238 37
 const STYLES = { title: { size: 18, leading: 22, before: 0, after: 6, centre: true }, heading: { size: 14, leading: 18, before: 12, after: 6, centre: false }, body: { size: 10, leading: 16, before: 6, after: 0, centre: false } } as const;
 
 export type PdfStyle = keyof typeof STYLES;
-const width = (text: string, size: number): number => { let total = 0; for (const char of text) { const code = char.codePointAt(0)!; total += code >= 0x20 && code <= 0x7e ? LATIN[code - 0x20]! : 1000; } return total * size / 1000; };
+const charWidth = (char: string, size: number): number => { const code = char.codePointAt(0)!; return (code >= 0x20 && code <= 0x7e ? LATIN[code - 0x20]! : 1000) * size / 1000; };
+const width = (text: string, size: number): number => { let total = 0; for (const char of text) total += charWidth(char, size); return total; };
 const num = (value: number): string => { const text = (Math.round(value * 10000) / 10000).toFixed(4).replace(/\.?0+$/, ""); return text === "-0" ? "0" : text; };
 const hex = (text: string): string => `<${Buffer.from(text, "utf16le").swap16().toString("hex").toUpperCase()}>`;
 
@@ -26,15 +27,26 @@ export function wrapLines(text: string, size: number): string[] {
   for (const segment of text.split("\n")) {
     const words = segment.split(/[ \t\r\f\v\u001c-\u001f\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\u000b]+/u).filter(Boolean);
     let line = "";
-    for (let word of words) {
+    for (const word of words) {
       const candidate = line ? `${line} ${word}` : word;
       if (width(candidate, size) <= WIDTH) { line = candidate; continue; }
       if (line) { lines.push(line); line = ""; }
-      while (width(word, size) > WIDTH) {
-        let cut = "", rest = "";
-        for (const char of word) { if (!rest && width(cut + char, size) <= WIDTH) cut += char; else rest += char; }
-        if (!cut) { cut = [...word][0]!; rest = word.slice(cut.length); }
-        lines.push(cut); word = rest;
+      if (width(word, size) > WIDTH) {
+        let cur = "";
+        let curWidth = 0;
+        for (const char of word) {
+          const cw = charWidth(char, size);
+          if (cur && curWidth + cw > WIDTH) {
+            lines.push(cur);
+            cur = char;
+            curWidth = cw;
+          } else {
+            cur += char;
+            curWidth += cw;
+          }
+        }
+        line = cur;
+        continue;
       }
       line = word;
     }

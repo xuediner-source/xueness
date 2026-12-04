@@ -50,8 +50,30 @@ export function SubSessionCards({ sessionId, revision, disabled = false, onOpen 
   const running = items.some(card => phaseOf(card) === 'running');
   useEffect(() => {
     if (!running) return;
-    const timer = window.setInterval(() => setTick(value => value + 1), POLL_MS);
-    return () => window.clearInterval(timer);
+    let timer: number | null = null;
+    const start = () => {
+      if (timer !== null || (typeof document !== 'undefined' && document.hidden)) return;
+      timer = window.setInterval(() => {
+        if (typeof document === 'undefined' || !document.hidden) setTick(value => value + 1);
+      }, POLL_MS);
+    };
+    const stop = () => {
+      if (timer !== null) { window.clearInterval(timer); timer = null; }
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        stop();
+      } else {
+        setTick(value => value + 1);
+        start();
+      }
+    };
+    start();
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stop();
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [running]);
   if (!items.length) return null;
   return <section className="xn-sub-sessions" aria-label={tr('子会话', 'list')} data-testid="sub-session-cards">

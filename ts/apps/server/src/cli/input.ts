@@ -106,16 +106,24 @@ export async function hiddenPrompt(label: string): Promise<string> {
   stdin.setRawMode(true);
   stdin.resume();
   return new Promise<string>((done, fail) => {
-    let value = "";
-    const finish = (): void => { stdin.off("data", onData); stdin.setRawMode(false); stdin.pause(); process.stderr.write("\n"); };
+    let value = "", settled = false;
+    const finish = (): void => {
+      stdin.off("data", onData); stdin.off("end", onEof); stdin.off("close", onEof);
+      try { stdin.setRawMode(false); } catch { /* already closed */ }
+      stdin.pause(); process.stderr.write("\n");
+    };
+    const onEof = (): void => { if (settled) return; settled = true; finish(); fail(new Error("")); };
     const onData = (chunk: Buffer): void => {
+      if (settled) return;
       for (const ch of chunk.toString("utf8")) {
-        if (ch === "\r" || ch === "\n") { finish(); done(value); return; }
-        if (ch === "\u0003" || ch === "\u0004") { finish(); fail(new Error("")); return; }
+        if (ch === "\r" || ch === "\n") { settled = true; finish(); done(value); return; }
+        if (ch === "\u0003" || ch === "\u0004") { settled = true; finish(); fail(new Error("")); return; }
         if (ch === "\u007f" || ch === "\b") value = Array.from(value).slice(0, -1).join("");
         else value += ch;
       }
     };
     stdin.on("data", onData);
+    stdin.once("end", onEof);
+    stdin.once("close", onEof);
   });
 }

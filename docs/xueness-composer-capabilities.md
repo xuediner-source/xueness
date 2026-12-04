@@ -18,7 +18,7 @@
 
 创建器：插件清单是非执行 JSON，可使用 plugin_manifest_validate 校验；包含 entrypoint、动态代码等字段会被拒绝。可执行新功能仍需在源码中建立 bundled plugin、登记工具/模块/双语功能、运行结构检查并重新构建。技能使用项目 .xueness/skills/<name>/SKILL.md，skill_validate 与实际技能发现复用相同规则；验证不会执行技能内容。
 
-Office：office_create 创建新文件；office_read 有界读取；office_replace 要求同一会话先完整读取相同路径，并传入返回的 expected_sha256。文件在读取后发生变化会拒绝覆盖。替换安装复用共享的原子替换：Windows 上短暂的共享冲突（WinError 5/32/33）最多重试约半秒，每次尝试前重新核对 expected_sha256；其它系统立即失败。截断或含图片的文本投影不给替换证明，应生成独立输出。替换会重新构建结构化文档，不能保留任意富版式、图表、嵌入对象或动画。XLSX 字符串以字面文本存储（包括 = 开头），不会执行公式。PPTX 使用简洁文字布局：每页标题不超过 60 字符，最多 20 个内容项，每项最多 400 字符、每页最多约 18 行。源码运行先执行 `python3 -m pip install -r desktop/requirements-office.txt`；桌面包已包含依赖。
+Office：office_create 创建新文件；office_read 有界读取；office_replace 要求同一会话先完整读取相同路径，并传入返回的 expected_sha256。文件在读取后发生变化会拒绝覆盖。替换安装复用共享的原子替换：Windows 上短暂的共享冲突（WinError 5/32/33）最多重试约半秒，每次尝试前重新核对 expected_sha256；其它系统立即失败。截断或含图片的文本投影不给替换证明，应生成独立输出。替换会重新构建结构化文档，不能保留任意富版式、图表、嵌入对象或动画。XLSX 字符串以字面文本存储（包括 = 开头），不会执行公式。PPTX 使用简洁文字布局：每页标题不超过 60 字符，最多 20 个内容项，每项最多 400 字符、每页最多约 18 行。当前 TypeScript Office 插件（`ts/plugins/office/`）已内置文档读写能力，不再依赖外部 Python 包。
 
 搜图：使用设置中的真实图片服务与搜索密钥，不让文字模型编造图片链接。兼容 Brave Image Search，默认 service 模式使用官方图片端点；model 模式需单独填图片服务端点。返回图片/来源/缩略图地址及尺寸元数据；通过 HTTPS 与公网 DNS 检查不等于已获取或验证图片内容。最多检查 20 条/20 个主机，15 秒检查预算，不可重试的缺少密钥/不支持模式会明确报错。
 
@@ -30,6 +30,6 @@ Office：office_create 创建新文件；office_read 有界读取；office_repla
 
 相关交互参考：[dsh-reasoning-slider](https://github.com/qjcnmd/dsh-reasoning-slider)、[DSH Claude Style Reasoning Slider](https://github.com/MEMZ-JZY/DSH-Claude-Style-Reasoning-Slider)。Xueness 使用自身的 React 组件，没有加载这些仓库的可执行代码。方舟档位范围依据[官方 Coding Plan 配置](https://docs.volcengine.com/docs/ark/coding-plan-personal-ai-codex?lang=zh)，Chat 请求字段依据[深度思考 API](https://docs.volcengine.com/docs/ark/deep-thinking?lang=zh)。本地模拟请求只能证明参数接线，不能证明服务商实际思考耗时或模型效果。
 
-完全访问：每次从其它权限模式切入需确认，取消保留原模式。Web 后端拒绝未确认的新升级，已有完全访问会话可以继续。该模式免去常规文件、命令、浏览器、MCP 和联网工具的逐项审批。内置文件工具仍限制工作区路径，但本地命令以当前系统账户运行，可能操作工作区之外账户有权访问的内容；公网检查、系统权限与远程 SSH 具体操作批准继续生效。CLI 明确指定的权限模式仍遵守既有 CLI 语义。
+完全访问（`yolo`）：每次从其它权限模式切入需确认，取消保留原模式。Web 后端拒绝未确认的新升级，已有完全访问会话可以继续。按 2026-10-27 语义（详见 [会话权限设置](xueness-permission-modes.md)），完全访问跳过应用内的 disallow、deny、ask、alwaysAsk、远程逐项确认及工具工作区路径限制，不再逐条审批；切回其它模式后恢复原规则。文件工具通过宿主在每次调用签发的内存能力识别该模式，模型、请求参数和状态文件不能伪造。插件生命周期、HTTP 身份/Origin/CSRF、操作系统权限及工具输入、编码、版本和原子写入契约继续生效。CLI 明确指定的权限模式仍遵守既有 CLI 语义。
 
 每次新增产品能力都必须归属 bundled plugin，并在设置中的完整「已安装功能插件」目录中可见；扩展市场资源清单不能代替该目录。

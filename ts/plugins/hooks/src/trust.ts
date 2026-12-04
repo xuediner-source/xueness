@@ -8,6 +8,7 @@
  * `{"enabled": true}`. While it is off no workspace file is read. A corrupt
  * trust store trusts nothing.
  */
+import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { isDict, isPyIntValue, pyJsonLoads } from "@xueness/contracts";
 import { isLink, lexists, readCapped, utf8 } from "./files.ts";
@@ -15,6 +16,27 @@ import type { Row } from "./load.ts";
 import { canonicalWorkspace, discover, displayCommand, type Diagnostic } from "./workspace.ts";
 import { WORKSPACE_HOOK_ORIGIN, type WorkspaceHookOrigin } from "./origin.ts";
 import { authorizationRevision } from "./revision.ts";
+
+const FEATURE_CACHE = new Map<string, { sig: string; value: { enabled: boolean; status: string } }>();
+const TRUST_CACHE = new Map<string, { sig: string; value: TrustState }>();
+const MAX_STATE_CACHE = 64;
+
+function fileStatSig(path: string): string {
+  try {
+    const info = lstatSync(path);
+    return `${info.isSymbolicLink() ? "L" : info.isFile() ? "F" : "O"}:${info.mtimeMs}:${info.size}:${info.ino}`;
+  } catch {
+    return "X";
+  }
+}
+
+function setBounded<V>(map: Map<string, V>, key: string, value: V): void {
+  if (map.size >= MAX_STATE_CACHE && !map.has(key)) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, value);
+}
 
 export const FEATURE_FILENAME = "workspace-hooks.json";
 export const FEATURE_MAX_BYTES = 4096;
@@ -38,11 +60,18 @@ function readDocument(path: string, max: number): { status: "absent" | "corrupt"
 }
 
 export function featureStatus(stateDir: string): { enabled: boolean; status: string } {
-  const read = readDocument(join(stateDir, FEATURE_FILENAME), FEATURE_MAX_BYTES);
-  if (read.status !== "ok") return { enabled: false, status: read.status };
-  const document = read.document;
-  if (!isDict(document) || Object.keys(document).length !== 1 || typeof document.enabled !== "boolean") return { enabled: false, status: "corrupt" };
-  return { enabled: document.enabled, status: "ok" };
+  const path = join(stateDir, FEATURE_FILENAME);
+  const sig = fileStatSig(path);
+  const cached = FEATURE_CACHE.get(path);
+  if (cached && cached.sig === sig) return { ...cached.value };
+  const read = readDocument(path, FEATURE_MAX_BYTES);
+  const value = read.status !== "ok"
+    ? { enabled: false, status: read.status }
+    : !isDict(read.document) || Object.keys(read.document).length !== 1 || typeof read.document.enabled !== "boolean"
+      ? { enabled: false, status: "corrupt" }
+      : { enabled: read.document.enabled, status: "ok" };
+  setBounded(FEATURE_CACHE, path, { sig, value });
+  return { ...value };
 }
 
 function validRecord(record: unknown): boolean {
@@ -59,18 +88,30 @@ function validRecord(record: unknown): boolean {
 export interface TrustState { status: "ok" | "absent" | "corrupt"; records: Row[]; corruptPath: string | null }
 export function loadTrust(stateDir: string): TrustState {
   const path = join(stateDir, TRUST_FILENAME);
+  const sig = fileStatSig(path);
+  const cached = TRUST_CACHE.get(path);
+  if (cached && cached.sig === sig) {
+    return { ...cached.value, records: cached.value.records.map((record) => ({ ...record })) };
+  }
   const corrupt: TrustState = { status: "corrupt", records: [], corruptPath: path };
   const read = readDocument(path, MAX_TRUST_BYTES);
-  if (read.status === "absent") return { status: "absent", records: [], corruptPath: null };
-  if (read.status !== "ok") return corrupt;
-  const document = read.document;
-  if (!isDict(document) || Object.keys(document).length !== 2 || !Object.hasOwn(document, "schemaVersion") || !Object.hasOwn(document, "records")) return corrupt;
-  if (!isPyIntValue(document.schemaVersion) || Number(document.schemaVersion) !== TRUST_SCHEMA_VERSION) return corrupt;
-  const records = document.records;
-  if (!Array.isArray(records) || records.length > MAX_TRUST_RECORDS || !records.every(validRecord)) return corrupt;
-  const keys = new Set((records as Row[]).map((record) => JSON.stringify([record.workspace, record.digest])));
-  if (keys.size !== records.length) return corrupt;
-  return { status: "ok", records: records as Row[], corruptPath: null };
+  let result: TrustState;
+  if (read.status === "absent") result = { status: "absent", records: [], corruptPath: null };
+  else if (read.status !== "ok") result = corrupt;
+  else {
+    const document = read.document;
+    if (!isDict(document) || Object.keys(document).length !== 2 || !Object.hasOwn(document, "schemaVersion") || !Object.hasOwn(document, "records")
+      || !isPyIntValue(document.schemaVersion) || Number(document.schemaVersion) !== TRUST_SCHEMA_VERSION
+      || !Array.isArray(document.records) || document.records.length > MAX_TRUST_RECORDS || !document.records.every(validRecord)) {
+      result = corrupt;
+    } else {
+      const records = document.records as Row[];
+      const keys = new Set(records.map((record) => JSON.stringify([record.workspace, record.digest])));
+      result = keys.size !== records.length ? corrupt : { status: "ok", records, corruptPath: null };
+    }
+  }
+  setBounded(TRUST_CACHE, path, { sig, value: { ...result, records: result.records.map((record) => ({ ...record })) } });
+  return result;
 }
 
 /** One bounded, deduplicated `hook_diagnostics` entry per pending hook. */

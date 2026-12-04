@@ -27,7 +27,7 @@ function samePath(root: string, allowed: string): boolean {
 }
 
 export function createToolsHttp(options: ToolsHttpOptions) {
-  bindPluginEnabled((id) => id === "tools" ? (typeof options.enabled === "function" ? options.enabled(id) : options.enabled) : true);
+  bindPluginEnabled((id) => id === "tools" ? (typeof options.enabled === "function" ? options.enabled(id) : options.enabled) : true, options.stateDir);
   const enabled = (): boolean => typeof options.enabled === "function" ? options.enabled("tools") : options.enabled;
   const owns = (_method: string, parts: readonly string[]): boolean => parts.length === PATH.length && PATH.every((part, index) => parts[index] === part);
   return {
@@ -35,7 +35,7 @@ export function createToolsHttp(options: ToolsHttpOptions) {
     owns,
     async dispatch(method: string, parts: readonly string[], query: Record<string, string[]>): Promise<[number, unknown] | null> {
       if (!owns(method, parts)) return null;
-      if (!enabled()) return [403, { error: "plugin disabled or dependency unavailable: tools", plugin: "tools" }];
+      if (!enabled()) return [403, { error: "plugin disabled or dependency unavailable: tools", plugin: "tools", code: "plugin_disabled" }];
       if (method !== "GET") return [405, { error: "method not allowed" }];
       const values = query.session;
       if (Array.isArray(values) && values.length !== 1) return [400, { error: "expected one session id" }];

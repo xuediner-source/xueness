@@ -28,7 +28,11 @@ export function serveAppServerInput(port: InputPort): Promise<number> {
     let parts: Buffer[] = [], size = 0, oversized = false, chain = Promise.resolve(), ended = false, finishing = false;
     let ordinary = 0, controls = 0;
     const pending = new Set<Promise<void>>(), ids = new Set<unknown>();
-    const fail = (error: unknown) => { port.input.pause(); reject(error); };
+    const fail = (error: unknown) => {
+      if (finishing) return;
+      finishing = true; ended = true; port.input.pause();
+      void Promise.resolve(port.shutdown()).catch(() => {}).finally(() => reject(error));
+    };
     const finish = (): void => {
       if (finishing) return; finishing = true; ended = true; port.input.pause();
       chain = chain.then(async () => { await port.shutdown(); await Promise.allSettled([...pending]); resolve(0); }); chain.catch(fail);

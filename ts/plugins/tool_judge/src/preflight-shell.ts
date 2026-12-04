@@ -127,7 +127,7 @@ function scanPowerShell(command: string): ShellScan {
       i += 1;
       continue;
     }
-    if (ch === ">" && /\/dev\/null(?=$|[\s;|&)])/iu.test(command.slice(i + 1).trimStart())) {
+    if (ch === ">" && /^\/dev\/null(?=$|[\s;|&)])/iu.test(command.slice(i + 1).trimStart())) {
       devNullMatch = "/dev/null";
     }
     buf += ch;
@@ -215,18 +215,37 @@ function executableExtensions(target: string, isWin: boolean, env: NodeJS.Proces
   return ["", ...list];
 }
 
+const PATH_CACHE_TTL_MS = 5_000;
+const PATH_CACHE_MAX = 512;
+const pathLookupCache = new Map<string, { found: boolean; expiresAt: number }>();
+
 function existsInPath(commandName: string, isWin: boolean, env: NodeJS.ProcessEnv): boolean | null {
   const rawPath = envValue(env, "PATH") ?? "";
   const dirs = rawPath.split(delimiter).map((dir) => dir.trim()).filter(Boolean);
   if (!dirs.length) return null; // empty env in synthetic test -> fail open
+  const rawPathext = isWin ? (envValue(env, "PATHEXT") ?? "") : "";
+  const key = `${isWin ? "1" : "0"}\0${rawPath}\0${rawPathext}\0${isWin ? commandName.toLowerCase() : commandName}`;
+  const now = Date.now();
+  const cached = pathLookupCache.get(key);
+  if (cached && cached.expiresAt > now) return cached.found;
   const exts = executableExtensions(commandName, isWin, env);
   const pathJoin = isWin ? win32.join : posix.join;
+  let found = false;
   for (const dir of dirs) {
     for (const ext of exts) {
-      if (isFileStat(pathJoin(dir, `${commandName}${ext}`))) return true;
+      if (isFileStat(pathJoin(dir, `${commandName}${ext}`))) { found = true; break; }
+    }
+    if (found) break;
+  }
+  if (pathLookupCache.size >= PATH_CACHE_MAX) {
+    for (const [entryKey, entry] of pathLookupCache) if (entry.expiresAt <= now) pathLookupCache.delete(entryKey);
+    if (pathLookupCache.size >= PATH_CACHE_MAX) {
+      const oldest = pathLookupCache.keys().next().value;
+      if (oldest !== undefined) pathLookupCache.delete(oldest);
     }
   }
-  return false;
+  pathLookupCache.set(key, { found, expiresAt: now + PATH_CACHE_TTL_MS });
+  return found;
 }
 
 function firstSimpleCommandWord(command: string, shell: "posix" | "powershell"): string | null {
@@ -237,7 +256,7 @@ function firstSimpleCommandWord(command: string, shell: "posix" | "powershell"):
   const statement = command.split(/\r?\n/).map((text) => text.trim()).find((text) => text !== "" && !text.startsWith("#")) ?? "";
   const line = statement.split(/[;|&]/)[0]?.trim() ?? "";
   if (!line) return null;
-  if (/^[$.&({@[\"'!]/.test(line)) return null;
+  if (/^[$&({@[\"'!]/.test(line) || (line.startsWith(".") && !/^\.[\\/]/.test(line))) return null;
   const word = line.split(/\s+/)[0] ?? "";
   if (!word || /^[A-Za-z_][A-Za-z0-9_]*=/.test(word) || /[$`*?{}\[\]()<>]/.test(word)) return null;
   const lower = word.toLowerCase();
@@ -251,7 +270,7 @@ function firstSimpleCommandWord(command: string, shell: "posix" | "powershell"):
 
 function withinWorkspace(root: string, candidate: string): boolean {
   const rel = relative(resolve(root), resolve(candidate));
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel) && !rel.startsWith(`..${sep}`));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !rel.startsWith("../") && !isAbsolute(rel));
 }
 
 /** Check direct `argv[0]` or the first simple command word in `command` on PATH or inside workspace. */
@@ -270,7 +289,9 @@ export function checkProgramOnPath(
   if (!target) return null;
 
   if (target.includes("/") || target.includes("\\")) {
-    const resolved = isAbsolute(target) ? resolve(target) : resolve(options.root, target);
+    const rawCwd = typeof input.cwd === "string" ? input.cwd.trim() : "";
+    const baseDir = rawCwd ? (isAbsolute(rawCwd) ? resolve(rawCwd) : resolve(options.root, rawCwd)) : options.root;
+    const resolved = isAbsolute(target) ? resolve(target) : resolve(baseDir, target);
     // Security: never probe arbitrary host paths outside the workspace.
     if (!withinWorkspace(options.root, resolved)) return null;
     const exts = executableExtensions(target, isWin, options.env);

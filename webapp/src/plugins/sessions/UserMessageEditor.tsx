@@ -75,7 +75,7 @@ export default function UserMessageEditor({ row, sessionId, enabled, attachmentT
   const addFiles = async (files: File[]) => {
     if (!enabledRef.current || effectiveRef.current?.() === false || saving || restoring || uploadLock.current || draft.unavailable || !draft.root || !sessionId) return;
     if (attachmentTransport && (!attachmentTransport.upload || !attachmentTransport.endpoint || !attachmentTransport.draftKey)) {
-      setError('Remote attachment upload unavailable'); return;
+      setError(tr('远程附件上传不可用')); return;
     }
     const limit = attachmentTransport?.upload?.attachmentLimits?.count ?? COMPOSER_REF_LIMITS.count;
     if (draft.attachments.length + files.length > limit || files.some(file => !attachmentMime(file.name, file.type) || file.size > COMPOSER_REF_LIMITS.imageBytes)

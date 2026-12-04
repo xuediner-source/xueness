@@ -14,7 +14,7 @@
  */
 import { cordisPlugin, cordisPluginPreview, type CordisPlugin } from "./cordis-plugin.ts";
 import { MAX_MANIFEST_BYTES } from "./loader.ts";
-import { listLibrary, packageTexts, previewImport, removePackage } from "./library.ts";
+import { listLibrary, packageTexts, packageVersion, previewImport, removePackage } from "./library.ts";
 
 type Row = Record<string, unknown>;
 const isObject = (value: unknown): value is Row => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -113,6 +113,6 @@ export function harnessImporter(options: { stateDir: string }) {
         ...texts.promptTemplates.map((template) => ({ kind: "commands" as const, id: template.id, name: `${id}.${template.id}`, description: `Prompt template from the imported package ${id}`, body: template.text })),
       ];
     },
-    version: (id: string): string => packageTexts(options.stateDir, id)?.version ?? "",
+    version: (id: string): string => packageVersion(options.stateDir, id),
   };
 }

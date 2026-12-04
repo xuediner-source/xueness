@@ -2,9 +2,11 @@
  * Antigravity-style single-step `run_workflow` tool and parent-turn completion
  * notice helper for backgrounded dynamic script runs.
  */
-import { readFileSync } from "node:fs";
+import { lstatSync } from "node:fs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { pyJsonDumps, PyValueError, type JsonSchema } from "@xueness/contracts";
 import type { ToolDefinition } from "@xueness/engine-tools";
+import { readRegularBeneath } from "@xueness/sessions";
 import { compileDynamicWorkflow } from "./dynamic-compile.ts";
 import { blockedReminderFor } from "./dynamic-blocked-reminder.ts";
 import type { DynamicWorkflowService } from "./dynamic-service.ts";
@@ -48,14 +50,44 @@ export function summarizeDynamicRun(run: DynamicWorkflowRun, backgrounded: boole
   };
 }
 
+const MAX_SCRIPT_CHARS = 32_000;
+const MAX_SCRIPT_BYTES = MAX_SCRIPT_CHARS * 4;
+
 function readScriptFromWorkspace(root: string, scriptPath: string): string {
   const resolvedRoot = resolvePath(root);
-  const candidate = resolvePath(scriptPath.startsWith("/") || /^[A-Za-z]:[\\/]/.test(scriptPath) ? scriptPath : `${resolvedRoot}/${scriptPath}`);
-  if (!isInside(candidate, resolvedRoot)) {
+  if (scriptPath.includes("\0")) {
     throw new PyValueError("scriptPath must resolve inside the active session workspace");
   }
-  const source = readFileSync(candidate, "utf8");
-  if (!source.trim() || source.length > 32_000) {
+  const rawTarget = isAbsolute(scriptPath) || /^[A-Za-z]:[\\/]/.test(scriptPath)
+    ? resolve(scriptPath)
+    : resolve(resolvedRoot, scriptPath);
+  try {
+    if (lstatSync(rawTarget).isSymbolicLink()) {
+      throw new PyValueError("scriptPath cannot be a symbolic link");
+    }
+  } catch (error) {
+    if (error instanceof PyValueError) throw error;
+  }
+  const candidate = resolvePath(rawTarget);
+  if (!isInside(resolvedRoot, candidate)) {
+    throw new PyValueError("scriptPath must resolve inside the active session workspace");
+  }
+  const rel = relative(resolvedRoot, candidate).split(sep).join("/");
+  if (!rel) {
+    throw new PyValueError("scriptPath must point to a file inside the active session workspace");
+  }
+  const rawRel = isInside(resolvedRoot, rawTarget)
+    ? relative(resolvedRoot, rawTarget).split(sep).join("/")
+    : rel;
+  const read = readRegularBeneath(resolvedRoot, rawRel || rel, MAX_SCRIPT_BYTES);
+  if (!read) {
+    throw new PyValueError("scriptPath must be a readable regular file inside the active session workspace");
+  }
+  if (read.size > MAX_SCRIPT_BYTES) {
+    throw new PyValueError("scriptPath file must contain 1..32000 characters");
+  }
+  const source = read.raw.toString("utf8");
+  if (!source.trim() || source.length > MAX_SCRIPT_CHARS) {
     throw new PyValueError("scriptPath file must contain 1..32000 characters");
   }
   return source;

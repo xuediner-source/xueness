@@ -20,7 +20,8 @@ export interface ToolStepResult { awaitingUser: string | null; halt: Row | null;
  * journal holds an approval_required placeholder and its tool message, the
  * same state a paused run leaves, so a restart can still replay it.
  */
-export async function runTools(context: AgentContext, runner: AgentRunnerOptions, calls: Row[], activeTools: Row[], blockEffects = false): Promise<ToolStepResult> {
+export async function runTools(context: AgentContext, runner: AgentRunnerOptions, calls: Row[], activeTools: Row[], blockEffects = false,
+  now: () => number = () => performance.now() / 1000): Promise<ToolStepResult> {
   const session = context.session;
   const results = session.results as Row;
   const extensions = runner.hooks.extensions ?? [];
@@ -66,13 +67,14 @@ export async function runTools(context: AgentContext, runner: AgentRunnerOptions
     for (const extension of effectiveExtensions(context, extensions)) await extension.permissionSettled?.(context, callId);
   };
   const started = new Map<string, number>();
+  const expired = (): boolean => Number.isFinite(context.deadline) && now() >= context.deadline;
   const paused = (): Row => ({ ok: false, error: "not executed: run paused", retryable: false, error_code: "run_paused" });
   const prepare = async (call: Row): Promise<{ call: ToolCall; result: Row | null }> => {
     const fn = call.function as Row;
     let bridgeCall: ToolCall = { id: call.id as string, name: (fn.name as string).trim() };
     started.set(bridgeCall.id, performance.now() / 1000);
     if (isDict(results[bridgeCall.id])) return { call: bridgeCall, result: results[bridgeCall.id] as Row };
-    if (halt || stopTurn || blockEffects || context.signal.aborted || context.options.shouldStop?.()) return { call: bridgeCall, result: paused() };
+    if (halt || stopTurn || blockEffects || context.signal.aborted || context.options.shouldStop?.() || expired()) return { call: bridgeCall, result: paused() };
     if (!bridgeCall.name) return { call: bridgeCall, result: { ok: false, error: "unknown tool", error_code: "unknown_tool" } };
     // DeferredToolCall admission (C-TOOL-04): a streamed deferred reference is admitted
     // here and unwrapped into a real call to its registered target. Only a live envelope
@@ -154,7 +156,10 @@ export async function runTools(context: AgentContext, runner: AgentRunnerOptions
     for (const call of remaining.slice(group.start, group.end)) prepared.push(await prepare(call));
     const outcomes = await Promise.all(prepared.map(async (item): Promise<Row> => {
       if (item.result) return item.result;
-      try { return await runner.toolBridge.call(item.call, { signal: context.signal, onApprovalRequest: async (request) => { awaiting.add(request.callId); await onApprovalRequest(request); },
+      const remainingMs = Number.isFinite(context.deadline) ? Math.ceil(Math.max(0, (context.deadline - now()) * 1000)) : null;
+      if (remainingMs !== null && remainingMs <= 0) return paused();
+      const toolSignal = remainingMs !== null ? AbortSignal.any([context.signal, AbortSignal.timeout(remainingMs)]) : context.signal;
+      try { return await runner.toolBridge.call(item.call, { signal: toolSignal, onApprovalRequest: async (request) => { awaiting.add(request.callId); await onApprovalRequest(request); },
         onExecutionStarted: async (call) => {
           await onApprovedExecution(call.id);
           await settled(call.id);

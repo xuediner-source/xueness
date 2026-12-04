@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { get, post } from "../../xuenessApi";
 import { useLocale } from "../../i18n";
 import { Select } from "../../ui/Select";
+import { ConfirmActionDialog } from "../shared";
 import "./network.css";
 
 export type SearchProvider = "brave" | "tavily" | "searxng";
@@ -115,6 +116,7 @@ export function NetworkSettings({ enabled, disabled = false }: Props): React.JSX
   const [loading, setLoading] = useState(enabled);
   const [saving, setSaving] = useState(false);
   const [diagnostic, setDiagnostic] = useState<"dns" | "search" | null>(null);
+  const [confirmSearchDiagnostic, setConfirmSearchDiagnostic] = useState(false);
   const [result, setResult] = useState<NetworkDiagnostic | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -210,16 +212,8 @@ export function NetworkSettings({ enabled, disabled = false }: Props): React.JSX
     }
   };
 
-  const runDiagnostic = async (operation: "dns" | "search") => {
+  const executeDiagnostic = async (operation: "dns" | "search") => {
     if (!enabled || disabled || saving || diagnostic !== null || unsavedSelection) return;
-    if (operation === "search") {
-      const prompt = searchMode === "model"
-        ? tr("这会向独立搜索模型发送一次测试请求；服务商可能按其规则计费。模型联网能力不会因此得到验证。继续？",
-          "This sends one test request to the separate search model; the provider may charge according to its plan. It does not verify web access. Continue?")
-        : tr("这会向所选搜索服务发送一次测试搜索请求；服务商可能按其规则计费。继续？",
-          "This sends one test search to the selected service; the provider may charge according to its plan. Continue?");
-      if (typeof window !== "undefined" && !window.confirm(prompt)) return;
-    }
     setDiagnostic(operation);
     setError("");
     setNotice("");
@@ -232,6 +226,12 @@ export function NetworkSettings({ enabled, disabled = false }: Props): React.JSX
     } finally {
       setDiagnostic(null);
     }
+  };
+
+  const runDiagnostic = (operation: "dns" | "search") => {
+    if (!enabled || disabled || saving || diagnostic !== null || unsavedSelection) return;
+    if (operation === "search") { setConfirmSearchDiagnostic(true); return; }
+    void executeDiagnostic(operation);
   };
 
   return <section className="xn-network-settings" data-testid="network-settings">
@@ -370,6 +370,20 @@ export function NetworkSettings({ enabled, disabled = false }: Props): React.JSX
         </section>
       </>}
     </>}
+    <ConfirmActionDialog
+      open={confirmSearchDiagnostic}
+      title={tr("发送测试搜索", "Send test search")}
+      description={searchMode === "model"
+        ? tr("这会向独立搜索模型发送一次测试请求；服务商可能按其规则计费。模型联网能力不会因此得到验证。继续？",
+          "This sends one test request to the separate search model; the provider may charge according to its plan. It does not verify web access. Continue?")
+        : tr("这会向所选搜索服务发送一次测试搜索请求；服务商可能按其规则计费。继续？",
+          "This sends one test search to the selected service; the provider may charge according to its plan. Continue?")}
+      confirmLabel={tr("继续", "Continue")}
+      cancelLabel={tr("取消", "Cancel")}
+      busy={diagnostic !== null}
+      onCancel={() => setConfirmSearchDiagnostic(false)}
+      onConfirm={() => { setConfirmSearchDiagnostic(false); void executeDiagnostic("search"); }}
+    />
   </section>;
 }
 

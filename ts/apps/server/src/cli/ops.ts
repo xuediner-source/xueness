@@ -179,30 +179,37 @@ const LABELS = {
 
 /** `doctor.report`: plugins, storage probes and the model target, plus an optional bounded ping. */
 async function doctorReport(cli: Cli): Promise<number> {
-  const a = cli.args, store = new ProfileStore(cli.state);
+  const a = cli.args;
   let plugins: Row;
   const [status, payload] = await cli.api("GET", "/api/plugins");
   if (status >= 400 || !Array.isArray(payload?.plugins)) plugins = { installed: 0, effective: 0, blocked: [], configurationError: "plugin catalog is unavailable" };
   else {
-    const items = payload.plugins as Row[];
+    const items = (payload.plugins as Row[]).filter((item) => item.installed !== false);
     plugins = { installed: items.length, effective: items.filter((item) => item.effective).length,
       blocked: items.filter((item) => !item.effective).map((item) => ({ id: item.id, enabled: item.enabled, blockedBy: [...(item.blockedBy ?? [])] })),
       configurationError: items.find((item) => item.configurationError)?.configurationError ?? null };
   }
+  const providersEnabled = cli.enabled("providers");
+  const envConfigured = providersEnabled && Boolean(process.env.XUENESS_API_BASE) && Boolean(process.env.XUENESS_MODEL);
   let profiles: Row[] = [];
-  try { profiles = store.listAll(); } catch { profiles = []; }
-  const envConfigured = Boolean(process.env.XUENESS_API_BASE) && Boolean(process.env.XUENESS_MODEL);
-  const model: Row = { profiles: profiles.map((item) => ({ id: item.id ?? null, model: item.model ?? null, protocol: item.protocol ?? "openai", hasKey: Boolean(item.hasKey) })), default: null, envConfigured, ping: null };
   let provider: unknown = null;
-  try {
-    const selection = loadDefault(store);
-    model.default = Object.keys(selection).length ? selection : null;
-    if (Object.keys(selection).length || (!profiles.length && envConfigured)) provider = resolveSavedProvider(store);
-    else if (profiles.length) provider = resolveSavedProvider(store, { providerId: String(profiles[0]!.id) });
-    else throw new Error("XUENESS_MODEL and XUENESS_API_KEY must be set");
-    Object.assign(model, { resolvable: true, error: null });
-  } catch (error) { provider = null; Object.assign(model, { resolvable: false, error: configurationError(error) }); }
-  if (a.ping) model.ping = !cli.enabled("providers") ? { ok: false, error: "providers plugin is disabled" }
+  const model: Row = { profiles: [], default: null, envConfigured, ping: null, resolvable: false, error: null };
+  if (!providersEnabled) {
+    model.error = "providers plugin is disabled";
+  } else {
+    const store = new ProfileStore(cli.state);
+    try { profiles = store.listAll(); } catch { profiles = []; }
+    model.profiles = profiles.map((item) => ({ id: item.id ?? null, model: item.model ?? null, protocol: item.protocol ?? "openai", hasKey: Boolean(item.hasKey) }));
+    try {
+      const selection = loadDefault(store);
+      model.default = Object.keys(selection).length ? selection : null;
+      if (Object.keys(selection).length || (!profiles.length && envConfigured)) provider = resolveSavedProvider(store);
+      else if (profiles.length) provider = resolveSavedProvider(store, { providerId: String(profiles[0]!.id) });
+      else throw new Error("XUENESS_MODEL and XUENESS_API_KEY must be set");
+      Object.assign(model, { resolvable: true, error: null });
+    } catch (error) { provider = null; Object.assign(model, { resolvable: false, error: configurationError(error) }); }
+  }
+  if (a.ping) model.ping = !providersEnabled ? { ok: false, error: "providers plugin is disabled" }
     : provider === null ? { ok: false, error: model.error }
       : !(provider instanceof OpenAICompatible) ? { ok: false, error: "model discovery is not supported for this protocol" }
         : await discoverModels(provider, 5).then((models) => ({ ok: true, models: Array.isArray(models) ? models.length : null }), () => ({ ok: false, error: "provider model discovery failed (details suppressed)" }));

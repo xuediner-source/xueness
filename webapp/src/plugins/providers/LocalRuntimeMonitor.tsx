@@ -71,7 +71,6 @@ export function RequestTiming({ session }: { session: LocalRuntimeSession | null
   // finishing a run does not push the conversation by one bar height.
   // A finished turn already says how it ended in its folded summary; step timing stays in the context lens.
   if (status.phase === 'completed') return <RequestTimingPlaceholder />;
-  if (status.phase === 'completed' && !activity && !rows.length && !session?.tool_timings?.length) return <RequestTimingPlaceholder />;
   return <details className="xn-request-telemetry" data-testid="request-telemetry" open={status.phase === 'provider_error' || status.phase === 'stalled'}>
     <summary className="xn-request-telemetry__summary" title={t('本轮用时与用量')}>
       <Activity size={13} aria-hidden="true" />
@@ -166,8 +165,13 @@ function validStartedAt(value: string | undefined): number | null {
 type IntervalScheduler = (callback: () => void, delayMs: number) => () => void;
 
 function scheduleBrowserInterval(callback: () => void, delayMs: number): () => void {
-  const timer = globalThis.setInterval(callback, delayMs);
-  return () => globalThis.clearInterval(timer);
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const start = () => { if (timer === undefined) timer = globalThis.setInterval(callback, delayMs); };
+  const stop = () => { if (timer !== undefined) { globalThis.clearInterval(timer); timer = undefined; } };
+  const onVisibility = () => { if (document.visibilityState === 'hidden') stop(); else { callback(); start(); } };
+  if (typeof document === 'undefined' || document.visibilityState !== 'hidden') start();
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
+  return () => { stop(); if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility); };
 }
 
 /** Start a one-second elapsed clock only for a running session with a valid server start time. */

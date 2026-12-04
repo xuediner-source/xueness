@@ -100,13 +100,23 @@ export function promptView(messages: Row[], tools: Row[], provider: RuntimeProvi
   let view = build(); const previous = cost(view);
   const priorOmitted = omitted;
   if (!fits(view)) {
-    // Prune in batches and persist the boundary. Subsequent requests can append
-    // to the same prefix until the headroom is consumed, preserving KV reuse.
+    // Estimate per-unit token deltas once to avoid O(N^2) full-history re-serialization while pruning.
+    const unitDelta = (unit: Row[]): number => Math.ceil(estimateTokens(jsonMode ? textMessages(unit) : unit) * factor);
+    const targetTokens = budget * 0.8;
+    let approxTokens = previous;
+    let dirty = false;
     for (const index of eligible) {
       if (!retained.has(index)) continue;
-      if (fits(view, 0.8)) break;
-      retained.delete(index); removed.push(index); omitted += units[index]!.length; view = build();
+      if (approxTokens <= targetTokens) {
+        if (dirty) { view = build(); dirty = false; }
+        if (fits(view, 0.8)) break;
+        approxTokens = cost(view);
+      }
+      retained.delete(index); removed.push(index); omitted += units[index]!.length;
+      approxTokens = Math.max(0, approxTokens - unitDelta(units[index]!));
+      dirty = true;
     }
+    if (dirty) view = build();
   }
   while (omitted && digestLimit > 400 && !fits(view)) { digestLimit = Math.max(400, Math.floor(digestLimit / 2)); view = build(); }
   if (later.length && removed.length !== restored) {

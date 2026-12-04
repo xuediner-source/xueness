@@ -4,9 +4,10 @@
  * against an API), bounded steps and turns per member, three nudges before a
  * quiet swarm is marked stalled, and a wall-clock limit.
  */
-import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDict, pyJsonDumps, pyJsonLoads } from "@xueness/contracts";
+import { writeAtomic } from "./store.ts";
 
 export interface SwarmSettings { maxMembers: number; maxActive: number | null; memberMaxSteps: number; memberMaxTurns: number; nudgeLimit: number; wallMinutes: number }
 export const DEFAULT_SWARM_SETTINGS: Readonly<SwarmSettings> = Object.freeze({ maxMembers: 4, maxActive: null, memberMaxSteps: 30, memberMaxTurns: 12, nudgeLimit: 3, wallMinutes: 60 });
@@ -48,9 +49,6 @@ export function writeSwarmSettings(stateDir: string, patch: unknown): SwarmSetti
   const directory = join(stateDir, "swarm");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   if (lstatSync(directory).isSymbolicLink()) throw new SwarmSettingsError("swarm settings directory must not be a link");
-  const temporary = `${path(stateDir)}.${process.pid}.tmp`;
-  const fd = openSync(temporary, "w", 0o600);
-  try { writeSync(fd, pyJsonDumps(next, { indent: 2, sortKeys: true })); fsyncSync(fd); } finally { closeSync(fd); }
-  try { renameSync(temporary, path(stateDir)); } catch (error) { rmSync(temporary, { force: true }); throw error; }
+  writeAtomic(path(stateDir), pyJsonDumps(next, { indent: 2, sortKeys: true }));
   return next;
 }

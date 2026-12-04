@@ -17,9 +17,12 @@
       ]
     }
   },
+  "commands": [
+    "goal"
+  ],
   "httpFamilies": [
-    "sessions/*/goal",
-    "delivery/*"
+    "delivery",
+    "sessions/*/goal"
   ],
   "tools": [
     {"name": "delivery_verify", "gate": "exec", "mutating": true, "concurrencySafe": false},

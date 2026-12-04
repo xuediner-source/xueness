@@ -48,6 +48,20 @@ function openPosix(directory: string, name: string): NativeHandle {
   };
 }
 
+const ACTIVE_HANDLES = new Set<NativeHandle>();
+let exitHookRegistered = false;
+
+function registerExitCleanup(): void {
+  if (exitHookRegistered) return;
+  exitHookRegistered = true;
+  process.once("exit", () => {
+    for (const handle of ACTIVE_HANDLES) {
+      try { handle.close(); } catch { /* Best-effort native handle cleanup on exit. */ }
+    }
+    ACTIVE_HANDLES.clear();
+  });
+}
+
 export class NativeFileLocks implements FileLockProvider {
   readonly #handles = new Set<NativeHandle>();
   #closed = false;
@@ -57,10 +71,16 @@ export class NativeFileLocks implements FileLockProvider {
     try { mkdirSync(directory, { mode: 0o700 }); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
     const handle = process.platform === "win32" ? openWindowsLock(directory, name) : openPosix(directory, name);
+    registerExitCleanup();
     this.#handles.add(handle);
+    ACTIVE_HANDLES.add(handle);
     return handle;
   }
-  #release(handle: NativeHandle): void { this.#handles.delete(handle); handle.close(); }
+  #release(handle: NativeHandle): void {
+    this.#handles.delete(handle);
+    ACTIVE_HANDLES.delete(handle);
+    handle.close();
+  }
   async acquire(directory: string, name: string, timeoutSeconds: number): Promise<FileLockHandle> {
     if (typeof timeoutSeconds !== "number" || !(timeoutSeconds >= 0)) throw new PyValueError("invalid lock timeout");
     const handle = this.#open(directory, name);
@@ -83,7 +103,21 @@ export class NativeFileLocks implements FileLockProvider {
   }
   async close(): Promise<void> {
     this.#closed = true;
-    for (const handle of this.#handles) handle.close();
+    for (const handle of this.#handles) {
+      ACTIVE_HANDLES.delete(handle);
+      handle.close();
+    }
     this.#handles.clear();
+  }
+}
+
+/** Shared fallback lock provider whose handles are drained on process exit. */
+export const SHARED_NATIVE_LOCKS = new NativeFileLocks();
+
+/** Release any tracked native lock handles (used during graceful shutdown). */
+export async function closeAllNativeLocks(): Promise<void> {
+  for (const handle of [...ACTIVE_HANDLES]) {
+    ACTIVE_HANDLES.delete(handle);
+    try { handle.close(); } catch { /* Best-effort handle release. */ }
   }
 }

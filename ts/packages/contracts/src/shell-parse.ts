@@ -42,7 +42,7 @@ type Token =
   | { kind: "redirect"; op: string; fd: number | null };
 
 const RESERVED_SEPARATORS = new Set(["if", "then", "else", "elif", "fi", "while", "until", "do", "done", "for", "case", "esac", "select", "function", "coproc", "[[", "]]"]);
-const GROUPING = new Set(["{", "}", "!", "time"]);
+const GROUPING = new Set(["{", "}", "!"]);
 const MAX_DEPTH = 8;
 
 /** Index just past the `)` closing a `(` at `start - 1`, skipping quotes; -1 when unterminated. */
@@ -170,7 +170,7 @@ class Lexer {
       if (char === "\\" && '$`"\\\n'.includes(s[this.#i + 1] ?? "")) {
         if (s[this.#i + 1] !== "\n") text += s[this.#i + 1];
         this.#i += 2;
-      } else if (char === "$") text += this.#dollar();
+      } else if (char === "$") text += this.#dollar(true);
       else if (char === "`") text += this.#backtick();
       else {
         text += char;
@@ -182,13 +182,16 @@ class Lexer {
     return text;
   }
 
-  #dollar(): string {
+  #dollar(inDouble = false, depth = 0): string {
     const s = this.#s;
     const next = s[this.#i + 1] ?? "";
+    if (depth > MAX_DEPTH) {
+      this.unsafe.add("nesting too deep");
+      this.#i += 1;
+      return "";
+    }
     if (next === "(" && s[this.#i + 2] === "(") {
-      this.unsafe.add("arithmetic expansion");
-      const end = closeParen(s, this.#i + 2);
-      this.#i = end < 0 ? s.length : end;
+      this.#arithExpansion(inDouble, depth);
       return "";
     }
     if (next === "(") {
@@ -199,9 +202,7 @@ class Lexer {
       return "";
     }
     if (next === "{") {
-      this.unsafe.add("parameter expansion");
-      const end = s.indexOf("}", this.#i + 2);
-      this.#i = end < 0 ? s.length : end + 1;
+      this.#paramExpansion(inDouble, depth);
       return "";
     }
     if (next === "'" || next === '"') {
@@ -218,6 +219,72 @@ class Lexer {
     }
     this.#i += 1;
     return "$";
+  }
+
+  #paramExpansion(inDouble: boolean, depth: number): void {
+    const s = this.#s;
+    this.unsafe.add("parameter expansion");
+    this.#i += 2;
+    let braceDepth = 1;
+    while (this.#i < s.length && braceDepth > 0) {
+      const char = s[this.#i] as string;
+      if (char === "\\") this.#i += 2;
+      else if (char === "'" && !inDouble) {
+        const end = s.indexOf("'", this.#i + 1);
+        if (end < 0) {
+          this.unsafe.add("unterminated quote");
+          this.#i = s.length;
+          return;
+        }
+        this.#i = end + 1;
+      } else if (char === '"') this.#double();
+      else if (char === "$") this.#dollar(inDouble, depth + 1);
+      else if (char === "`") this.#backtick();
+      else if (char === "{") {
+        braceDepth += 1;
+        this.#i += 1;
+      } else if (char === "}") {
+        braceDepth -= 1;
+        this.#i += 1;
+      } else this.#i += 1;
+    }
+  }
+
+  #arithExpansion(inDouble: boolean, depth: number): void {
+    const s = this.#s;
+    this.unsafe.add("arithmetic expansion");
+    const contentStart = this.#i + 2;
+    this.#i += 2;
+    let parenDepth = 1;
+    let looksLikeSubshell = false;
+    while (this.#i < s.length && parenDepth > 0) {
+      const char = s[this.#i] as string;
+      if (char === "\\") this.#i += 2;
+      else if (char === "'" && !inDouble) {
+        const end = s.indexOf("'", this.#i + 1);
+        if (end < 0) {
+          this.unsafe.add("unterminated quote");
+          this.#i = s.length;
+          break;
+        }
+        this.#i = end + 1;
+      } else if (char === '"') this.#double();
+      else if (char === "$") this.#dollar(inDouble, depth + 1);
+      else if (char === "`") this.#backtick();
+      else if (char === "(") {
+        parenDepth += 1;
+        this.#i += 1;
+      } else if (char === ")") {
+        parenDepth -= 1;
+        this.#i += 1;
+        if (parenDepth === 1 && s[this.#i] !== ")") looksLikeSubshell = true;
+      } else this.#i += 1;
+    }
+    if (looksLikeSubshell) {
+      this.unsafe.add("command substitution");
+      const end = parenDepth === 0 ? this.#i - 1 : s.length;
+      this.substitutions.push(s.slice(contentStart, end));
+    }
   }
 
   #backtick(): string {
@@ -289,13 +356,32 @@ export interface FlatCommand extends SimpleCommand {
 }
 
 const SHELLS = new Set(["sh", "bash", "dash", "zsh", "ksh"]);
+const SHELL_VALUE_LONG = new Set(["--rcfile", "--init-file"]);
 
-/** The script of `bash -c SCRIPT …` (also `-lc`, `-ec`, `/bin/sh -c`), or null. */
+/** The script of `bash -c SCRIPT …` (skipping leading options like `-l`, `--norc`, `-o pipefail`, `-Ec`), or null. */
 export function shellScript(words: readonly string[]): string | null {
-  if (!SHELLS.has((words[0] ?? "").replace(/^.*\//, ""))) return null;
-  const flag = words[1] ?? "";
-  if (!/^-[a-z]*c[a-z]*$/.test(flag) || words[2] === undefined) return null;
-  return words[2];
+  const name = (words[0] ?? "").replace(/^.*[\\/]/, "").replace(/\.exe$/i, "");
+  if (!SHELLS.has(name)) return null;
+  let hasC = false;
+  let i = 1;
+  while (i < words.length) {
+    const arg = words[i] ?? "";
+    if (arg === "--" || arg === "-") {
+      i += 1;
+      break;
+    }
+    if (arg.startsWith("--")) {
+      i += SHELL_VALUE_LONG.has(arg) ? 2 : 1;
+      continue;
+    }
+    if (/^[-+][A-Za-z]+$/.test(arg)) {
+      if (arg.startsWith("-") && arg.includes("c")) hasC = true;
+      i += /[oO]/.test(arg) ? 2 : 1;
+      continue;
+    }
+    break;
+  }
+  return hasC && i < words.length ? (words[i] ?? null) : null;
 }
 
 /**

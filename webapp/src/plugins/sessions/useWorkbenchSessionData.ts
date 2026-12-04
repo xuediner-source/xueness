@@ -9,7 +9,7 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { t as tr } from "../../i18n";
 import type { XuenessPlugin } from "../../xuenessApi";
-import { createSessionCommandClient, loadConversationSnapshot, loadOlderConversationPage, mergeTimelineRowsByIdentity, parseConversationSnapshot, stabilizeSession, stabilizeSessionList, stabilizeTimelineRows, withAssistantStream, type SessionSummary, type TimelineRow, type WorkbenchSession } from "../../xuenessWorkbench";
+import { createSessionCommandClient, loadConversationSnapshot, loadOlderConversationPage, mergeTimelineRowsByIdentity, parseConversationSnapshot, stabilizeSession, stabilizeSessionList, stabilizeTimelineRows, withAssistantStream, type ConversationSnapshot, type SessionSummary, type TimelineRow, type WorkbenchSession } from "../../xuenessWorkbench";
 import { receiptGuardedQuestionTransport } from './CommandReceiptRecovery';
 import { loadSidebarSessions } from "./sessionsIndex";
 import { useConversationUpdates } from './LiveConversation';
@@ -55,6 +55,7 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
       sessionCommands.cancelPending();
       activeAbortRef.current?.abort();
       listAbortRef.current?.abort();
+      olderAbortRef.current?.abort();
     };
   }, [sessionCommands]);
 
@@ -107,8 +108,8 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
   const acceptedSnapshotRevision = useRef<{id: string; revision: number} | null>(null);
   const transportRef = useRef<{sessionId: string | null; authoritativeRef: {current: boolean};
     epochRef: {current: string | null}; refresh: () => Promise<void>} | null>(null);
-  const transportSnapshotRef = useRef<{id: string; epoch: string | null; value: unknown} | null>(null);
-  const loadActiveSnapshot = useCallback(async (id: string, pushedSnapshot?: unknown, source: 'legacy' | 'transport' = 'legacy') => {
+  const transportSnapshotRef = useRef<{id: string; epoch: string | null; value: ConversationSnapshot} | null>(null);
+  const loadActiveSnapshot = useCallback(async (id: string, pushedSnapshot?: ConversationSnapshot, source: 'legacy' | 'transport' = 'legacy') => {
     if (!pluginEffectiveRef.current("sessions") || id !== activeIdRef.current) return;
     if (source === 'legacy' && transportRef.current?.sessionId === id && transportRef.current.authoritativeRef.current) return;
     activeAbortRef.current?.abort();
@@ -118,7 +119,7 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
     // real tool_call/tool_result sequence. Both come from the server; neither is
     // reconstructed client-side.
     const snapshot = pushedSnapshot === undefined ? await loadConversationSnapshot(id, controller.signal, {tail: 80})
-      : {ok: true as const, value: parseConversationSnapshot(id, pushedSnapshot)};
+      : {ok: true as const, value: pushedSnapshot};
     const detail = snapshot.ok ? {ok: true as const, value: snapshot.value.session} : snapshot;
     const timeline = snapshot.ok ? {ok: true as const, value: snapshot.value.timeline} : snapshot;
     const journal = snapshot.ok ? {ok: true as const, value: snapshot.value.journal} : snapshot;
@@ -159,11 +160,18 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
       setOlderTranscript(previous => ({sessionId: id, hasOlder,
         loading: previous.sessionId === id && previous.loading, error: previous.sessionId === id ? previous.error : ''}));
     }
+    if (!detail.ok && /\b(?:session not found|invalid session id)\b/i.test(detail.error)) {
+      setSession(null);
+      setRows([]);
+      setActiveId(null);
+      setDataErrors(previous => (previous.active === "" ? previous : { ...previous, active: "" }));
+      return;
+    }
     setDataErrors(previous => {
       const nextActive = !detail.ok ? detail.error : !timeline.ok ? timeline.error : "";
       return previous.active === nextActive ? previous : { ...previous, active: nextActive };
     });
-  }, [isPluginEffective]);
+  }, [isPluginEffective, setActiveId]);
   const loadOlderTranscript = useCallback(async () => {
     const id = activeIdRef.current;
     const latest = transcriptWindowRef.current;
@@ -236,16 +244,16 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
   const acceptPushedSnapshot = useCallback((value: unknown) => {
     const id = activeIdRef.current;
     if (id && !transportRef.current?.authoritativeRef.current) {
-      parseConversationSnapshot(id, value);
-      void activeLoaderRef.current(id, value).catch(() => {
+      const parsed = parseConversationSnapshot(id, value);
+      void activeLoaderRef.current(id, parsed).catch(() => {
         if (activeIdRef.current === id) setDataErrors(previous => ({...previous, active: tr('会话更新失败，请刷新后重试。')}));
       });
     }
   }, []);
-  const acceptTransportSnapshot = useCallback((value: unknown) => {
+  const acceptTransportSnapshot = useCallback((value: unknown, preParsed?: ConversationSnapshot) => {
     const id = activeIdRef.current;
     if (!id || !pluginEffectiveRef.current('sessions')) return;
-    parseConversationSnapshot(id, value);
+    const parsed = preParsed ?? parseConversationSnapshot(id, value);
     const epoch = transportRef.current?.epochRef.current ?? null;
     const previous = transportSnapshotRef.current;
     if (previous?.id !== id || previous.epoch !== epoch) {
@@ -254,8 +262,8 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
       transcriptWindowRef.current = null;
       acceptedSnapshotRevision.current = null;
     }
-    transportSnapshotRef.current = {id, epoch, value};
-    void activeLoaderRef.current(id, value, 'transport').catch(() => {
+    transportSnapshotRef.current = {id, epoch, value: parsed};
+    void activeLoaderRef.current(id, parsed, 'transport').catch(() => {
       if (activeIdRef.current === id) setDataErrors(previous => ({...previous, active: tr('会话更新失败，请刷新后重试。')}));
     });
   }, []);
@@ -285,6 +293,8 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
       // disabled; their completion is ignored above, but aborting releases the
       // transport immediately and prevents a refresh from surviving the toggle.
       listAbortRef.current?.abort();
+      activeAbortRef.current?.abort();
+      olderAbortRef.current?.abort();
       setSessions([]);
       setActiveId(null);
       setSession(null);
@@ -297,6 +307,8 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
   useEffect(() => {
     activeAbortRef.current?.abort();
     activeAbortRef.current = null;
+    olderAbortRef.current?.abort();
+    olderAbortRef.current = null;
 
     setSession(null);
     setRows([]);

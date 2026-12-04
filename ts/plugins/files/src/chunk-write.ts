@@ -1,6 +1,6 @@
 /** Chunked writes belong to the files plugin; all mutations use the versioned writer. */
 import { readFile } from "node:fs/promises";
-import { decodeText, detectEncoding, resolveWorkspacePath, statOrNull, writeTool, type ToolDefinition, type WriteData, type WriteInput } from "@xueness/engine-tools";
+import { decodeText, detectEncoding, resolveWorkspacePath, statOrNull, WRITE_MAX_BYTES, writeTool, type ToolDefinition, type WriteData, type WriteInput } from "@xueness/engine-tools";
 
 export interface ChunkWriteInput extends WriteInput { append?: boolean }
 export const chunkWriteTool: ToolDefinition<ChunkWriteInput, WriteData> = {
@@ -16,6 +16,11 @@ export const chunkWriteTool: ToolDefinition<ChunkWriteInput, WriteData> = {
     const target = await resolveWorkspacePath(input.path, env.cwd, env.roots);
     const info = await statOrNull(target.absolute);
     if (!info || info.isDirectory()) return writeTool.run(input, env);
+    const projectedBytes = info.size + Buffer.byteLength(input.content, "utf8");
+    if (projectedBytes > WRITE_MAX_BYTES) {
+      const message = `content is ${projectedBytes} bytes; the limit is ${WRITE_MAX_BYTES}`;
+      return { ok: false, output: message, error: { code: "file_too_large", message } };
+    }
     await env.tracker.assertFresh(target.absolute, target.display);
     const bytes = await readFile(target.absolute);
     const prefix = decodeText(bytes, detectEncoding(bytes)).text;

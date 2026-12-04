@@ -8,6 +8,7 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { pyLen, pySubstring } from "@xueness/contracts";
+import { killTree, trackChild } from "@xueness/engine-tools";
 import {
   FEATURE_ID,
   PROBE_COMMAND,
@@ -156,12 +157,15 @@ function spawnSsh(spec: SshSpec): Promise<SshCompleted> {
         env: spec.env,
         windowsHide: true,
         shell: false,
+        detached: process.platform !== "win32",
         stdio: ["ignore", "pipe", "pipe"],
       });
     } catch {
       reject(new SshClientUnavailableError());
       return;
     }
+    const untrack = trackChild(child);
+    child.once("exit", untrack);
     const stdout = collect(child.stdout);
     const stderr = collect(child.stderr);
     let done = false;
@@ -172,12 +176,16 @@ function spawnSsh(spec: SshSpec): Promise<SshCompleted> {
       done = true;
       clearTimeout(timer);
       if (grace) clearTimeout(grace);
+      untrack();
       finish();
     };
     const timer = setTimeout(() => {
       timed = true;
-      child.kill("SIGKILL");
-      grace = setTimeout(() => stop(() => reject(new SshTimeoutError(stdout.text(), stderr.text()))), 1000);
+      killTree(child, "SIGTERM");
+      grace = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) killTree(child, "SIGKILL");
+        stop(() => reject(new SshTimeoutError(stdout.text(), stderr.text())));
+      }, 1000);
     }, spec.timeoutSeconds * 1000);
     child.once("error", () => stop(() => reject(new SshClientUnavailableError())));
     child.once("close", (code) => stop(() => {

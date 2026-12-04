@@ -76,7 +76,7 @@ export async function afterGoalRun(session: Row, provider: AgentProvider, option
   }
   const verifierTokens = goalUsageTokens(usage);
   let settled = sanitizeGoal(session.goal);
-  if (settled?.id === goalId && maximum !== null && !failures.length && !failOpen && verifierTokens !== null) {
+  if (settled?.id === goalId && !failures.length && !failOpen && verifierTokens !== null) {
     runtime = { ...(isDict(settled.runtime) ? settled.runtime : {}) }; reported = goalInt(runtime.reportedTokens) + verifierTokens; runtime.reportedTokens = reported; goal = { ...settled, runtime }; session.goal = goal; settled = goal;
   }
   if (options.signal?.aborted || goalStopped(options.shouldStop)) return status("paused", "pause", "用户停止了目标核验。");
@@ -89,7 +89,7 @@ export async function afterGoalRun(session: Row, provider: AgentProvider, option
   if (verdict.passed && completion.delivery_status !== "failed") {
     goal.verification = { passed: true, summaryHash: goalSummaryHash(summary), turnId: completion.turn_id ?? null, at: stamp(), kind: failOpen ? "fail_open" : "independent_model_verifier", reason: verdict.reason, evidenceIds: verdict.evidenceIds };
     session.goal = goal;
-    finishGoalCompletionCheck(session, goal, summary, stamp(), failOpen ? "fail_open" : undefined); status("complete", "complete", String(verdict.reason)); return stop(failOpen ? "独立核验未能完成，已按失败放行规则结束目标。" : "独立核验确认目标完成。");
+    finishGoalCompletionCheck(session, goal, summary, stamp(), failOpen ? "fail_open" : undefined, { reason: verdict.reason, evidenceIds: verdict.evidenceIds }); status("complete", "complete", String(verdict.reason)); return stop(failOpen ? "独立核验未能完成，已按失败放行规则结束目标。" : "独立核验确认目标完成。");
   }
   const digest = goalSummaryHash(pyJsonDumps({ answer: evidence[0], remaining: verdict.remaining, delivery: failures }, { ensureAscii: false, sortKeys: true }));
   runtime = { ...(isDict(goal.runtime) ? goal.runtime : {}) }; const stagnant = runtime.lastFingerprint === digest ? goalInt(runtime.stagnantRounds) + 1 : 0;
@@ -97,6 +97,8 @@ export async function afterGoalRun(session: Row, provider: AgentProvider, option
   let reason = String(verdict.reason || "独立核验未确认目标完成。");
   if (stagnant >= 2) { reason = "连续两轮没有可核验进展。" + reason; return status("blocked", "blocked", reason); }
   if (rounds >= roundBudget) { reason = "已达到目标轮次上限。" + reason; return status("budget_limited", "budget_limited", reason); }
-  if (cumulative >= wallBudget) { reason = "已达到目标累计用时上限。" + reason; return status("budget_limited", "budget_limited", reason); }
+  const currentElapsed = goalNumber(runtime.elapsedSeconds, cumulative);
+  if (currentElapsed >= wallBudget) { reason = "已达到目标累计用时上限。" + reason; return status("budget_limited", "budget_limited", reason); }
+  if (maximum !== null && reported >= maximum) { reason = "已达到目标 token 上限。" + reason; return status("budget_limited", "budget_limited", reason); }
   return { action: "continue", prompt: goalContinuePrompt(goal, reason, verdict.remaining as string[]), reason: pySlice(reason, 500) };
 }

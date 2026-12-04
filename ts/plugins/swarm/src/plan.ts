@@ -10,6 +10,10 @@
  */
 import { createHash } from "node:crypto";
 import { isDict, pyJsonDumps } from "@xueness/contracts";
+import { normalizeChannelName, normalizeThreads, type SwarmThread } from "./channels.ts";
+import { NAME, PlanError, RESERVED_NAMES } from "./errors.ts";
+
+export { NAME, PlanError, RESERVED_NAMES, normalizeChannelName, normalizeThreads, type SwarmThread };
 
 export const ROLES = ["coordinator", "worker", "verifier"] as const;
 export type Role = (typeof ROLES)[number];
@@ -29,16 +33,11 @@ export type JudgeChoice = "inherit" | "off" | ModelChoice;
  * `acceptance` is the done-contract: checkable statements agreed before any work starts. The verifier
  * grades each one separately and the swarm cannot be finished as completed until all are met.
  */
-export interface SwarmPlan { goal: string; members: MemberPlan[]; judge: JudgeChoice; acceptance?: string[] }
+export interface SwarmPlan { goal: string; members: MemberPlan[]; judge: JudgeChoice; acceptance?: string[]; threads?: SwarmThread[] }
 
 export const PLAN_LIMITS = Object.freeze({ members: 6, owns: 12, commands: 8, groups: 4, channels: 6, task: 4000, goal: 2000, path: 300, command: 300, acceptance: 8, criterion: 300 });
-export const NAME = /^[a-z][a-z0-9-]{0,23}$/;
-/** Addresses the board keeps for itself. */
-export const RESERVED_NAMES = new Set(["user", "all", "workers", "coordinator", "verifier", "system", "swarm"]);
 const PROFILE_ID = /^[A-Za-z0-9._-]{1,64}$/;
 const GLOB = /[*?[\]{}]/;
-
-export class PlanError extends Error { override name = "PlanError"; }
 
 const text = (value: unknown, field: string, max: number, required = true): string => {
   if (value === undefined || value === null) { if (required) throw new PlanError(`${field} is required`); return ""; }
@@ -98,13 +97,6 @@ export function ownershipOverlaps(members: readonly { name: string; owns: readon
     for (const a of members[i]!.owns) for (const b of members[j]!.owns) if (pathsOverlap(a, b, foldCase)) out.push(`${members[i]!.name}:${a} ↔ ${members[j]!.name}:${b}`);
   }
   return out;
-}
-
-export function normalizeChannelName(value: unknown, field: string): string {
-  const name = text(value, field, 24).replace(/^#/, "").toLowerCase();
-  if (name === "main") return "main";
-  if (!NAME.test(name) || RESERVED_NAMES.has(name)) throw new PlanError(`${field} is not a usable channel name`);
-  return name;
 }
 
 function expandShards(rawMembers: unknown[], limit: number): Record<string, unknown>[] {
@@ -197,7 +189,8 @@ export function normalizePlan(input: unknown, options: NormalizeOptions): SwarmP
   else if (input.judge !== undefined && input.judge !== null) judge = normalizeModel(input.judge, "judge") ?? "inherit";
   const acceptance = [...new Set(list(input.acceptance, "acceptance", PLAN_LIMITS.acceptance).map((item, at) => text(item, `acceptance[${at}]`, PLAN_LIMITS.criterion)))];
   if (acceptance.length && !members.some((member) => member.role === "verifier")) throw new PlanError("acceptance criteria need a verifier to grade them");
-  return { goal, members, judge, ...(acceptance.length ? { acceptance } : {}) };
+  const threads = normalizeThreads(input.threads, names);
+  return { goal, members, judge, ...(acceptance.length ? { acceptance } : {}), ...(threads.length ? { threads } : {}) };
 }
 
 /** Validate a path/command reassignment without widening the user-approved plan scope. */
@@ -250,6 +243,9 @@ export function renderPlanSubject(plan: SwarmPlan): string {
   }
   const judge = plan.judge === "inherit" ? "沿用设置" : plan.judge === "off" ? "关闭" : modelLabel(plan.judge);
   lines.push(`工具调用判定：${judge}`);
+  if (plan.threads?.length) {
+    lines.push(`工作线程：${plan.threads.map((t) => `${t.title} (${t.members.map((m) => `@${m}`).join(" ") || "无成员"})`).join("；")}`);
+  }
   if (plan.acceptance?.length) {
     lines.push("验收标准（验证者逐条评定，全部满足后才能以「完成」结束）：");
     plan.acceptance.forEach((item, index) => lines.push(`  ${index + 1}. ${item}`));

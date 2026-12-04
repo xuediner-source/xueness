@@ -16,7 +16,7 @@
  */
 import { performance } from "node:perf_hooks";
 import { isDict, pyJsonDumps, pyJsonLoadsBytes } from "@xueness/contracts";
-import { isLoopbackLiteral, MAX_CONTEXT_WINDOW, MIN_CONTEXT_WINDOW, openChecked, pyUrlSplit, readBody, type OpenAICompatible } from "@xueness/providers";
+import { isLoopbackLiteral, MAX_CONTEXT_WINDOW, MIN_CONTEXT_WINDOW, modelsDiscoveryUrl, openChecked, ProviderTransportError, pyUrlSplit, readBody, type OpenAICompatible } from "@xueness/providers";
 import type { Dict } from "./profile-store.ts";
 
 export type LocalRuntime = "ollama" | "llama.cpp" | "lmstudio";
@@ -25,25 +25,31 @@ interface Facts { runtime: LocalRuntime; loaded: boolean | null; contextWindow: 
 const MIN_PROFILE_CONTEXT = MIN_CONTEXT_WINDOW, MAX_PROFILE_CONTEXT = MAX_CONTEXT_WINDOW;
 const tokens = (value: unknown): number | null => typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 16_777_216 ? value : null;
 
-async function fetchJson(provider: OpenAICompatible, url: string, body: Dict | null, timeout: number): Promise<unknown> {
+interface ProbeState { refused: boolean }
+
+async function fetchJson(provider: OpenAICompatible, url: string, body: Dict | null, timeout: number, state?: ProbeState): Promise<unknown> {
+  if (state?.refused) return null;
   const headers: Record<string, string> = body ? { "Content-Type": "application/json" } : { Accept: "application/json" };
   if (provider.key) headers.Authorization = "Bearer " + provider.key;
   try {
     const response = await openChecked({ url: pyUrlSplit(url), method: body ? "POST" : "GET", headers,
       body: body ? Buffer.from(pyJsonDumps(body, { ensureAscii: true })) : null, timeoutMs: timeout * 1000, deadlineMs: performance.now() + timeout * 1000, proxy: null });
     try { return pyJsonLoadsBytes(await readBody(response, 2_000_000)); } finally { response.close(); }
-  } catch { return null; }
+  } catch (error) {
+    if (state && error instanceof ProviderTransportError && error.category === "service_unready") state.refused = true;
+    return null;
+  }
 }
 
 /** Ollama: `/api/show` describes the model, `/api/ps` the loaded instance. */
-async function ollama(provider: OpenAICompatible, root: string, timeout: number): Promise<Facts | null> {
-  const shown = await fetchJson(provider, root + "/api/show", { model: provider.model }, timeout);
+async function ollama(provider: OpenAICompatible, root: string, timeout: number, state: ProbeState): Promise<Facts | null> {
+  const shown = await fetchJson(provider, root + "/api/show", { model: provider.model }, timeout, state);
   if (!isDict(shown) || !(isDict(shown.model_info) || isDict(shown.details) || typeof shown.parameters === "string")) return null;
   const info = isDict(shown.model_info) ? shown.model_info : {};
   const maximum = Object.entries(info).map(([key, value]) => key.endsWith(".context_length") ? tokens(value) : null).find((value) => value !== null) ?? null;
   // `parameters` is Modelfile text; a `num_ctx` line is the window this model is created with.
   const declared = typeof shown.parameters === "string" ? /^\s*num_ctx\s+(\d{1,8})\s*$/m.exec(shown.parameters) : null;
-  const running = await fetchJson(provider, root + "/api/ps", null, timeout);
+  const running = await fetchJson(provider, root + "/api/ps", null, timeout, state);
   const instances = isDict(running) && Array.isArray(running.models) ? running.models.filter(isDict) : null;
   const instance = instances?.find((row) => row.model === provider.model || row.name === provider.model || row.name === provider.model + ":latest") ?? null;
   return { runtime: "ollama", loaded: instances ? instance !== null : null,
@@ -52,10 +58,10 @@ async function ollama(provider: OpenAICompatible, root: string, timeout: number)
 }
 
 /** llama.cpp server: `/props` reports the per-slot window; `/v1/models` the trained maximum. */
-async function llamaCpp(provider: OpenAICompatible, root: string, timeout: number): Promise<Facts | null> {
-  const props = await fetchJson(provider, root + "/props", null, timeout);
+async function llamaCpp(provider: OpenAICompatible, root: string, timeout: number, state: ProbeState): Promise<Facts | null> {
+  const props = await fetchJson(provider, root + "/props", null, timeout, state);
   if (!isDict(props) || !isDict(props.default_generation_settings)) return null;
-  const models = await fetchJson(provider, provider.base.replace(/\/+$/, "") + "/models", null, timeout);
+  const models = await fetchJson(provider, modelsDiscoveryUrl(provider.base), null, timeout, state);
   const first = isDict(models) && Array.isArray(models.data) && isDict(models.data[0]) && isDict(models.data[0].meta) ? models.data[0].meta : {};
   const caps = isDict(props.chat_template_caps) ? props.chat_template_caps : {};
   return { runtime: "llama.cpp", loaded: true, contextWindow: tokens(props.default_generation_settings.n_ctx), maxContextWindow: tokens(first.n_ctx_train),
@@ -63,9 +69,9 @@ async function llamaCpp(provider: OpenAICompatible, root: string, timeout: numbe
 }
 
 /** LM Studio: the v1 model list carries loaded instances; the v0 list is the fallback for older builds. */
-async function lmStudio(provider: OpenAICompatible, root: string, timeout: number): Promise<Facts | null> {
+async function lmStudio(provider: OpenAICompatible, root: string, timeout: number, state: ProbeState): Promise<Facts | null> {
   for (const path of ["/api/v1/models", "/api/v0/models"]) {
-    const listing = await fetchJson(provider, root + path, null, timeout);
+    const listing = await fetchJson(provider, root + path, null, timeout, state);
     const entries = isDict(listing) ? (Array.isArray(listing.models) ? listing.models : Array.isArray(listing.data) ? listing.data : null) : null;
     if (!entries || !entries.some((row) => isDict(row) && (row.max_context_length !== undefined || row.loaded_instances !== undefined))) continue;
     const instancesOf = (row: Dict): Dict[] => Array.isArray(row.loaded_instances) ? row.loaded_instances.filter(isDict) : [];
@@ -117,8 +123,9 @@ export async function probeLocalRuntime(provider: OpenAICompatible, timeout = 3)
   let host: string;
   try { host = pyUrlSplit(provider.base).hostname ?? ""; } catch { host = ""; }
   if (!isLoopbackLiteral(host)) return { local: false, runtime: null, configured, findings: [], suggestion: {} };
-  const root = provider.base.replace(/\/+$/, "").replace(/\/v1$/, "");
-  const facts = await ollama(provider, root, timeout) ?? await llamaCpp(provider, root, timeout) ?? await lmStudio(provider, root, timeout);
+  const root = provider.base.replace(/\/+$/, "").replace(/\/(?:chat\/completions|responses)$/iu, "").replace(/\/v1$/iu, "");
+  const state: ProbeState = { refused: false };
+  const facts = await ollama(provider, root, timeout, state) ?? await llamaCpp(provider, root, timeout, state) ?? await lmStudio(provider, root, timeout, state);
   if (!facts) return { local: true, runtime: null, configured, findings: [{ code: "runtime_not_recognised" }], suggestion: {} };
   return { local: true, ...facts, configured, ...runtimeFindings(facts, provider) };
 }

@@ -5,7 +5,7 @@
  * the connection generation so a stale frame cannot reuse a new session.
  */
 import { isDict } from "@xueness/contracts";
-import { appsDisconnect, appsReady, appsSnapshot, appsToolContext, openAppsResource, type AppsGuard } from "./apps-protocol.ts";
+import { appsDisconnect, appsReady, appsSnapshot, appsToolContext, openAppsResource, waitAppStateChange, type AppsGuard } from "./apps-protocol.ts";
 import type { Row } from "./names.ts";
 
 export interface AppsHttpOptions {
@@ -17,6 +17,23 @@ type Query = Record<string, readonly string[] | undefined>;
 const SESSION = /^[0-9a-f]{32}$/;
 const MAX_WAIT = 20_000;
 const BRIDGE_TYPES = new Set(["app_ready", "app_closed", "open_ui", "tool_context"]);
+const watchers = new Map<string, number>();
+
+function acquireWatcher(stateDir: string | null, sessionId: string, serverId: string): string | null {
+  const key = `${stateDir ?? ""}\0${sessionId}\0${serverId}`;
+  let total = 0;
+  for (const count of watchers.values()) total += count;
+  const count = watchers.get(key) ?? 0;
+  if (total >= 32 || count >= 2) return null;
+  watchers.set(key, count + 1);
+  return key;
+}
+
+function releaseWatcher(key: string): void {
+  const count = watchers.get(key) ?? 0;
+  if (count <= 1) watchers.delete(key);
+  else watchers.set(key, count - 1);
+}
 
 function waitMs(query: Query): number {
   const raw = query.wait;
@@ -48,18 +65,24 @@ function unavailable(enabled: (id: string) => boolean): string | null {
 
 const disabled = (plugin: string): Reply => [403, { error: `plugin disabled or dependency unavailable: ${plugin}`, plugin }];
 
-async function waitForSnapshot(stateDir: string | null, sessionId: string, serverId: string, ms: number, enabled: (id: string) => boolean): Promise<Reply | { snapshot: ReturnType<typeof appsSnapshot> }> {
-  const deadline = Date.now() + ms;
-  while (Date.now() < deadline) {
+async function waitForSnapshot(stateDir: string | null, sessionId: string, serverId: string, ms: number, enabled: (id: string) => boolean, signal?: AbortSignal): Promise<Reply | { snapshot: ReturnType<typeof appsSnapshot> }> {
+  const key = acquireWatcher(stateDir, sessionId, serverId);
+  if (!key) return { snapshot: appsSnapshot(stateDir, sessionId, serverId) };
+  try {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline && !signal?.aborted) {
+      const plugin = unavailable(enabled);
+      if (plugin) return disabled(plugin);
+      const snapshot = appsSnapshot(stateDir, sessionId, serverId);
+      if (!snapshot || snapshot.status !== "connecting") return { snapshot };
+      await waitAppStateChange(stateDir, sessionId, serverId, Math.min(1000, deadline - Date.now()), signal);
+    }
     const plugin = unavailable(enabled);
     if (plugin) return disabled(plugin);
-    const snapshot = appsSnapshot(stateDir, sessionId, serverId);
-    if (snapshot && snapshot.status !== "connecting") return { snapshot };
-    await new Promise((resolve) => setTimeout(resolve, Math.min(50, deadline - Date.now())));
+    return { snapshot: appsSnapshot(stateDir, sessionId, serverId) };
+  } finally {
+    releaseWatcher(key);
   }
-  const plugin = unavailable(enabled);
-  if (plugin) return disabled(plugin);
-  return { snapshot: appsSnapshot(stateDir, sessionId, serverId) };
 }
 
 export function createAppsHttp(o: AppsHttpOptions) {
@@ -67,7 +90,7 @@ export function createAppsHttp(o: AppsHttpOptions) {
   return {
     routes: ["GET /api/sessions/:id/mcp-apps", "POST /api/sessions/:id/mcp-apps"],
     owns,
-    async dispatch(method: string, parts: string[], query: Query, data: unknown): Promise<Reply | null> {
+    async dispatch(method: string, parts: string[], query: Query, data: unknown, signal?: AbortSignal): Promise<Reply | null> {
       if (!owns(method, parts)) return null;
       const sessionId = parts[2] ?? "";
       if (!SESSION.test(sessionId)) return [404, { error: "session not found" }];
@@ -83,7 +106,7 @@ export function createAppsHttp(o: AppsHttpOptions) {
         if (plugin) return disabled(plugin);
         let snapshot = appsSnapshot(o.stateDir, sessionId, serverId);
         if (ms && snapshot?.status === "connecting") {
-          const waited = await waitForSnapshot(o.stateDir, sessionId, serverId, ms, o.enabled);
+          const waited = await waitForSnapshot(o.stateDir, sessionId, serverId, ms, o.enabled, signal);
           if (Array.isArray(waited)) return waited;
           snapshot = waited.snapshot;
         }

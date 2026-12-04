@@ -31,6 +31,7 @@ function asRun(value: unknown): DynamicWorkflowRun {
 export class DynamicWorkflowStore {
   readonly stateDir: string;
   readonly directory: string;
+  #revision = 0;
 
   constructor(stateDir: string) {
     if (isSymlink(stateDir)) throw new PyValueError("dynamic workflow state directory cannot be a symlink");
@@ -38,6 +39,11 @@ export class DynamicWorkflowStore {
     this.directory = join(this.stateDir, "dynamic-workflows");
     if (isSymlink(join(this.stateDir, "dynamic-workflows"))) throw new PyValueError("dynamic workflow directory cannot be a symlink");
     ensurePrivateDirectory(this.directory, "dynamic workflow directory cannot be a symlink");
+  }
+
+  /** Monotonic counter bumped on every in-process write for lightweight cache invalidation. */
+  get revision(): number {
+    return this.#revision;
   }
 
   #safe(): void {
@@ -76,6 +82,7 @@ export class DynamicWorkflowStore {
       change(run);
       run.updatedAt = now();
       writeJsonAtomic(this.directory, ".dynamic-workflow-", this.path(id), run);
+      this.#revision += 1;
       return run;
     });
   }
@@ -125,6 +132,7 @@ export class DynamicWorkflowStore {
     };
     this.#event(run, "created");
     writeJsonAtomic(this.directory, ".dynamic-workflow-", this.path(id), run);
+    this.#revision += 1;
     return run;
   }
 
@@ -192,15 +200,16 @@ export class DynamicWorkflowStore {
   }
 
   /** Internal metadata event helper shared with the engine. */
-  static event(run: DynamicWorkflowRun, type: string, fields: { nodeId?: string; actorId?: string; phase?: string; message?: string } = {}): void {
+  static event(run: DynamicWorkflowRun, type: string, fields: { nodeId?: string; actorId?: string; phase?: string; message?: string; at?: string } = {}): void {
     DynamicWorkflowStore.#appendEvent(run, type, fields);
   }
 
   #event(run: DynamicWorkflowRun, type: string): void { DynamicWorkflowStore.#appendEvent(run, type); }
 
-  static #appendEvent(run: DynamicWorkflowRun, type: string, fields: { nodeId?: string; actorId?: string; phase?: string; message?: string } = {}): void {
+  static #appendEvent(run: DynamicWorkflowRun, type: string, fields: { nodeId?: string; actorId?: string; phase?: string; message?: string; at?: string } = {}): void {
     const seq = run.events.reduce((max, item) => Math.max(max, item.seq), 0) + 1;
-    run.events.push({ seq, type, at: now(), ...fields });
+    const { at, ...rest } = fields;
+    run.events.push({ seq, type, at: at ?? now(), ...rest });
     if (run.events.length > 1000) run.events = run.events.slice(-1000);
   }
 

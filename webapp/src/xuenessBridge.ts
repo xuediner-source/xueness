@@ -87,17 +87,83 @@ export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return readJsonResponse<T>(response);
 }
 
+let cachedCsrfToken: string | null = null;
+let inFlightCsrf: Promise<string> | null = null;
+let csrfGeneration = 0;
+
+export function invalidateCsrfToken(): void {
+  csrfGeneration += 1;
+  cachedCsrfToken = null;
+  inFlightCsrf = null;
+}
+
+function awaitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => { signal.removeEventListener("abort", onAbort); resolve(value); },
+      (error) => { signal.removeEventListener("abort", onAbort); reject(error); },
+    );
+  });
+}
+
+export async function fetchCsrfToken(forceRefresh = false, signal?: AbortSignal): Promise<string> {
+  signal?.throwIfAborted();
+  if (!forceRefresh && cachedCsrfToken) return cachedCsrfToken;
+  if (forceRefresh) invalidateCsrfToken();
+  if (!inFlightCsrf) {
+    const generation = csrfGeneration;
+    const request = get<{ csrfToken?: unknown }>("/api/csrf")
+      .then((payload) => {
+        if (typeof payload?.csrfToken !== "string" || !payload.csrfToken) {
+          throw new Error("invalid CSRF token response");
+        }
+        if (generation === csrfGeneration) cachedCsrfToken = payload.csrfToken;
+        return payload.csrfToken;
+      })
+      .finally(() => {
+        if (generation === csrfGeneration && inFlightCsrf === request) inFlightCsrf = null;
+      });
+    inFlightCsrf = request;
+  }
+  return awaitWithSignal(inFlightCsrf, signal);
+}
+
+export async function isCsrfErrorResponse(response: Response): Promise<boolean> {
+  if (response.status !== 403) return false;
+  if (typeof response.clone !== "function") return true;
+  try {
+    const payload = (await response.clone().json()) as { code?: unknown; error?: unknown } | null;
+    if (!payload || typeof payload !== "object") return true;
+    if (payload.code === "csrf_required") return true;
+    if (typeof payload.code === "string" && payload.code) return false;
+    return typeof payload.error === "string" ? /csrf/i.test(payload.error) : true;
+  } catch {
+    return false;
+  }
+}
+
 /** 写操作统一取 CSRF token 后再发送（GET 因契约不同分开处理）。 */
 async function send<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: object, signal?: AbortSignal): Promise<T> {
-  const token = await get<{ csrfToken: string }>("/api/csrf", signal);
-  signal?.throwIfAborted();
-  const response = await fetch(path, {
-    method,
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": token.csrfToken },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    ...(signal ? { signal } : {}),
-  });
+  const dispatch = async (forceRefresh: boolean): Promise<Response> => {
+    const token = await fetchCsrfToken(forceRefresh, signal);
+    signal?.throwIfAborted();
+    return fetch(path, {
+      method,
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": token },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      ...(signal ? { signal } : {}),
+    });
+  };
+  let response = await dispatch(false);
+  if (await isCsrfErrorResponse(response)) {
+    invalidateCsrfToken();
+    response = await dispatch(true);
+  }
   return readJsonResponse<T>(response);
 }
 

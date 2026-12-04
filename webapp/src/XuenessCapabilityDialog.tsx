@@ -11,6 +11,7 @@ import {
   type CapabilityKind,
 } from "./xuenessCapabilities";
 import { isImeComposingEvent } from "./xuenessShortcutDisplay";
+import { useModalFocusScope } from "./plugins/shared";
 
 const FOCUSABLE = [
   "a[href]",
@@ -170,19 +171,7 @@ export function XuenessCapabilityDialog({
     return () => onBreadcrumbChange?.(null);
   }, [open, kind, title, onBreadcrumbChange]);
 
-  React.useEffect(() => {
-    if (!open) return;
-    const keepFocusInside = (event: FocusEvent) => {
-      if (!dialogRef.current?.contains(event.target as Node)) {
-        const target = dialogRef.current?.querySelector<HTMLElement>(FOCUSABLE);
-        target?.focus({ preventScroll: true });
-      }
-    };
-    document.addEventListener("focusin", keepFocusInside, true);
-    return () => {
-      document.removeEventListener("focusin", keepFocusInside, true);
-    };
-  }, [open]);
+  useModalFocusScope({ open, dialogRef });
 
   if (!open) return null;
 
@@ -234,6 +223,7 @@ export function XuenessCapabilityDialog({
       }
       if (mode === "create") {
         if (spec.key === "name" && !String(value ?? "").trim()) { payload[spec.key] = id; continue; }
+        if (!spec.required && !String(value ?? "").trim()) continue;
         payload[spec.key] = value;
         continue;
       }

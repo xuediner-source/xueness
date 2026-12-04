@@ -29,7 +29,7 @@ export function sanitizeGoal(raw: unknown): Row | null {
     const runtime: Row = {}, r = raw.runtime;
     for (const key of ["rounds", "reportedTokens", "stagnantRounds", "providerUsageCursor", "checkpointCursor"]) if (isPyIntValue(r[key]) && Number(r[key]) >= 0 && Number(r[key]) <= 1e9) runtime[key] = r[key];
     for (const key of ["elapsedSeconds", "invocationElapsedBase", "invocationElapsedSeconds"]) { const n = numericValue(r[key]); if (typeof r[key] !== "boolean" && n !== null && n >= 0 && n <= 1e9) runtime[key] = r[key]; }
-    for (const key of ["invocationStartedAt", "lastFingerprint", "reason"]) if (typeof r[key] === "string") runtime[key] = pySlice(r[key], 500);
+    for (const key of ["invocationStartedAt", "lastFingerprint", "reason", "stopCode", "stopReason", "stoppedAt"]) if (typeof r[key] === "string") runtime[key] = pySlice(r[key], 500);
     for (const key of ["seenUsage", "seenTurns"]) if (Array.isArray(r[key])) runtime[key] = r[key].slice(-1024).filter((v): v is string => typeof v === "string").map((v) => pySlice(v, 150));
     if (typeof r.usageComplete === "boolean") runtime.usageComplete = r.usageComplete;
     result.runtime = runtime;

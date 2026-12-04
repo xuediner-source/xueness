@@ -298,16 +298,16 @@ export function anthropicMessages(messages: readonly Dict[], provider: MediaProv
     if (last && last.role === role && Array.isArray(last.content)) last.content.push(...content);
     else converted.push({ role, content: [...content] });
   };
-  let leading = true;
   for (const message of messages) {
     const role = get(message, "role");
     const raw = get(message, "content");
     const content = pyTruthy(raw) ? raw : "";
     if (role === "system") {
-      if (leading) { if (pyTruthy(content)) system.push(pyStr(content)); }
-      else converted.push({ role: "system", content: Array.isArray(content) ? nativeReasoning(content) : pyStr(content) });
+      const text = Array.isArray(content)
+        ? content.filter(isDict).filter((block) => block.type === "text").map((block) => String(block.text ?? "")).join("")
+        : pyTruthy(content) ? pyStr(content) : "";
+      if (text) system.push(text);
     } else if (role === "assistant") {
-      leading = false;
       const blocks: Dict[] = Array.isArray(content) ? nativeReasoning(content) : pyTruthy(content) ? [{ type: "text", text: pyStr(content) }] : [];
       const calls = get(message, "tool_calls");
       for (const call of pyIter(pyTruthy(calls) ? calls : [])) {
@@ -325,10 +325,8 @@ export function anthropicMessages(messages: readonly Dict[], provider: MediaProv
       }
       if (blocks.length) append("assistant", blocks);
     } else if (role === "tool") {
-      leading = false;
       append("user", [{ type: "tool_result", tool_use_id: get(message, "tool_call_id", ""), content: pyStr(content) }]);
     } else if (role === "user" || role === "developer") {
-      leading = false;
       const value = Array.isArray(content) ? content.filter(isDict).filter((block) => block.type === "text").map((block) => String(block.text ?? "")).join("") : pyStr(content);
       const [text, attachments] = attachmentsFor(message, value, provider, media);
       const blocks: Dict[] = text ? [{ type: "text", text }] : [];

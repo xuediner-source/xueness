@@ -8,6 +8,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createNetServer, type Server as NetServer, type Socket } from "node:net";
 import { bodyLimitFor, pyStrip } from "@xueness/contracts";
+import { isSharePagePath, SHARE_PAGE_ROUTE } from "@xueness/plugin-sessions";
 import { checkRequest } from "./guards.ts";
 import {
   applyHeadLimits, expireHead, frontSocketHead, HEADER_DEADLINE_MS, HEADER_IDLE_MS, headReceived, isHeadTimeout, trackHeadLimits,
@@ -91,9 +92,20 @@ export function readFraming(req: IncomingMessage, path: string): { error?: Frami
 }
 
 export const TS_ROUTES: readonly string[] = Object.freeze([
-  "GET /", "GET /index.html", "GET /assets/*", ...Object.keys(ROOT_FILES).map((path) => `GET ${path}`), `GET ${STATUS_PATH}`,
+  "GET /", "GET /index.html", SHARE_PAGE_ROUTE, "GET /assets/*", ...Object.keys(ROOT_FILES).map((path) => `GET ${path}`), `GET ${STATUS_PATH}`,
   "GET /api/csrf", "GET /api/health", "GET /healthz",
 ]);
+
+export function frontDoorOrigin(server: NetServer): string | null {
+  const info = server.address();
+  if (!info || typeof info === "string" || !info.port) return null;
+  const raw = info.address;
+  const host = raw === "0.0.0.0" ? "127.0.0.1"
+    : raw === "::" ? "[::1]"
+    : raw.includes(":") && !raw.startsWith("[") ? `[${raw}]`
+    : raw;
+  return `http://${host}:${info.port}`;
+}
 
 let frontDebugWired = false;
 export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
@@ -128,7 +140,8 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
     const { path } = requestPath(req.url ?? "/");
     const location = apiLocation(req.url ?? "/");
     const apiOwned = options.api?.owns(req.method ?? "GET", location.parts) ?? false;
-    const staticGet = !apiOwned && req.method === "GET" && (isStaticPath(path) || path === STATUS_PATH);
+    const sharePage = !apiOwned && req.method === "GET" && isSharePagePath(path);
+    const staticGet = !apiOwned && req.method === "GET" && (isStaticPath(path) || path === STATUS_PATH || sharePage);
     counts.ts++;
     const framing = readFraming(req, path);
     if (framing.error) {
@@ -150,8 +163,9 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
       try {
         const body = mutation ? await readApiBody(req, res, { idleMs: options.bodyIdleMs, deadlineMs: options.bodyDeadlineMs, lossless: options.api?.lossless?.(req.method ?? "GET", location.parts) === true }) : { data: {}, raw: Buffer.alloc(0), close };
         close = body.close;
-        const hostHeader = req.headers["x-xueness-host-capability"];
-        const result = !apiOwned ? coreReply(req.method ?? "GET", path) : await options.api!.dispatch(req.method ?? "GET", location.parts, location.query, body.data, { accept: req.headers.accept, lastEventId: req.headersDistinct["last-event-id"]?.join(", "), signal: controller.signal, hostCapability: Array.isArray(hostHeader) ? hostHeader[0] ?? null : hostHeader ?? null, ...(req.socket.remoteAddress ? { remoteAddress: req.socket.remoteAddress } : {}) });
+        const hostHeaders = req.headersDistinct["x-xueness-host-capability"] ?? [];
+        const hostCapability = hostHeaders.length === 1 ? hostHeaders[0]! : null;
+        const result = !apiOwned ? coreReply(req.method ?? "GET", path) : await options.api!.dispatch(req.method ?? "GET", location.parts, location.query, body.data, { accept: req.headers.accept, lastEventId: req.headersDistinct["last-event-id"]?.join(", "), signal: controller.signal, hostCapability, ...(req.socket.remoteAddress ? { remoteAddress: req.socket.remoteAddress } : {}) });
         if (result?.[2] && isAsyncBody(result[1])) await sendStream(res, result[0], result[1], result[2], controller.signal, { close });
         else if (result?.[2]) sendBody(res, result[0], Buffer.isBuffer(result[1]) ? result[1] : Buffer.from(String(result[1])), result[2], { close, ...(result[3] ? { headers: result[3] } : {}) });
         else if (result) sendJson(res, result[0], result[1], { close });
@@ -167,9 +181,21 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
       sendJson(res, 200, status(), { close });
       return;
     }
-    const result = await serveStatic(path, settings.webappDir, options.api?.asset);
+    if (sharePage) {
+      if (!options.api) { sendJson(res, 404, { error: "not found" }, { close }); return; }
+      if (options.api.enabled && !options.api.enabled("sessions")) {
+        sendJson(res, 403, { error: "plugin disabled or dependency unavailable: sessions", plugin: "sessions" }, { close });
+        return;
+      }
+    }
+    const staticHeaders = {
+      ifNoneMatch: Array.isArray(req.headers["if-none-match"]) ? req.headers["if-none-match"].join(", ") : req.headers["if-none-match"] ?? null,
+      acceptEncoding: Array.isArray(req.headers["accept-encoding"]) ? req.headers["accept-encoding"].join(", ") : req.headers["accept-encoding"] ?? null,
+    };
+    const result = await serveStatic(sharePage ? "/index.html" : path, settings.webappDir, options.api?.asset, staticHeaders);
     if (!result) sendJson(res, 404, { error: "not found" }, { close });
-    else if (result.kind === "file") sendBody(res, 200, result.body, result.contentType, { close });
+    else if (result.kind === "not-modified") sendBody(res, 304, Buffer.alloc(0), "", { close, headers: result.headers });
+    else if (result.kind === "file") sendBody(res, 200, result.body, result.contentType, { close, ...(result.headers ? { headers: result.headers } : {}) });
     else sendJson(res, result.status, result.payload, { close });
   };
 
@@ -244,6 +270,24 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
     socket.once("close", () => sockets.delete(socket));
     frontSocketHead(socket, limits, outcomes);
     server.emit("connection", socket);
+  });
+  let publishedOrigin: string | null = null;
+  let previousBackendOrigin: string | undefined;
+  front.on("listening", () => {
+    const origin = frontDoorOrigin(front);
+    if (!origin) return;
+    previousBackendOrigin = process.env.XUENESS_BACKEND_ORIGIN;
+    publishedOrigin = origin;
+    process.env.XUENESS_BACKEND_ORIGIN = origin;
+  });
+  front.on("close", () => {
+    if (publishedOrigin && process.env.XUENESS_BACKEND_ORIGIN === publishedOrigin) {
+      if (previousBackendOrigin === undefined) delete process.env.XUENESS_BACKEND_ORIGIN;
+      else process.env.XUENESS_BACKEND_ORIGIN = previousBackendOrigin;
+    }
+    publishedOrigin = null;
+    try { server.close(); } catch { /* already closed */ }
+    server.closeAllConnections?.();
   });
   return Object.assign(front, {
     configure,

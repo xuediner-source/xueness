@@ -19,7 +19,7 @@ import { definePlugin, type BundledPlugin } from "@xueness/kernel";
 import manifest from "../manifest.json" with { type: "json" };
 import { backgroundTools, BACKGROUND_TOOL_NAMES, respondToCoordinatorTool, type CoordinationBinding } from "./background-tools.ts";
 import { mergeSubagentNotices } from "./background-receipts.ts";
-import { loadSubagents, TASK_TOOL_NAME, type Row } from "./definitions.ts";
+import { loadSubagents, SUBAGENT_DENIED_TOOL_NAMES, TASK_TOOL_NAME, type Row } from "./definitions.ts";
 import { agentListing } from "./profiles.ts";
 
 export * from "./definitions.ts";
@@ -43,7 +43,17 @@ export const AGENT_LISTING_SOURCE = "agent_listing_delta";
  * on the parent's session (questions, task list, delivery plan); Python's
  * durable workflow writes; and proposing sub-sessions (sessions' `start_sub_session`).
  */
-export const CHILD_DENIED_TOOLS: readonly string[] = Object.freeze([TASK_TOOL_NAME, "enter_plan_mode", "exit_plan_mode", "ask_user", "todo_read", "todo_write", "delivery_plan", "workflow_create", "workflow_amend", "start_sub_session"]);
+export const CHILD_DENIED_TOOLS: readonly string[] = Object.freeze([
+  TASK_TOOL_NAME,
+  "enter_plan_mode",
+  "exit_plan_mode",
+  "ask_user",
+  "todo_read",
+  "todo_write",
+  "delivery_plan",
+  ...SUBAGENT_DENIED_TOOL_NAMES,
+  "start_sub_session",
+]);
 
 /**
  * The host's binding for the run in progress. `run` is the foreground child
@@ -54,7 +64,7 @@ export const CHILD_DENIED_TOOLS: readonly string[] = Object.freeze([TASK_TOOL_NA
 export interface SubagentsBinding extends CoordinationBinding {
   run: ((input: Row, signal: AbortSignal | undefined) => Promise<ToolResult>) | null;
   /** Runs one child under an already-allocated task id (dispatch, then resume). */
-  background: ((taskId: string, stopped: () => boolean, args: Row) => Promise<Row>) | null;
+  background: ((taskId: string, stopped: () => boolean, args: Row, signal?: AbortSignal) => Promise<Row>) | null;
 }
 export const subagentsBinding = (): SubagentsBinding => ({ run: null, background: null, coordinator: null });
 
@@ -81,7 +91,7 @@ export function taskTool(binding: SubagentsBinding): ToolDefinition<Row> {
       if (coordinator && background) {
         // `dispatch` starts the executor without a third argument, so the call's
         // own input is the fallback for a new child.
-        const outcome = coordinator.dispatch(undefined, input, (taskId, stopped, args) => background(taskId, stopped, args ?? input));
+        const outcome = coordinator.dispatch(undefined, input, (taskId, stopped, args, signal) => background(taskId, stopped, args ?? input, signal));
         return receipt(outcome, "agent_subagent_dispatch");
       }
       const run = binding.run;

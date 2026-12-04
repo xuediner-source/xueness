@@ -80,14 +80,46 @@ if (-not $installed) {
         finally { $archiveStream.Dispose(); $hash.Dispose() }
         if ($actualHash -ine $asset.sha256) { throw 'CLI archive SHA256 verification failed. The active CLI has not been changed.' }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $maxZipEntries = 10000
+        $maxZipBytes = [int64](512 * 1024 * 1024)
+        $payload = Join-Path $staging 'payload'
+        New-Item -ItemType Directory -Path $payload | Out-Null
+        $payloadRoot = [IO.Path]::GetFullPath($payload).TrimEnd('\') + '\'
         $zip = [IO.Compression.ZipFile]::OpenRead($archive)
         try {
+            if ($zip.Entries.Count -gt $maxZipEntries) { throw 'CLI archive exceeds the maximum allowed file count.' }
+            [int64]$declaredBytes = 0
             foreach ($entry in $zip.Entries) {
                 if ($entry.FullName -match '(^[\\/]|(^|[\\/])\.\.($|[\\/])|:)' -or (($entry.ExternalAttributes -shr 16) -band 61440) -eq 40960) { throw 'CLI archive contains an unsafe path or link.' }
+                if ($entry.Length -lt 0) { throw 'CLI archive contains an invalid entry size.' }
+                $declaredBytes += $entry.Length
+                if ($declaredBytes -gt $maxZipBytes) { throw 'CLI archive exceeds the maximum uncompressed size.' }
+            }
+            [int64]$extractedBytes = 0
+            $copyBuffer = New-Object byte[] 65536
+            foreach ($entry in $zip.Entries) {
+                $relative = $entry.FullName -replace '/', '\'
+                $destination = [IO.Path]::GetFullPath((Join-Path $payload $relative))
+                if (-not $destination.StartsWith($payloadRoot, [StringComparison]::OrdinalIgnoreCase)) { throw 'CLI archive path escaped payload root.' }
+                if ($relative.EndsWith('\')) {
+                    New-Item -ItemType Directory -Path $destination -Force | Out-Null
+                    continue
+                }
+                $parentDir = [IO.Path]::GetDirectoryName($destination)
+                if ($parentDir -and -not (Test-Path -LiteralPath $parentDir)) { New-Item -ItemType Directory -Path $parentDir -Force | Out-Null }
+                $inStream = $entry.Open()
+                try {
+                    $outStream = [IO.File]::Open($destination, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+                    try {
+                        while (($read = $inStream.Read($copyBuffer, 0, $copyBuffer.Length)) -gt 0) {
+                            $extractedBytes += $read
+                            if ($extractedBytes -gt $maxZipBytes) { throw 'CLI archive exceeded the maximum uncompressed size during extraction.' }
+                            $outStream.Write($copyBuffer, 0, $read)
+                        }
+                    } finally { $outStream.Dispose() }
+                } finally { $inStream.Dispose() }
             }
         } finally { $zip.Dispose() }
-        $payload = Join-Path $staging 'payload'
-        [IO.Compression.ZipFile]::ExtractToDirectory($archive, $payload)
         $node = Join-Path $payload 'backend-ts\runtime\node.exe'
         $launcher = Join-Path $payload 'cli-launcher.cjs'
         foreach ($required in @($node, $launcher, (Join-Path $payload 'backend-ts\apps\server\src\cli\main.js'), (Join-Path $payload 'backend-ts\runtime\LICENSE.node'))) {
@@ -107,9 +139,25 @@ if (-not $installed) {
 $shim = "@echo off`r`n:: Xueness CLI launcher`r`nsetlocal DisableDelayedExpansion`r`n`"%~dp0..\versions\$($release.version)\backend-ts\runtime\node.exe`" `"%~dp0..\versions\$($release.version)\cli-launcher.cjs`" %*`r`nexit /b %errorlevel%`r`n"
 Write-AtomicUtf8 $command $shim
 if (-not $NoPath) {
-    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-    if (-not (@($userPath -split ';') | Where-Object { $_.TrimEnd('\') -ieq $bin.TrimEnd('\') })) {
-        [Environment]::SetEnvironmentVariable('Path', ($bin + ';' + $userPath).TrimEnd(';'), 'User')
+    $envKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+    if (-not $envKey) { $envKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment') }
+    try {
+        $rawUserPath = [string]$envKey.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $pathKind = [Microsoft.Win32.RegistryValueKind]::ExpandString
+        try {
+            $existingKind = $envKey.GetValueKind('Path')
+            if ($existingKind -eq [Microsoft.Win32.RegistryValueKind]::String -or $existingKind -eq [Microsoft.Win32.RegistryValueKind]::ExpandString) {
+                $pathKind = $existingKind
+            }
+        } catch {
+            $pathKind = [Microsoft.Win32.RegistryValueKind]::ExpandString
+        }
+        if (-not (@($rawUserPath -split ';') | Where-Object { $_.TrimEnd('\') -ieq $bin.TrimEnd('\') })) {
+            $updatedPath = if ($rawUserPath) { ($bin + ';' + $rawUserPath).TrimEnd(';') } else { $bin }
+            $envKey.SetValue('Path', $updatedPath, $pathKind)
+        }
+    } finally {
+        if ($envKey) { $envKey.Dispose() }
     }
     if (-not (@($env:Path -split ';') | Where-Object { $_.TrimEnd('\') -ieq $bin.TrimEnd('\') })) { $env:Path = $bin + ';' + $env:Path }
     if (-not ('XuenessInstaller.EnvironmentBroadcast' -as [type])) {

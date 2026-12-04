@@ -120,14 +120,33 @@ export function OffPeakTasks({ enabled = false }: { enabled?: boolean }): React.
 
   useEffect(() => {
     if (!enabled) return;
-    const controller = new AbortController();
-    void load(controller.signal);
-    const timer = setInterval(() => {
-      if (!controller.signal.aborted) void load(controller.signal);
-    }, POLL_MS);
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let controller: AbortController | null = null;
+    const isVisible = () => typeof document === "undefined" || document.visibilityState !== "hidden";
+    const clearTimer = () => { if (timer !== undefined) { clearTimeout(timer); timer = undefined; } };
+    const poll = async () => {
+      if (stopped || controller || !isVisible()) return;
+      const current = new AbortController();
+      controller = current;
+      try { await load(current.signal); } finally {
+        if (controller === current) {
+          controller = null;
+          if (!stopped && isVisible()) { clearTimer(); timer = setTimeout(() => { timer = undefined; void poll(); }, POLL_MS); }
+        }
+      }
+    };
+    const onVisibility = () => {
+      clearTimer();
+      if (!isVisible()) { const previous = controller; controller = null; previous?.abort(); }
+      else void poll();
+    };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+    void poll();
     return () => {
-      clearInterval(timer);
-      controller.abort();
+      stopped = true; clearTimer();
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+      controller?.abort(); controller = null;
     };
   }, [enabled]);
 

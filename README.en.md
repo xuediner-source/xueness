@@ -124,12 +124,13 @@ The guides are written in Chinese.
 
 | Topic | Guides |
 | :-- | :-- |
-| Install and run | [Desktop](docs/xueness-desktop.md) · [CLI install](docs/xueness-cli-install.md) · [Terminal chat](docs/xueness-terminal-chat.md) · [Deployment](docs/deploy.md) |
+| Install and run | [Desktop](docs/xueness-desktop.md) · [CLI install](docs/xueness-cli-install.md) · [Terminal chat](docs/xueness-terminal-chat.md) · [Deployment](docs/deploy.md) · [GitHub publishing](docs/github-publishing.md) |
 | Models and runtime | [Lightweight mode](docs/xueness-local-lightweight-mode.md) · [Permission modes](docs/xueness-permission-modes.md) · [Reliability and updates](docs/xueness-reliability-and-updates.md) |
-| Conversations and context | [Conversation experience](docs/xueness-conversation-experience.md) · [Goals and compaction](docs/session-goals-and-context-compaction.md) · [Message queue](docs/xueness-message-queue.md) · [Resume and cancel](docs/sessions-resume-cancel.md) |
+| Conversations and context | [Conversation experience](docs/xueness-conversation-experience.md) · [Composer capabilities](docs/xueness-composer-capabilities.md) · [Goals and compaction](docs/session-goals-and-context-compaction.md) · [Message queue](docs/xueness-message-queue.md) · [Resume and cancel](docs/sessions-resume-cancel.md) · [Event protocol v1](docs/xueness-event-protocol-v1.md) |
 | Memory and collaboration | [Memory Ocean](docs/xueness-memory-ocean.md) · [Swarm](docs/xueness-swarm.md) · [Sub-agent coordination](docs/xueness-subagent-coordination.md) |
-| Tools | [Tool-call judge](docs/xueness-tool-judge.md) · [Tool outcomes](docs/xueness-tool-outcomes.md) · [Network tools](docs/xueness-network-tools.md) · [Browser profiles](docs/xueness-browser-profiles.md) |
-| Plugin development | [Plugin architecture](docs/xueness-plugin-architecture.md) · [Plugin SDK](docs/xueness-plugin-sdk.md) · [Plugins and skills](docs/optional-plugins-and-folder-skills.md) |
+| Tools and channels | [Tool-call judge](docs/xueness-tool-judge.md) · [Tool outcomes](docs/xueness-tool-outcomes.md) · [Network tools](docs/xueness-network-tools.md) · [Browser tools](docs/xueness-browser-tools.md) · [Browser profiles](docs/xueness-browser-profiles.md) · [Channel inbox (bots)](docs/xueness-bots.md) |
+| Plugins and extensions | [Plugin architecture](docs/xueness-plugin-architecture.md) · [Plugin SDK](docs/xueness-plugin-sdk.md) · [Plugins and skills](docs/optional-plugins-and-folder-skills.md) · [Plugin adapters](docs/XUENESS-PLUGIN-ADAPTERS.md) · [Seagull skills](docs/SEAGULL-SKILLS.md) · [DeepSeek Harness guide](docs/DEEPSEEK-HARNESS-GUIDE.md) |
+| Remote and protocol | [Remote handshake](docs/remote-handshake.md) · [Host capability](docs/host-capability.md) |
 | Interface | [UI design](docs/xueness-ui-design.md) · [Settings and workspaces](docs/xueness-settings-workspaces.md) · [Start interface](docs/xueness-start-interface.md) |
 
 ## Development
@@ -144,7 +145,7 @@ npm --prefix webapp run typecheck
 npm --prefix webapp run build
 ```
 
-The frontend build also produces the optional plugin packages and removes their code and styles from the core bundle. The desktop build bundles its own Node runtime and must run on the target system and architecture; commands are in the [desktop guide](docs/xueness-desktop.md).
+The frontend build outputs only the core workbench bundle; optional plugins (`magpie`, `model_monitor`, `tavern`) have their source, UI and downloadable packages built and published in the separate [xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace) repository, while this repository keeps only their descriptors and pinned digests. The desktop build bundles its own Node runtime and must run on the target system and architecture; commands are in the [desktop guide](docs/xueness-desktop.md).
 
 | Directory | Contents |
 | :-- | :-- |

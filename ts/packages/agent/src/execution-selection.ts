@@ -7,7 +7,7 @@
  * already accepted, then continues the turn on the original/session model.
  */
 import { randomBytes } from "node:crypto";
-import { AcceptedCallLedger, settleStreamToolCalls } from "./accepted-call-ledger.ts";
+import { AcceptedCallLedger, settleStreamToolCalls, type AcceptedCallLike, type DiscardedFragment } from "./accepted-call-ledger.ts";
 import { classifyModelFailure, ModelErrorCode, ModelFailureReason, ModelRetryBudget, ProviderRequestError, ProviderTransportError } from "@xueness/providers";
 import type { RequestStream } from "./stream.ts";
 import type { AgentContext, AgentProvider, Row } from "./types.ts";
@@ -186,7 +186,15 @@ export function executionRetryBudgetOverride(context: AgentContext): ModelRetryB
 
 export interface ExecutionFallbackSettlement { streamId: string | null; textChars: number; reasoningChars: number; toolSnapshots: number; truncated: boolean }
 
+export interface FailedStreamSettlementSnapshot {
+  streamId: string | null;
+  committed: boolean;
+  acceptedCalls: readonly AcceptedCallLike[];
+  preludeFragments: readonly DiscardedFragment[];
+}
+
 const RECEIVED_STREAM_FACTS = "receivedStreamFacts";
+const FAILED_STREAM_SNAPSHOT = "failedStreamSnapshot";
 
 function factsOf(stream: RequestStream): ExecutionFallbackSettlement {
   const diagnostics = stream.diagnostics;
@@ -207,6 +215,23 @@ function factsOf(stream: RequestStream): ExecutionFallbackSettlement {
 export function attachReceivedStreamFacts(error: unknown, stream: RequestStream): void {
   if (!(error instanceof Error)) return;
   Object.defineProperty(error, RECEIVED_STREAM_FACTS, { value: factsOf(stream), enumerable: false, configurable: true, writable: true });
+}
+
+export function attachFailedStreamSnapshot(error: unknown, stream: RequestStream): void {
+  if (!(error instanceof Error)) return;
+  const snapshot: FailedStreamSettlementSnapshot = {
+    streamId: typeof stream.record.id === "string" ? stream.record.id : null,
+    committed: stream.committed,
+    acceptedCalls: stream.acceptedToolCalls(),
+    preludeFragments: stream.discardedPreludeFragments(),
+  };
+  Object.defineProperty(error, FAILED_STREAM_SNAPSHOT, { value: snapshot, enumerable: false, configurable: true, writable: true });
+}
+
+export function failedStreamSnapshotOf(error: unknown): FailedStreamSettlementSnapshot | undefined {
+  if (!(error instanceof Error)) return undefined;
+  const snapshot = (error as Error & { failedStreamSnapshot?: unknown }).failedStreamSnapshot;
+  return typeof snapshot === "object" && snapshot !== null ? snapshot as FailedStreamSettlementSnapshot : undefined;
 }
 
 export function receivedStreamFactsOf(error: unknown): ExecutionFallbackSettlement | undefined {
@@ -246,7 +271,22 @@ export function modelAttemptFactsOf(error: unknown): ModelAttemptFacts | undefin
  */
 export async function settleAcceptedStreamCalls(stream: RequestStream | null, error: unknown,
   ledger?: { ledger: AcceptedCallLedger; session: Row; turnId: string }): Promise<ExecutionFallbackSettlement> {
-  if (!stream) return receivedStreamFactsOf(error) ?? { streamId: null, textChars: 0, reasoningChars: 0, toolSnapshots: 0, truncated: false };
+  if (!stream) {
+    const snapshot = ledger ? failedStreamSnapshotOf(error) : undefined;
+    if (ledger && snapshot) {
+      settleStreamToolCalls({
+        streamId: snapshot.streamId,
+        turnId: ledger.turnId,
+        committed: snapshot.committed,
+        acceptedCalls: snapshot.acceptedCalls,
+        preludeFragments: snapshot.preludeFragments,
+        cause: "execution_fallback",
+        ledger: ledger.ledger,
+        session: ledger.session,
+      });
+    }
+    return receivedStreamFactsOf(error) ?? { streamId: null, textChars: 0, reasoningChars: 0, toolSnapshots: 0, truncated: false };
+  }
   if (ledger) {
     settleStreamToolCalls({
       streamId: typeof stream.record.id === "string" ? stream.record.id : null,

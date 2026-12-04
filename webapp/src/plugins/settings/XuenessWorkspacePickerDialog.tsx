@@ -108,14 +108,13 @@ export function XuenessWorkspacePickerDialog({
     if (!open) return;
     openerRef.current = returnFocusTo ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     const dialog = dialogRef.current;
+    const isTopmost = () => Boolean(dialog && Array.from(document.querySelectorAll<HTMLElement>('[aria-modal="true"]')).at(-1) === dialog);
     const title = dialog?.querySelector<HTMLElement>("[data-workspace-picker-title]");
-    const initialTarget = dialog?.querySelector<HTMLElement>('[data-workspace-picker-title]') ?? title;
+    const initialTarget = title ?? dialog;
     const frame = window.requestAnimationFrame(() => initialTarget?.focus({ preventScroll: true }));
     const keepFocusInside = (event: FocusEvent) => {
-      if (!dialogRef.current?.contains(event.target as Node)) {
-        const target = dialogRef.current?.querySelector<HTMLElement>("[data-workspace-picker-title]");
-        target?.focus({ preventScroll: true });
-      }
+      if (!isTopmost() || dialog?.contains(event.target as Node)) return;
+      (dialog?.querySelector<HTMLElement>("[data-workspace-picker-title]") ?? dialog)?.focus({ preventScroll: true });
     };
     document.addEventListener("focusin", keepFocusInside, true);
     return () => {
@@ -123,9 +122,13 @@ export function XuenessWorkspacePickerDialog({
       document.removeEventListener("focusin", keepFocusInside, true);
       const opener = openerRef.current;
       window.requestAnimationFrame(() => {
-        const composer = selectionMade.current ? document.querySelector<HTMLElement>("textarea.xn-composer__input") : null;
+        const remaining = Array.from(document.querySelectorAll<HTMLElement>('[aria-modal="true"]')).at(-1);
+        const composer = selectionMade.current
+          ? document.querySelector<HTMLElement>("div.xn-composer__editor[contenteditable='true'], div.xn-composer__editor, textarea.xn-composer__input")
+          : null;
         const usableOpener = opener?.isConnected && !opener.closest("[inert]") && opener.getClientRects().length ? opener : null;
         const target = composer ?? usableOpener ?? document.querySelector<HTMLElement>('[data-testid="xn-shell-sidebar-toggle"]');
+        if (remaining && target && !remaining.contains(target)) return;
         target?.focus({ preventScroll: true });
       });
     };
@@ -134,6 +137,8 @@ export function XuenessWorkspacePickerDialog({
   if (!open) return null;
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const dialog = dialogRef.current;
+    if (dialog && Array.from(document.querySelectorAll<HTMLElement>('[aria-modal="true"]')).at(-1) !== dialog) return;
     if (shouldDismissWorkspacePickerOnEscape(event)) {
       event.preventDefault();
       event.stopPropagation();
@@ -141,7 +146,6 @@ export function XuenessWorkspacePickerDialog({
       return;
     }
     if (event.key !== "Tab") return;
-    const dialog = dialogRef.current;
     if (!dialog) return;
     const items = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE))
       .filter((item) => item.getAttribute("aria-hidden") !== "true" && item.getClientRects().length > 0);

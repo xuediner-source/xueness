@@ -46,8 +46,68 @@ function sliceValue(value: unknown, count: number): unknown {
   throw new PyTypeError(`'${pyTypeName(value)}' object is not subscriptable`);
 }
 
+function codePointCount(text: string): number {
+  let count = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) i += 1;
+    }
+    count += 1;
+  }
+  return count;
+}
+
+/** O(delta) code-point counter & bounded 4096-code-point preview accumulator. */
+export class ToolSnapshotTracker {
+  #chars = 0;
+  #preview = "";
+  #previewChars = 0;
+  #truncated = false;
+  readonly #limit: number;
+
+  constructor(limit = 4096) { this.#limit = limit; }
+
+  append(delta: string): void {
+    if (!delta) return;
+    if (this.#truncated) {
+      this.#chars += codePointCount(delta);
+      return;
+    }
+    if (this.#previewChars + delta.length <= this.#limit) {
+      const count = codePointCount(delta);
+      this.#preview += delta;
+      this.#previewChars += count;
+      this.#chars += count;
+      return;
+    }
+    const n = delta.length;
+    let i = 0;
+    let cutEnd = 0;
+    while (i < n) {
+      const code = delta.charCodeAt(i);
+      const step = code >= 0xd800 && code <= 0xdbff && i + 1 < n
+        && delta.charCodeAt(i + 1) >= 0xdc00 && delta.charCodeAt(i + 1) <= 0xdfff ? 2 : 1;
+      this.#chars += 1;
+      if (this.#previewChars < this.#limit) {
+        this.#previewChars += 1;
+        cutEnd = i + step;
+      } else {
+        this.#truncated = true;
+      }
+      i += step;
+    }
+    if (cutEnd > 0) this.#preview += delta.slice(0, cutEnd);
+  }
+
+  get preview(): string { return this.#preview; }
+  get chars(): number { return this.#chars; }
+  get truncated(): boolean { return this.#truncated; }
+}
+
 function lengthOf(value: unknown): number {
-  if (typeof value === "string") return Array.from(value).length;
+  if (typeof value === "string") return codePointCount(value);
   if (Array.isArray(value)) return value.length;
   if (isDict(value)) return Object.keys(value).length;
   throw new PyTypeError(`object of type '${pyTypeName(value)}' has no len()`);
@@ -57,12 +117,16 @@ function lengthOf(value: unknown): number {
 export function notifyToolSnapshot(
   callback: (snapshot: ToolSnapshot) => unknown, markDelivered: () => void,
   index: unknown, callId: unknown, name: unknown, args: unknown,
+  tracker?: ToolSnapshotTracker,
 ): void {
   markDelivered();
   try {
+    const partial = tracker ? tracker.preview : sliceValue(args, 4096);
+    const chars = tracker ? tracker.chars : lengthOf(args);
+    const truncated = tracker ? tracker.truncated : chars > 4096;
     callback({
-      index, call_id: sliceValue(callId, 256), name: sliceValue(name, 128), partial_input: sliceValue(args, 4096),
-      input_chars: lengthOf(args), truncated: lengthOf(args) > 4096,
+      index, call_id: sliceValue(callId, 256), name: sliceValue(name, 128), partial_input: partial,
+      input_chars: chars, truncated,
     });
   } catch {
     // Observers are display-only (Python's `except Exception: pass`).
@@ -84,6 +148,7 @@ export async function readOpenAiStream(response: HttpResponse, options: OpenAiSt
   const { markDelivered, finishMetadata = null } = options;
   const textParts: string[] = [];
   const calls = new NativeCallAssembler();
+  const trackers = new Map<number, { tracker: ToolSnapshotTracker; seenLen: number }>();
   let finished = false;
   let doneMarker = false;
   let usage: Usage | null = null;
@@ -137,7 +202,17 @@ export async function readOpenAiStream(response: HttpResponse, options: OpenAiSt
         const indexes = [...new Set((fragments as Dict[]).map((fragment) => get(fragment, "index", 0) as number))];
         for (const index of indexes) {
           const call = calls.calls.get(index) as AssembledCall;
-          notifyToolSnapshot(options.onToolDelta, markDelivered, index, call.id, call.function.name, call.function.arguments);
+          let state = trackers.get(index);
+          if (!state) {
+            state = { tracker: new ToolSnapshotTracker(), seenLen: 0 };
+            trackers.set(index, state);
+          }
+          const rawArgs = call.function.arguments;
+          if (rawArgs.length > state.seenLen) {
+            state.tracker.append(rawArgs.slice(state.seenLen));
+            state.seenLen = rawArgs.length;
+          }
+          notifyToolSnapshot(options.onToolDelta, markDelivered, index, call.id, call.function.name, rawArgs, state.tracker);
         }
       }
     }

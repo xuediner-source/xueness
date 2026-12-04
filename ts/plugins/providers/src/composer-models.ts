@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { isDict, pySlice, pyStrip } from "@xueness/contracts";
 import { pyUrlSplit } from "@xueness/providers";
 import { REASONING_LEVELS, reasoningLevels, type Dict, type ProfileStore } from "./profile-store.ts";
-import { resolveSavedProvider } from "./provider-config.ts";
+import { providerFromRecord, resolveSavedProvider } from "./provider-config.ts";
 
 const MEDIA_CAPABILITIES = ["image", "pdf", "video"];
 const RUNTIME_FIELDS = ["runtimeProfile", "contextWindow", "maxOutputTokens", "toolCalling", "compatibility"];
@@ -75,7 +75,12 @@ export function composerModels(store: ProfileStore, env: NodeJS.ProcessEnv = pro
     const model = record.model;
     if (typeof model !== "string" || !pyStrip(model)) continue;
     let configured: boolean, capabilities: string[];
-    try { capabilities = mediaOf(resolveSavedProvider(store, { providerId: pid, model }).capabilities); configured = true; }
+    try {
+      const resolved = record.source === "subscription" && store.external
+        ? store.external.resolve(record, { model })
+        : providerFromRecord(record, { model });
+      capabilities = mediaOf(resolved.capabilities); configured = true;
+    }
     catch { configured = false; capabilities = Array.isArray(record.capabilities) ? mediaOf(record.capabilities) : []; }
     const option: Dict = { id: pid, name: safeLabel(record.name, pid), model: safeLabel(model, "", 200), configured, protocol, capabilities, reasoningLevels: safeLevels(item.reasoningLevels) };
     for (const key of RUNTIME_FIELDS) if (Object.hasOwn(item, key)) option[key] = item[key];

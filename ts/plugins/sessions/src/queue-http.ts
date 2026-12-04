@@ -1,4 +1,4 @@
-import { isAbsolute, relative } from "node:path";
+import { isAbsolute, relative, sep } from "node:path";
 import { isDict, pyEquals, pyLen, pyStrip, pyTruthy, PyValueError } from "@xueness/contracts";
 import { isPyOSError, isPyValueError, pyExceptionName, realish } from "@xueness/sessions";
 import type { SessionReply } from "./http-api.ts";
@@ -17,7 +17,7 @@ export async function validateWorkspace(o: SessionCommandsOptions, session: Row)
   if (o.validateWorkspace) { await o.validateWorkspace(session); return; }
   if (typeof session.root !== "string" || !session.root) throw new PyValueError("workspace root not permitted");
   const target = realish(session.root), roots = [o.webRuns, o.projectDir, ...(o.allowedRoots?.() ?? [])].map(realish);
-  if (!roots.some((root) => { const p = relative(root, target); return p === "" || !p.startsWith("..") && !isAbsolute(p); })) throw new PyValueError("workspace root not permitted");
+  if (!roots.some((root) => { const p = relative(root, target); return p === "" || p !== ".." && !p.startsWith(".." + sep) && !p.startsWith("../") && !isAbsolute(p); })) throw new PyValueError("workspace root not permitted");
 }
 export async function consumePrepared(o: SessionCommandsOptions, session: Row, token: unknown, guide = false): Promise<Row | null> {
   if (token == null) return null;
@@ -106,7 +106,7 @@ export async function dispatchQueue(o: SessionCommandsOptions, method: string, p
       try { const item = await queue.enqueueLocked(sid, body.text, prepared, { activeRun: active, requestId: body.request_id, fingerprint: fp, session: current }); return [202, { id: item.id, item }]; }
       catch (e) { if (e instanceof QueueConflict) return [409, { error: e.message }]; if (isPyOSError(e) || isPyValueError(e)) return [/too large|full/i.test((e as Error).message) ? 413 : 400, { error: (e as Error).message }]; throw e; }
     };
-    try { return fenced ? await store.withJournalLock(sid, () => admit(store.readJournal(sid))) : await admit(await store.load(sid)); }
+    try { return fenced ? await store.withJournalLock(sid, () => admit(store.readJournal(sid, { allowRepair: true }))) : await admit(await store.load(sid)); }
     catch (e) { if (isPyOSError(e) || isPyValueError(e)) return [404, { error: "session not found" }]; throw e; }
   });
 }

@@ -8,20 +8,22 @@ export interface HandoffModelOptions { deadline?: number; signal?: AbortSignal; 
 export function cloneHandoffProvider(provider: AgentProvider, cap: number): AgentProvider {
   const bound = (provider as AgentProvider & { boundProvider?: () => AgentProvider }).boundProvider;
   if (typeof bound === "function") { Reflect.get(provider, "complete"); provider = bound(); }
+  const halfWindow = provider.contextWindow && Number.isInteger(provider.contextWindow) && provider.contextWindow >= 256 ? Math.floor(provider.contextWindow / 2) : 32768;
+  const safeCap = Math.max(128, Math.min(32768, halfWindow, Math.floor(cap)));
   if (provider instanceof OpenAICompatible) {
     const compatibility = { ...provider.compatibility }; delete compatibility.toolChoice; delete compatibility.parallelToolCalls;
     return new OpenAICompatible({ base: provider.base, model: provider.model, key: provider.key, capabilities: provider.capabilities,
-      runtimeProfile: provider.runtimeProfile, contextWindow: provider.contextWindow, maxOutputTokens: cap, toolCalling: "native", compatibility,
+      runtimeProfile: provider.runtimeProfile, contextWindow: provider.contextWindow, maxOutputTokens: safeCap, toolCalling: "native", compatibility,
       lightweightOptions: provider.lightweightOptions, reasoningEffort: provider.reasoningEffort, allowLoopbackHttp: true, allowEmptyKey: true, clock: provider.clock });
   }
   if (provider instanceof AnthropicMessages) {
     const compatibility = { ...provider.compatibility }; delete compatibility.toolChoice; delete compatibility.parallelToolCalls;
     return new AnthropicMessages({ base: provider.base, model: provider.model, key: provider.key, capabilities: provider.capabilities,
-      runtimeProfile: provider.runtimeProfile, contextWindow: provider.contextWindow, maxOutputTokens: cap, maxTokens: cap, toolCalling: "native", compatibility,
+      runtimeProfile: provider.runtimeProfile, contextWindow: provider.contextWindow, maxOutputTokens: safeCap, maxTokens: safeCap, toolCalling: "native", compatibility,
       lightweightOptions: provider.lightweightOptions, allowLoopbackHttp: true, clock: provider.clock });
   }
   // Host-owned adapters (subscriptions) are copied like Python's `copy.copy`.
-  if ((provider as { hostAdapter?: unknown }).hostAdapter === true) return Object.assign(Object.create(Object.getPrototypeOf(provider) as object) as AgentProvider, provider, { maxOutputTokens: cap });
+  if ((provider as { hostAdapter?: unknown }).hostAdapter === true) return Object.assign(Object.create(Object.getPrototypeOf(provider) as object) as AgentProvider, provider, { maxOutputTokens: safeCap });
   // Third-party adapter calls retain their own binding; host bounds and cancellation still apply.
   return { ...provider, complete: provider.complete.bind(provider), ...(provider.stream ? { stream: provider.stream.bind(provider) } : {}) };
 }
@@ -32,7 +34,7 @@ export async function handoffModelJson(provider: AgentProvider, messages: Row[],
   check();
   let cap = Math.min(config.outputTokens ?? 2048, provider.maxOutputTokens || config.outputTokens || 2048);
   if (provider.contextWindow && Number.isInteger(provider.contextWindow)) cap = Math.min(cap, Math.floor(provider.contextWindow / 2));
-  const client = cloneHandoffProvider(provider, Math.max(1, cap)); client.requestDeadline = deadline;
+  const client = cloneHandoffProvider(provider, Math.max(128, cap)); client.requestDeadline = deadline;
   const chunks: string[] = []; let chars = 0;
   const timeout = AbortSignal.timeout(Math.max(0, Math.ceil((deadline - now()) * 1000)));
   const stop = new AbortController();
@@ -41,7 +43,7 @@ export async function handoffModelJson(provider: AgentProvider, messages: Row[],
   probe?.unref();
   const onDelta = (chunk: unknown): void => { check(); if (typeof chunk !== "string") throw new PyValueError("invalid model handoff stream"); chunks.push(chunk); chars += pyLen(chunk); if (chars > 16000) throw new PyValueError("model handoff output exceeds bound"); };
   let response: Row;
-  try { response = await runWithModelAdmission(config.admission, provider, signal, async () => client.stream ? await client.stream(messages, [], { onDelta }, { signal }) : await client.complete(messages, [], { signal })); }
+  try { response = await runWithModelAdmission(config.admission, provider, signal, async () => client.stream ? await client.stream(messages, [], { onDelta }, { signal, omitEmptyTools: true }) : await client.complete(messages, [], { signal, omitEmptyTools: true })); }
   catch (error) {
     if (timeout.aborted && !config.signal?.aborted && !config.shouldStop?.()) throw Object.assign(new Error("model handoff deadline exceeded", { cause: error }), { name: "TimeoutError" });
     throw error;

@@ -150,7 +150,7 @@ export function commandsForDeny(line: string): string[][] {
     seen.add(key);
     result.push([...words]);
     const head = words[0] as string;
-    if (head.includes("/")) queue.push([head.replace(/^.*\//, ""), ...words.slice(1)]);
+    if (/[\\/]/.test(head)) queue.push([head.replace(/^.*[\\/]/, ""), ...words.slice(1)]);
     const inner = unwrapCommand(words);
     if (inner) queue.push(inner);
     const script = shellScript(words);
@@ -163,10 +163,29 @@ export function commandsForDeny(line: string): string[][] {
 /** Commands a runner may start with its arguments. */
 function runs(words: readonly string[]): (readonly string[])[] {
   const [head = "", ...rest] = words;
-  if (head === "exec" || head === "command" || head === "builtin") {
-    return /^-[vV]$/.test(rest[0] ?? "") ? [] : [rest.filter((word, index) => index > 0 || !word.startsWith("-"))];
+  if (head === "exec") {
+    let i = 0;
+    while (i < rest.length && (rest[i] as string).startsWith("-") && rest[i] !== "--") {
+      const arg = rest[i] as string;
+      i += arg === "-a" || /^-[cl]+a$/.test(arg) ? 2 : 1;
+    }
+    if (rest[i] === "--") i += 1;
+    return i < rest.length ? [rest.slice(i)] : [];
   }
-  if (["env", "sudo", "doas", "xargs", "nohup", "setsid", "chroot", "flock", "watch", "parallel"].includes(head)) {
+  if (head === "command") {
+    let i = 0;
+    while (i < rest.length && (rest[i] as string).startsWith("-") && rest[i] !== "--") {
+      if (/^-[A-Za-z]*[vV][A-Za-z]*$/.test(rest[i] as string)) return [];
+      i += 1;
+    }
+    if (rest[i] === "--") i += 1;
+    return i < rest.length ? [rest.slice(i)] : [];
+  }
+  if (head === "builtin") {
+    const i = rest[0] === "--" ? 1 : 0;
+    return i < rest.length ? [rest.slice(i)] : [];
+  }
+  if (["env", "sudo", "doas", "xargs", "nohup", "nice", "stdbuf", "timeout", "time", "setsid", "chroot", "flock", "watch", "parallel"].includes(head)) {
     // Option values are not told apart from commands, so try every word that could start one.
     return rest.flatMap((word, index) => (word.startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(word) ? [] : [rest.slice(index)]));
   }

@@ -6,9 +6,10 @@
 import { lstatSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { shutdown, withBrowserLock } from "./registry.ts";
+import { readBrowserPolicy, writeBrowserPolicy } from "./policy.ts";
 import { managedProfile } from "./worker.ts";
 import { exists, isLink } from "./profile-error.ts";
-import { browserRuntime, type RuntimeInfo } from "./runtime-probe.ts";
+import { browserRuntimeAsync, type RuntimeInfo } from "./runtime-probe.ts";
 import type { BrowserHttpOptions } from "./http-api.ts";
 
 type Row = Record<string, unknown>;
@@ -95,13 +96,51 @@ async function clear(options: BrowserHttpOptions, body: Row, profile: string): P
   return [200, { ok: true }];
 }
 
-/** GET/POST `/api/browser/data` and GET `/api/browser/runtime`. */
+const SETTING_BOOLEANS = new Set(["headed", "allowLocalhost", "allowProxyFakeIp", "allowEvaluate"]);
+
+async function handlePolicySettings(options: BrowserHttpOptions, method: string, body: Row): Promise<Reply> {
+  if (method !== "GET" && method !== "POST") return [405, { error: "method not allowed" }];
+  if (method === "GET") return [200, { settings: readBrowserPolicy(options.stateDir) }];
+  const keys = Object.keys(body);
+  if (!keys.length) return [400, { error: "expected at least one setting to update" }];
+  const patch: Row = {};
+  for (const key of keys) {
+    const val = body[key];
+    if (SETTING_BOOLEANS.has(key)) {
+      if (typeof val !== "boolean") return [400, { error: `${key} must be a boolean` }];
+      patch[key] = val;
+    } else if (key === "viewportWidth" || key === "viewportHeight") {
+      if (typeof val !== "number" || !Number.isInteger(val)) return [400, { error: `${key} must be an integer` }];
+      patch[key] = val;
+    } else {
+      return [400, { error: `unknown browser setting: ${key}` }];
+    }
+  }
+  return await withBrowserLock(options.stateDir, async () => {
+    const prev = readBrowserPolicy(options.stateDir);
+    const settings = writeBrowserPolicy(options.stateDir, patch);
+    const changed = JSON.stringify(prev) !== JSON.stringify(settings);
+    if (changed) await shutdown(options.stateDir);
+    return [200, { ok: true, restarted: changed, settings }];
+  });
+}
+
+/** GET/POST `/api/browser/data`, GET/POST `/api/browser/settings`, and GET `/api/browser/runtime`. */
 export async function dispatchSettings(options: BrowserHttpOptions, method: string, parts: readonly string[], body: Row): Promise<Reply> {
   if (parts[2] === "runtime") {
     if (method !== "GET") return [405, { error: "method not allowed" }];
-    const probe: RuntimeInfo = options.runtime ? options.runtime() : browserRuntime(options.env);
+    const probe: RuntimeInfo = options.runtime ? await options.runtime() : await browserRuntimeAsync(options.env);
     const desktop = options.desktop;
     return [200, { ...probe, desktop, importEnabled: desktop && options.enabled("desktop") }];
+  }
+  if (parts[2] === "settings") {
+    try { return await handlePolicySettings(options, method, body); }
+    catch (error) {
+      if (error instanceof DataError || typeof (error as NodeJS.ErrnoException)?.code === "string") {
+        return [400, { error: error instanceof Error ? error.message : "invalid browser setting" }];
+      }
+      throw error;
+    }
   }
   if (method !== "GET" && method !== "POST") return [405, { error: "method not allowed" }];
   try {

@@ -89,6 +89,7 @@ function writePublic(stateDir: string | null, sessionId: string): void {
   const head = (pending.get(key) ?? []).find((waiter) => !waiter.done);
   try {
     if (head) writePrivate(path, publicCopy(head.public));
+    else deleteElicitationPublic(stateDir, sessionId);
   } catch { /* a failed publication still lets the in-memory waiter answer */ }
 }
 
@@ -240,10 +241,10 @@ export async function responseFor(server: Row, message: Row, context?: Elicitati
   }
 }
 
-export function resetElicitationState(stateDir: string | null = null): void {
-  const state = stateDir === null ? null : stateKey(stateDir);
+export function resetElicitationState(stateDir: string | null = null, sessionId: string | null = null): void {
+  const prefix = stateDir === null ? null : sessionId ? `${stateKey(stateDir)}\0${sessionId}` : `${stateKey(stateDir)}\0`;
   for (const [key, queue] of [...pending.entries()]) {
-    if (state !== null && !key.startsWith(`${state}\0`)) continue;
+    if (prefix !== null && (sessionId ? key !== prefix : !key.startsWith(prefix))) continue;
     for (const waiter of queue) {
       waiter.content = null;
       waiter.action = "cancel";
@@ -252,6 +253,6 @@ export function resetElicitationState(stateDir: string | null = null): void {
     }
     pending.delete(key);
   }
-  if (state === null) diagnostics.length = 0;
+  if (prefix === null) diagnostics.length = 0;
 }
 

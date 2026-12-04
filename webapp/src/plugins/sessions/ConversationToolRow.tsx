@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bot, ChevronRight, FileText, Globe, Pencil, Search, Sparkles, SquareTerminal } from 'lucide-react';
+import { Bot, ChevronRight, FileText, Globe, Monitor, Pencil, Search, Sparkles, SquareTerminal } from 'lucide-react';
 import { t as tr, tf, getLocale } from '../../i18n';
 import { terminalResultForDisplay } from './XuenessTimeline';
 import { formatCommandArgv } from '../../xuenessWorkbench';
@@ -15,6 +15,8 @@ import { toolPathDisplay } from './toolPathDisplay';
 import { FileChip } from '../../ui/FileChip';
 import { browserStep } from '../browser/browserStepView';
 import { BrowserToolStep } from '../browser/BrowserToolStep';
+import { osCuaStep } from '../os_cua/osCuaStepView';
+import { OsCuaToolStep } from '../os_cua/OsCuaToolStep';
 import type { Tool } from './conversationTypes';
 
 function toolTarget(row: Tool): { text: string; path: boolean } {
@@ -45,36 +47,40 @@ const toolKinds: Record<string, string> = { read: '读取', list: '列出', glob
 const TOOL_PAYLOAD_LIMIT = 48_000;
 const TOOL_DIFF_PREVIEW_LINES = 240;
 const TOOL_SUMMARY_LIMIT = 2_000;
+const summarizeToolPayload = (value: unknown) => {
+  let text: string;
+  try { text = typeof value === 'string' ? value : JSON.stringify(value, null, 2) ?? ''; }
+  catch { return tr('无法显示工具数据'); }
+  return text.length > TOOL_PAYLOAD_LIMIT ? `${text.slice(0, TOOL_PAYLOAD_LIMIT)}\n${tr('[输出已截断]')}` : text;
+};
+
 export function ToolRow({ row, pending, defaultOpen, findActive = false, effectivePluginIds, onRetry, workspaceRoot }: { row: Tool; pending: boolean; defaultOpen: boolean; findActive?: boolean; effectivePluginIds?: ReadonlySet<string>; onRetry?: (row: Tool) => void | Promise<unknown>; workspaceRoot?: string }) {
   const disclosure = useDisclosure(`tool:${row.toolActivityId ?? row.toolCallId}`, defaultOpen);
   const open = disclosure.open || findActive;
   const renderer = resolveToolRenderer(row.name, effectivePluginIds);
   const rendererId: ToolRendererId = renderer.id;
-  // Browser steps read as an action on a page (verb, target, page, reason when it failed), not as raw tool fields.
+  // Browser and OS CUA steps read as human-friendly actions rather than raw tool JSON.
   const step = React.useMemo(() => rendererId === 'browser' ? browserStep(row, { t: tr, f: tf }) : null, [rendererId, row]);
+  const cuaStep = React.useMemo(() => rendererId === 'os_cua' ? osCuaStep(row, { t: tr, f: tf }) : null, [rendererId, row]);
   const Icon = rendererId === 'exec' ? SquareTerminal : rendererId === 'edit' ? Pencil : rendererId === 'read' ? Search
-    : rendererId === 'browser' ? Globe : row.name.startsWith('task') ? Bot : row.name.startsWith('memory_') ? Sparkles : FileText;
-  const kind = step ? step.verb : tr(toolKinds[row.name] ?? row.name);
-  const native = ['files', 'browser', 'workflow', 'task'].includes(rendererId);
-  const nativeSummary = native && !step ? nativeToolPayload(rendererId, row) : undefined;
-  const target = row.inputActivity || rendererId === 'fallback' || nativeSummary || step ? null : toolTarget(row);
-  const primaryText = row.inputActivity ? '' : rendererId === 'fallback' ? '' : step ? step.target : nativeSummary
+    : rendererId === 'browser' ? Globe : rendererId === 'os_cua' ? Monitor : row.name.startsWith('task') ? Bot : row.name.startsWith('memory_') ? Sparkles : FileText;
+  const kind = step ? step.verb : cuaStep ? cuaStep.verb : tr(toolKinds[row.name] ?? row.name);
+  const native = ['files', 'browser', 'os_cua', 'workflow', 'task'].includes(rendererId);
+  const nativeSummary = native && !step && !cuaStep ? nativeToolPayload(rendererId, row) : undefined;
+  const target = row.inputActivity || rendererId === 'fallback' || nativeSummary || step || cuaStep ? null : toolTarget(row);
+  const primaryText = row.inputActivity ? '' : rendererId === 'fallback' ? '' : step ? step.target : cuaStep ? cuaStep.target : nativeSummary
     ? nativeSummary.url ?? nativeSummary.fields[0]?.value ?? '' : target?.text ?? '';
   const boundedPrimaryText = primaryText.length > TOOL_SUMMARY_LIMIT ? `${primaryText.slice(0, TOOL_SUMMARY_LIMIT)}…` : primaryText;
   const running = row.status === 'running' || row.status === 'queued';
   const failed = row.status === 'error';
   const baseStatus = row.inputActivity ? (getLocale() === 'en' ? 'Receiving tool input' : '正在接收工具输入') : pending ? tr('等待批准') : row.status === 'ok' ? undefined : tr(TOOL_DISPLAY_STATUS_LABELS[row.status]);
-  // A failed browser step says why on the row itself.
-  const status = baseStatus && step?.failure?.short ? `${baseStatus} · ${step.failure.short}` : baseStatus;
-  const summarize = (value: unknown) => {
-    let text: string;
-    try { text = typeof value === 'string' ? value : JSON.stringify(value, null, 2) ?? ''; }
-    catch { return tr('无法显示工具数据'); }
-    return text.length > TOOL_PAYLOAD_LIMIT ? `${text.slice(0, TOOL_PAYLOAD_LIMIT)}\n${tr('[输出已截断]')}` : text;
-  };
+  // A failed browser or OS CUA step says why on the row itself.
+  const failureShort = step?.failure?.short ?? cuaStep?.failure?.short;
+  const status = baseStatus && failureShort ? `${baseStatus} · ${failureShort}` : baseStatus;
   const detailsAvailable = rendererId !== 'fallback' && !native;
-  const output = open && detailsAvailable ? summarize(row.output) : '';
-  const terminal = rendererId === 'exec' ? terminalResultForDisplay(row.output) : null;
+  const output = React.useMemo(() => (open && detailsAvailable ? summarizeToolPayload(row.output) : ''), [open, detailsAvailable, row.output]);
+  const formattedInput = React.useMemo(() => (open && detailsAvailable && row.input ? summarizeToolPayload(row.input) : ''), [open, detailsAvailable, row.input]);
+  const terminal = React.useMemo(() => (rendererId === 'exec' ? terminalResultForDisplay(row.output) : null), [rendererId, row.output]);
   const textResult = detailsAvailable && !terminal && row.output && typeof row.output === 'object'
     ? ['text', 'output', 'content'].map(key => (row.output as Record<string, unknown>)[key]).find(value => typeof value === 'string') : undefined;
 
@@ -158,8 +164,8 @@ export function ToolRow({ row, pending, defaultOpen, findActive = false, effecti
         </section>
       )}
       {rendererId === 'fallback' && <p className="xn-zc-tool-safe-summary" role="note">{tr(renderer.safeLabel)}</p>}
-      {step ? <BrowserToolStep step={step} /> : (native || rendererId === 'read') && <NativeToolCallCard kind={rendererId} row={row} />}
-      {detailsAvailable && row.input && <details><summary>{tr('输入参数')}</summary><pre>{summarize(row.input)}</pre></details>}
+      {step ? <BrowserToolStep step={step} /> : cuaStep ? <OsCuaToolStep step={cuaStep} /> : (native || rendererId === 'read') && <NativeToolCallCard kind={rendererId} row={row} />}
+      {detailsAvailable && row.input && <details><summary>{tr('输入参数')}</summary><pre>{formattedInput}</pre></details>}
       {detailsAvailable && row.error && <p role="alert">{row.errorCode ? `[${row.errorCode.slice(0, 100)}] ` : ''}{row.error.slice(0, TOOL_PAYLOAD_LIMIT)}</p>}
       {terminal ? <section aria-label={tr('终端输出')}><pre className="xn-zc-command">$ {boundedPrimaryText}</pre>
         {terminal.output && <Payload text={terminal.output} />}

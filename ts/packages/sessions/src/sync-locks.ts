@@ -5,9 +5,14 @@
  * nonblocking form, so a deadline can end the wait; callers hold these locks
  * only around short reads and replacements, never across an await.
  */
-import { closeSync, constants, openSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync } from "node:fs";
 import koffi from "koffi";
+import { PyValueError } from "@xueness/contracts";
 import { PyBlockingIOError, PyOSError, PyTimeoutError } from "./errors.ts";
+import { isLink } from "./journal-fs.ts";
+
+export const DEFAULT_SYNC_LOCK_TIMEOUT_SECONDS = 10;
+const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 
 export interface HeldFileLock { readonly fd: number; release(): void }
 export interface SyncLockOptions { shared?: boolean; blocking?: boolean; timeoutSeconds?: number }
@@ -52,10 +57,21 @@ function tryLock(fd: number, shared: boolean): boolean {
  * BlockingIOError, as `fcntl.flock(..., LOCK_NB)` does.
  */
 export function lockFileSync(path: string, options: SyncLockOptions = {}): HeldFileLock {
-  const fd = openSync(path, constants.O_CREAT | constants.O_RDWR | (constants.O_NOFOLLOW ?? 0), 0o600);
+  if (!NOFOLLOW && isLink(path)) throw new PyValueError("lock file is a symbolic link or reparse point");
+  const fd = openSync(path, constants.O_CREAT | constants.O_RDWR | NOFOLLOW, 0o600);
   try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) throw new PyValueError("lock file is not a regular file");
+    if (!NOFOLLOW) {
+      const linkInfo = lstatSync(path);
+      if (linkInfo.isSymbolicLink() || !linkInfo.isFile() || linkInfo.ino !== stat.ino || linkInfo.dev !== stat.dev) {
+        throw new PyValueError("lock file is a symbolic link or reparse point");
+      }
+    }
     const shared = options.shared === true;
-    const deadline = options.timeoutSeconds === undefined ? Infinity : performance.now() + options.timeoutSeconds * 1000;
+    const timeoutSeconds = options.timeoutSeconds ?? DEFAULT_SYNC_LOCK_TIMEOUT_SECONDS;
+    if (typeof timeoutSeconds !== "number" || !(timeoutSeconds >= 0)) throw new PyValueError("invalid lock timeout");
+    const deadline = Number.isFinite(timeoutSeconds) ? performance.now() + timeoutSeconds * 1000 : Infinity;
     let pause = 1;
     while (!tryLock(fd, shared)) {
       if (options.blocking === false) throw new PyBlockingIOError("[Errno 11] Resource temporarily unavailable", "EAGAIN");

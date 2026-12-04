@@ -7,7 +7,7 @@ import { assessFinal, effectiveExtensions, finalize } from "./finalize.ts";
 import { isOutputTokenLimit, lastUserMessageId, MAX_OUTPUT_TOKEN_CONTINUATIONS, repeatedToolCallReminders, withContinuationPrompts, type RepeatedCallState } from "./loop-guards.ts";
 import { validateMessage } from "./messages.ts";
 import { performModelRequest } from "./model-request.ts";
-import { applyExecutionSelectionFallback } from "./execution-selection.ts";
+import { applyExecutionSelectionFallback, failedStreamSnapshotOf } from "./execution-selection.ts";
 import { RequestStream } from "./stream.ts";
 import { retainReasoningMetadata } from "@xueness/providers";
 import { runTools } from "./tools.ts";
@@ -127,7 +127,7 @@ export async function driveRun(context: AgentContext, runner: AgentRunnerOptions
         if (await extension.compactBeforeRequest?.(context, request, rebuild)) { request = await rebuild(session.messages as Row[]); break; }
       }
       if (!context.enabled("providers")) { await settle("paused", "providers plugin disabled"); return; }
-      ({ response, stream, request } = await performModelRequest(context, runner, request, rebuild, now, stopped));
+      ({ response, stream, request } = await performModelRequest(context, runner, request, rebuild, now, stopped, (dying, cause) => settleDyingStream(dying, cause)));
       const modelCallIds = new Set((Array.isArray(response.tool_calls) ? response.tool_calls : []).filter(isDict).map(call => call.id));
       for (const extension of effectiveExtensions(context, extensions)) if (extension.afterModelResponse) response = await extension.afterModelResponse(context, response);
       hostCalls = (Array.isArray(response.tool_calls) ? response.tool_calls : []).filter(isDict).filter(call => !modelCallIds.has(call.id));
@@ -166,7 +166,23 @@ export async function driveRun(context: AgentContext, runner: AgentRunnerOptions
         ledger: { ledger, session, turnId: String(session.active_turn_id ?? turnId(session)) },
       });
       if (executionFallback.applied) { step -= 1; continue; }
-      if (!executionFallback.matched && stream) { settleDyingStream(stream, stopped() ? "cancelled" : "model_interrupt"); await stream.interrupt(); }
+      if (!executionFallback.matched) {
+        const cause = stopped() ? "cancelled" : "model_interrupt";
+        if (stream) { settleDyingStream(stream, cause); await stream.interrupt(); }
+        else {
+          const snapshot = failedStreamSnapshotOf(error);
+          if (snapshot) {
+            settleStreamToolCalls({
+              streamId: snapshot.streamId,
+              turnId: String(session.active_turn_id ?? turnId(session)),
+              committed: snapshot.committed,
+              acceptedCalls: snapshot.acceptedCalls,
+              preludeFragments: snapshot.preludeFragments,
+              cause, ledger, session,
+            });
+          }
+        }
+      }
       if (stopped()) { await settle("stopped"); return; }
       if (!context.enabled("providers")) { await settle("paused", "providers plugin disabled"); return; }
       if (isStreamStop(error) && !expired()) { await settle("stopped"); return; }
@@ -259,20 +275,22 @@ export async function driveRun(context: AgentContext, runner: AgentRunnerOptions
     } else for (const extension of effectiveExtensions(context, extensions)) await extension.toolsScheduled?.(context, calls);
     for (const call of calls) { const fn = call.function as Row; context.emit({ type: "tool_call", id: call.id, name: fn.name, subject: String(fn.arguments ?? "").slice(0, 160) }); }
     if (assessment) { await finalize(context, extensions, assessment); return; }
-    const outcomes = await runTools(context, runner, calls, request.tools);
+    const outcomes = await runTools(context, runner, calls, request.tools, false, now);
     // Accepted calls settle exactly once: executed when their result reached the
-    // journal, interrupted when the run stopped or paused before execution.
+    // journal (even if the tool itself returned ok: false), interrupted when the
+    // run paused/stopped/awaited before execution.
     {
       const results = session.results as Row;
       for (const call of calls) {
         if (typeof call.id !== "string") continue;
         const stored = results[call.id];
-        const awaiting = isDict(stored) && (stored.awaiting_approval === true
+        const notExecuted = !isDict(stored)
+          || stored.error_code === "run_paused"
+          || stored.awaiting_approval === true
           || stored.awaiting_user === true
           || isDict(stored.data) && (stored.data.awaitingApproval === true || stored.data.awaiting_user === true)
-          || isDict(stored.error) && stored.error.code === "approval_required");
-        const executed = isDict(stored) && stored.ok !== false && !awaiting;
-        ledger.settle(call.id, executed ? "settled_executed" : "settled_interrupted", stopped() ? "cancelled" : "completed");
+          || isDict(stored.error) && stored.error.code === "approval_required";
+        ledger.settle(call.id, notExecuted ? "settled_interrupted" : "settled_executed", stopped() ? "cancelled" : "completed");
       }
       ledger.project(session);
     }

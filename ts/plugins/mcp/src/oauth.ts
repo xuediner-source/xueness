@@ -9,7 +9,7 @@ import { closeSync, fsyncSync, mkdirSync, readFileSync, unlinkSync } from "node:
 import { dirname, join } from "node:path";
 import { isDict, pyDecodeUtf8, pyEncodeUtf8, pyJsonDumps, pyJsonLoads } from "@xueness/contracts";
 import { exists, fsyncDirectory, isLink, mkstemp, protectPrivateFile, replaceFile, writeAll } from "@xueness/sessions";
-import { mergeOauthConfig, revokeToken, type ResolvedOauth } from "./oauth-discovery.ts";
+import { assertSafeOAuthEndpoint, mergeOauthConfig, oauthClientAuth, readCappedBytes, revokeToken, type ResolvedOauth } from "./oauth-discovery.ts";
 import type { Row } from "./names.ts";
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -77,15 +77,16 @@ function readOauth(state: string, sid: string): Row {
   return row;
 }
 
-async function locked<T>(state: string, body: () => Promise<T>): Promise<T> {
-  const previous = locks.get(state) ?? Promise.resolve();
+async function locked<T>(state: string, sid: string, body: () => Promise<T>): Promise<T> {
+  const key = `${state}\0${sid}`;
+  const previous = locks.get(key) ?? Promise.resolve();
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   const tail = previous.then(() => gate);
-  locks.set(state, tail);
+  locks.set(key, tail);
   await previous.catch(() => {});
   try { return await body(); }
-  finally { release(); if (locks.get(state) === tail) locks.delete(state); }
+  finally { release(); if (locks.get(key) === tail) locks.delete(key); }
 }
 
 export function oauthStatus(state: string, sid: string): Row {
@@ -101,7 +102,10 @@ export async function oauthBegin(state: string, server: Row): Promise<Row> {
   const verifier = tokenUrlsafe(48);
   const nonce = tokenUrlsafe(32);
   const challenge = createHash("sha256").update(verifier).digest("base64url");
-  await locked(state, async () => { writePrivate(oauthPath(state, sid), { verifier, state: nonce, pending_until: Date.now() / 1000 + 600 }); });
+  await locked(state, sid, async () => {
+    const existing = readOauth(state, sid);
+    writePrivate(oauthPath(state, sid), { ...existing, verifier, state: nonce, pending_until: Date.now() / 1000 + 600 });
+  });
   if (typeof server.url !== "string") refuse("invalid OAuth endpoint");
   const params: (readonly [string, string])[] = [
     ["response_type", "code"], ["client_id", config.clientId], ["redirect_uri", config.redirectUri],
@@ -113,14 +117,15 @@ export async function oauthBegin(state: string, server: Row): Promise<Row> {
 
 async function tokenPost(config: ResolvedOauth, params: (readonly [string, string])[]): Promise<Row> {
   try {
+    await assertSafeOAuthEndpoint(config.tokenEndpoint, config.allowLoopback === true);
+    const auth = oauthClientAuth(config.clientId, config.clientSecret, config.tokenEndpointAuthMethod, params);
     const response = await fetch(config.tokenEndpoint, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(15_000),
-      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-      body: urlencode(params),
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json", ...auth.headers },
+      body: urlencode(auth.params),
     });
-    if (!response.ok) refuse("OAuth token exchange failed (details suppressed)");
-    const raw = Buffer.from(await response.arrayBuffer());
-    if (raw.length > 32768) refuse("OAuth response too large");
+    if (!response.ok) { await response.body?.cancel().catch(() => {}); refuse("OAuth token exchange failed (details suppressed)"); }
+    const raw = await readCappedBytes(response, 32768);
     const row = pyJsonLoads(pyDecodeUtf8(raw));
     if (!isDict(row)) refuse("invalid OAuth token");
     const token = row.access_token;
@@ -143,22 +148,29 @@ export async function oauthFinish(state: string, server: Row, code: unknown, non
   const resource = server.url;
   if (typeof sid !== "string" || typeof resource !== "string") refuse("invalid OAuth server id");
   if (typeof code !== "string" || !code || code.length > 4000 || typeof nonce !== "string") refuse("code and state required");
-  await locked(state, async () => {
+  const verifier = await locked(state, sid, async () => {
     const row = readOauth(state, sid);
     const pending = typeof row.pending_until === "number" ? row.pending_until : 0;
     const stored = typeof row.state === "string" ? row.state : "";
-    const same = stored.length === nonce.length && timingSafeEqual(Buffer.from(stored), Buffer.from(nonce));
+    const storedBytes = Buffer.from(stored, "utf8");
+    const nonceBytes = Buffer.from(nonce, "utf8");
+    const same = storedBytes.length > 0 && storedBytes.length === nonceBytes.length && timingSafeEqual(storedBytes, nonceBytes);
     if (pending < Date.now() / 1000 || !same) refuse("OAuth state expired or mismatched");
-    const verifier = row.verifier;
-    if (typeof verifier !== "string") refuse("OAuth state expired or mismatched");
-    writePrivate(oauthPath(state, sid), {});
-    const token = await tokenPost(config, [
-      ["grant_type", "authorization_code"], ["code", code], ["client_id", config.clientId],
-      ["redirect_uri", config.redirectUri], ["code_verifier", verifier], ["resource", resource],
-    ]);
-    token.revocation_endpoint = config.revocationEndpoint;
-    writePrivate(oauthPath(state, sid), token);
+    if (typeof row.verifier !== "string") refuse("OAuth state expired or mismatched");
+    const consumed = row.verifier;
+    const preserved: Row = { ...row };
+    delete preserved.verifier;
+    delete preserved.state;
+    delete preserved.pending_until;
+    writePrivate(oauthPath(state, sid), preserved);
+    return consumed;
   });
+  const token = await tokenPost(config, [
+    ["grant_type", "authorization_code"], ["code", code],
+    ["redirect_uri", config.redirectUri], ["code_verifier", verifier], ["resource", resource],
+  ]);
+  token.revocation_endpoint = config.revocationEndpoint;
+  await locked(state, sid, async () => { writePrivate(oauthPath(state, sid), token); });
   return oauthStatus(state, sid);
 }
 
@@ -167,14 +179,14 @@ export async function oauthBearer(state: string, server: Row): Promise<string> {
   const sid = server.id;
   const resource = server.url;
   if (typeof sid !== "string" || typeof resource !== "string") refuse("OAuth authorization required");
-  return locked(state, async () => {
+  return locked(state, sid, async () => {
     let row = readOauth(state, sid);
     if (typeof row.access_token !== "string" || !row.access_token) refuse("OAuth authorization required");
     const expires = typeof row.expires_at === "number" ? row.expires_at : 0;
     if (expires <= Date.now() / 1000 + 30) {
       if (typeof row.refresh_token !== "string" || !row.refresh_token) refuse("OAuth authorization expired");
       const token = await tokenPost(config, [
-        ["grant_type", "refresh_token"], ["refresh_token", row.refresh_token], ["client_id", config.clientId], ["resource", resource],
+        ["grant_type", "refresh_token"], ["refresh_token", row.refresh_token], ["resource", resource],
       ]);
       token.refresh_token = typeof token.refresh_token === "string" && token.refresh_token ? token.refresh_token : row.refresh_token;
       token.revocation_endpoint = config.revocationEndpoint;
@@ -187,24 +199,31 @@ export async function oauthBearer(state: string, server: Row): Promise<string> {
 
 /** RFC 7009 best-effort server-side revocation, then the local state is gone either way. */
 export async function oauthRevoke(state: string, sid: string, server?: Row): Promise<Row> {
-  await locked(state, async () => {
+  const pending = await locked(state, sid, async () => {
     const row = readOauth(state, sid);
-    // Revoking the refresh token is the credential that matters; RFC 7009 lets
-    // the server invalidate the derived access tokens with it.
     const token = typeof row.refresh_token === "string" && row.refresh_token ? row.refresh_token
       : typeof row.access_token === "string" && row.access_token ? row.access_token : null;
+    const cfg = server ? safeConfig(state, server, sid) : null;
     const endpoint = typeof row.revocation_endpoint === "string" && row.revocation_endpoint
-      ? row.revocation_endpoint
-      : server ? mergeOauthConfig(state, { ...server, id: sid }).revocationEndpoint : null;
-    if (endpoint && token) await revokeToken(endpoint, [token], clientIdOf(state, server, sid)).catch(() => {});
+      ? row.revocation_endpoint : cfg?.revocationEndpoint ?? null;
     writePrivate(oauthPath(state, sid), {});
+    return { token, endpoint, cfg };
   });
+  if (pending.endpoint && pending.token) {
+    await revokeToken(
+      pending.endpoint,
+      [pending.token],
+      pending.cfg?.clientId ?? null,
+      { allowLoopback: pending.cfg?.allowLoopback === true || server?.allowLoopbackHttp === true },
+      pending.cfg?.clientSecret ?? null,
+      pending.cfg?.tokenEndpointAuthMethod ?? null,
+    ).catch(() => {});
+  }
   return oauthStatus(state, sid);
 }
 
-function clientIdOf(state: string, server: Row | undefined, sid: string): string | null {
-  if (!server) return null;
-  try { return mergeOauthConfig(state, { ...server, id: sid }).clientId; } catch { return null; }
+function safeConfig(state: string, server: Row, sid: string): ResolvedOauth | null {
+  try { return mergeOauthConfig(state, { ...server, id: sid }); } catch { return null; }
 }
 
 /** Python `mcp_http._headers`: a truthy `oauth` object replaces Authorization. */

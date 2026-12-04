@@ -22,10 +22,12 @@ export class DynamicOperationScheduler {
   #busyActors = new Set<string>();
   #active = 0;
   #limit: number;
+  readonly #guard: (() => Error | null) | undefined;
 
-  constructor(limit: number, signal: AbortSignal) {
+  constructor(limit: number, signal: AbortSignal, guard?: () => Error | null) {
     this.#limit = limit;
     this.signal = signal;
+    this.#guard = guard;
     signal.addEventListener("abort", () => this.cancelQueued(), { once: true });
   }
 
@@ -36,6 +38,11 @@ export class DynamicOperationScheduler {
 
   schedule<T>(actorId: string | undefined, run: (signal: AbortSignal) => Promise<T> | T): Promise<T> {
     if (this.signal.aborted) return Promise.reject(abortError(this.signal));
+    const blocked = this.#guard?.();
+    if (blocked) {
+      this.cancelQueued(blocked);
+      return Promise.reject(blocked);
+    }
     let resolve!: (value: T) => void;
     let reject!: (error: unknown) => void;
     const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
@@ -61,7 +68,11 @@ export class DynamicOperationScheduler {
 
   #pump(): void {
     if (this.signal.aborted) { this.cancelQueued(); return; }
+    const blocked = this.#guard?.();
+    if (blocked) { this.cancelQueued(blocked); return; }
     while (this.#active < this.#limit) {
+      const nextBlocked = this.#guard?.();
+      if (nextBlocked) { this.cancelQueued(nextBlocked); return; }
       // Skip a blocked actor's later tasks so other actors can use free slots.
       const index = this.#queue.findIndex((task) => task.actorId === undefined || !this.#busyActors.has(task.actorId));
       if (index < 0) return;

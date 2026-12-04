@@ -83,6 +83,7 @@ export function eventRenderer(language: string): (event: Row) => void {
 export interface CliTerminal {
   running: boolean;
   stopRequested: boolean;
+  onCancel?: (() => void) | null;
   prompt(label: string): Promise<string | null>;
   watch(): void;
   close(): void;
@@ -106,6 +107,7 @@ export class Terminal implements CliTerminal {
   #onInterrupt = (): void => { this.interrupt(); };
   running = false;
   stopRequested = false;
+  onCancel: (() => void) | null = null;
 
   #open(): Interface {
     if (this.#rl) return this.#rl;
@@ -119,11 +121,12 @@ export class Terminal implements CliTerminal {
     return rl;
   }
 
-  /** Route Ctrl+C here (also while no prompt is open, for one-shot runs). */
+  /** Route Ctrl+C / SIGTERM here (also while no prompt is open, for one-shot runs). */
   watch(): void {
     if (this.#signals) return;
     this.#signals = true;
     process.on("SIGINT", this.#onInterrupt);
+    process.on("SIGTERM", this.#onInterrupt);
   }
 
   /** `RunInterrupt._interrupt`: the first Ctrl+C during a run asks it to stop. */
@@ -131,11 +134,14 @@ export class Terminal implements CliTerminal {
     if (this.running) {
       if (!this.stopRequested) process.stderr.write("\n正在停止：等待当前请求或工具步骤结束，随后保存会话。\n");
       this.stopRequested = true;
+      try { this.onCancel?.(); } catch { /* best-effort cancel */ }
       const waiter = this.#waiter; this.#waiter = null; waiter?.(null);
       return;
     }
+    this.stopRequested = true;
+    try { this.onCancel?.(); } catch { /* best-effort cancel */ }
     const waiter = this.#waiter; this.#waiter = null;
-    if (waiter) { process.stderr.write("\n"); waiter(null); } else process.exit(130);
+    if (waiter) { process.stderr.write("\n"); waiter(null); } else process.exitCode = 130;
   }
 
   /** `_prompt(label)`: the label on stderr; a blank stderr line after piped input. */
@@ -153,8 +159,9 @@ export class Terminal implements CliTerminal {
 
   close(): void {
     this.#rl?.close(); this.#rl = null;
-    if (this.#signals) process.off("SIGINT", this.#onInterrupt);
+    if (this.#signals) { process.off("SIGINT", this.#onInterrupt); process.off("SIGTERM", this.#onInterrupt); }
     this.#signals = false;
+    this.onCancel = null;
   }
 }
 

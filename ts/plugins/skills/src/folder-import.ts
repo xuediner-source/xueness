@@ -7,6 +7,7 @@ import { protectPrivateDirectory, protectPrivateFile, writeAll } from "@xueness/
 import { MAX_SKILL_FILE_BYTES, MAX_SKILLS_PER_ROOT } from "./discover.ts";
 import { parseFrontmatter, validateFrontmatter } from "./frontmatter.ts";
 import { contained, isLink, lexists, readText, real } from "./paths.ts";
+import { bumpSkillSwitchEpoch } from "./switches.ts";
 
 export const FOLDER_IMPORT_LIMITS = { files: 1024, totalBytes: 32 * 1024 * 1024, fileBytes: 16 * 1024 * 1024, chunkBytes: 384 * 1024 };
 const TOKEN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -160,6 +161,7 @@ export function commitFolderImport(stateDir: string, token: string) {
     throw error;
   }
   discard(directory, base(stateDir));
+  bumpSkillSwitchEpoch();
   return { imported: moves.map(move => ({ name: move.name, description: move.description })), files: upload.files.length };
 }
 
@@ -176,5 +178,5 @@ export function importedSkillFolder(stateDir: string, name: string): boolean {
 
 export function removeImportedSkill(stateDir: string, name: string) {
   if (!importedSkillFolder(stateDir, name)) return fail("只能移除通过文件夹添加的技能");
-  const root = join(stateDir, "skills"); discard(join(root, name), root); return { removed: name };
+  const root = join(stateDir, "skills"); discard(join(root, name), root); bumpSkillSwitchEpoch(); return { removed: name };
 }

@@ -88,7 +88,16 @@ Windows 10/11 上同一个 **OS Computer Use** 插件提供同样的工具（`os
   - 确认对话框：调用 7 → 4 次，耗时约 116 → 59 秒；
   - 多选列表：0/2 → 2/2；
   - 滑块：1/2 → 2/2。
-- **macOS**：适配器会把 ref 换算成快照里的坐标，暂不支持 `set_value`、`select`、拖拽、带修饰键或次数的点击、横向滚动和按键重复（会明确拒绝）；没有截图坐标的过时检查；也没有 `os_apps`。
+- 2026-12-04 进一步补齐 **Xueness Computer Use（`os_cua`）** 的全链路能力，参照开源 [zai-org/ZCode](https://github.com/zai-org/ZCode)（Apache-2.0）与 `A8Cl233395/zcode-computer-use-mcp-windows`（仅限非商用参考优化，未重复造轮子）：
+  - 工具扩展为 `os_control`、`os_windows`、`os_apps`、`os_snapshot`、`os_screenshot`、`os_input`、`os_clipboard` 共 7 个工具。
+  - Windows x64 采用双引擎适配器（`ts/plugins/os_cua/src/windows.ts`）：优先加载轻量原生 N-API 进程 `native/windows-ax-worker.mjs`（驱动随包 `native/ax_native.node` 与纯 `node:zlib` 的 `native/windows-ax-png.mjs`）；当处于非交互桌面工作站或 WGC 不可用时，透明自动切换并回退至 `native/windows-worker.ps1` + `native/windows-cua.cs`（可通过 `XUENESS_OS_CUA_BACKEND=powershell|native` 覆盖）。
+  - `os_windows` 支持 `appFilter` 与 `includeMinimized`；`os_apps` 新增 `action: "running"` 列出当前运行中的应用及进程/窗口状态；`os_clipboard` 支持纯文本读写并标注外部剪贴板不可信边界。
+  - `os_screenshot` 支持 `windowId`、`displayId` 多显示器切换与 `region` 像素裁剪局部放大，自动缩放至模型预算内。
+  - `os_control` 提供统一急停/恢复、权限/后端探测与显示器/光标位置读取（`stop` / `resume` / `access` / `displays` / `cursor`）；同时通过会话级控制器锁（`ControllerSessionGuard`）阻止另一并发会话抢占操控（`controller_busy`）。
+  - `os_snapshot` 增强控件能力位（`actions[]`，如 `invoke`/`toggle`/`select`/`expand`/`set_value`/`paste`/`select_text`）、焦点标记（`focused: true`）、`TextPattern` 值读取、基于双基线的差异计算（`diff`），以及按需附带截图并下发 `frameId`（`includeScreenshot` + 稳定结算校验）。
+  - `os_input` 新增：`mouse_move`、`mouse_down`、`mouse_up`（细粒度悬停与跨步按放）、`wait`（0.05–20 秒有序等待，不要求绑定窗口）、`paste`（Windows STA 剪贴板写入并恢复原剪贴板内容，支持 `text`/`md`/`html`，密码框拒绝）、`select_text`（通过 UIA `TextPattern` / `EM_SETSEL` 与前后缀消歧精确选区，找不到或多处重复返回 `not_selectable`）、`perform_action`（直接触发控件语义动作，不支持则返回 `action_unavailable`）、带物理按住时长的按键（`holdSeconds`）、基于 UIA `ScrollPattern` 优先与方向/页数的智能滚动（`direction`/`pages`）；无 UI 变化时自动标注 `effect_evidence: unchanged`，会话内工具卡片由 `OsCuaToolStep` 直观渲染。
+- **macOS**：支持 `os_control`、`os_windows`、`os_snapshot`、`os_screenshot`、`os_input` 与窗口/坐标交互，并在返回中标明当前支持与拒绝边界；暂不提供 `os_apps`、多显示器/区域截图（`displayId`/`region`）、细粒度指针与等待（`mouse_move`/`mouse_down`/`mouse_up`/`wait`）及 Windows 专用选区/剪贴板高级原语（均显式返回 `os_cua_unsupported`）。
+- **Windows 双引擎加固**：`os_snapshot(includeScreenshot: true)` 使用与工具媒体一致的附件占位符确保图像进入模型请求；`os_control(stop/resume)` 统一经 `admit` 与证据台账校验后再变更状态；PowerShell UIA 后端通过 `GetUserObjectInformationW` 对比线程桌面与输入桌面识别非交互工作站，检测 `PrintWindow` 纯色空白帧（交互桌面回退 `CopyFromScreen`，非交互桌面标注 `blankFrame`），并对 WinForms 按钮 `InvokePattern.Invoke()` 的 `InvalidOperationException` 区分未发出（`action_unavailable`）并在非 `a11y` 策略下回退 `BM_CLICK`；原生 N-API worker 同步修补窗口缓存清理、目标窗口激活核验、未带 `ref` 的密码框输入拦截、纯 JS `isBlankPng` 检测、`strategy: "a11y"` 全动作约束、终端主机护栏与动作后状态回读。
 
 ## 数据与升级
 

@@ -164,9 +164,10 @@ export function loadOptionalModule(stateDir: string, id: string): unknown {
 }
 
 /** Fixed frontend file names share the core React runtime through relative ESM imports. */
-export function optionalAsset(stateDir: string, name: string): Buffer | null {
+export function optionalAsset(stateDir: string, name: string, allowed?: (id: OptionalId) => boolean): Buffer | null {
   if (!/^[A-Za-z0-9._-]+$/.test(name) || name.includes("..")) return null;
   for (const id of OPTIONAL_IDS) {
+    if (allowed && !allowed(id)) continue;
     const artifact = optionalInstalledArtifact(stateDir, id), file = artifact?.files.find(item => item.path === `frontend/${name}`);
     if (artifact && file) return verifiedFile(optionalRoot(stateDir, artifact), file, true);
   }

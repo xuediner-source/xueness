@@ -43,14 +43,14 @@ export async function testConnection(provider: DiagnosticProvider, timeout = 8):
 }
 export async function discoverModels(provider: OpenAICompatible, timeout = 8): Promise<Dict[]> {
   const response = await exchange(provider, modelsDiscoveryUrl(provider.base), null, timeout, performance.now() + timeout * 1000);
-  try { return validatedModelList(pyJsonLoadsBytes(await readBody(response, 512000)), provider.key); }
+  try { return validatedModelList(pyJsonLoadsBytes(await readBody(response, 2_097_152)), provider.key); }
   finally { response.close(); }
 }
+const MAX_DISCOVERED_MODELS = 1000;
 export function validatedModelList(payload: unknown, key: string): Dict[] {
   if (!isDict(payload) || !Array.isArray(payload.data)) throw new PyValueError("invalid model list response");
-  if (payload.data.length > 500) throw new PyValueError("model list exceeds item limit");
   const seen = new Set<string>();
-  return payload.data.map((entry) => {
+  return payload.data.slice(0, MAX_DISCOVERED_MODELS).map((entry) => {
     if (!isDict(entry)) throw new PyValueError("invalid model list entry");
     const id = entry.id;
     if (typeof id !== "string" || !id || id !== id.trim() || pyLen(id) > 256 || /[\x00-\x1f\x7f]/.test(id)) throw new PyValueError("invalid model identifier");
@@ -153,7 +153,7 @@ export async function compatibilityTest(provider: OpenAICompatible, mode: string
     }
     const [last, lastStream] = await request(followup, json ? [] : TOOL, "tool_result_followup", true, json ? "json" : "native", followupOptions);
     let content = last.content;
-    if (json && typeof content === "string") { try { const v = pyJsonLoads(content, { rejectDuplicates: true }); content = isDict(v) && Object.keys(v).sort().join(",") === "answer,evidence" && Array.isArray(v.evidence) ? v.answer : null; } catch { content = null; } }
+    if (json && typeof content === "string") { try { const v = pyJsonLoads(envelopeText(content), { rejectDuplicates: true }); content = isDict(v) && Object.keys(v).sort().join(",") === "answer,evidence" && Array.isArray(v.evidence) ? v.answer : null; } catch { content = null; } }
     if (typeof content !== "string" || content.trim() !== RECEIPT) return fail("The provider did not echo the deterministic tool-result receipt.");
     return { ok: true, details: { mode, requestCount: 2, toolCallValidated: true, toolResultFollowupValidated: true, ...(json ? { jsonToolCallValidated: true } : {}), toolName: FIXTURE_NAME, arguments: { a: 3, b: 4 }, fixtureExecuted: true, sseContentType: true, doneReceived: true, deltaCount: Number(firstStream.deltaCount) + Number(lastStream.deltaCount), deltaCharacters: Number(firstStream.deltaCharacters) + Number(lastStream.deltaCharacters), requests } };
   } catch (error) {

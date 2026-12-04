@@ -57,7 +57,57 @@ if (!nodeLicense) throw new Error("Node redistribution requires the runtime LICE
 cpSync(nodeLicense, join(runtime, "LICENSE.node"));
 const npm = process.env.npm_execpath;
 if (!npm) throw new Error("run the build with npm run build");
-execFileSync(process.execPath, [npm, "install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: output, stdio: "inherit", windowsHide: true });
+const lockSource = join(root, "package-lock.json");
+const hasLockfile = existsSync(lockSource);
+if (hasLockfile) {
+  const lock = JSON.parse(readFileSync(lockSource, "utf8")) as {
+    version?: string;
+    packages?: Record<string, Record<string, unknown>>;
+  };
+  lock.version = pkg.version;
+  const entries = lock.packages ?? {};
+  const prodRoots: string[] = [];
+  for (const [key, entry] of Object.entries(entries)) {
+    if (key.startsWith("node_modules/")) continue;
+    const manifestPath = key === "" ? join(output, "package.json") : join(output, key, "package.json");
+    if (!existsSync(manifestPath)) { delete entries[key]; continue; }
+    const distPkg = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
+    entry.version = distPkg.version;
+    delete entry.devDependencies;
+    for (const field of ["dependencies", "optionalDependencies", "peerDependencies"] as const) {
+      if (distPkg[field]) entry[field] = distPkg[field];
+      else delete entry[field];
+    }
+    prodRoots.push(key);
+  }
+  // Keep exact locked integrity while ensuring omitted dev/removed deps (e.g. typescript) are not installed.
+  const reachable = new Set<string>(prodRoots);
+  const queue = [...prodRoots];
+  while (queue.length) {
+    const cur = entries[queue.shift()!];
+    if (!cur) continue;
+    for (const field of ["dependencies", "optionalDependencies"] as const) {
+      const deps = cur[field] as Record<string, string> | undefined;
+      if (!deps) continue;
+      for (const name of Object.keys(deps)) {
+        const target = `node_modules/${name}`;
+        if (!entries[target] || reachable.has(target)) continue;
+        reachable.add(target);
+        queue.push(target);
+        if (entries[target].link && typeof entries[target].resolved === "string") {
+          const linked = entries[target].resolved as string;
+          if (entries[linked] && !reachable.has(linked)) { reachable.add(linked); queue.push(linked); }
+        }
+      }
+    }
+  }
+  for (const [key, entry] of Object.entries(entries)) {
+    if (key.startsWith("node_modules/") && !entry.link && !reachable.has(key)) entry.dev = true;
+  }
+  writeFileSync(join(output, "package-lock.json"), JSON.stringify(lock, null, 2) + "\n");
+}
+const installCmd = hasLockfile ? "ci" : "install";
+execFileSync(process.execPath, [npm, installCmd, "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: output, stdio: "inherit", windowsHide: true });
 // npm workspaces on Windows are absolute junctions. Materialize them so a
 // copied installer/runtime has no reference to this development checkout.
 const scope = join(output, "node_modules", "@xueness");

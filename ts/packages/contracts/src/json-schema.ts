@@ -38,10 +38,27 @@ export interface SchemaIssue {
   message: string;
 }
 
+const MAX_SCHEMA_DEPTH = 128;
+const PATTERN_CACHE = new Map<string, RegExp>();
+const MAX_PATTERN_CACHE = 256;
+
+function compilePattern(pattern: string): RegExp {
+  let compiled = PATTERN_CACHE.get(pattern);
+  if (!compiled) {
+    compiled = new RegExp(pattern, "u");
+    if (PATTERN_CACHE.size >= MAX_PATTERN_CACHE) PATTERN_CACHE.clear();
+    PATTERN_CACHE.set(pattern, compiled);
+  }
+  return compiled;
+}
+
 function typeOf(value: unknown): JsonSchemaType | "undefined" {
   if (value === null) return "null";
   if (Array.isArray(value)) return "array";
-  if (typeof value === "number") return Number.isInteger(value) ? "integer" : "number";
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return "undefined";
+    return Number.isInteger(value) ? "integer" : "number";
+  }
   if (typeof value === "string" || typeof value === "boolean" || typeof value === "object") return typeof value as JsonSchemaType;
   return "undefined";
 }
@@ -55,38 +72,62 @@ function pointer(base: string, key: string | number): string {
   return `${base}/${String(key).replaceAll("~", "~0").replaceAll("/", "~1")}`;
 }
 
-function sameJson(left: unknown, right: unknown): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
+function sameJson(left: unknown, right: unknown, depth = 0): boolean {
+  if (left === right) return true;
+  if (depth >= MAX_SCHEMA_DEPTH) return false;
+  if (typeof left !== typeof right || left === null || right === null) return false;
+  if (Array.isArray(left)) {
+    return Array.isArray(right) && left.length === right.length && left.every((item, index) => sameJson(item, right[index], depth + 1));
+  }
+  if (Array.isArray(right) || typeof left !== "object") return false;
+  const leftRecord = left as Record<string, unknown>;
+  const rightRecord = right as Record<string, unknown>;
+  const leftKeys = Object.keys(leftRecord).filter((key) => leftRecord[key] !== undefined);
+  const rightKeys = Object.keys(rightRecord).filter((key) => rightRecord[key] !== undefined);
+  if (leftKeys.length !== rightKeys.length) return false;
+  return leftKeys.every((key) => Object.hasOwn(rightRecord, key) && sameJson(leftRecord[key], rightRecord[key], depth + 1));
 }
 
 function checkScalar(schema: JsonSchema, value: unknown, path: string, issues: SchemaIssue[]): void {
   if (typeof value === "number") {
-    if (schema.minimum !== undefined && value < schema.minimum) issues.push({ path, message: `must be >= ${schema.minimum}` });
-    if (schema.maximum !== undefined && value > schema.maximum) issues.push({ path, message: `must be <= ${schema.maximum}` });
+    if (!Number.isFinite(value)) {
+      if (schema.minimum !== undefined || schema.maximum !== undefined) issues.push({ path, message: "must be a finite number" });
+    } else {
+      if (schema.minimum !== undefined && value < schema.minimum) issues.push({ path, message: `must be >= ${schema.minimum}` });
+      if (schema.maximum !== undefined && value > schema.maximum) issues.push({ path, message: `must be <= ${schema.maximum}` });
+    }
   }
   if (typeof value === "string") {
     const length = [...value].length;
     if (schema.minLength !== undefined && length < schema.minLength) issues.push({ path, message: `must have at least ${schema.minLength} characters` });
     if (schema.maxLength !== undefined && length > schema.maxLength) issues.push({ path, message: `must have at most ${schema.maxLength} characters` });
-    if (schema.pattern !== undefined && !new RegExp(schema.pattern, "u").test(value)) issues.push({ path, message: `must match ${schema.pattern}` });
+    if (schema.pattern !== undefined && !compilePattern(schema.pattern).test(value)) issues.push({ path, message: `must match ${schema.pattern}` });
   }
 }
 
-function checkObject(schema: JsonSchema, value: Record<string, unknown>, path: string, issues: SchemaIssue[]): void {
+function checkObject(schema: JsonSchema, value: Record<string, unknown>, path: string, issues: SchemaIssue[], depth: number): void {
   for (const key of schema.required ?? []) {
     if (!Object.hasOwn(value, key)) issues.push({ path: pointer(path, key), message: "is required" });
   }
   const properties = schema.properties ?? {};
   for (const [key, item] of Object.entries(value)) {
     const child = Object.hasOwn(properties, key) ? properties[key] : undefined;
-    if (child) visit(child, item, pointer(path, key), issues);
+    if (child) visit(child, item, pointer(path, key), issues, depth + 1);
     else if (schema.additionalProperties === false) issues.push({ path: pointer(path, key), message: "is not allowed" });
-    else if (typeof schema.additionalProperties === "object") visit(schema.additionalProperties, item, pointer(path, key), issues);
+    else if (typeof schema.additionalProperties === "object") visit(schema.additionalProperties, item, pointer(path, key), issues, depth + 1);
   }
 }
 
-function visit(schema: JsonSchema, value: unknown, path: string, issues: SchemaIssue[]): void {
-  if (schema.anyOf && !schema.anyOf.some((branch) => validateSchema(branch, value).length === 0)) {
+function visit(schema: JsonSchema, value: unknown, path: string, issues: SchemaIssue[], depth = 0): void {
+  if (depth > MAX_SCHEMA_DEPTH) {
+    issues.push({ path, message: "exceeds maximum nesting depth" });
+    return;
+  }
+  if (schema.anyOf && !schema.anyOf.some((branch) => {
+    const branchIssues: SchemaIssue[] = [];
+    visit(branch, value, path, branchIssues, depth + 1);
+    return branchIssues.length === 0;
+  })) {
     issues.push({ path, message: "must match one of the allowed schemas" });
     return;
   }
@@ -105,9 +146,9 @@ function visit(schema: JsonSchema, value: unknown, path: string, issues: SchemaI
   if (Array.isArray(value)) {
     if (schema.minItems !== undefined && value.length < schema.minItems) issues.push({ path, message: `must have at least ${schema.minItems} items` });
     if (schema.maxItems !== undefined && value.length > schema.maxItems) issues.push({ path, message: `must have at most ${schema.maxItems} items` });
-    if (schema.items) value.forEach((item, index) => visit(schema.items as JsonSchema, item, pointer(path, index), issues));
+    if (schema.items) value.forEach((item, index) => visit(schema.items as JsonSchema, item, pointer(path, index), issues, depth + 1));
   } else if (typeOf(value) === "object") {
-    checkObject(schema, value as Record<string, unknown>, path, issues);
+    checkObject(schema, value as Record<string, unknown>, path, issues, depth);
   }
 }
 

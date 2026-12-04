@@ -172,8 +172,7 @@
     "workflows",
     "jobs",
     "expert",
-    "workflow-script",
-    "run-workflow"
+    "workflow-script"
   ],
   "panels": [
     "workflows"
@@ -243,6 +242,10 @@
   "frontendModules": [
     "plugins/workflows/index.tsx",
     "plugins/workflows/ExpertPanel.tsx",
-    "plugins/workflows/DynamicScriptsPanel.tsx"
+    "plugins/workflows/DynamicScriptsPanel.tsx",
+    "plugins/workflows/orchestratorApi.ts",
+    "plugins/workflows/OrchestratorFlowGraph.tsx",
+    "plugins/workflows/OrchestratorActorsView.tsx",
+    "plugins/workflows/OrchestratorScriptEditor.tsx"
   ]
 }

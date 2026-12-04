@@ -114,7 +114,7 @@ export function projectChild(child: Row): Row {
   const lineage = child.delegation;
   if (!isDict(lineage)) throw new TypeError("delegation");
   const status = child.status;
-  const mapped = status === "completed" ? "completed" : status === "stopped" || status === "cancelled" ? "cancelled" : status === "running" ? "running" : "failed";
+  const mapped = status === "completed" ? "completed" : status === "stopped" || status === "cancelled" ? "cancelled" : status === "running" ? "running" : status === "paused" ? "paused" : "failed";
   const completion = child.completion;
   return {
     id: lineage.taskId, parent: lineage.parentSessionId, parentSessionId: lineage.parentSessionId,

@@ -29,10 +29,6 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '24.20.0'
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
-        with:
-          python-version: '3.12'
-          architecture: ${{ matrix.arch }}
       - name: Install build dependencies
         run: |
           npm ci --prefix webapp --no-audit --no-fund
@@ -79,7 +75,8 @@ jobs:
           fi
       - name: Validate application structure and compile UI
         run: |
-          npm --prefix ts run check
+          npm --prefix ts run check:lines
+          npm --prefix ts run check:version
           npm --prefix webapp run typecheck
           npm --prefix webapp run build
       - name: Build Windows installer and portable ZIP
@@ -89,7 +86,29 @@ jobs:
         if: runner.os == 'macOS'
         run: npm --prefix desktop run dist:mac -- --${{ matrix.arch }} --config.electronDist="$RUNNER_TEMP/xueness-electron"
       - name: Generate installer checksums
-        run: python desktop/scripts/checksums.py
+        run: |
+          node - <<'NODE'
+          const { createHash } = require('node:crypto');
+          const { readdirSync, readFileSync, statSync, writeFileSync } = require('node:fs');
+          const { extname, join } = require('node:path');
+          const root = join(process.cwd(), 'desktop', 'release');
+          const exts = new Set(['.exe', '.zip', '.dmg']);
+          const files = readdirSync(root, { withFileTypes: true })
+            .filter((d) => d.isFile() && exts.has(extname(d.name)))
+            .map((d) => d.name)
+            .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+          if (!files.length) {
+            console.error('No desktop installers found.');
+            process.exit(1);
+          }
+          const lines = files.map((name) => {
+            const full = join(root, name);
+            const hash = createHash('sha256').update(readFileSync(full)).digest('hex');
+            console.log(name, statSync(full).size);
+            return `${hash}  ${name}\n`;
+          });
+          writeFileSync(join(root, 'SHA256SUMS.txt'), lines.join(''), 'utf8');
+          NODE
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: Xueness-${{ matrix.target }}

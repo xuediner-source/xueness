@@ -1,4 +1,6 @@
 /** Wiring for the host's reviewed optional ports. No implementation is shipped here. */
+import { lstatSync } from "node:fs";
+import { join } from "node:path";
 import { loadOptionalModule, optionalInstalled, optionalInstalledArtifact } from "@xueness/kernel";
 import type { AgentExtension, AgentProvider, ModelRequest } from "@xueness/agent";
 import type { ChatProvider } from "@xueness/providers";
@@ -32,32 +34,65 @@ type Context = { stateDir: string; enabled(id: string): boolean; env: NodeJS.Pro
 type Reply = [number, unknown] | null;
 type HttpPort = { routes: readonly string[]; owns(method: string, parts: readonly string[]): boolean; dispatch(method: string, parts: readonly string[], query: Record<string, string[]>, data: Record<string, unknown>): Reply | Promise<Reply> };
 
+const shaCache = new Map<string, { sig: string; at: number; sha: string | null }>();
+const SHA_CACHE_TTL_MS = 1000;
+function fileSig(path: string): string {
+  try { const s = lstatSync(path, { bigint: true }); return `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`; }
+  catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT" ? "absent" : "err"; }
+}
 /** The installed package in use for a plugin (its SHA-256), or null while it is off or not installed. */
-const installedSha = (o: Context, id: string): string | null => o.enabled(id) ? optionalInstalledArtifact(o.stateDir, id)?.sha256 ?? null : null;
+function installedSha(o: Context, id: string, bypassCache = false): string | null {
+  if (!o.enabled(id)) return null;
+  const base = join(o.stateDir, "optional-plugins");
+  const sig = `${fileSig(join(base, id))}|${fileSig(join(base, id, "active.json"))}|${fileSig(join(base, "index.json"))}`;
+  const key = `${o.stateDir}\0${id}`, now = Date.now(), cached = shaCache.get(key);
+  if (!bypassCache && cached && cached.sig === sig && now - cached.at < SHA_CACHE_TTL_MS) return cached.sha;
+  const sha = optionalInstalledArtifact(o.stateDir, id)?.sha256 ?? null;
+  if (shaCache.size >= 128) shaCache.clear();
+  shaCache.set(key, { sig, at: now, sha });
+  return sha;
+}
 
-/** One instance per installed package: an update (another SHA-256) closes the old instance and starts the new code. */
+/** One instance per installed package: an update (another SHA-256) closes the old instance before starting the new code. */
 function slot<T extends { close?(): void | Promise<void> }>(o: Context, id: string, create: () => T) {
   let instance: T | null = null, sha: string | null = null;
-  const drop = async (): Promise<void> => { const previous = instance; instance = null; sha = null; await previous?.close?.(); };
+  let dropping: Promise<void> | null = null;
+  const drop = async (): Promise<void> => {
+    if (dropping) await dropping;
+    const previous = instance; instance = null; sha = null;
+    if (!previous) return;
+    const task = Promise.resolve(previous.close?.()).catch(() => undefined).finally(() => { if (dropping === task) dropping = null; });
+    dropping = task;
+    await task;
+  };
   return {
     get(): T | null {
       const current = installedSha(o, id);
       if (current !== sha && instance) void drop();
-      if (!current) return null;
+      if (!current || dropping) return null;
       if (!instance) { instance = create(); sha = current; }
       return instance;
     },
-    async sync() { if (installedSha(o, id) !== sha) await drop(); },
+    async getAsync(): Promise<T | null> {
+      const current = installedSha(o, id);
+      if (current !== sha && instance) await drop();
+      if (dropping) await dropping;
+      const latest = installedSha(o, id);
+      if (!latest) return null;
+      if (!instance) { instance = create(); sha = latest; }
+      return instance;
+    },
+    async sync() { if (installedSha(o, id, true) !== sha) await drop(); },
     drop,
   };
 }
 
-function httpPort(o: Context, id: string, routes: readonly string[], get: () => { http: HttpPort } | null): HttpPort {
+function httpPort(o: Context, id: string, routes: readonly string[], get: () => { http: HttpPort } | null | Promise<{ http: HttpPort } | null>): HttpPort {
   return {
     routes,
     owns: (_method, parts) => parts[0] === "api" && parts[1] === id,
-    dispatch(method, parts, query, data) {
-      const implementation = get();
+    async dispatch(method, parts, query, data) {
+      const implementation = await get();
       return implementation ? implementation.http.dispatch(method, parts, query, data)
         : [403, { error: `plugin disabled or dependency unavailable: ${id}`, plugin: id }];
     },
@@ -84,7 +119,7 @@ export function createOptionalAccounts(o: Context) {
   const magpie = slot(o, "magpie", () => (loadOptionalModule(o.stateDir, "magpie") as MagpieModule).createMagpie({
     stateDir: o.stateDir, enabled: () => o.enabled("magpie"), installed: () => optionalInstalled(o.stateDir, "magpie"), env: o.env,
   }));
-  const handlers = [httpPort(o, "magpie", MAGPIE_ROUTES, magpie.get)];
+  const handlers = [httpPort(o, "magpie", MAGPIE_ROUTES, magpie.getAsync)];
   const profiles: ExternalProfiles = {
     list: () => magpie.get()?.profiles.list() ?? [],
     record: id => magpie.get()?.profiles.record(id) ?? null,
@@ -95,7 +130,7 @@ export function createOptionalAccounts(o: Context) {
     },
     supplier: record => magpie.get()?.profiles.supplier(record) ?? null,
   };
-  const watcher = setInterval(() => { void magpie.sync().catch(() => undefined); }, 1000); watcher.unref();
+  const watcher = setInterval(() => { void magpie.sync().catch(() => undefined); }, 5000); watcher.unref();
   return {
     handlers, profiles, sync: magpie.sync,
     /** magpie identifies sessions itself; nothing to bind. */

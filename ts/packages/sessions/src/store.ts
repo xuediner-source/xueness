@@ -23,10 +23,10 @@ import { commit as commitHistory, prepare as prepareHistory, type HistoryHost } 
 import { ensureMessageIdentity } from "./identity.ts";
 import {
   cleanupStaleSessionTemps, fsyncDirectory, isFile, isLink, mkstemp, protectPrivateFile, readRegularBytes, replaceFile,
-  rotateJournalBackup, writeAll,
+  rotateJournalBackup, STALE_SESSION_TEMP_SECONDS, writeAll,
 } from "./journal-fs.ts";
 import { foldHostPath, KeyedMutex, LOCK_TIMEOUT_SECONDS, type FileLockHandle, type FileLockProvider } from "./locks.ts";
-import { NativeFileLocks } from "./native-locks.ts";
+import { SHARED_NATIVE_LOCKS } from "./native-locks.ts";
 import { realish } from "./realish.ts";
 import { SYSTEM_PROMPT } from "./system-prompt.ts";
 import { checkpointWork } from "./work-activity.ts";
@@ -61,7 +61,18 @@ export interface SessionStoreOptions {
 
 const SESSION_ID = /^[0-9a-f]{32}$/;
 const THREAD_LOCKS = new KeyedMutex();
-const DEFAULT_LOCKS = new NativeFileLocks();
+const LAST_TEMP_CLEANUP = new Map<string, number>();
+const MAX_TEMP_CLEANUP_DIRS = 256;
+
+function maybeCleanupStaleTemps(directory: string): void {
+  const key = foldHostPath(directory);
+  const now = Date.now();
+  const last = LAST_TEMP_CLEANUP.get(key);
+  if (last !== undefined && now - last < STALE_SESSION_TEMP_SECONDS * 1000) return;
+  if (LAST_TEMP_CLEANUP.size >= MAX_TEMP_CLEANUP_DIRS) LAST_TEMP_CLEANUP.clear();
+  LAST_TEMP_CLEANUP.set(key, now);
+  cleanupStaleSessionTemps(directory);
+}
 
 export interface NewSessionOptions {
   attachments?: readonly Attachment[];
@@ -78,9 +89,13 @@ export class SessionStore implements HistoryHost {
     if (isLink(directory)) throw new PyValueError("session directory is a symbolic link or reparse point");
     this.directory = realish(directory);
     mkdirSync(this.directory, { recursive: true });
-    this.#locks = options.locks ?? DEFAULT_LOCKS;
+    this.#locks = options.locks ?? SHARED_NATIVE_LOCKS;
     this.#hooks = options.saveHooks ?? (() => [SESSIONS_SAVE_HOOK]);
     this.#changed = options.onChanged;
+  }
+
+  get locks(): FileLockProvider {
+    return this.#locks;
   }
 
   /** `_path`: validate the id and refuse linked directories or journals. */
@@ -167,7 +182,7 @@ export class SessionStore implements HistoryHost {
       stage = "lock";
       return await this.withJournalLock(sid, () => {
         stage = "read";
-        const session = this.readJournal(sid);
+        const session = this.readJournal(sid, { allowRepair: true });
         stage = "mutate";
         const changed: unknown = mutate(session);
         if (typeof changed !== "boolean") throw new PyTypeError("session update callback must return a boolean");
@@ -185,7 +200,7 @@ export class SessionStore implements HistoryHost {
 
   async load(sid: string): Promise<Session> {
     this.pathFor(sid);
-    return this.withJournalLock(sid, () => this.readJournal(sid));
+    return this.withJournalLock(sid, () => this.readJournal(sid, { allowRepair: true }));
   }
 
   /** `_save_locked`: identities, plugin prepare hooks, publish, commit hooks, signal. */
@@ -205,7 +220,7 @@ export class SessionStore implements HistoryHost {
     let fd: number | null = null;
     try {
       const path = this.pathFor(this.#sessionId(session));
-      cleanupStaleSessionTemps(this.directory);
+      maybeCleanupStaleTemps(this.directory);
       stage = "temp_create";
       ({ fd, path: temp } = mkstemp(this.directory, ".session-"));
       stage = "protect_temp";
@@ -237,21 +252,40 @@ export class SessionStore implements HistoryHost {
     }
   }
 
-  /** `_read_journal`: the journal, restored from the backup when the live file is torn. */
-  readJournal(sid: string): Session {
+  /**
+   * `_read_journal`: the journal, restored from `.bak` when torn or missing.
+   * Writes the recovered copy back only when `allowRepair` is set by a locked caller.
+   */
+  readJournal(sid: string, options: { allowRepair?: boolean } = {}): Session {
     const path = this.pathFor(sid);
-    const raw = readRegularBytes(path);
+    const recover = (): Session | null => {
+      const recovered = backupSession(path, sid);
+      if (recovered === null) return null;
+      if (options.allowRepair) {
+        try {
+          this.writeJournal(recovered, { preserveBackup: true });
+        } catch {
+          // The recovered copy is still returned; the next save rewrites it.
+        }
+      }
+      return recovered;
+    };
+    let raw: Buffer;
+    try {
+      raw = readRegularBytes(path);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT" && !existsSync(join(this.directory, "deleted-sessions", sid + ".json"))) {
+        const recovered = recover();
+        if (recovered !== null) return recovered;
+      }
+      throw error;
+    }
     try {
       return pyJsonLoads(pyDecodeUtf8(raw), { lossless: true }) as Session;
     } catch (error) {
       if (!(error instanceof PyJsonDecodeError || error instanceof PyUnicodeDecodeError)) throw error;
-      const recovered = backupSession(path, sid);
+      const recovered = recover();
       if (recovered === null) throw error;
-      try {
-        this.writeJournal(recovered, { preserveBackup: true });
-      } catch {
-        // The recovered copy is still returned; the next save rewrites it.
-      }
       return recovered;
     }
   }

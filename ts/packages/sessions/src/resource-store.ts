@@ -11,12 +11,23 @@ import { isDict, pyDecodeUtf8, pyEncodeUtf8, pyJsonDumps, pyJsonLoads, pyRepr, p
 import { isPyOSError, pyOSErrorText, pyStrerror } from "./errors.ts";
 import { exists, fsyncDirectory, isFile, isLink, mkstemp, protectPrivateFile, readAll, replaceFile, writeAll } from "./journal-fs.ts";
 import { realish } from "./realish.ts";
+import { withFileLockSync } from "./sync-locks.ts";
 
 export const RESOURCE_KINDS: readonly string[] = ["skills", "commands", "hooks", "mcp", "subagents", "plugins"];
-// Python `re.match("^...$")`: `$` also matches before one trailing newline.
-const ID_PATTERN = /^[A-Za-z0-9._-]{1,64}\n?$/;
+const ID_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
 type Row = Record<string, unknown>;
 export type ResourceReply = [number, Row];
+
+function withKindLock<T>(stateDir: string, kind: string, body: () => T): T {
+  const kindDir = resourceKindDir(stateDir, kind);
+  const resourcesRoot = dirname(kindDir);
+  if (isLink(resourcesRoot)) throw new PyValueError("resource root must not be a link or reparse point");
+  mkdirSync(resourcesRoot, { recursive: true, mode: 0o700 });
+  const locksDir = join(resourcesRoot, ".locks");
+  if (isLink(locksDir)) throw new PyValueError("resource lock directory must not be a link or reparse point");
+  mkdirSync(locksDir, { recursive: true, mode: 0o700 });
+  return withFileLockSync(join(locksDir, `${kind}.lock`), { blocking: true, timeoutSeconds: 8 }, body);
+}
 
 /** Python code point ordering for `sorted()` keys. */
 export function pyCodeCompare(a: string, b: string): number {
@@ -81,7 +92,7 @@ export function atomicWriteJson(path: string, item: Row): void {
     try { protectPrivateFile(temp.fd); writeAll(temp.fd, pyEncodeUtf8(pyJsonDumps(item, { ensureAscii: false, indent: 2 }))); fsyncSync(temp.fd); } finally { closeSync(temp.fd); }
     replaceFile(temp.path, path);
   } finally {
-    if (exists(temp.path)) unlinkSync(temp.path);
+    try { if (exists(temp.path)) unlinkSync(temp.path); } catch { /* Preserve the primary write error. */ }
   }
   try { fsyncDirectory(parent); } catch { /* Python ignores a directory fsync failure. */ }
 }
@@ -194,12 +205,13 @@ export function resourceDispatch(stateDir: string, method: string, parts: readon
   const body = (): Row | null => isDict(data) ? data : null;
   try {
     if (verb === "GET") return parts.length === 3 ? [200, { items: list(stateDir, kind), capability: { userScopeAvailable: true } }] : null;
-    if (verb === "POST" && parts.length === 3) return body() ? post(stateDir, kind, body()!) : [400, { error: "request body must be a JSON object" }];
-    if (verb === "PATCH" && parts.length === 4) return body() ? patch(stateDir, kind, parts[3]!, body()!) : [400, { error: "request body must be a JSON object" }];
-    if (verb === "PUT" && parts.length === 3) return body() ? put(stateDir, kind, body()!) : [400, { error: "request body must be a JSON object" }];
-    if (verb === "DELETE" && parts.length === 4) return remove(stateDir, kind, parts[3]!);
+    if (verb === "POST" && parts.length === 3) return body() ? withKindLock(stateDir, kind, () => post(stateDir, kind, body()!)) : [400, { error: "request body must be a JSON object" }];
+    if (verb === "PATCH" && parts.length === 4) return body() ? withKindLock(stateDir, kind, () => patch(stateDir, kind, parts[3]!, body()!)) : [400, { error: "request body must be a JSON object" }];
+    if (verb === "PUT" && parts.length === 3) return body() ? withKindLock(stateDir, kind, () => put(stateDir, kind, body()!)) : [400, { error: "request body must be a JSON object" }];
+    if (verb === "DELETE" && parts.length === 4) return withKindLock(stateDir, kind, () => remove(stateDir, kind, parts[3]!));
   } catch (error) {
     if (error instanceof PyValueError) return [400, { error: error.message }];
+    if (isPyOSError(error)) return persistFailure(error);
     throw error;
   }
   return null;

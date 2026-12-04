@@ -4,7 +4,8 @@
  * `{ok:false, error}`; it never escapes as an exception to the UI.
  */
 import { t as tr, tf as trf } from '../../i18n';
-import { createSessionHttpError, createSessionNetworkError, createUnreadableSessionResponseError, friendlyModelSetupError } from './sessionRequestErrors';
+import { fetchCsrfToken, invalidateCsrfToken } from '../../xuenessBridge';
+import { SessionRequestError, createSessionHttpError, createSessionNetworkError, createUnreadableSessionResponseError, friendlyModelSetupError } from './sessionRequestErrors';
 
 export function toErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -30,8 +31,9 @@ async function requestJson<T>(path: string, init: RequestInit): Promise<T> {
     jsonError = error;
   }
   if (!response.ok) {
-    const detail = (payload as { error?: unknown } | null | undefined)?.error;
-    const code = (payload as { error_code?: unknown } | null | undefined)?.error_code;
+    const errorPayload = payload as { error?: unknown; error_code?: unknown; code?: unknown } | null | undefined;
+    const detail = errorPayload?.error;
+    const code = errorPayload?.error_code ?? errorPayload?.code;
     const errorCode = typeof code === 'string' && code.trim() ? code : undefined;
     const backendDetail = typeof detail === 'string' && detail.trim() ? detail : undefined;
     const appendDetail = (message: string) => backendDetail ? trf('{0}\n服务器说明：{1}', [message, backendDetail]) : message;
@@ -67,22 +69,37 @@ export async function requestGet<T>(path: string, signal?: AbortSignal): Promise
   }
 }
 
-/** Every mutation fetches a fresh CSRF token first and sends it as a header. */
+function isCsrfFailure(error: unknown): boolean {
+  if (!(error instanceof SessionRequestError) || error.status !== 403) return false;
+  if (error.errorCode === 'csrf_required') return true;
+  if (error.errorCode) return false;
+  return error.detail === undefined || /csrf/i.test(error.detail);
+}
+
+/** Mutations reuse the shared cached CSRF token and retry once on 403 CSRF rejection. */
 export async function requestMutation<T>(method: "POST" | "PATCH" | "DELETE", path: string, body: unknown, signal?: AbortSignal, beforeSend?: () => boolean): Promise<T> {
-  let token: { csrfToken?: string };
-  try { token = await requestGet<{ csrfToken?: string }>("/api/csrf", signal); }
-  catch (error) { if (error instanceof Error) Object.assign(error, { requestNotSent: true }); throw error; }
-  const csrfToken = typeof token?.csrfToken === "string" ? token.csrfToken : "";
-  if (!csrfToken) throw new Error("missing csrf token");
-  if (signal?.aborted) throw Object.assign(signal.reason instanceof Error ? signal.reason : new Error('Request cancelled'), { requestNotSent: true });
-  if (beforeSend && !beforeSend()) throw Object.assign(new Error('Request is no longer enabled'), { requestNotSent: true });
-  return requestJson<T>(path, {
-    method,
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-    body: JSON.stringify(body),
-    ...(signal ? { signal } : {}),
-  });
+  const sendOnce = async (forceRefresh: boolean): Promise<T> => {
+    let csrfToken: string;
+    try { csrfToken = await fetchCsrfToken(forceRefresh, signal); }
+    catch (error) { if (error instanceof Error) Object.assign(error, { requestNotSent: true }); throw error; }
+    if (!csrfToken) throw new Error("missing csrf token");
+    if (signal?.aborted) throw Object.assign(signal.reason instanceof Error ? signal.reason : new Error('Request cancelled'), { requestNotSent: true });
+    if (beforeSend && !beforeSend()) throw Object.assign(new Error('Request is no longer enabled'), { requestNotSent: true });
+    return requestJson<T>(path, {
+      method,
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+      body: JSON.stringify(body),
+      ...(signal ? { signal } : {}),
+    });
+  };
+  try {
+    return await sendOnce(false);
+  } catch (error) {
+    if (!isCsrfFailure(error) || signal?.aborted || (beforeSend && !beforeSend())) throw error;
+    invalidateCsrfToken();
+    return sendOnce(true);
+  }
 }
 
 export function requestPost<T>(path: string, body: unknown, signal?: AbortSignal, beforeSend?: () => boolean): Promise<T> {

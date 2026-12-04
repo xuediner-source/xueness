@@ -6,7 +6,7 @@
  * behind a `termination` record on its registry row and never keeps a lease.
  */
 import { isDict, pySlice } from "@xueness/contracts";
-import { CANCELLED, COMPLETED, FAILED, RUNNING, TaskRegistry } from "./task-registry.ts";
+import { CANCELLED, COMPLETED, FAILED, PAUSED, RUNNING, TaskRegistry } from "./task-registry.ts";
 import type { Row } from "./definitions.ts";
 
 export const TERMINATION_REASONS = Object.freeze({
@@ -128,6 +128,7 @@ export interface BudgetEntry { taskId: string; reserved: number; charged: number
 
 export class TaskBudget {
   readonly #entries = new Map<string, BudgetEntry>();
+  readonly #attempts = new Map<string, { baseCharged: number; attemptReserved: number }>();
   readonly total: number;
 
   constructor(total: number) { this.total = total; }
@@ -142,7 +143,10 @@ export class TaskBudget {
 
   reserve(taskId: string, units: number = DEFAULT_TASK_RESERVE): boolean {
     if (this.overBudget(units)) return false;
-    this.#entries.set(taskId, { taskId, reserved: units, charged: 0, settled: false, settledAt: null });
+    const existing = this.#entries.get(taskId);
+    const prior = existing ? (existing.settled ? existing.charged : existing.reserved) : 0;
+    this.#attempts.set(taskId, { baseCharged: prior, attemptReserved: units });
+    this.#entries.set(taskId, { taskId, reserved: prior + units, charged: prior, settled: false, settledAt: null });
     return true;
   }
 
@@ -150,7 +154,11 @@ export class TaskBudget {
   settle(taskId: string, units?: number): BudgetEntry | null {
     const entry = this.#entries.get(taskId);
     if (!entry) return null;
-    entry.charged = Math.max(0, units ?? entry.reserved);
+    const attempt = this.#attempts.get(taskId) ?? { baseCharged: 0, attemptReserved: entry.reserved };
+    const delta = units === undefined
+      ? (entry.settled ? Math.max(0, entry.charged - attempt.baseCharged) : attempt.attemptReserved)
+      : Math.max(0, units);
+    entry.charged = attempt.baseCharged + delta;
     entry.settled = true;
     entry.settledAt = Date.now() / 1000;
     return { ...entry };
@@ -170,13 +178,23 @@ export class TaskBudget {
 /** Single terminal funnel: status + diagnosable reason + lease release, in that order. */
 export function terminateTask(registry: TaskRegistry, leases: TaskLeases | null, taskId: string, outcome: { cancelled: boolean; ok?: boolean; paused?: boolean; reason?: TerminationReason; detail?: string; summary?: string; error?: string; steps?: number }): Row | null {
   const current = registry.get(taskId);
-  if (!current || current.status !== RUNNING) return current ? { ...current } : null;
+  const externallyCancelled = current?.status === CANCELLED && outcome.cancelled && !isTermination(current.termination);
+  if (!current || (current.status !== RUNNING && !externallyCancelled)) return current ? { ...current } : null;
   const now = Date.now() / 1000;
-  if (outcome.cancelled) registry.cancel(taskId);
-  else registry.finish(taskId, { ok: outcome.ok === true, paused: outcome.paused === true, summary: outcome.summary, error: outcome.error, steps: outcome.steps });
+  if (current.status === RUNNING) {
+    if (outcome.cancelled) registry.cancel(taskId);
+    else registry.finish(taskId, { ok: outcome.ok === true, paused: outcome.paused === true, summary: outcome.summary, error: outcome.error, steps: outcome.steps });
+  } else if (outcome.steps !== undefined) {
+    registry.update(taskId, { steps: outcome.steps });
+  }
   // A clean completion needs no reason; every abnormal terminal leaves one behind.
   if (outcome.cancelled || outcome.ok !== true) {
-    const reason: TerminationReason = outcome.reason ?? (outcome.cancelled ? TERMINATION_REASONS.parent_stop : TERMINATION_REASONS.child_error);
+    const fallback: TerminationReason = outcome.cancelled
+      ? TERMINATION_REASONS.parent_stop
+      : outcome.paused === true
+        ? TERMINATION_REASONS.budget_exhausted
+        : TERMINATION_REASONS.child_error;
+    const reason: TerminationReason = outcome.reason ?? fallback;
     registry.update(taskId, { termination: record(reason, outcome.detail ?? outcome.error, now) });
   }
   registry.update(taskId, { workerActive: false });
@@ -197,7 +215,7 @@ export interface LifecycleContext {
   known: boolean;
 }
 
-const terminal = (status: unknown): boolean => status === COMPLETED || status === FAILED || status === CANCELLED;
+const terminal = (status: unknown): boolean => status === COMPLETED || status === FAILED || status === CANCELLED || status === PAUSED;
 
 /**
  * The legal operations for one task row (null: nothing recorded under this
@@ -221,7 +239,13 @@ export function nextOperations(task: Row | null, context: LifecycleContext): { o
   return {
     operations,
     resumeRequiresMessage: status === COMPLETED ? true : false,
-    reason: status === CANCELLED ? "cancelled tasks never resume" : status === COMPLETED ? "completed tasks continue only with a followup message" : "failed tasks may resume to retry at the safe boundary",
+    reason: status === CANCELLED
+      ? "cancelled tasks never resume"
+      : status === COMPLETED
+        ? "completed tasks continue only with a followup message"
+        : status === PAUSED
+          ? "paused tasks may resume to continue from their saved progress"
+          : "failed tasks may resume to retry at the safe boundary",
   };
 }
 

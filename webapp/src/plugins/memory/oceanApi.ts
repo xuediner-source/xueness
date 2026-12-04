@@ -52,11 +52,13 @@ export interface OceanDream {
 }
 export const listDreams = (root: string, signal?: AbortSignal): Promise<{ dreams: OceanDream[] }> =>
   get(`/api/memory/ocean/dreams?root=${encodeURIComponent(root)}`, signal);
-export const loadDream = (id: string, signal?: AbortSignal): Promise<{ dream: OceanDream }> => get(`/api/memory/ocean/dreams/${id}`, signal);
+export const loadDream = (id: string, signal?: AbortSignal): Promise<{ dream: OceanDream }> =>
+  get(`/api/memory/ocean/dreams/${encodeURIComponent(id)}`, signal);
 export const startDream = (root: string): Promise<{ dream: OceanDream }> => post("/api/memory/ocean/dreams", { root, allowReal: true });
 export const applyDream = (id: string, accept: readonly number[]): Promise<{ dream: OceanDream }> =>
-  post(`/api/memory/ocean/dreams/${id}/apply`, { accept, confirmed: true });
-export const discardDream = (id: string): Promise<{ dream: OceanDream }> => post(`/api/memory/ocean/dreams/${id}/discard`, {});
+  post(`/api/memory/ocean/dreams/${encodeURIComponent(id)}/apply`, { accept, confirmed: true });
+export const discardDream = (id: string): Promise<{ dream: OceanDream }> =>
+  post(`/api/memory/ocean/dreams/${encodeURIComponent(id)}/discard`, {});
 
 export function kindLabel(kind: OceanKind | null | undefined): string {
   switch (kind) {

@@ -33,10 +33,26 @@ export const RECALL_TAG = (candidate: MemoryCandidate): string =>
   `[${candidate.entry.track} #${candidate.entry.source.entry} @${candidate.entry.version}]`;
 
 const TOKEN = /[\p{L}\p{N}]+/gu;
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
-/** Query/entry tokens: Unicode letter-or-number runs, case-folded. */
+/** Query/entry tokens: case-folded Latin/numeric runs plus overlapping CJK bigrams. */
 export function tokenize(text: string): string[] {
-  return String(text).toLowerCase().match(TOKEN) ?? [];
+  const out: string[] = [];
+  for (const match of String(text).toLowerCase().matchAll(TOKEN)) {
+    let latin = "";
+    const flush = (): void => { if (latin) { out.push(latin); latin = ""; } };
+    const chars = Array.from(match[0]);
+    for (let index = 0; index < chars.length; index += 1) {
+      const char = chars[index]!;
+      if (!CJK.test(char)) { latin += char; continue; }
+      flush();
+      const next = chars[index + 1];
+      if (next !== undefined && CJK.test(next)) out.push(char + next);
+      else if (index === 0 || !CJK.test(chars[index - 1]!)) out.push(char);
+    }
+    flush();
+  }
+  return out;
 }
 
 /**
@@ -47,7 +63,7 @@ export function tokenize(text: string): string[] {
  * never selected.
  */
 export function relevanceScorer(query: string): (entry: IndexedMemoryEntry) => number {
-  const wanted = tokenize(query);
+  const wanted = new Set(tokenize(query));
   return (entry) => {
     const present = new Set(tokenize(entry.body));
     let score = 0;

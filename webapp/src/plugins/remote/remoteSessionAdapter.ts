@@ -1,5 +1,6 @@
 import { createRemoteHistoryMediaTransport, createRemoteMediaTransport, validateRemoteMediaRefs } from './remoteMediaTransport';
 import { get, post, readJsonResponse } from '../../xuenessApi';
+import { fetchCsrfToken, invalidateCsrfToken, isCsrfErrorResponse } from '../../xuenessBridge';
 import type { prepareComposer, loadComposerCatalog } from '../../xuenessComposer';
 import { SessionCommandClient, CommandDeliveryUnconfirmedError, validateCreateCommandResult, validateEditCommandResult, validateSendCommandResult } from '../sessions/commandClient';
 import { remoteConnections, remoteWorkspaceKey, type RemoteOwner, type RemoteSessionRow } from './remoteConnectionStore';
@@ -9,11 +10,18 @@ const notSent = (message: string) => Object.assign(new Error(message), { request
 // Keep status information: a lost command response must enter receipt recovery,
 // while an explicit remote refusal must not be treated as a successful send.
 async function remoteRequestPost(path: string, body: object, signal?: AbortSignal, enabled: () => boolean = () => true): Promise<unknown> {
-  const token = await get<{ csrfToken: string }>('/api/csrf', signal);
-  signal?.throwIfAborted();
-  if (!enabled()) throw notSent('Remote request owner changed before dispatch');
-  const response = await fetch(path, { method: 'POST', credentials: 'same-origin', signal,
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token.csrfToken }, body: JSON.stringify(body) });
+  const dispatch = async (forceRefresh: boolean): Promise<Response> => {
+    const csrfToken = await fetchCsrfToken(forceRefresh, signal);
+    signal?.throwIfAborted();
+    if (!enabled()) throw notSent('Remote request owner changed before dispatch');
+    return fetch(path, { method: 'POST', credentials: 'same-origin', signal,
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken }, body: JSON.stringify(body) });
+  };
+  let response = await dispatch(false);
+  if (await isCsrfErrorResponse(response)) {
+    invalidateCsrfToken();
+    response = await dispatch(true);
+  }
   try { return await readJsonResponse(response); }
   catch (error) { if (error instanceof Error && !response.ok) Object.assign(error, { status: response.status }); throw error; }
 }

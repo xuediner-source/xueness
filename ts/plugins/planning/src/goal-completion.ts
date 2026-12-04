@@ -21,10 +21,21 @@ export function mergeGoalCompletion(delivery: Row, goal: Row | null): Row {
   const merged: Row = { ...delivery, status, items: [...Array.isArray(delivery.items) ? delivery.items : [], ...goal.items as Row[]], goal: goal.goal };
   const reason = goal.status === "failed" ? goal.reason : delivery.reason; if (reason) merged.reason = reason; else delete merged.reason; return merged;
 }
-export function finishGoalCompletionCheck(session: Row, goal: Row, summary: string, stamp = goalStamp(), kind = "independent_model_verifier"): void {
+export function finishGoalCompletionCheck(session: Row, goal: Row, summary: string, stamp = goalStamp(), kind = "independent_model_verifier", details?: { reason?: unknown; evidenceIds?: unknown }): void {
   if (!isDict(session.completion)) return;
   const completion = session.completion;
-  goal.verification = { passed: true, summaryHash: goalSummaryHash(summary), turnId: completion.turn_id ?? null, at: stamp, kind };
+  const existing = isDict(goal.verification) ? goal.verification : {};
+  const reason = details?.reason !== undefined ? details.reason : existing.reason;
+  const evidenceIds = details?.evidenceIds !== undefined ? details.evidenceIds : existing.evidenceIds;
+  goal.verification = {
+    passed: true,
+    summaryHash: goalSummaryHash(summary),
+    turnId: completion.turn_id ?? null,
+    at: stamp,
+    kind,
+    ...(typeof reason === "string" ? { reason } : {}),
+    ...(Array.isArray(evidenceIds) ? { evidenceIds } : {}),
+  };
   if (!isDict(completion.delivery_checks)) completion.delivery_checks = {};
   const checks = completion.delivery_checks as Row;
   if (!isDict(checks.planning)) checks.planning = { status: "not_assessed", items: [] };

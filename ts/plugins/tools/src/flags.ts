@@ -1,28 +1,61 @@
 /** Settings and plugin-switch readers. Both experimental flags default off. */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { isDict, isPyIntValue, pyJsonLoads } from "@xueness/contracts";
 import { isLink } from "@xueness/sessions";
 
 const ENV_TRUE = new Set(["1", "true", "yes", "on"]);
-let pluginEnabled: (id: string) => boolean = () => true;
+const MAX_SETTINGS_CACHE = 64;
+let defaultPluginEnabled: (id: string) => boolean = () => true;
+const pluginEnabledByState = new Map<string, (id: string) => boolean>();
+const settingsCache = new Map<string, { mtimeMs: number; size: number; doc: Record<string, unknown> | null }>();
 
-export function bindPluginEnabled(check: (id: string) => boolean): void {
-  pluginEnabled = check;
+function stateKey(stateDir: string): string {
+  const resolved = resolve(stateDir);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+export function bindPluginEnabled(check: (id: string) => boolean, stateDir?: string | null): void {
+  if (typeof stateDir === "string" && stateDir) {
+    pluginEnabledByState.set(stateKey(stateDir), check);
+  } else {
+    defaultPluginEnabled = check;
+  }
 }
 
 export function toolsPluginOn(stateDir: string | null): boolean {
   if (stateDir === null) return true;
-  return pluginEnabled("tools");
+  const check = pluginEnabledByState.get(stateKey(stateDir)) ?? defaultPluginEnabled;
+  return check("tools");
 }
 
 function document(stateDir: string, name: string): Record<string, unknown> | null {
   const path = join(stateDir, name);
+  const key = stateKey(path);
   try {
-    if (isLink(path)) return null;
+    const info = lstatSync(path);
+    if (info.isSymbolicLink() || !info.isFile()) {
+      settingsCache.delete(key);
+      return null;
+    }
+    const cached = settingsCache.get(key);
+    if (cached && cached.mtimeMs === info.mtimeMs && cached.size === info.size) return cached.doc;
+    if (isLink(path)) {
+      settingsCache.delete(key);
+      return null;
+    }
     const value = pyJsonLoads(readFileSync(path, "utf8"));
-    return isDict(value) ? value : null;
-  } catch { return null; }
+    const doc = isDict(value) ? value : null;
+    if (settingsCache.size >= MAX_SETTINGS_CACHE && !settingsCache.has(key)) {
+      const oldest = settingsCache.keys().next().value;
+      if (oldest !== undefined) settingsCache.delete(oldest);
+    }
+    settingsCache.set(key, { mtimeMs: info.mtimeMs, size: info.size, doc });
+    return doc;
+  } catch {
+    settingsCache.delete(key);
+    return null;
+  }
 }
 
 export function generalFlag(stateDir: string, key: string): boolean {

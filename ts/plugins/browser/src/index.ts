@@ -1,9 +1,8 @@
 /**
- * The browser plugin on TS (Python `bundled_plugins/browser/plugin.py`): six
- * exactly approved tools over one persistent Playwright worker per state
- * directory, running the same `bridge.mjs`. Disabling the plugin or closing
- * the host stops the worker. `createBrowserHttp` answers the side-panel tabs,
- * runtime, data and Chrome profile routes.
+ * The browser plugin on TS: 24 gated browser tools over one persistent multi-tab
+ * Playwright worker per state directory (`bridge.mjs`), plus live viewport
+ * frames, interactive takeover, diagnostics, Chrome import, and runtime policy.
+ * Disabling the plugin or closing the host stops the worker.
  */
 import { definePlugin, type BundledPlugin, type Context } from "@xueness/kernel";
 import manifest from "../manifest.json" with { type: "json" };
@@ -12,10 +11,13 @@ import { shutdown, workerFor, type StartOptions } from "./registry.ts";
 import type { WorkerSpawn } from "./worker.ts";
 
 export { formatFind, formatSnapshot, MAX_AFTER_ACTION_CHARS, MAX_SNAPSHOT_CHARS, MAX_SNAPSHOT_DEPTH, MAX_SNAPSHOT_NAME, MAX_SNAPSHOT_NODES, MAX_SNAPSHOT_SCAN } from "./snapshot.ts";
-export { browserTools, browserSubject, checkArguments, modelText, shapeResult, toolDescription, schemaOf, b64Valid, workerCommand as browserWorkerCommand, ACTIONS, MAX_SCREENSHOT_PNG, NOTICE as BROWSER_UNTRUSTED_NOTICE, type BrowserAction } from "./tools.ts";
-export { publicHttpsShape } from "./url.ts";
-export { BrowserWorker, BRIDGE, managedProfile, prepareProfile, workerCommand, workerEnvironment, MAX_REQUEST, MAX_RESPONSE, type WorkerSpawn } from "./worker.ts";
-export { currentWorker, heldElsewhere, shutdown as shutdownBrowser, withBrowserLock, workerFor } from "./registry.ts";
+export { ACTIONS, CHANGES, MAX_SCREENSHOT_PNG, MUTATING, NOTICE as BROWSER_UNTRUSTED_NOTICE, WORKER_ACTION, b64Valid, browserSubject, browserTools, checkArguments, checkUploadPaths, modelText, schemaOf, shapeResult, toolDescription, workerCommand as browserWorkerCommand, type BrowserAction } from "./tools.ts";
+export { DEFAULT_BROWSER_POLICY, normalizeBrowserPolicy, policyToEnv, readBrowserPolicy, writeBrowserPolicy, type BrowserRuntimePolicy } from "./policy.ts";
+export { allowedBrowserUrlShape, isLocalhostName, publicHttpsShape } from "./url.ts";
+export { BrowserWorker, BRIDGE, managedProfile, prepareProfile, reapChildProcessTree, workerCommand, workerEnvironment, MAX_REQUEST, MAX_RESPONSE, type BrowserDriver, type WorkerSpawn } from "./worker.ts";
+export { createIabClient, iabConfigFromEnv, type IabClient, type IabConfig, type IabHttpResponse } from "./iab-client.ts";
+export { IabBrowserWorker } from "./iab-worker.ts";
+export { currentWorker, heldElsewhere, liveWorker, shutdown as shutdownBrowser, withBrowserLock, workerFor } from "./registry.ts";
 export { createBrowserHttp, ownsBrowserRoute, type BrowserHttp, type BrowserHttpOptions, type BrowserReply } from "./http-api.ts";
 
 export interface BrowserOptions extends StartOptions {
@@ -38,7 +40,10 @@ function scopedSpawn(ctx: Context): WorkerSpawn {
 export function createBrowser(options: BrowserOptions): BundledPlugin {
   return { manifest, plugin: definePlugin({ name: "browser", apply(ctx) {
     const spawn = options.spawn ?? scopedSpawn(ctx);
-    for (const tool of browserTools({ worker: (root) => workerFor(options.stateDir, root, spawn, options) })) ctx.tool(tool);
+    for (const tool of browserTools({
+      stateDir: options.stateDir,
+      worker: (root) => workerFor(options.stateDir, root, spawn, options),
+    })) ctx.tool(tool);
     // `activate`: disabling the feature stops the state directory's worker.
     ctx.effect(() => () => shutdown(options.stateDir));
   } }) };

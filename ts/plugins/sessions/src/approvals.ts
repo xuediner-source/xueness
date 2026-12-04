@@ -1,4 +1,4 @@
-import { isAbsolute, join, relative } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { isDict, pyJsonDumps, pyLen, pySlice, pyStrip, pyUtcNow } from "@xueness/contracts";
 import { isPyOSError, isPyValueError, pyExceptionName, realish, type Session } from "@xueness/sessions";
 import { pendingDenials } from "./public-session.ts";
@@ -30,7 +30,7 @@ export async function approveSession(options: LifecycleOptions, sid: string, dat
     if (generic) kind = generic.kind || generic.name;
     const owner = options.toolOwner?.(String(generic?.name ?? kind));
     if (owner && !options.enabled(owner)) return [403, { error: "tool plugin disabled", plugin: owner }];
-    const pathOkay = (subject: string): boolean => { const target = realish(isAbsolute(subject) ? subject : join(String(session.root), subject)), rel = relative(realish(String(session.root)), target); return rel === "" || !rel.startsWith("..") && !isAbsolute(rel); };
+    const pathOkay = (subject: string): boolean => { const target = realish(isAbsolute(subject) ? subject : join(String(session.root), subject)), rel = relative(realish(String(session.root)), target); return rel === "" || rel !== ".." && !rel.startsWith(".." + sep) && !rel.startsWith("../") && !isAbsolute(rel); };
     let subject: string, response: Row;
     if (generic) {
       subject = String(generic.subject);

@@ -1,6 +1,6 @@
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
-import { t as tr, tf } from "./i18n";
+import { t as tr } from "./i18n";
 import {
   CAPABILITY_KINDS,
   CAPABILITY_LABELS,
@@ -43,44 +43,44 @@ export type PluginPanel =
   | "tavern";
 
 export const XUENESS_PLUGIN_REGISTRY = {
-  sessions: { name: "会话", description: "会话列表、工作区、用途与时间线视图、活性摘要、归档恢复与永久删除、侧栏、四会话分屏与持久会话组、独立输入、Agent 对话、有界子代理摘要、投影订阅与续传、命令回执与历史分叉、事实工作分段与活跃时长", panels: ["chat"] },
-  files: { name: "文件", description: "工作区文件、改动和目录浏览", panels: ["files", "changes", "directory"] },
-  git: { name: "Git", description: "工作区状态、差异和提交记录", panels: ["git"] },
-  providers: { name: "供应商", description: "模型配置、模型发现、本地轻量模式与接口兼容诊断", panels: ["providers"] },
-  magpie: { name: "Magpie 模型网关", description: "可选下载的 magpie 原版本机网关：API 密钥、订阅登录账号、路由组、额度与用量，模型进入会话。", panels: ["magpie"] },
-  tavern: { name: "酒馆", description: "角色扮演：角色卡、世界书、预设与人设，并以角色扮演模式进行对话。", panels: ["tavern"] },
-  native_ops: { name: "原生操作工具", description: "批量读取、文件修订与文档文本工具，按需发现并通过现有权限审批执行。", panels: [] },
-  batch_calls: { name: "批量调用", description: "鼓励同一步发起独立工具调用，并在上下文压缩后恢复批量调用约定。", panels: [] },
-  os_cua: { name: "OS Computer Use", description: "macOS 与 Windows 桌面窗口、截图、辅助功能树和单步输入，使用会话审批。", panels: [] },
+  sessions: { name: "会话与聊天", description: "CLI/Web 会话选择、管理、输入及聊天入口。", panels: ["chat"] },
+  files: { name: "工作区文件", description: "工作区文件工具：读取、列目录、glob、grep、写入、编辑与结构化补丁。", panels: ["files", "changes", "directory"] },
+  git: { name: "Git 审查", description: "只读仓库状态、工作树 diff 与提交记录，并把远程仓库克隆到已授权目录。", panels: ["git"] },
+  providers: { name: "模型供应商", description: "保存模型配置，发现 OpenAI 兼容服务模型，设置轻量参数并诊断本地接口兼容性。", panels: ["providers"] },
+  magpie: { name: "Magpie 模型网关", description: "可选下载的 magpie 本机模型网关（yetone/magpie 原版程序，MIT）。统一管理 API 密钥、订阅登录账号与路由组，查看额度与用量，并在会话中使用它的模型。取代订阅中心与 WorkBuddy 号池。", panels: ["magpie"] },
+  tavern: { name: "酒馆", description: "角色扮演：SillyTavern 兼容的角色卡、世界书、预设与人设，在酒馆自己的界面中开始与继续角色扮演对话，并为每个故事保留单独的故事记忆。", panels: ["tavern"] },
+  native_ops: { name: "原生操作工具", description: "由固定 Rust worker 提供的有界工作区文件与文档工具；命令执行仍由 Xueness 宿主管理。", panels: [] },
+  batch_calls: { name: "批量调用", description: "提示 Agent 在同一步发出互不依赖的侦查调用，并在上下文压缩后恢复这条规则。", panels: [] },
+  os_cua: { name: "OS Computer Use", description: "macOS 与 Windows 桌面计算机使用：窗口与应用、多屏与区域截图、辅助功能树、按 ref 的 UI Automation 操作、精细鼠标与等待、系统剪贴板读写、文本选区、动作回执与急停控制，均受审批约束。", panels: [] },
   model_monitor: { name: "返回模型监测", description: "随会话记录请求型号与上游返回型号，标记一致、不同及未报告。不会自动发起额外模型请求。", panels: ["model-monitor"] },
-  context_lens: { name: "上下文透镜", description: "基于 dsh-context 的上下文组成、逐请求趋势、内容浏览、文件命令活动与代理关系", panels: ["context-lens"] },
-  usage: { name: "用量", description: "会话和步骤用量统计", panels: ["usage"] },
-  memory: { name: "记忆之海", description: "记忆之海：跨会话记忆星图、自动召回与记忆轨道", panels: ["memory"] },
-  settings: { name: "设置", description: "工作台和运行设置", panels: ["settings"] },
-  workflows: { name: "工作流", description: "工作流和后台任务", panels: ["workflows"] },
-  terminal: { name: "终端", description: "工作区本地与连接作用域远程交互式终端", panels: ["terminal"] },
-  automation: { name: "自动化", description: "本地计划与审批队列", panels: ["automations"] },
-  extensions: { name: "扩展市场", description: "从 GitHub 按需下载官方插件，管理资源清单与插件组合", panels: ["marketplace"] },
-  network: { name: "网络工具", description: "受限公网读取、搜索服务配置与按需诊断", panels: [] },
-  diagnostics: { name: "诊断与维护", description: "导出脱敏状态并清理旧日志", panels: ["diagnostics"] },
-  browser: { name: "浏览器自动化", description: "受审批约束的本地与远程截图式浏览器标签", panels: ["browser"] },
-  remote: { name: "远程连接", description: "连接已配置的 SSH 主机，作用域问题回答、撤回恢复、当前轮输入与历史媒体预览", panels: ["remote"] },
-  bots: { name: "Bot 工具", description: "由插件目录声明的 Bot 能力", panels: [] },
-  onboarding: { name: "引导", description: "工作区初始化与首次启动系统权限引导", panels: [] },
-  desktop: { name: "桌面端", description: "Windows/macOS 桌面宿主、原生目录选择、系统通知与系统权限状态", panels: [] },
-  updates: { name: "更新", description: "应用版本检查与更新能力", panels: [] },
-  office: { name: "Office 预览", description: "文档、表格和演示文稿只读预览", panels: [] },
-  commands: { name: "命令", description: "斜杠命令资源", panels: ["capabilities"] },
-  skills: { name: "技能", description: "技能资源", panels: ["capabilities"] },
-  hooks: { name: "Hooks", description: "工具调用前后钩子", panels: ["capabilities"] },
-  mcp: { name: "MCP", description: "外部 MCP 服务配置", panels: ["capabilities"] },
-  subagents: { name: "子代理", description: "子代理资源与运行态", panels: ["capabilities", "subagents"] },
-  shell: { name: "Shell 工具", description: "执行命令工具", panels: [] },
-  planning: { name: "规划工具", description: "待办、提问和交付完整性检查", panels: [] },
-  tools: { name: "工具执行策略", description: "对其他插件工具调用的实验性执行策略（干跑预览、每轮工具调用预算）", panels: [] },
-  tool_judge: { name: "工具调用判定", description: "可选判定模型在高风险工具调用执行前给出建议，可选修正或拦下一次，失败放行", panels: [] },
-  swarm: { name: "蜂群", description: "协调者、工作者与验证者在共享看板上协作：一次批准计划、强制路径与命令归属、被提及才唤醒、无模型监视与关系图回放", panels: ["swarm"] },
-  deepseek_harness: { name: "DeepSeek Harness", description: "为通用扩展包导入提供 DSH 包类型：导入声明式 DSH 扩展包，并识别公开发布的 DSH 代码插件。", panels: [] },
+  context_lens: { name: "上下文透镜", description: "基于 dsh-context 的原生上下文洞察；实际用量、组成估算、请求趋势、文件命令活动与代理关系。", panels: ["context-lens"] },
+  usage: { name: "用量统计", description: "从本地会话记录统计步骤和运行。", panels: ["usage"] },
+  memory: { name: "记忆之海", description: "Memory Ocean: cross-session memories the agent saves and recalls on its own, shown as a living star map; plus optional curated memory tracks and explicit, reviewable project-memory consolidation.", panels: ["memory"] },
+  settings: { name: "配置设置", description: "设置存储、偏好校验与工作区登记（含本机原生文件夹选择）。", panels: ["settings"] },
+  workflows: { name: "工作流与后台任务", description: "持久化 DAG、恢复复用、并发控制和后台命令。", panels: ["workflows"] },
+  terminal: { name: "交互式终端", description: "显式打开的真实 PTY，输入、调整、重连与关闭。", panels: ["terminal"] },
+  automation: { name: "自动化", description: "带不可变计划审批的时区 cron、闲时队列与本地运行历史。", panels: ["automations"] },
+  extensions: { name: "Extension marketplace", description: "Browse resource manifests and download host-pinned official plugins from GitHub.", panels: ["marketplace"] },
+  network: { name: "网络工具", description: "批准约束的公网 HTTPS 页面读取、网页搜索服务配置与 DNS 诊断。", panels: [] },
+  diagnostics: { name: "Local diagnostics", description: "脱敏诊断、状态存储维护与实时本机资源采样。", panels: ["diagnostics"] },
+  browser: { name: "Browser", description: "经明确批准的浏览器操作。", panels: ["browser"] },
+  remote: { name: "Remote", description: "Explicitly approved remote operations and the local stdio app-server.", panels: ["remote"] },
+  bots: { name: "Channel inbox", description: "Opt-in Telegram allowlisted inbox and explicitly reviewed replies.", panels: [] },
+  onboarding: { name: "Configuration wizard", description: "Configuration wizard", panels: [] },
+  desktop: { name: "桌面端", description: "Windows 与 macOS 原生宿主、窗口所属目录选择和桌面状态。", panels: [] },
+  updates: { name: "应用更新", description: "源仓库更新与桌面客户端检查、下载和安装", panels: [] },
+  office: { name: "Office 内容预览", description: "DOCX/XLSX/PPTX/PDF 有界读取、结构化创建，以及先读取再进行的替换。", panels: [] },
+  commands: { name: "自定义命令", description: "自定义斜杠提示模板、目录型 Markdown 命令、内建 /init 与命令资源管理。", panels: ["capabilities"] },
+  skills: { name: "技能", description: "工作区、用户与已存技能的发现，ZCode 技能清单与 Skill 工具，SKILL.md 校验。", panels: ["capabilities"] },
+  hooks: { name: "生命周期钩子", description: "按调用授权执行生命周期钩子；工作区钩子经摘要审查与显式信任后并入同一执行器。", panels: ["capabilities"] },
+  mcp: { name: "MCP 连接", description: "stdio、Streamable HTTP 与旧 SSE 的 MCP 工具；每轮按需连接，轮末关闭。", panels: ["capabilities"] },
+  subagents: { name: "子代理", description: "只读子任务：ZCode Agent 工具、后台派发与结果收集、显式恢复与引导、内置与已存子代理类型清单、持久化子会话与 task_runs 记录。", panels: ["capabilities", "subagents"] },
+  shell: { name: "命令执行", description: "经审批的模型命令工具，含后台任务。", panels: [] },
+  planning: { name: "计划与问答", description: "会话目标、独立的有界验证、任务清单、向用户提问，以及不可变的交付内容检查。", panels: [] },
+  tools: { name: "工具执行策略", description: "对其他插件注册的工具调用施加可选执行策略：干跑预览与单轮调用预算均默认关闭。", panels: [] },
+  tool_judge: { name: "工具调用判定", description: "An optional decision model (any saved local or API profile) reviews risky tool calls before they run: one batched request per step, advise-only by default, optional repair and reject-once, fail-open, with counters that show whether it helps.", panels: [] },
+  swarm: { name: "蜂群", description: "A coordinator, workers and a verifier work in parallel on one goal, coordinated on a durable shared board: one plan approval, enforced ownership of paths and commands, members that sleep until mentioned, a monitor without a model, and a Swarm pane with board, members and a replayable mention graph.", panels: ["swarm"] },
+  deepseek_harness: { name: "DeepSeek Harness", description: "The DeepSeek Harness (DSH) entry of the general package import: published DSH code plugins are recognised and declined with the reason, and their skill folders can be imported as skill folders. Declarative harness packages imported earlier stay listed, usable and removable; that Xueness-defined format is retired and new ones are refused. Data only; nothing from a package runs.", panels: [] },
 } as const satisfies Record<string, { name: string; description: string; panels: readonly PluginPanel[] }>;
 
 export type XuenessPluginId = keyof typeof XUENESS_PLUGIN_REGISTRY;
@@ -265,7 +265,6 @@ export function useCapabilitySections({ isPluginEffective, capabilityKinds, pane
     async (kind: CapabilityKind, item: CapabilityItem) => {
       const pluginId = CAPABILITY_PLUGIN_BY_KIND[kind];
       if (!pluginId || !isPluginEffective(pluginId)) return;
-      if (!window.confirm(tf("删除{0}「{1}」？配置文件会从资源目录移除。", [tr(CAPABILITY_LABELS[kind]), item.id]))) return;
       setCapBusyId(item.id);
       const res = await deleteCapabilityItem(kind, item.id);
       setCapBusyId(null);

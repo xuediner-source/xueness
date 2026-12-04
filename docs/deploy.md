@@ -1,6 +1,6 @@
 # Deploying Xueness
 
-运行入口见 [README](../README.md#one-command-local-deploy)。后端是 TypeScript，需要 Node.js 24.11+（直接运行源码，不需要编译）；仓库已包含 `webapp/dist`，运行预构建界面不需要重新构建前端。
+运行入口见 [README 快速开始](../README.md#快速开始)（英文版见 [Quick start](../README.en.md#quick-start)）。后端是 TypeScript，需要 Node.js 24.11+（直接运行源码，不需要编译）；仓库已包含 `webapp/dist`，运行预构建界面不需要重新构建前端。
 
 ## 本机运行
 
@@ -29,6 +29,6 @@
 
 ## 发布状态
 
-GitHub 源码仓库为 `xuediner-source/xueness`，按私有仓库上传。没有创建版本标签、签名、发布镜像或云端服务。历史环境验证不代表已验证每台新机器；稳定分发应选择经验证的提交 SHA 或发行标签。
+GitHub 公开主仓库为 `xuediner-source/xueness`，桌面端安装包与校验和通过 `Desktop installers` 工作流按 `v<版本>` 发布至 GitHub Releases（不包含已发布的预构建容器镜像或托管云端服务）。可选插件发布于独立的 `xuediner-source/xueness-marketplace` 仓库；开发测试与验收材料位于私有仓库 `xuediner-source/xueness-private-tests`。稳定分发应选择经验证的提交 SHA 或发行标签。
 
 上传内容与后续操作见 [GitHub 仓库上传说明](github-publishing.md)。

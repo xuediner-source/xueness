@@ -9,7 +9,7 @@
  * label propagation over the stronger edges, and are named by their most
  * common tag, or else their most common kind.
  */
-import { similarity, terms } from "./memory-ocean-terms.ts";
+import { terms } from "./memory-ocean-terms.ts";
 import type { OceanEvent, OceanKind, OceanMemory } from "./memory-ocean-store.ts";
 
 export type OceanEdgeKind = "related" | "supersedes" | "tags" | "similar";
@@ -25,11 +25,44 @@ export interface OceanView {
 const PER_NODE = 6;
 const MIN_SIMILAR = 0.12;
 const CLUSTER_EDGE = 0.22;
+const MAX_GRAPH_CACHE = 32;
+const GRAPH_CACHE = new Map<string, OceanView>();
+
+function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
+function setSimilarity(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
+  if (!a.size || !b.size) return 0;
+  const [small, large] = a.size <= b.size ? [a, b] : [b, a];
+  let shared = 0;
+  for (const term of small) if (large.has(term)) shared += 1;
+  return shared / (a.size + b.size - shared);
+}
+
+/** LRU-cached graph builder keyed by store stamp + curated stamp + workspace root. */
+export function cachedOceanGraph(cacheKey: string, build: () => OceanView): OceanView {
+  const hit = GRAPH_CACHE.get(cacheKey);
+  if (hit) {
+    GRAPH_CACHE.delete(cacheKey);
+    GRAPH_CACHE.set(cacheKey, hit);
+    return hit;
+  }
+  const view = build();
+  GRAPH_CACHE.set(cacheKey, view);
+  if (GRAPH_CACHE.size > MAX_GRAPH_CACHE) {
+    const oldest = GRAPH_CACHE.keys().next().value;
+    if (oldest !== undefined) GRAPH_CACHE.delete(oldest);
+  }
+  return view;
+}
 
 export function oceanGraph(memories: readonly OceanMemory[], events: readonly OceanEvent[], project: { key: string; label: string } | null, curated: readonly OceanMemory[] = []): OceanView {
   const all = [...memories, ...curated];
   const position = new Map(all.map((memory, index) => [memory.id, index]));
-  const words = all.map((memory) => [...new Set(terms(`${memory.summary} ${memory.text}`))]);
+  const wordSets = all.map((memory) => new Set(terms(`${memory.summary} ${memory.text}`)));
   const pairs = new Map<string, OceanEdge>();
   const explicit = (kind: OceanEdgeKind): boolean => kind === "related" || kind === "supersedes";
   /** One edge per pair: evidence adds up, and an explicit link names the edge over a derived one. */
@@ -49,7 +82,7 @@ export function oceanGraph(memories: readonly OceanMemory[], events: readonly Oc
     }
   });
   const byTag = new Map<string, number[]>();
-  all.forEach((memory, index) => { for (const tag of memory.tags) byTag.set(tag, [...byTag.get(tag) ?? [], index]); });
+  all.forEach((memory, index) => { for (const tag of memory.tags) push(byTag, tag, index); });
   const shared = new Map<string, number>();
   for (const members of byTag.values()) {
     const capped = members.slice(0, 80);
@@ -60,7 +93,7 @@ export function oceanGraph(memories: readonly OceanMemory[], events: readonly Oc
   }
   for (const [key, count] of shared) { const [a, b] = key.split(":").map(Number); offer(a!, b!, Math.min(1, 0.35 + 0.2 * (count - 1)), "tags"); }
   const byTerm = new Map<string, number[]>();
-  words.forEach((list, index) => { for (const term of list) byTerm.set(term, [...byTerm.get(term) ?? [], index]); });
+  wordSets.forEach((set, index) => { for (const term of set) push(byTerm, term, index); });
   const rare = Math.max(3, Math.ceil(all.length * 0.15));
   const seen = new Set<string>();
   for (const members of byTerm.values()) {
@@ -69,7 +102,7 @@ export function oceanGraph(memories: readonly OceanMemory[], events: readonly Oc
       const key = `${members[i]}:${members[j]}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const overlap = similarity(words[members[i]!]!, words[members[j]!]!);
+      const overlap = setSimilarity(wordSets[members[i]!]!, wordSets[members[j]!]!);
       if (overlap >= MIN_SIMILAR) offer(members[i]!, members[j]!, Math.min(0.9, overlap * 1.8), "similar");
     }
   }
@@ -86,7 +119,7 @@ export function oceanGraph(memories: readonly OceanMemory[], events: readonly Oc
 /** Each memory keeps its `PER_NODE` strongest edges; an edge survives if either end keeps it. */
 function strongest(edges: OceanEdge[]): OceanEdge[] {
   const byNode = new Map<string, OceanEdge[]>();
-  for (const edge of edges) for (const id of [edge.a, edge.b]) byNode.set(id, [...byNode.get(id) ?? [], edge]);
+  for (const edge of edges) { push(byNode, edge.a, edge); push(byNode, edge.b, edge); }
   const kept = new Set<OceanEdge>();
   for (const list of byNode.values()) for (const edge of list.sort((x, y) => y.weight - x.weight).slice(0, PER_NODE)) kept.add(edge);
   return [...kept].map((edge) => ({ ...edge, weight: Math.round(edge.weight * 1000) / 1000 }));
@@ -96,8 +129,8 @@ function constellations(memories: readonly OceanMemory[], edges: readonly OceanE
   const neighbours = new Map<string, { id: string; weight: number }[]>();
   for (const edge of edges) {
     if (edge.weight < CLUSTER_EDGE) continue;
-    neighbours.set(edge.a, [...neighbours.get(edge.a) ?? [], { id: edge.b, weight: edge.weight }]);
-    neighbours.set(edge.b, [...neighbours.get(edge.b) ?? [], { id: edge.a, weight: edge.weight }]);
+    push(neighbours, edge.a, { id: edge.b, weight: edge.weight });
+    push(neighbours, edge.b, { id: edge.a, weight: edge.weight });
   }
   const ids = memories.map((memory) => memory.id).sort();
   const label = new Map(ids.map((id) => [id, id]));
@@ -113,7 +146,7 @@ function constellations(memories: readonly OceanMemory[], edges: readonly OceanE
     if (!changed) break;
   }
   const groups = new Map<string, OceanMemory[]>();
-  for (const memory of memories) groups.set(label.get(memory.id)!, [...groups.get(label.get(memory.id)!) ?? [], memory]);
+  for (const memory of memories) push(groups, label.get(memory.id)!, memory);
   const assignment = new Map<string, number>();
   const list: OceanCluster[] = [];
   for (const members of [...groups.values()].filter((group) => group.length >= 2).sort((a, b) => b.length - a.length)) {

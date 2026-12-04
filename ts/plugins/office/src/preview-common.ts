@@ -15,6 +15,8 @@ export const W_VAL = `{${NS.w}}val`;
 export const R_EMBED = `{${NS.r}}embed`;
 const IMAGE_MIMES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
 export const MAX_IMAGE_COUNT = 16;
+export const MAX_XML_PART_BYTES = 4_000_000;
+const MAX_TOTAL_DECOMPRESSED = 40_000_000;
 const MAX_IMAGE_BYTES = 256_000;
 const MAX_IMAGE_TOTAL = 1_000_000;
 
@@ -66,18 +68,25 @@ export function suffixOf(name: string): string {
 export class Package {
   private readonly names: Set<string>;
   readonly archive: ZipArchive;
+  private remainingBytes = MAX_TOTAL_DECOMPRESSED;
   constructor(archive: ZipArchive) { this.archive = archive; this.names = new Set(archive.names()); }
   has(name: string): boolean { return this.names.has(name); }
+  private readBounded(name: string, maxBytes: number): Buffer {
+    const info = this.archive.get(name);
+    const limit = Math.min(maxBytes, this.remainingBytes);
+    if (info.size > maxBytes || limit <= 0) throw new Error("Office XML exceeds preview budget");
+    const data = this.archive.read(info, limit);
+    this.remainingBytes -= data.length;
+    return data;
+  }
   /** `xml(name)`: one bounded XML part. */
   xml(name: string): XmlElement {
-    const info = this.archive.get(name);
-    if (info.size > 4_000_000) throw new Error("Office XML exceeds preview budget");
-    return parseXml(xmlBytes(this.archive.read(info, info.size)));
+    return parseXml(xmlBytes(this.readBounded(name, MAX_XML_PART_BYTES)));
   }
   /** `_relationship_targets`: internal, package-local targets only. */
   relationships(relsName: string, ownerName: string): Record<string, string> {
     if (!this.has(relsName)) return {};
-    const root = parseXml(xmlBytes(this.archive.read(this.archive.get(relsName))));
+    const root = parseXml(xmlBytes(this.readBounded(relsName, MAX_XML_PART_BYTES)));
     const base = dirname(ownerName), result: Record<string, string> = {};
     for (const rel of root.children) {
       const rid = rel.attrib.Id, rawTarget = rel.attrib.Target ?? "";
@@ -95,8 +104,10 @@ export class Package {
     const mime = IMAGE_MIMES[suffixOf(target)];
     if (!mime || !this.has(target)) return null;
     const info = this.archive.get(target);
-    if (info.size <= 0 || info.size > MAX_IMAGE_BYTES || budget.bytes + info.size > MAX_IMAGE_TOTAL) { budget.truncated = true; return null; }
-    const data = this.archive.read(info, info.size);
+    const limit = Math.min(MAX_IMAGE_BYTES, MAX_IMAGE_TOTAL - budget.bytes, this.remainingBytes);
+    if (info.size <= 0 || info.size > limit) { budget.truncated = true; return null; }
+    const data = this.archive.read(info, limit);
+    this.remainingBytes -= data.length;
     const starts = (signature: string): boolean => data.subarray(0, signature.length).equals(Buffer.from(signature, "latin1"));
     const valid = mime === "image/png" ? starts("\x89PNG\r\n\x1a\n") : mime === "image/jpeg" ? starts("\xff\xd8\xff")
       : mime === "image/gif" ? starts("GIF87a") || starts("GIF89a") : starts("RIFF") && data.subarray(8, 12).toString("latin1") === "WEBP";

@@ -1,9 +1,9 @@
-import { parseConversationSnapshot } from '../../xuenessWorkbench';
+import { parseConversationSnapshot, type ConversationSnapshot } from '../../xuenessWorkbench';
 import { applyConversationPatch } from './LiveConversation';
 
 export const CONVERSATION_TRANSPORT_SCHEMA = 'xueness.conversation-transport.v1' as const;
 export type ConversationCursor = { logEpoch: string; seq: number };
-export type ConversationProjection = ConversationCursor & { snapshot: unknown };
+export type ConversationProjection = ConversationCursor & { snapshot: unknown; parsed?: ConversationSnapshot };
 export type ConversationProjectionResult =
   | { kind: 'applied' | 'unchanged'; projection: ConversationProjection }
   | { kind: 'resync' };
@@ -36,7 +36,7 @@ export class ConversationProjectionStore {
   private needsSnapshot = true;
 
   constructor(private readonly sessionId: string,
-    private readonly validate: (snapshot: unknown) => void = snapshot => { parseConversationSnapshot(sessionId, snapshot); }) {}
+    private readonly validate: (snapshot: unknown) => ConversationSnapshot | void = snapshot => parseConversationSnapshot(sessionId, snapshot)) {}
 
   getProjection(): ConversationProjection | null { return this.projection; }
   getBase(): ConversationCursor | null {
@@ -59,6 +59,7 @@ export class ConversationProjectionStore {
       let next = this.projection;
       let changed = false;
       let sawSnapshot = false;
+      const batchCloned = new WeakSet<object>();
       if (response.mode === 'resume' && (this.needsSnapshot || !next || next.logEpoch !== logEpoch)) {
         throw new Error('Conversation snapshot required');
       }
@@ -73,7 +74,9 @@ export class ConversationProjectionStore {
           sawSnapshot = true;
           // A late snapshot of the same generation cannot overwrite newer text.
           if (!this.needsSnapshot && next?.logEpoch === logEpoch && frame.toSeq <= next.seq) continue;
-          next = { logEpoch, seq: frame.toSeq, snapshot: structuredClone(frame.snapshot) };
+          const snapshotCopy = structuredClone(frame.snapshot);
+          if (snapshotCopy && typeof snapshotCopy === 'object') batchCloned.add(snapshotCopy);
+          next = { logEpoch, seq: frame.toSeq, snapshot: snapshotCopy };
           changed = true;
         } else if (frame.kind === 'delta') {
           if (!next || next.logEpoch !== logEpoch || response.mode === 'snapshot' && !sawSnapshot) {
@@ -83,7 +86,7 @@ export class ConversationProjectionStore {
           if (frame.fromSeq !== next.seq || frame.toSeq === frame.fromSeq) throw new Error('Conversation sequence gap');
           const patched = applyConversationPatch({ revision: next.seq, snapshot: next.snapshot }, {
             baseRevision: frame.fromSeq, revision: frame.toSeq, operations: operations(frame.operations),
-          });
+          }, batchCloned);
           next = { logEpoch, seq: frame.toSeq, snapshot: patched.snapshot };
           changed = true;
         } else throw new Error('Invalid conversation frame kind');
@@ -91,7 +94,8 @@ export class ConversationProjectionStore {
       if (!next || response.mode === 'snapshot' && !sawSnapshot || next.logEpoch !== logEpoch
         || response.seq > next.seq || changed && response.seq !== next.seq) throw new Error('Incomplete conversation response');
       if (changed) {
-        this.validate(next.snapshot);
+        const parsed = this.validate(next.snapshot);
+        if (parsed) next = { ...next, parsed };
         publish?.(next);
         this.projection = next;
       }

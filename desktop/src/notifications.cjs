@@ -72,10 +72,20 @@ function createDesktopNotifications({ app, Notification, ipcMain, getWindow, get
     try {
       window.flashFrame(true);
       flashing = true;
-      window.once('focus', () => {
+      const clearFlash = focused => {
         flashing = false;
-        try { if (!window.isDestroyed()) window.flashFrame(false); } catch { /* window closed */ }
-      });
+        if (typeof window.removeListener === 'function') {
+          window.removeListener('focus', onFocus);
+          window.removeListener('closed', onClosed);
+        }
+        if (focused) {
+          try { if (!window.isDestroyed()) window.flashFrame(false); } catch { /* window closed */ }
+        }
+      };
+      const onFocus = () => clearFlash(true);
+      const onClosed = () => clearFlash(false);
+      window.once('focus', onFocus);
+      window.once('closed', onClosed);
     } catch { flashing = false; }
   };
   const show = request => {

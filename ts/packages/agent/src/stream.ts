@@ -1,9 +1,29 @@
-import { isDict, pySlice, uuid4Hex } from "@xueness/contracts";
+import { isDict, uuid4Hex } from "@xueness/contracts";
 import type { StreamObservers, ToolSnapshot } from "@xueness/providers";
 import { ProviderCancelled } from "@xueness/providers";
 import { settleReasoningTiming } from "@xueness/sessions";
 import type { AcceptedCallLike, DiscardedFragment } from "./accepted-call-ledger.ts";
 import type { AgentContext, Row } from "./types.ts";
+
+const TEXT_CODEPOINT_LIMIT = 24000;
+const RAW_TEXT_CODEPOINT_LIMIT = TEXT_CODEPOINT_LIMIT * 6;
+const REASONING_CODEPOINT_LIMIT = 32000;
+
+function sliceCodepoints(text: string, limit: number): { text: string; count: number; truncated: boolean } {
+  if (!text) return { text: "", count: 0, truncated: false };
+  if (limit <= 0) return { text: "", count: 0, truncated: true };
+  let count = 0;
+  let index = 0;
+  while (index < text.length) {
+    if (count >= limit) return { text: text.slice(0, index), count, truncated: true };
+    const code = text.charCodeAt(index);
+    const step = code >= 0xd800 && code <= 0xdbff && index + 1 < text.length
+      && text.charCodeAt(index + 1) >= 0xdc00 && text.charCodeAt(index + 1) <= 0xdfff ? 2 : 1;
+    index += step;
+    count += 1;
+  }
+  return { text, count, truncated: false };
+}
 
 const stamp = (): string => new Date().toISOString().replace(/Z$/, "+00:00");
 export function closeReasoning(record: unknown): void {
@@ -29,6 +49,9 @@ export class RequestStream {
   readonly #observe: ((text: string, reasoning: boolean) => void) | undefined;
   readonly #observeTool: ((snapshot: ToolSnapshot, streamId: string) => void) | undefined;
   #rawText = "";
+  #textCodepoints = 0;
+  #rawTextCodepoints = 0;
+  #reasoningCodepoints = 0;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #saves: Promise<void> = Promise.resolve();
   #failure: unknown = null;
@@ -131,13 +154,28 @@ export class RequestStream {
         closeReasoning(this.record);
         this.#observe?.(chunk, false);
         const current = String(this.record.text ?? "");
-        const available = Math.max(0, 24000 - Array.from(current).length);
         if (this.#transform) {
-          this.#rawText += pySlice(chunk, Math.max(0, 24000 * 6 - Array.from(this.#rawText).length));
-          this.record.text = pySlice(this.#transform(this.#rawText), 24000); this.record.text_format = "markdown";
+          const rawAvailable = Math.max(0, RAW_TEXT_CODEPOINT_LIMIT - this.#rawTextCodepoints);
+          if (rawAvailable > 0) {
+            const rawSlice = sliceCodepoints(chunk, rawAvailable);
+            if (rawSlice.text) {
+              this.#rawText += rawSlice.text;
+              this.#rawTextCodepoints += rawSlice.count;
+              const transformed = sliceCodepoints(this.#transform(this.#rawText), TEXT_CODEPOINT_LIMIT);
+              this.record.text = transformed.text;
+              this.#textCodepoints = transformed.count;
+              if (transformed.truncated) this.record.truncated = true;
+            }
+          }
+          this.record.text_format = "markdown";
         } else {
-          this.record.text = current + pySlice(chunk, available);
-          if (Array.from(chunk).length > available) this.record.truncated = true;
+          const available = Math.max(0, TEXT_CODEPOINT_LIMIT - this.#textCodepoints);
+          const sliced = sliceCodepoints(chunk, available);
+          if (sliced.text) {
+            this.record.text = current + sliced.text;
+            this.#textCodepoints += sliced.count;
+          }
+          if (sliced.truncated) this.record.truncated = true;
         }
         this.record.updated_at = stamp(); this.#schedule();
         const visible = String(this.record.text);
@@ -155,11 +193,15 @@ export class RequestStream {
         if (!this.record.reasoning_started_at) this.record.reasoning_started_at = stamp();
         this.#observe?.(chunk, true);
         const current = String(this.record.reasoning ?? "");
-        const available = Math.max(0, 32000 - Array.from(current).length);
-        this.record.reasoning = current + pySlice(chunk, available);
-        if (Array.from(chunk).length > available) this.record.reasoning_truncated = true;
+        const available = Math.max(0, REASONING_CODEPOINT_LIMIT - this.#reasoningCodepoints);
+        const sliced = sliceCodepoints(chunk, available);
+        if (sliced.text) {
+          this.record.reasoning = current + sliced.text;
+          this.#reasoningCodepoints += sliced.count;
+        }
+        if (sliced.truncated) this.record.reasoning_truncated = true;
         this.record.updated_at = stamp(); this.#schedule();
-        this.#context.emit({ type: "reasoning_delta", text: pySlice(chunk, available), stream_id: this.record.id });
+        if (sliced.text) this.#context.emit({ type: "reasoning_delta", text: sliced.text, stream_id: this.record.id });
         if (this.#context.signal.aborted || this.#context.options.shouldStop?.()) throw new ProviderCancelled("run stopped during provider reasoning stream");
       },
     };
@@ -185,7 +227,7 @@ export class RequestStream {
     if (messageIndex !== null && typeof this.record.reasoning === "string" && this.record.reasoning) {
       if (!Array.isArray(this.#context.session.reasoning_history)) this.#context.session.reasoning_history = [];
       const history = this.#context.session.reasoning_history as Row[];
-      history.push({ message_index: messageIndex, text: pySlice(this.record.reasoning, 32000) });
+      history.push({ message_index: messageIndex, text: sliceCodepoints(this.record.reasoning, REASONING_CODEPOINT_LIMIT).text });
       history.splice(0, Math.max(0, history.length - 20));
     }
     delete this.#context.session.streaming; settleReasoningTiming(this.#context.session); await this.#context.save();

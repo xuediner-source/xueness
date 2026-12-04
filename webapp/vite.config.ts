@@ -17,29 +17,50 @@ const appearances = Object.fromEntries(Object.entries({
   return [palette, { source, file, asset: `assets/appearance-${palette}-${hash}.css` }];
 }));
 
+// External classic pre-paint script: applies cached theme/palette/motion/language and appends the
+// active appearance stylesheet via DOM APIs (no document.write, no inline <script>, CSP-compatible).
+const APPEARANCE_LINK_BOOT = `(function(){var p=document.documentElement.dataset.xnPalette==='claudex'?'claudex':'xueness';var m=document.querySelector('meta[name="xn-appearance-'+p+'"]');if(m&&m.content&&!document.getElementById('xn-appearance')){var l=document.createElement('link');l.id='xn-appearance';l.rel='stylesheet';l.href=m.content;document.head.appendChild(l);}})();`;
+
+function compileThemeBoot(): { source: string; asset: string } {
+  const raw = readFileSync(resolve(import.meta.dirname, 'src/plugins/settings/themeBoot.ts'), 'utf8');
+  const { code } = transformSync(raw, { loader: 'ts', format: 'iife', minify: true, target: 'es2020' });
+  const source = `${code.trim()}\n${APPEARANCE_LINK_BOOT}\n`;
+  const hash = createHash('sha256').update(source).digest('hex').slice(0, 10);
+  return { source, asset: `assets/theme-boot-${hash}.js` };
+}
+
+const themeBootAsset = compileThemeBoot();
+
 // Marketplace plugins are not part of this build: their interfaces are built in the xueness-marketplace
 // repository and load at runtime from the downloaded package (src/plugins/extensions/optionalFrontend.ts).
 
 export default defineConfig({
   plugins: [react(), {
     name: 'xueness-prepaint-theme',
+    configureServer(server) {
+      server.middlewares.use('/assets/theme-boot.js', (_req, res) => {
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(compileThemeBoot().source);
+      });
+    },
     generateBundle() {
       for (const appearance of Object.values(appearances)) {
         this.emitFile({ type: 'asset', fileName: appearance.asset, source: appearance.source });
       }
+      this.emitFile({ type: 'asset', fileName: themeBootAsset.asset, source: themeBootAsset.source });
     },
     transformIndexHtml(html, context) {
       const layers = { tag: 'style', children: layerOrder, injectTo: 'head-prepend' as const };
       if (context.filename.endsWith('tray.html')) return [layers];
-      const source = readFileSync(resolve(import.meta.dirname, 'src/plugins/settings/themeBoot.ts'), 'utf8');
-      const { code } = transformSync(source, { loader: 'ts', format: 'iife', minify: true, target: 'es2020' });
       const hrefs = Object.fromEntries(Object.entries(appearances).map(([palette, appearance]) =>
         [palette, context.server ? `/src/styles/${appearance.file}` : `/${appearance.asset}`]));
+      const bootSrc = context.server ? '/assets/theme-boot.js' : `/${themeBootAsset.asset}`;
       return [
         layers,
         ...Object.entries(hrefs).map(([palette, href]) => ({ tag: 'meta', attrs: { name: `xn-appearance-${palette}`, content: href }, injectTo: 'head' as const })),
-        { tag: 'script', children: code, injectTo: 'head' },
-        { tag: 'script', children: `document.write('<link id="xn-appearance" rel="stylesheet" href="'+document.querySelector('meta[name="xn-appearance-'+(document.documentElement.dataset.xnPalette||'xueness')+'"]').content+'">')`, injectTo: 'head' },
+        { tag: 'script', attrs: { src: bootSrc }, injectTo: 'head' },
       ];
     },
   }],

@@ -1,7 +1,9 @@
-import React, { lazy, Suspense, useCallback } from "react";
+import React, { lazy, Suspense, useCallback, useRef } from "react";
+import { t as tr } from "../../i18n";
 import type { CapabilityItem, CapabilityKind } from "../../xuenessCapabilities";
 import type { WorkbenchPanel } from "../../xuenessPluginRegistry";
 import type { SessionSummary } from "../../xuenessWorkbench";
+import { shouldDismissModalOnEscape, useModalFocusScope } from "../shared";
 import type { WorkspaceSelection } from "../sessions/useWorkspaceSelection";
 import type { useSessionListActions } from "../sessions/useSessionListActions";
 import type { usePrimaryFork } from "../sessions/primaryForkCommand";
@@ -70,6 +72,54 @@ type WorkbenchDialogsProps = {
   fork: ReturnType<typeof usePrimaryFork>;
 };
 
+function SessionArchiveConfirmDialog({
+  open,
+  returnFocusTo,
+  onCancel,
+  onConfirm,
+}: {
+  open: boolean;
+  returnFocusTo?: HTMLElement | null;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const confirmRef = useRef<HTMLButtonElement | null>(null);
+  useModalFocusScope({ open, dialogRef, initialFocusRef: confirmRef, returnFocusTo });
+  if (!open) return null;
+  return (
+    <div className="xn-dialog-overlay" role="presentation" data-testid="xn-archive-confirm-dialog" onClick={onCancel}>
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="xn-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={tr("移除")}
+        onClick={event => event.stopPropagation()}
+        onKeyDown={event => {
+          if (shouldDismissModalOnEscape(event)) {
+            event.preventDefault();
+            event.stopPropagation();
+            onCancel();
+          }
+        }}
+      >
+        <h2 className="xn-dialog__title">{tr("移除")}</h2>
+        <p>{tr("从列表移除该任务？会话记录会归档，工作区文件不会删除。")}</p>
+        <div className="xn-dialog__actions">
+          <button type="button" className="xn-btn xn-btn--md xn-btn--secondary" data-testid="xn-archive-cancel" onClick={onCancel}>
+            {tr("取消")}
+          </button>
+          <button ref={confirmRef} type="button" className="xn-btn xn-btn--md xn-btn--primary" data-testid="xn-archive-confirm" onClick={onConfirm}>
+            {tr("移除")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function WorkbenchDialogs({
   workspace, chooseWorkspace, draftRoot, catalogRoot, isPluginEffective, listActions,
   capDialog, setCapDialog, capDialogBusy, capDialogError, handleCapSubmit, permissionDialog, fork,
@@ -117,6 +167,17 @@ export function WorkbenchDialogs({
             }}
           />
         </Suspense>
+      )}
+      {listActions.deleteRequest !== null && (
+        <SessionArchiveConfirmDialog
+          open
+          returnFocusTo={listActions.deleteOpenerRef.current}
+          onCancel={() => listActions.setDeleteRequest(null)}
+          onConfirm={() => {
+            const request = listActions.deleteRequest;
+            if (request) void listActions.confirmDeleteById(request.id);
+          }}
+        />
       )}
       {capDialog !== null && (
         <Suspense fallback={null}>

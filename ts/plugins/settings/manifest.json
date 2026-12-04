@@ -81,7 +81,13 @@
     "runtime_config",
     "runtime_config_api"
   ],
+  "commands": [
+    "settings",
+    "settings-set"
+  ],
   "httpFamilies": [
+    "settings",
+    "workspaces",
     "runtime-config",
     "runtime-config/trust"
   ]

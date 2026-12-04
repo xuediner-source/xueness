@@ -13,9 +13,10 @@
  * view's animations and are capped.
  */
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
-import { isLink, protectPrivateDirectory, withFileLockSync } from "@xueness/sessions";
+import { foldHostPath, isLink, protectPrivateDirectory, withFileLockSync } from "@xueness/sessions";
+import { writeAtomicBytes } from "./atomic-fs.ts";
 import { projectHash, pyResolve } from "./memory.ts";
 import { similarity, terms } from "./memory-ocean-terms.ts";
 
@@ -82,30 +83,81 @@ export function normalizeDraft(draft: MemoryDraft): { text: string; summary: str
   return { text, summary, kind, tags, importance, scope };
 }
 
+const MAX_CACHED_STORES = 64;
+const SHARED_STORES = new Map<string, MemoryOceanStore>();
+
 export class MemoryOceanStore {
   readonly directory: string;
   readonly file: string;
   #cache: { stamp: string; data: OceanFile } | null = null;
+
+  /** Shared store per canonical stateDir so `#cache` hits across callers. */
+  static forStateDir(stateDir: string): MemoryOceanStore {
+    const key = foldHostPath(pyResolve(stateDir));
+    const existing = SHARED_STORES.get(key);
+    if (existing) {
+      SHARED_STORES.delete(key);
+      SHARED_STORES.set(key, existing);
+      return existing;
+    }
+    const created = new MemoryOceanStore(stateDir);
+    SHARED_STORES.set(key, created);
+    if (SHARED_STORES.size > MAX_CACHED_STORES) {
+      const oldest = SHARED_STORES.keys().next().value;
+      if (oldest !== undefined) SHARED_STORES.delete(oldest);
+    }
+    return created;
+  }
 
   constructor(stateDir: string) {
     this.directory = join(stateDir, "memory");
     this.file = join(this.directory, "ocean.json");
   }
 
-  /** Every memory and the recent events; a missing or unreadable store reads as empty. */
-  read(): OceanFile {
+  /** Read store plus file stat stamp; only `ENOENT` returns empty, all other read/parse errors fail closed. */
+  readSnapshot(): { stamp: string; data: OceanFile } {
     let stamp: string;
-    try { const stat = statSync(this.file, { bigint: true }); stamp = `${stat.ino}:${stat.size}:${stat.mtimeNs}`; }
-    catch { return { version: 1, memories: [], events: [] }; }
-    if (this.#cache?.stamp === stamp) return this.#cache.data;
-    let data: OceanFile = { version: 1, memories: [], events: [] };
     try {
-      if (isLink(this.file)) throw new Error("link");
-      const parsed = JSON.parse(readFileSync(this.file, "utf8")) as Partial<OceanFile>;
-      data = { version: 1, memories: Array.isArray(parsed.memories) ? parsed.memories.filter(valid) : [], events: Array.isArray(parsed.events) ? parsed.events : [] };
-    } catch { /* a damaged store reads as empty; the next write replaces it */ }
+      const stat = statSync(this.file, { bigint: true });
+      stamp = `${stat.ino}:${stat.size}:${stat.mtimeNs}`;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        this.#cache = null;
+        return { stamp: "missing", data: { version: 1, memories: [], events: [] } };
+      }
+      throw new OceanError(500, `failed to stat memory ocean store: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (this.#cache?.stamp === stamp) return this.#cache;
+    if (isLink(this.file)) throw new OceanError(500, "the memory ocean store cannot be a link");
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(readFileSync(this.file, "utf8"));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        this.#cache = null;
+        return { stamp: "missing", data: { version: 1, memories: [], events: [] } };
+      }
+      throw new OceanError(500, `failed to read memory ocean store: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new OceanError(500, "memory ocean store is corrupted");
+    }
+    const raw = parsed as Partial<OceanFile>;
+    if ((raw.memories !== undefined && !Array.isArray(raw.memories)) || (raw.events !== undefined && !Array.isArray(raw.events))) {
+      throw new OceanError(500, "memory ocean store is corrupted");
+    }
+    const data: OceanFile = {
+      version: 1,
+      memories: Array.isArray(raw.memories) ? raw.memories.filter(valid) : [],
+      events: Array.isArray(raw.events) ? raw.events : [],
+    };
     this.#cache = { stamp, data };
-    return data;
+    return this.#cache;
+  }
+
+  /** Every memory and the recent events; missing (`ENOENT`) reads as empty, other read/parse errors throw. */
+  read(): OceanFile {
+    return this.readSnapshot().data;
   }
 
   active(project: { key: string } | null): OceanMemory[] {
@@ -162,6 +214,59 @@ export class MemoryOceanStore {
     });
   }
 
+  /** Atomically update `keepId` and archive `archiveIds` only if every touched memory is still active at its expected version. */
+  merge(
+    keepId: string,
+    archiveIds: readonly string[],
+    patch: MemoryDraft,
+    versions: Readonly<Record<string, number>>,
+  ): OceanMemory {
+    const others = [...new Set(archiveIds)];
+    if (others.includes(keepId)) throw new OceanError(400, "cannot merge a memory into itself");
+    return this.#mutate((data) => {
+      const byId = new Map(data.memories.map((item) => [item.id, item]));
+      const touchedIds = [keepId, ...others];
+      for (const id of touchedIds) {
+        const item = byId.get(id);
+        if (!item || item.status !== "active" || item.version !== versions[id]) {
+          throw new OceanError(409, "memory changed; reload before saving");
+        }
+      }
+      const keep = byId.get(keepId)!;
+      const fields = normalizeDraft({
+        text: patch.text ?? keep.text, summary: patch.summary ?? keep.summary, kind: patch.kind ?? keep.kind,
+        tags: patch.tags ?? keep.tags, importance: patch.importance ?? keep.importance, scope: keep.scope,
+      });
+      const at = now();
+      Object.assign(keep, { text: fields.text, summary: fields.summary, kind: fields.kind, tags: fields.tags, importance: fields.importance });
+      keep.updatedAt = at;
+      keep.version += 1;
+      for (const otherId of others) {
+        const other = byId.get(otherId)!;
+        other.status = "archived";
+        other.updatedAt = at;
+        other.version += 1;
+      }
+      record(data, { at, kind: "update", ids: touchedIds });
+      return keep;
+    });
+  }
+
+  /** Atomically archive an active memory only if its version still matches. */
+  archiveActive(id: string, version: number | undefined): OceanMemory {
+    return this.#mutate((data) => {
+      const memory = data.memories.find((item) => item.id === id);
+      if (!memory || memory.status !== "active" || memory.version !== version) {
+        throw new OceanError(409, "memory changed; reload before saving");
+      }
+      memory.status = "archived";
+      memory.updatedAt = now();
+      memory.version += 1;
+      record(data, { at: memory.updatedAt, kind: "update", ids: [id] });
+      return memory;
+    });
+  }
+
   /** Remove one memory for good, with every link that points at it. */
   forget(id: string): void {
     this.forgetMany([id]);
@@ -208,13 +313,15 @@ export class MemoryOceanStore {
       this.#cache = null;
       const data = structuredClone(this.read());
       const result = change(data);
-      const temporary = `${this.file}.${randomBytes(4).toString("hex")}.tmp`;
-      writeFileSync(temporary, JSON.stringify(data), { mode: 0o600 });
-      renameSync(temporary, this.file);
+      writeAtomicBytes(this.file, Buffer.from(JSON.stringify(data), "utf8"), ".ocean-", { privateFile: true });
       this.#cache = null;
       return result;
     });
   }
+}
+
+export function oceanStoreFor(stateDir: string): MemoryOceanStore {
+  return MemoryOceanStore.forStateDir(stateDir);
 }
 
 function valid(value: unknown): value is OceanMemory {
@@ -238,6 +345,10 @@ function prune(data: OceanFile): void {
   const excess = data.memories.length - MAX_MEMORIES;
   if (excess <= 0) return;
   const archived = data.memories.filter((memory) => memory.status === "archived").sort((a, b) => a.updatedAt.localeCompare(b.updatedAt)).slice(0, excess);
+  if (!archived.length) return;
   const drop = new Set(archived.map((memory) => memory.id));
   data.memories = data.memories.filter((memory) => !drop.has(memory.id));
+  for (const memory of data.memories) {
+    if (memory.links.length) memory.links = memory.links.filter((link) => !drop.has(link.to));
+  }
 }

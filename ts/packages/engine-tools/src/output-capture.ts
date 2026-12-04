@@ -65,9 +65,12 @@ export function cleanTerminalText(text: string): string {
     .join("\n");
 }
 
+export const DEFAULT_MAX_SPOOL_BYTES = 64 * 1024 * 1024;
+
 export class StreamCapture {
   readonly #max: number;
   readonly #spoolPath: string | undefined;
+  readonly #maxSpool: number;
   #chunks: Buffer[] = [];
   #total = 0;
   #overflow = false;
@@ -75,35 +78,70 @@ export class StreamCapture {
   #tail: Buffer[] = [];
   #tailBytes = 0;
   #spool: WriteStream | null = null;
+  #spoolBytes = 0;
   #spoolError: Error | null = null;
+  #draining = false;
 
-  constructor(maxBytes: number, spoolPath?: string) {
+  constructor(maxBytes: number, spoolPath?: string, maxSpoolBytes = DEFAULT_MAX_SPOOL_BYTES) {
     this.#max = Math.max(2, maxBytes);
     this.#spoolPath = spoolPath;
+    this.#maxSpool = Math.max(this.#max, maxSpoolBytes);
   }
 
-  push(chunk: Buffer): void {
+  push(chunk: Buffer): boolean {
     this.#total += chunk.length;
     if (this.#overflow) {
-      this.#spool?.write(chunk);
+      const ok = this.#writeSpool(chunk);
       this.#appendTail(chunk);
-      return;
+      return ok;
     }
     this.#chunks.push(chunk);
-    if (this.#total <= this.#max) return;
+    if (this.#total <= this.#max) return true;
     this.#overflow = true;
     const all = Buffer.concat(this.#chunks);
     this.#chunks = [];
+    let ok = true;
     if (this.#spoolPath) {
       this.#spool = createWriteStream(this.#spoolPath, { flags: "wx", mode: 0o600 });
       this.#spool.on("error", (error) => {
         this.#spoolError = error;
       });
-      this.#spool.write(all);
+      ok = this.#writeSpool(all);
     }
     const half = Math.floor(this.#max / 2);
     this.#head = all.subarray(0, half);
     this.#appendTail(all.subarray(half));
+    return ok;
+  }
+
+  onDrain(listener: () => void): void {
+    const spool = this.#spool;
+    if (!spool || this.#spoolError || spool.destroyed) {
+      listener();
+      return;
+    }
+    if (this.#draining) return;
+    this.#draining = true;
+    const resume = (): void => {
+      if (!this.#draining) return;
+      this.#draining = false;
+      spool.removeListener("drain", resume);
+      spool.removeListener("error", resume);
+      spool.removeListener("close", resume);
+      listener();
+    };
+    spool.once("drain", resume);
+    spool.once("error", resume);
+    spool.once("close", resume);
+  }
+
+  #writeSpool(bytes: Buffer): boolean {
+    if (!this.#spool || this.#spoolError || this.#spool.destroyed) return true;
+    const room = this.#maxSpool - this.#spoolBytes;
+    if (room <= 0) return true;
+    const part = bytes.length > room ? bytes.subarray(0, room) : bytes;
+    this.#spoolBytes += part.length;
+    return this.#spool.write(part);
   }
 
   #appendTail(bytes: Buffer): void {
@@ -122,7 +160,7 @@ export class StreamCapture {
    */
   snapshot(): { chunks: Buffer[]; totalBytes: number; spillPath?: string } {
     if (!this.#overflow) return { chunks: this.#chunks, totalBytes: this.#total };
-    return { chunks: [], totalBytes: this.#total, ...(this.#spoolPath ? { spillPath: this.#spoolPath } : {}) };
+    return { chunks: [], totalBytes: this.#total, ...(!this.#spoolError && this.#spoolPath ? { spillPath: this.#spoolPath } : {}) };
   }
 
   async finish(): Promise<CapturedOutput> {
@@ -137,10 +175,18 @@ export class StreamCapture {
     let fullOutputPath: string | undefined;
     if (this.#spool) {
       const spool = this.#spool;
-      await new Promise<void>((resolve) => {
-        spool.end(() => resolve());
-        spool.once("error", () => resolve());
-      });
+      if (!this.#spoolError && !spool.destroyed && !spool.writableEnded) {
+        await new Promise<void>((resolve) => {
+          const done = (): void => {
+            spool.removeListener("error", done);
+            spool.removeListener("close", done);
+            resolve();
+          };
+          spool.once("error", done);
+          spool.once("close", done);
+          spool.end(done);
+        });
+      }
       if (!this.#spoolError) fullOutputPath = this.#spoolPath;
     }
     const text = `${decodeOutput(head)}\n… [${omitted} bytes omitted] …\n${decodeOutput(tail)}`;

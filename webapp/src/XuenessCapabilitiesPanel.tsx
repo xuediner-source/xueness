@@ -15,10 +15,12 @@ import {
 } from "lucide-react";
 import { Badge, EmptyState } from "./ui/primitives";
 import {
+  CAPABILITY_LABELS,
   type CapabilityItem,
   type CapabilityKind,
   parsePluginManifestImport,
 } from "./xuenessCapabilities";
+import { ConfirmActionDialog } from "./plugins/shared";
 import "./styles/capabilities.css";
 
 type CapabilityImportResult = { ok: true; value: CapabilityItem } | { ok: false; error: string };
@@ -288,7 +290,11 @@ export function CapabilitiesPanel({
   const [query, setQuery] = React.useState("");
   const [importError, setImportError] = React.useState("");
   const [importBusy, setImportBusy] = React.useState(false);
+  const [pendingDelete, setPendingDelete] = React.useState<{ kind: CapabilityKind; item: CapabilityItem; confirm: () => void } | null>(null);
   const importInput = React.useRef<HTMLInputElement>(null);
+  React.useEffect(() => {
+    if (pendingDelete && !sections.some(section => section.kind === pendingDelete.kind && Boolean(section.onDelete))) setPendingDelete(null);
+  }, [pendingDelete, sections]);
   const pluginSection = sections.find(section => section.kind === "plugins");
   const pluginOnly = sections.length === 1 && pluginSection?.kind === "plugins";
   const visibleScopeLabel = scopeLabel ?? (pluginOnly ? tr("用户") : tr("用户级资源"));
@@ -330,6 +336,9 @@ export function CapabilitiesPanel({
   const hasMatch = visibleSections.some((section) => section.items.length > 0);
   const isLoading = visibleSections.some((section) => section.loading);
   const hasError = visibleSections.some((section) => Boolean(section.error));
+
+  const pendingSection = pendingDelete ? sections.find((section) => section.kind === pendingDelete.kind) : undefined;
+  const pendingDeleteBusy = Boolean(pendingDelete && pendingSection && (pendingSection.disabled || pendingSection.busyId === pendingDelete.item.id));
 
   return (
     <div className="xn-cap-panel" data-testid="xn-cap-panel">
@@ -378,13 +387,20 @@ export function CapabilitiesPanel({
       )}
       {pluginOnly && <p className="xn-plugin-resource-note">{tr("此处显示插件资源清单。清单安装、清单启用、功能插件启用是三个独立状态。清单只提供数据，不加载外部代码；可选内置功能会用清单标记可用性。")}</p>}
       {importError && <p className="xn-cap-error xn-plugin-import__error" role="alert" data-testid="xn-plugin-import-error">{importError}</p>}
-      {visibleSections.filter((section) => !needle || section.items.length > 0 || section.loading || Boolean(section.error) || section.render).map((section) => (
-        section.render ? <React.Fragment key={section.kind}>{section.render({ ...section, searchQuery: needle })}</React.Fragment>
-          : <CapabilitySection key={section.kind} {...section} hideEmpty={Boolean(needle)} />
-      ))}
+      {visibleSections.filter((section) => !needle || section.items.length > 0 || section.loading || Boolean(section.error) || section.render).map((section) => {
+        const wrappedSection = section.onDelete
+          ? { ...section, onDelete: (kind: CapabilityKind, item: CapabilityItem) => setPendingDelete({ kind, item, confirm: () => section.onDelete?.(kind, item) }) }
+          : section;
+        return wrappedSection.render
+          ? <React.Fragment key={wrappedSection.kind}>{wrappedSection.render({ ...wrappedSection, searchQuery: needle })}</React.Fragment>
+          : <CapabilitySection key={wrappedSection.kind} {...wrappedSection} hideEmpty={Boolean(needle)} />;
+      })}
       {needle && !hasMatch && !isLoading && !hasError && !visibleSections.some(section => section.render) && (
         <div className="xn-cap-search-empty" data-testid="xn-cap-search-empty">{tr("没有匹配的资源")}</div>
       )}
+      <ConfirmActionDialog open={pendingDelete !== null} title={tr("删除")} confirmLabel={tr("删除")} busy={pendingDeleteBusy} danger
+        description={pendingDelete ? tf("删除{0}「{1}」？配置文件会从资源目录移除。", [tr(CAPABILITY_LABELS[pendingDelete.kind]), pendingDelete.item.id]) : ""}
+        onCancel={() => setPendingDelete(null)} onConfirm={() => { const target = pendingDelete; setPendingDelete(null); target?.confirm(); }} />
     </div>
   );
 }

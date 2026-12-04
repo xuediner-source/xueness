@@ -53,7 +53,7 @@ export async function beforeModelRequest(session: Session, store: SessionStore, 
       if (mediaRefs(p).length) {
         if (!stateDir) throw new PyValueError("media queue requires an authorized context");
         message._media_refs = mediaRefs(p);
-        await new MediaArtifactStore(stateDir).adopt(new Owner("steering", item.id, String(session.root), sid), new Owner("message", item.id, String(session.root), sid), mediaRefs(p).map((r) => r.id));
+        await new MediaArtifactStore(stateDir, store.locks).adopt(new Owner("steering", item.id, String(session.root), sid), new Owner("message", item.id, String(session.root), sid), mediaRefs(p).map((r) => r.id));
       }
       messages.push(message);
       try { await store.save(session); } catch (e) { messages.pop(); throw e; }

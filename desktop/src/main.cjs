@@ -1,9 +1,16 @@
-const { app, BrowserWindow, Menu, dialog, shell, net, ipcMain, Tray, screen, systemPreferences, Notification } = require('electron');
+const { app, BrowserWindow, WebContentsView, session, Menu, dialog, shell, net, ipcMain, Tray, screen, systemPreferences, Notification } = require('electron');
 const { join, resolve } = require('node:path');
 const { existsSync, mkdirSync, writeFileSync } = require('node:fs');
 const { Backend } = require('./backend.cjs');
 const { frontDoorCommand } = require('./front-door.cjs');
-const { isOwnedUrl, isLoopbackSubframeUrl, isExternalUrl, installPermissionPolicy } = require('./security.cjs');
+const {
+  isOwnedUrl,
+  isAllowedSubframeUrl,
+  isExternalUrl,
+  shouldAttachDesktopToken,
+  applyResponseSecurityHeaders,
+  installPermissionPolicy,
+} = require('./security.cjs');
 const { getWindowChromeOptions, installWindowThemeSync } = require('./window-chrome.cjs');
 const { createDesktopBackground, handleSecondInstance } = require('./desktop-background.cjs');
 const { UpdateCoordinator } = require('./update-coordinator.cjs');
@@ -15,10 +22,13 @@ const { createDesktopStateStore } = require('./desktop-state-store.cjs');
 const { installProjectExplorer } = require('./project-explorer.cjs');
 const { autoUpdater } = require('electron-updater');
 const { configuredDataDirectory } = require('./data-directory.cjs');
+const { createInAppBrowser } = require('./in-app-browser.cjs');
 
-let window, backend, updater, background, notifications, quitting = false;
+let window, backend, updater, background, notifications, inAppBrowser, desktopStateStore, quitting = false;
 let updatePolicy = false, autoDownloadUpdates = true;
 let desktopLocale = 'zh', applicationMenuReady = false;
+const smokeModeEnabled = () => Boolean(process.env.XUENESS_DESKTOP_SMOKE_FILE)
+  && (!app.isPackaged || process.env.XUENESS_ALLOW_PACKAGED_SMOKE === '1');
 app.setName('Xueness');
 const dataDirectory = configuredDataDirectory({ appData: app.getPath('appData') });
 if (dataDirectory) app.setPath('userData', dataDirectory);
@@ -37,12 +47,13 @@ else {
     quit: () => app.quit(), show: showMainWindow,
   }));
   app.on('before-quit', event => {
+    try { desktopStateStore?.flushSync?.(); } catch {}
     background?.dispose();
     notifications?.dispose();
     void updater?.dispose();
-    if (!quitting && backend) {
+    if (!quitting && (backend || inAppBrowser)) {
       event.preventDefault(); quitting = true;
-      void backend.stop().finally(() => app.quit());
+      void Promise.allSettled([inAppBrowser?.dispose(), backend?.stop()]).finally(() => app.quit());
     }
   });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
@@ -54,17 +65,17 @@ else {
   });
   app.whenReady().then(start).catch(async error => {
     const labels = getNativeLabels(desktopLocale);
-    if (process.env.XUENESS_DESKTOP_SMOKE_FILE) {
+    if (smokeModeEnabled()) {
       writeFileSync(process.env.XUENESS_DESKTOP_SMOKE_FILE, JSON.stringify({ error: 'desktop startup failed', reason: error.message,
         detail: describeStartupFailure(error, getNativeLabels('en')) }));
-      if (backend) await backend.stop(); app.exit(1); return;
+      await Promise.allSettled([inAppBrowser?.dispose(), backend?.stop()]); app.exit(1); return;
     }
     if (error?.timedOut) {
       // A slow start is usually transient: offer a clean relaunch instead of a dead end.
       const { response } = await dialog.showMessageBox({ type: 'error', title: labels.startupErrorTitle,
         message: labels.startupErrorTitle, detail: describeStartupFailure(error, labels),
         buttons: [labels.retryStart, labels.quitStart], defaultId: 0, cancelId: 1, noLink: true });
-      if (response === 0) { if (backend) await backend.stop(); app.relaunch(); app.exit(0); return; }
+      if (response === 0) { await Promise.allSettled([inAppBrowser?.dispose(), backend?.stop()]); app.relaunch(); app.exit(0); return; }
       app.quit(); return;
     }
     dialog.showErrorBox(labels.startupErrorTitle, describeStartupFailure(error, labels));
@@ -82,6 +93,7 @@ function createMainWindow() {
       preload: join(__dirname, 'window-theme-preload.cjs'),
       webSecurity: true, spellcheck: false, webviewTag: false } });
   installWindowThemeSync({ ipcMain, window: created, getOrigin: () => backend.origin });
+  inAppBrowser?.attachWindow(created);
   background = createDesktopBackground({ app, window: created, Tray, Menu, ipcMain, iconPath,
     getOrigin: () => backend.origin, getLocale: () => desktopLocale, isQuitting: () => quitting,
     BrowserWindow, screen, getBackend: () => backend, shell });
@@ -137,19 +149,40 @@ function installDesktopStateStorage(store) {
 // Per-window security wiring: desktop token injection and navigation guards.
 // Re-applied whenever the main window is recreated (macOS dock reopen).
 function attachWindowSecurity(target, origin) {
-  const session = target.webContents.session;
-  installPermissionPolicy(session, target.webContents, origin);
-  session.webRequest.onBeforeSendHeaders((details, callback) => {
+  const targetSession = target.webContents.session;
+  const ownerWebContentsId = target.webContents.id;
+  installPermissionPolicy(targetSession, target.webContents, origin);
+  targetSession.webRequest.onBeforeSendHeaders((details, callback) => {
     const headers = { ...details.requestHeaders };
-    if (isOwnedUrl(details.url, origin)) headers['X-Xueness-Desktop-Token'] = backend.token;
+    for (const key of Object.keys(headers)) {
+      if (key.toLowerCase() === 'x-xueness-desktop-token') delete headers[key];
+    }
+    if (shouldAttachDesktopToken(details, { ownerWebContentsId, origin })) {
+      headers['X-Xueness-Desktop-Token'] = backend.token;
+    }
     callback({ requestHeaders: headers });
+  });
+  targetSession.webRequest.onHeadersReceived((details, callback) => {
+    callback({
+      responseHeaders: applyResponseSecurityHeaders(details.responseHeaders, {
+        url: details.url,
+        origin,
+        resourceType: details.resourceType,
+      }),
+    });
   });
   const external = url => { if (isExternalUrl(url)) void shell.openExternal(url).catch(() => {}); };
   target.webContents.on('will-navigate', (event, url) => {
     if (!isOwnedUrl(url, origin)) { event.preventDefault(); external(url); }
   });
+  target.webContents.on('will-frame-navigate', details => {
+    const allowed = details.isMainFrame === false
+      ? isAllowedSubframeUrl(details.url)
+      : isOwnedUrl(details.url, origin);
+    if (!allowed) details.preventDefault();
+  });
   target.webContents.on('will-redirect', (event, url) => {
-    if (!(event.isMainFrame === false ? isLoopbackSubframeUrl(url) : isOwnedUrl(url, origin))) event.preventDefault();
+    if (!(event.isMainFrame === false ? isAllowedSubframeUrl(url) : isOwnedUrl(url, origin))) event.preventDefault();
   });
   target.webContents.setWindowOpenHandler(({ url }) => { external(url); return { action: 'deny' }; });
   target.webContents.on('will-attach-webview', event => event.preventDefault());
@@ -159,16 +192,26 @@ function attachWindowSecurity(target, origin) {
 async function start() {
   const root = resolve(__dirname, '../..');
   const data = app.getPath('userData'); mkdirSync(data, { recursive: true, mode: 0o700 });
-  installDesktopStateStorage(createDesktopStateStore(join(data, 'desktop-state-v1.json')));
+  desktopStateStore = createDesktopStateStore(join(data, 'desktop-state-v1.json'));
+  installDesktopStateStorage(desktopStateStore);
   installProjectExplorer({ ipcMain, getWindow: () => window, getBackend: () => backend, shell });
   const assets = app.isPackaged ? join(process.resourcesPath, 'webapp') : join(root, 'webapp/dist');
   const command = frontDoorCommand({ env: process.env, packaged: app.isPackaged, root, resourcesPath: process.resourcesPath, assets,
     electronExecPath: process.execPath, electronNodeVersion: process.versions.node });
   if (app.isPackaged && !existsSync(command.args[0])) throw new Error('Missing bundled backend');
+  inAppBrowser = createInAppBrowser({
+    ipcMain,
+    WebContentsView,
+    session,
+    getWindow: () => window,
+    getOrigin: () => backend?.origin,
+    dataDir: data,
+  });
+  const iabBridge = await inAppBrowser.start();
   backend = new Backend({ executable: command.executable, args: command.args, env: command.env,
     cwd: app.isPackaged ? data : root, data, node: process.execPath,
     playwright: app.isPackaged ? join(process.resourcesPath, 'browser-runtime/node_modules/playwright/index.mjs') : join(root, 'webapp/node_modules/playwright/index.mjs'),
-    assets });
+    assets, iabUrl: iabBridge.url, iabToken: iabBridge.token });
   const handlePermissionRequest = createPermissionsHandler({
     platform: process.platform,
     systemPreferences,
@@ -200,7 +243,7 @@ async function start() {
       const result = await prepared.json();
       if (!prepared.ok || result.ok !== true) return { ok: false, reason: result.reason || labels.updateBusy };
       if (updater.installMode === 'open-dmg') return { ok: true };
-      return { ok: true, afterReply: async () => { quitting = true; await backend.stop(); } };
+      return { ok: true, afterReply: async () => { quitting = true; await Promise.allSettled([inAppBrowser?.dispose(), backend.stop()]); } };
     },
   });
   backend.on('update-policy', policy => {
@@ -242,8 +285,9 @@ async function start() {
   });
   installApplicationMenu();
   const desktopChrome = process.platform === 'darwin' || process.platform === 'win32';
+  const smokeActive = smokeModeEnabled();
   let smokePermissionPostRequests = 0;
-  if (process.env.XUENESS_DESKTOP_SMOKE_FILE) {
+  if (smokeActive) {
     window.webContents.session.webRequest.onBeforeRequest({ urls: [`${origin}/*`] }, (details, callback) => {
       if (details.requestMethod === 'POST' && new URL(details.url).pathname === '/api/desktop/permissions/request') {
         smokePermissionPostRequests += 1;
@@ -251,9 +295,9 @@ async function start() {
       callback({});
     });
   }
-  await window.loadURL(desktopChrome || process.env.XUENESS_DESKTOP_SMOKE_FILE
+  await window.loadURL(desktopChrome || smokeActive
     ? `${origin}/?xuenessDesktop=1` : origin);
-  if (process.env.XUENESS_DESKTOP_SMOKE_FILE) {
+  if (smokeActive) {
     const result = await window.webContents.executeJavaScript(String.raw`(async () => {
       const waitFor = async selector => {
         for (let n=0;n<100;n++) { const element=document.querySelector(selector); if (element) return element;

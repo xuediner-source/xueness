@@ -54,11 +54,21 @@ export function readOfficeBytes(target: string): Buffer {
     const info = fstatSync(fd);
     if (!info.isFile()) throw valueError("office path must be a regular file");
     if (info.size > MAX_FILE_BYTES) throw valueError("office file exceeds the 8 MB read limit");
-    const buffer = Buffer.alloc(MAX_FILE_BYTES + 1);
+    const initialCap = Math.min(Math.max(0, info.size) + 1, MAX_FILE_BYTES + 1);
+    let buffer = Buffer.allocUnsafe(initialCap);
     let length = 0;
-    for (let n = 1; n > 0 && length < buffer.length;) { n = readSync(fd, buffer, length, buffer.length - length, null); length += n; }
-    if (length > MAX_FILE_BYTES) throw valueError("office file exceeds the 8 MB read limit");
-    return Buffer.from(buffer.subarray(0, length));
+    for (;;) {
+      while (length < buffer.length) {
+        const n = readSync(fd, buffer, length, buffer.length - length, null);
+        if (n <= 0) return buffer.subarray(0, length);
+        length += n;
+      }
+      if (length > MAX_FILE_BYTES) throw valueError("office file exceeds the 8 MB read limit");
+      const nextCap = Math.min(Math.max(buffer.length * 2, 64 * 1024), MAX_FILE_BYTES + 1);
+      const grown = Buffer.allocUnsafe(nextCap);
+      buffer.copy(grown, 0, 0, length);
+      buffer = grown;
+    }
   } finally { closeSync(fd); }
 }
 
@@ -91,14 +101,14 @@ function writeAtomic(target: string, data: Buffer, createOnly: boolean, root: st
 
 function formatFor(path: string, format: unknown): OfficeFormat {
   if (typeof format !== "string" || !(FORMATS as readonly string[]).includes(format)) throw valueError("format must be docx, pptx, xlsx or pdf");
-  const name = path.split("/").pop() ?? "", dot = name.lastIndexOf(".");
+  const name = basename(path), dot = name.lastIndexOf(".");
   const suffix = dot > 0 && dot < name.length - 1 ? name.slice(dot).toLowerCase() : "";
   if (suffix !== `.${format}`) throw valueError("format must match the file extension");
   return format as OfficeFormat;
 }
 
 function suffixFormat(path: string): string {
-  const name = path.split("/").pop() ?? "", dot = name.lastIndexOf(".");
+  const name = basename(path), dot = name.lastIndexOf(".");
   return dot > 0 && dot < name.length - 1 ? name.slice(dot + 1).toLowerCase() : "";
 }
 

@@ -5,7 +5,6 @@
  */
 import type React from "react";
 import { useCallback, useRef, useState } from "react";
-import { t as tr } from "../../i18n";
 import { deleteSession, pinSession, renameSession } from "../../xuenessWorkbench";
 import { projectArchivePlan } from "./XuenessTaskList";
 import { archiveProjectSessions } from './projectArchive';
@@ -63,10 +62,23 @@ export function useSessionListActions({ activeId, setActiveId, isPluginEffective
 
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [archivedRevision, setArchivedRevision] = useState(0);
+  const [deleteRequest, setDeleteRequest] = useState<{ id: string; label: string } | null>(null);
+  const deleteOpenerRef = useRef<HTMLElement | null>(null);
 
   const deleteById = useCallback(
+    (id: string) => {
+      if (busy) return;
+      const target = sessions.find((s) => s.id === id);
+      deleteOpenerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setDeleteRequest({ id, label: target?.title || target?.task || id });
+    },
+    [busy, sessions],
+  );
+
+  const confirmDeleteById = useCallback(
     async (id: string) => {
-      if (busy || !window.confirm(tr("从列表移除该任务？会话记录会归档，工作区文件不会删除。"))) return;
+      if (busy) return;
+      setDeleteRequest(null);
       if (await run(() => deleteSession(id))) {
         setArchivedRevision(previous => previous + 1);
         if (id === activeId) {
@@ -77,7 +89,7 @@ export function useSessionListActions({ activeId, setActiveId, isPluginEffective
         await refreshList();
       }
     },
-    [activeId, busy, run, refreshList],
+    [activeId, busy, run, refreshList, setActiveId, setSession, setRows],
   );
 
   const archiveProject = useCallback(async (root: string, requestedIds: string[]) => {
@@ -107,7 +119,8 @@ export function useSessionListActions({ activeId, setActiveId, isPluginEffective
 
   return {
     renameById, renameRequest, setRenameRequest, renameOpenerRef, requestRename, togglePin,
-    archivedOpen, setArchivedOpen, archivedRevision, deleteById, archiveProject, handleRefreshAll,
+    archivedOpen, setArchivedOpen, archivedRevision, deleteById, deleteRequest, setDeleteRequest, deleteOpenerRef, confirmDeleteById,
+    archiveProject, handleRefreshAll,
   };
 }
 

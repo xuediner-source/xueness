@@ -101,18 +101,45 @@ export class StdioTransport implements Transport {
     });
     child.stderr?.resume();
     child.stdin?.on("error", () => {});
-    let pending: Buffer = Buffer.alloc(0);
+    const pendingChunks: Buffer[] = [];
+    let pendingBytes = 0;
+    const failLongLine = (): void => {
+      pendingChunks.length = 0;
+      pendingBytes = 0;
+      channel.close(new McpTransportError("server output line too long"));
+      void this.close();
+    };
     child.stdout?.on("data", (chunk: Buffer) => {
-      pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
-      for (let newline = pending.indexOf(10); newline !== -1; newline = pending.indexOf(10)) {
-        const line = pending.subarray(0, newline).toString("utf8").trim();
-        pending = pending.subarray(newline + 1);
+      if (channel.closed) return;
+      let start = 0;
+      for (;;) {
+        const newline = chunk.indexOf(10, start);
+        if (newline === -1) {
+          const tail = start === 0 ? chunk : chunk.subarray(start);
+          if (pendingBytes + tail.length > MAX_LINE_BYTES) { failLongLine(); return; }
+          if (tail.length > 0) { pendingChunks.push(tail); pendingBytes += tail.length; }
+          return;
+        }
+        const segment = chunk.subarray(start, newline);
+        const lineBytes = pendingBytes + segment.length;
+        if (lineBytes > MAX_LINE_BYTES) { failLongLine(); return; }
+        let rawLine: Buffer;
+        if (pendingChunks.length) {
+          if (segment.length > 0) pendingChunks.push(segment);
+          rawLine = Buffer.concat(pendingChunks, lineBytes);
+          pendingChunks.length = 0;
+          pendingBytes = 0;
+        } else {
+          rawLine = segment;
+        }
+        start = newline + 1;
+        const line = rawLine.toString("utf8").trim();
         if (!line) continue;
         let message: unknown;
         try { message = JSON.parse(line); } catch { continue; }
         channel.receive(message);
+        if (channel.closed) return;
       }
-      if (pending.length > MAX_LINE_BYTES) { channel.close(new McpTransportError("server output line too long")); void this.close(); }
     });
     child.stdout?.on("end", () => channel.close());
     child.once("exit", () => channel.close());

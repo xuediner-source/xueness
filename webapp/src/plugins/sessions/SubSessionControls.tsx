@@ -12,6 +12,7 @@ import { t as tr, tf, useLocale } from '../../i18n';
 import { isImeComposingEvent } from '../../xuenessShortcutDisplay';
 import type { SessionSummary, WorkbenchSession } from '../../xuenessWorkbench';
 import { createSubSession, isSessionId } from './subSessionsApi';
+import { useModalFocusScope } from '../shared';
 import './sub-sessions.css';
 
 const BRIEF_MAX = 5000;
@@ -21,23 +22,30 @@ export function canStartSubSession(session: WorkbenchSession): boolean {
   return !session.sub_session_of && !session.remote_connection;
 }
 
-function SubSessionDialog({ parentId, onClose, onCreated }: { parentId: string; onClose: () => void; onCreated?: () => void }): React.JSX.Element {
+function SubSessionDialog({ parentId, returnFocusTo, onClose, onCreated }: { parentId: string; returnFocusTo: HTMLElement | null; onClose: () => void; onCreated?: () => void }): React.JSX.Element {
   const [brief, setBrief] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
-  useEffect(() => { inputRef.current?.focus(); }, []);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+  useModalFocusScope({ open: true, dialogRef, initialFocusRef: inputRef, returnFocusTo });
   const value = brief.trim();
   const submit = async () => {
     if (!value || busy) return;
     setBusy(true); setError('');
     const result = await createSubSession(parentId, value);
+    if (!mountedRef.current) return;
     setBusy(false);
     if (!result.ok) { setError(result.error); return; }
     onClose(); onCreated?.();
   };
   return <div className="xn-dialog-overlay" role="presentation" onClick={event => { event.stopPropagation(); if (!busy) onClose(); }}>
-    <div className="xn-dialog xn-sub-session-dialog" role="dialog" aria-modal="true" aria-label={tr('新建子会话')} data-testid="sub-session-dialog"
+    <div ref={dialogRef} tabIndex={-1} className="xn-dialog xn-sub-session-dialog" role="dialog" aria-modal="true" aria-label={tr('新建子会话')} data-testid="sub-session-dialog"
       onClick={event => event.stopPropagation()}
       onKeyDown={event => {
         event.stopPropagation();
@@ -64,12 +72,16 @@ export function NewSubSessionMenuItem({ session, disabled = false, onCreated }: 
   useLocale();
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
-  const close = () => { setOpen(false); window.requestAnimationFrame(() => opener.current?.isConnected && opener.current.focus({ preventScroll: true })); };
+  const close = () => { setOpen(false); };
   return <>
     <button type="button" className="xn-conv-header__action" data-testid="sub-session-new" disabled={disabled}
-      onClick={() => { opener.current = document.querySelector<HTMLElement>('.xn-conv-header__more > summary'); setOpen(true); }}>
+      onClick={event => {
+        opener.current = event.currentTarget.closest('.xn-conv-header__more')?.querySelector<HTMLElement>(':scope > summary')
+          ?? event.currentTarget;
+        setOpen(true);
+      }}>
       <GitFork size={14} aria-hidden="true" /><span>{tr('新建子会话…')}</span></button>
-    {open && createPortal(<SubSessionDialog parentId={session.id} onClose={close} onCreated={onCreated} />, document.body)}
+    {open && createPortal(<SubSessionDialog parentId={session.id} returnFocusTo={opener.current} onClose={close} onCreated={onCreated} />, document.body)}
   </>;
 }
 

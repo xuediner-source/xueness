@@ -133,8 +133,8 @@ export function createWorkflowsAutomation(o: WorkflowsAutomationOptions) {
       { stateDir, webRuns: o.webRuns, projectDir: o.projectDir, allowedRoots: () => o.allowedRoots(), allowReal: o.allowReal }),
     dynamicRuns: (method, parts, query, data) => dispatchDynamicRuns(method, parts, query, data, { stateDir, sessions: o.store, allowedRoots: roots, allowReal: o.allowReal }),
   });
-  const bridge = { ...workflowBridge(stateDir, { launcher: workers.launch }), validatePlan };
-  const automationHttp = createAutomationHttp({ stateDir, allowRealHost: o.allowReal, enabled: () => enabled("automation"), bridge });
+  const bridge = { ...workflowBridge(stateDir, { launcher: workers.launch }), validatePlan: (value: unknown, root: string) => validatePlan(value, root, { allowedRoots: roots() }) };
+  const automationHttp = createAutomationHttp({ stateDir, allowRealHost: o.allowReal, enabled: () => enabled("automation"), bridge, allowedRoots: roots });
   const scheduler = o.scheduler === false ? null : new Scheduler(stateDir, { allowReal: o.allowReal, bridge });
   const owns = (method: string, parts: readonly string[]): boolean => workflowsHttp.owns(method, parts) || automationHttp.owns(method, parts);
   return {

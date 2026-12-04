@@ -3,10 +3,11 @@
  * `adapters/src/pdf/index.ts` (`pdfinfo` page count, `pdftoppm -jpeg -r 100`
  * page rendering, availability probe and stderr classification).
  */
-import { execFile } from "node:child_process";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { commandEnv } from "./exec.ts";
+import { runProcess } from "./process.ts";
 
 export const READ_PDF_MAX_PAGES_PER_REQUEST = 20;
 export const READ_PDF_INFO_TIMEOUT_MS = 10_000;
@@ -29,16 +30,24 @@ export interface RenderedPdfPage { pageNumber: number; data: Uint8Array; mediaTy
 
 interface RunResult { exitCode?: number; stdout: string; stderr: string; timedOut: boolean; cancelled: boolean; error?: string }
 
-function run(file: string, args: string[], timeoutMs: number, signal?: AbortSignal): Promise<RunResult> {
-  return new Promise((resolve) => {
-    execFile(file, args, { timeout: timeoutMs, signal, maxBuffer: 16 * 1024 * 1024, encoding: "utf8", windowsHide: true }, (error, stdout, stderr) => {
-      if (!error) return resolve({ exitCode: 0, stdout, stderr, timedOut: false, cancelled: false });
-      const failed = error as Error & { code?: number | string | null; killed?: boolean; signal?: string | null };
-      if (signal?.aborted || failed.name === "AbortError") return resolve({ stdout, stderr, timedOut: false, cancelled: true });
-      if (failed.killed && failed.signal === "SIGTERM") return resolve({ stdout, stderr, timedOut: true, cancelled: false });
-      resolve({ exitCode: typeof failed.code === "number" ? failed.code : undefined, stdout: stdout ?? "", stderr: stderr ?? "", timedOut: false, cancelled: false, error: failed.message });
-    });
+async function run(file: string, args: string[], timeoutMs: number, signal?: AbortSignal): Promise<RunResult> {
+  const result = await runProcess({
+    file,
+    args,
+    cwd: process.cwd(),
+    env: commandEnv(process.env),
+    timeoutMs,
+    maxCaptureBytes: 16 * 1024 * 1024,
+    ...(signal ? { signal } : {}),
   });
+  return {
+    ...(result.exitCode !== null ? { exitCode: result.exitCode } : {}),
+    stdout: result.stdout.text,
+    stderr: result.stderr.text,
+    timedOut: result.timedOut,
+    cancelled: result.cancelled || Boolean(signal?.aborted),
+    ...(result.spawnError ? { error: result.spawnError.message } : {}),
+  };
 }
 
 /** `pdfinfo` page count; undefined when pdfinfo is missing or cannot read the file. */

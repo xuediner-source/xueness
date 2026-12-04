@@ -25,7 +25,7 @@ export interface BrowserHttpOptions {
   workspaceRoots?: readonly string[];
   loadSession?(stateDir: string, id: string): Row;
   /** Replaces the live `bridge.mjs --probe`. */
-  runtime?(): RuntimeInfo;
+  runtime?(): RuntimeInfo | Promise<RuntimeInfo>;
   spawn?: WorkerSpawn;
   bridge?: string;
   env?: NodeJS.ProcessEnv;
@@ -33,32 +33,39 @@ export interface BrowserHttpOptions {
   callTimeoutMs?: number;
   /** `undefined` discovers Chrome. `null` is a host with no Chrome directory. */
   chromeRoot?: string | null;
-  chromeRunning?(): boolean;
+  chromeRunning?(): boolean | Promise<boolean>;
   /** Monotonic milliseconds, overridable so approval expiry can be tested. */
   now?(): number;
 }
 
 export interface BrowserHttp {
   owns(method: string, parts: readonly string[]): boolean;
-  dispatch(method: string, parts: readonly string[], data: unknown): Promise<BrowserReply | null>;
+  dispatch(method: string, parts: readonly string[], data: unknown, query?: Record<string, readonly string[]>): Promise<BrowserReply | null>;
 }
 
 const DISABLED: BrowserReply = [403, { error: "plugin disabled or dependency unavailable: browser", plugin: "browser" }];
 
-/** Tabs claim every deeper path (Python returns 405 / 404 itself). The other two families are exact. */
+/** Tabs claim every deeper path (Python returns 405 / 404 itself). The other families are exact. */
 export function ownsBrowserRoute(parts: readonly string[]): boolean {
   if (parts[0] !== "api" || parts[1] !== "browser") return false;
   if (parts[2] === "tabs") return parts.length >= 3;
-  return (parts[2] === "runtime" || parts[2] === "data" || parts[2] === "profiles") && parts.length === 3;
+  return (parts[2] === "runtime" || parts[2] === "data" || parts[2] === "profiles" || parts[2] === "settings") && parts.length === 3;
 }
 
 export function createBrowserHttp(options: BrowserHttpOptions): BrowserHttp {
   return {
     owns(_method, parts) { return ownsBrowserRoute(parts); },
-    async dispatch(method, parts, data) {
+    async dispatch(method, parts, data, query) {
       if (!ownsBrowserRoute(parts)) return null;
       if (!options.enabled("browser")) return DISABLED;
-      const body = isDict(data) ? data : {};
+      const body: Row = isDict(data) ? { ...data } : {};
+      if (method === "GET" && query) {
+        for (const [key, values] of Object.entries(query)) {
+          if (Object.hasOwn(body, key) || !Array.isArray(values) || !values.length) continue;
+          const last = values[values.length - 1];
+          body[key] = last === "true" ? true : last === "false" ? false : last;
+        }
+      }
       if (parts[2] === "tabs") return dispatchTabs(options, method, parts, body);
       if (parts[2] === "profiles") return dispatchProfiles(options, method, body);
       return dispatchSettings(options, method, parts, body);

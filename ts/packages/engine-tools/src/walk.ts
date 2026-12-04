@@ -8,9 +8,10 @@
  * followed, and an entry budget so a huge tree cannot stall a turn.
  */
 import type { Dirent } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { IgnoreMatcher, parseIgnoreFile, type IgnoreRule } from "./ignore.ts";
+import { hasUnrestrictedWorkspaceAccess, isWithinPath, resolveRealRoots } from "./paths.ts";
 
 /** Never useful to search: version-control internals. */
 export const VCS_DIRS: ReadonlySet<string> = new Set([".git", ".hg", ".svn"]);
@@ -34,6 +35,8 @@ export interface WalkOptions {
   skipDefaultExcludes?: boolean;
   maxEntries?: number;
   signal?: AbortSignal;
+  /** Workspace roots that symlinked files must resolve inside (unless unrestricted). */
+  roots?: readonly string[];
 }
 
 export interface WalkResult {
@@ -105,6 +108,9 @@ export async function walkFiles(root: string, options: WalkOptions = {}): Promis
   const respect = options.respectIgnore ?? true;
   const skipDefault = options.skipDefaultExcludes ?? true;
   const budget = options.maxEntries ?? WALK_MAX_ENTRIES;
+  const realRoots = options.roots && hasUnrestrictedWorkspaceAccess(options.roots)
+    ? null
+    : await resolveRealRoots(options.roots?.length ? options.roots : [root]);
   let queue: Pending[] = [{ dir: root, rel: "", matcher: respect ? await ancestorMatcher(root) : new IgnoreMatcher() }];
   const files: WalkFile[] = [];
   let visited = 0;
@@ -134,6 +140,10 @@ export async function walkFiles(root: string, options: WalkOptions = {}): Promis
       if (entry.isSymbolicLink()) {
         const target = await stat(absolute).catch(() => null);
         if (!target || target.isDirectory()) continue;
+        if (realRoots) {
+          const real = await realpath(absolute).catch(() => null);
+          if (!real || !realRoots.some((allowed) => isWithinPath(allowed, real))) continue;
+        }
         directory = false;
         file = target.isFile();
       }

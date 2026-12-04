@@ -22,6 +22,7 @@ import {
   fsyncDirectory, isLink, mkstemp, protectPrivateFile, realish, replaceFile, withFileLockSync, writeAll,
 } from "@xueness/sessions";
 import { nextRun, validZone } from "./cron.ts";
+import { checkAllowedRoot } from "./off-peak-state.ts";
 
 export type Row = Record<string, unknown>;
 
@@ -33,6 +34,7 @@ const MAX_BYTES = 2_000_000;
 const MAX_ROWS = 100;
 const MAX_HISTORY = 100;
 const MAX_NAME = 120;
+const ACTIVE_WORKFLOW: ReadonlySet<unknown> = new Set(["queued", "running", "stopping", "pausing"]);
 
 /**
  * §4 of the plugin contract: what automation may do to a workflow run, stated
@@ -65,6 +67,8 @@ export interface AutomationOptions {
   bridge?: WorkflowBridge;
   /** Overrides `bridge.validatePlan`, for a host that wires the validator directly. */
   validatePlan?: (plan: unknown, root: string) => Row;
+  /** Optional workspace root fence; when set, `save()` rejects roots outside it. */
+  allowedRoots?: (() => readonly string[]) | readonly string[];
 }
 
 export interface RunOptions {
@@ -176,11 +180,14 @@ export class Automations {
   readonly path: string;
   readonly #enabled: () => boolean;
   readonly #validatePlan: (plan: unknown, root: string) => Row;
+  readonly #allowedRoots: (() => readonly string[]) | null;
 
   constructor(state: string, options: AutomationOptions = {}) {
     this.state = state;
     this.path = join(state, "automations.json");
     this.#enabled = options.enabled ?? (() => true);
+    const roots = options.allowedRoots;
+    this.#allowedRoots = typeof roots === "function" ? roots : roots !== undefined ? () => roots : null;
     // The bridge's validator is a class method on the host side, so it is bound.
     const bridgePlan = options.bridge?.validatePlan;
     this.#validatePlan = options.validatePlan
@@ -226,9 +233,10 @@ export class Automations {
     });
   }
 
-  save(data: unknown, aid?: string): Row {
+  save(data: unknown, aid?: string, allowedRoots?: readonly string[]): Row {
     const now = Date.now() / 1000;
     if (!isDict(data)) throw new PyValueError("automation must be an object");
+    const roots = allowedRoots ?? this.#allowedRoots?.();
     return this.#mutate((rows) => {
       // Python scans for the id on every save, even without one, so a malformed
       // stored row fails here too; `None` is the absent-id sentinel it compares.
@@ -249,6 +257,7 @@ export class Automations {
       if (!isDict(workflow) || typeof workflow.root !== "string") throw new PyValueError("workflow root required");
       const root = realish(workflow.root);
       if (!isDirectory(root)) throw new PyValueError("workflow root must exist");
+      checkAllowedRoot(root, roots);
       // `{k: v for k, v in workflow.items() if k != 'root'}`.
       const planInput: Row = {};
       for (const key of Object.keys(workflow)) if (key !== "root") planInput[key] = workflow[key];
@@ -316,6 +325,10 @@ export class Automations {
       if (index < 0) throw new PyValueError("automation not found");
       const row = rows[index] as Row;
       if (due && (!pyTruthy(need(row, "enabled")) || laterThan(need(row, "nextRunAt"), now))) return null;
+      if (due && hasActiveRun(row, options.bridge)) {
+        row.nextRunAt = stamp(nextRun(need(row, "schedule") as string, need(row, "timezone") as string, now));
+        return null;
+      }
       if (due) row.nextRunAt = stamp(nextRun(need(row, "schedule") as string, need(row, "timezone") as string, now));
       const claimId = uuid4Hex();
       row.history = [...asList(need(row, "history")), { id: claimId, at, status: "claimed" }].slice(-MAX_HISTORY);
@@ -353,6 +366,25 @@ export class Automations {
       return settled;
     });
   }
+}
+
+/** Check whether the schedule's most recently launched workflow is still active. */
+function hasActiveRun(row: Row, bridge: WorkflowBridge | undefined): boolean {
+  if (bridge === undefined) return false;
+  const history = asList(need(row, "history"));
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const entry = history[index];
+    if (!isDict(entry) || get(entry, "status", null) !== "started") continue;
+    const wid = get(entry, "workflowId", null);
+    if (typeof wid !== "string" || !wid) continue;
+    try {
+      const record = bridge.load(wid);
+      return isDict(record) && ACTIVE_WORKFLOW.has(get(record, "status", null));
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 /** `dict(value)`; a non-mapping is Python's `TypeError`. */

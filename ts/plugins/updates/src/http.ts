@@ -21,6 +21,7 @@ export interface UpdatesHttpOptions {
   sessionsRunning?: () => boolean;
   schedulerAlive?: () => boolean;
   nativePolicySync?: () => void;
+  beginDrain?: () => void;
 }
 
 function workflowsRunning(stateDir: string): boolean {
@@ -74,9 +75,24 @@ function writeSettings(stateDir: string, autoDownload: boolean): void {
 
 export function createUpdatesHttp(options: UpdatesHttpOptions) {
   const owns = (_method: string, parts: readonly string[]): boolean => parts.length === 3 && parts[0] === "api" && parts[1] === "updates";
+  let updateDraining = false;
+  let drainTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearDraining = (): void => {
+    updateDraining = false;
+    if (drainTimer) { clearTimeout(drainTimer); drainTimer = null; }
+  };
+  const checkBusy = (checkScheduler: boolean): [number, unknown] | null => {
+    if (options.sessionsRunning?.()) return [409, { ok: false, reason: "请先结束正在运行的会话，再重启更新。" }];
+    if (options.workflowsRunning?.() ?? workflowsRunning(options.stateDir)) return [409, { ok: false, reason: "请先结束后台工作流，再重启更新。" }];
+    if (options.terminalsOpen?.()) return [409, { ok: false, reason: "请先关闭交互式终端，再重启更新。" }];
+    if (options.tasksRunning?.()) return [409, { ok: false, reason: "请先结束子任务，再重启更新。" }];
+    if (checkScheduler && options.schedulerAlive?.()) return [409, { ok: false, reason: "定时任务尚在运行，请稍后更新。" }];
+    return null;
+  };
   return {
     routes: UPDATE_ROUTES,
     owns,
+    isDraining: (): boolean => updateDraining,
     dispatch(method: string, parts: readonly string[], _query: Record<string, string[]>, data: unknown): [number, unknown] | null | Promise<[number, unknown]> {
       if (!owns(method, parts)) return null;
       if (!options.enabled("updates")) return [403, { error: "plugin disabled or dependency unavailable: updates", plugin: "updates" }];
@@ -95,15 +111,20 @@ export function createUpdatesHttp(options: UpdatesHttpOptions) {
       if (action === "policy" && method === "GET") return [200, { enabled: true }];
       if (action === "prepare-install" && method === "POST") {
         if (!(isDict(data) && (Object.keys(data).length === 0 || (Object.keys(data).length === 1 && data.checkOnly === true)))) return [400, { error: "expected empty body" }];
-        if (options.sessionsRunning?.()) return [409, { ok: false, reason: "请先结束正在运行的会话，再重启更新。" }];
-        if (options.workflowsRunning?.() ?? workflowsRunning(options.stateDir)) return [409, { ok: false, reason: "请先结束后台工作流，再重启更新。" }];
-        if (options.terminalsOpen?.()) return [409, { ok: false, reason: "请先关闭交互式终端，再重启更新。" }];
-        if (options.tasksRunning?.()) return [409, { ok: false, reason: "请先结束子任务，再重启更新。" }];
+        if (updateDraining) return [409, { ok: false, reason: "正在准备重启更新，请稍候。" }];
+        const busy = checkBusy(data.checkOnly !== true);
+        if (busy) return busy;
         if (data.checkOnly === true) return [200, { ok: true }];
-        if (options.schedulerAlive?.()) return [409, { ok: false, reason: "定时任务尚在运行，请稍后更新。" }];
+        updateDraining = true;
+        try { options.beginDrain?.(); } catch { /* host drain hook is best-effort */ }
+        const raced = checkBusy(true);
+        if (raced) { clearDraining(); return raced; }
+        drainTimer = setTimeout(clearDraining, 60_000);
+        drainTimer.unref?.();
         return [200, { ok: true }];
       }
       if (!ACTIONS.has(action) || (method === "GET") !== (action === "status") || (method !== "GET" && method !== "POST")) return [405, { error: "method not allowed" }];
+      if (action === "cancel") clearDraining();
       const body = data == null ? {} : data;
       if (!isDict(body) || Object.keys(body).some((key) => key !== "version")) return [400, { error: "expected version only" }];
       const version = body.version;

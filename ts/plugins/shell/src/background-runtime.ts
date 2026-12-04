@@ -64,7 +64,19 @@ function sameSummaries(previous: unknown, next: readonly BackgroundTaskSummary[]
 
 /** A bounded, output-free snapshot for the session journal and tests. */
 export function summarizeBackgroundTasks(tasks: readonly BackgroundTaskInfo[], sessionId: string): BackgroundTaskSummary[] {
-  return tasks.filter((task) => task.owner === sessionId).slice(0, MAX_BACKGROUND_TASKS).map((task) => ({
+  const owned = tasks.filter((task) => task.owner === sessionId);
+  let selected = owned;
+  if (owned.length > MAX_BACKGROUND_TASKS) {
+    const keep = new Set<number>();
+    for (let i = owned.length - 1; i >= 0 && keep.size < MAX_BACKGROUND_TASKS; i -= 1) {
+      if (owned[i]!.state === "running") keep.add(i);
+    }
+    for (let i = owned.length - 1; i >= 0 && keep.size < MAX_BACKGROUND_TASKS; i -= 1) {
+      if (!keep.has(i)) keep.add(i);
+    }
+    selected = owned.filter((_, index) => keep.has(index));
+  }
+  return selected.map((task) => ({
     id: task.id,
     state: task.state,
     exitCode: task.exitCode,

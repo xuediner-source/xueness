@@ -31,7 +31,18 @@ interface AppsEntry extends AppsConnectionSnapshot {
   waiters: Set<() => void>;
 }
 
+const MAX_REGISTRY = 512;
 const registry = new Map<string, AppsEntry>();
+const lastGeneration = new Map<string, number>();
+
+function rememberGeneration(key: string, generation: number): void {
+  lastGeneration.delete(key);
+  lastGeneration.set(key, generation);
+  while (lastGeneration.size > MAX_REGISTRY) {
+    const oldest = lastGeneration.keys().next().value;
+    if (oldest !== undefined) lastGeneration.delete(oldest);
+  }
+}
 
 export function appsEnabled(server: unknown): boolean {
   return isDict(server) && server.apps === true;
@@ -92,9 +103,12 @@ function cleanText(value: unknown, limit: number): string | null {
 /** `https:` app frames only; a loopback `http:` origin stays allowed for local apps. */
 function frameUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value || value.length > 2048 || !PRINTABLE(value)) return null;
-  if (value.startsWith("https://")) return value;
-  const match = /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?:[/:]|$)/.exec(value);
-  return match ? value : null;
+  let parsed: URL;
+  try { parsed = new URL(value); } catch { return null; }
+  if (parsed.username || parsed.password || parsed.origin === "null") return null;
+  if (parsed.protocol === "https:") return value;
+  if (parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1" || parsed.hostname === "[::1]")) return value;
+  return null;
 }
 
 export interface AppsConnectParams { appId: string; appName: string; iframeUrl: string | null; resource: AppsUiResource | null; tools: string[] }
@@ -129,14 +143,23 @@ export function validateAppsConnect(params: unknown): [AppsConnectParams | null,
 export function appsConnect(stateDir: string | null, sessionId: string, serverId: string, connectionId: string, params: AppsConnectParams): AppsConnectionSnapshot {
   const key = entryKey(stateDir, sessionId, serverId);
   const previous = registry.get(key);
-  const generation = (previous?.generation ?? 0) + 1;
+  const generation = Math.max(previous?.generation ?? 0, lastGeneration.get(key) ?? 0) + 1;
+  rememberGeneration(key, generation);
   const entry: AppsEntry = {
     serverId: serverId.slice(0, MAX_NAME), connectionId, generation, appId: params.appId, appName: params.appName,
     status: "connecting", connectedAt: null,
     uiResource: params.resource?.uri ?? null, iframeUrl: params.resource?.iframeUrl ?? params.iframeUrl,
     resource: params.resource, tools: [...params.tools], waiters: new Set(),
   };
+  registry.delete(key);
   registry.set(key, entry);
+  while (registry.size > MAX_REGISTRY) {
+    const oldest = registry.entries().next().value as [string, AppsEntry] | undefined;
+    if (!oldest || oldest[0] === key) break;
+    oldest[1].status = "closed";
+    wakeAll(oldest[1]);
+    registry.delete(oldest[0]);
+  }
   if (previous) wakeAll(previous);
   return snapshotOf(entry);
 }
@@ -153,14 +176,29 @@ export function appsReady(stateDir: string | null, sessionId: string, serverId: 
   return { ok: true, snapshot: snapshotOf(entry) };
 }
 
-/** Close the current connection. A disconnect from an older connection must not clobber the new one. */
+/** Close the current connection and evict it from the live registry. */
 export function appsDisconnect(stateDir: string | null, sessionId: string, serverId: string, connectionId?: string): AppsConnectionSnapshot | null {
-  const entry = registry.get(entryKey(stateDir, sessionId, serverId));
+  const key = entryKey(stateDir, sessionId, serverId);
+  const entry = registry.get(key);
   if (!entry) return null;
   if (connectionId !== undefined && entry.connectionId !== connectionId) return snapshotOf(entry);
+  rememberGeneration(key, entry.generation);
   entry.status = "closed";
+  registry.delete(key);
   wakeAll(entry);
   return snapshotOf(entry);
+}
+
+/** Subscribe to the next state change on an active app entry (returns false if absent or already non-connecting). */
+export function waitAppStateChange(stateDir: string | null, sessionId: string, serverId: string, timeoutMs: number, signal?: AbortSignal): Promise<void> {
+  const entry = registry.get(entryKey(stateDir, sessionId, serverId));
+  if (!entry || entry.status !== "connecting" || timeoutMs <= 0 || signal?.aborted) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const done = (): void => { clearTimeout(timer); signal?.removeEventListener("abort", done); entry.waiters.delete(done); resolve(); };
+    const timer = setTimeout(done, timeoutMs);
+    signal?.addEventListener("abort", done, { once: true });
+    entry.waiters.add(done);
+  });
 }
 
 export function appsSnapshot(stateDir: string | null, sessionId: string, serverId: string): AppsConnectionSnapshot | null {
@@ -189,10 +227,11 @@ export async function waitForAppConnection(stateDir: string | null, sessionId: s
     const remaining = deadline - Date.now();
     if (remaining <= 0) return { ok: false, reason: "timeout" };
     await new Promise<void>((wake) => {
-      const timer = setTimeout(wake, Math.min(remaining, 200));
       const done = (): void => { clearTimeout(timer); entry.waiters.delete(done); wake(); };
+      const timer = setTimeout(done, Math.min(remaining, 200));
       entry.waiters.add(done);
     });
+    if ((entry.status as AppsConnectionStatus) === "closed" && guardOk(entry, guard)) return { ok: false, reason: "closed" };
   }
 }
 
@@ -225,13 +264,17 @@ export function appsToolContext(stateDir: string | null, sessionId: string, serv
   return { ok: true, context: { ui: { sessionId, serverId, generation: entry.generation, connectionId: entry.connectionId } } };
 }
 
-export function resetAppsState(stateDir: string | null = null): void {
-  const state = stateDir === null ? null : `${stateKey(stateDir)}\0`;
+export function resetAppsState(stateDir: string | null = null, sessionId: string | null = null): void {
+  const state = stateDir === null ? null : sessionId ? `${stateKey(stateDir)}\0${sessionId}\0` : `${stateKey(stateDir)}\0`;
   for (const [key, entry] of [...registry.entries()]) {
     if (state !== null && !key.startsWith(state)) continue;
     entry.status = "closed";
     wakeAll(entry);
     registry.delete(key);
+  }
+  for (const key of [...lastGeneration.keys()]) {
+    if (state !== null && !key.startsWith(state)) continue;
+    lastGeneration.delete(key);
   }
 }
 

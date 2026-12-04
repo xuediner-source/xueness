@@ -3,7 +3,7 @@ import { post } from '../../xuenessApi';
 import type { PermissionMode } from './permissionModes';
 
 export function setSessionPermissionMode(id: string, mode: PermissionMode, acknowledged: boolean, turnId?: string | null, signal?: AbortSignal) {
-  return post(`/api/sessions/${id}/permission`, { permission_mode: mode, acknowledge_yolo: acknowledged, ...(turnId !== undefined ? { expected_turn_id: turnId } : {}) }, signal);
+  return post(`/api/sessions/${encodeURIComponent(id)}/permission`, { permission_mode: mode, acknowledge_yolo: acknowledged, ...(turnId !== undefined ? { expected_turn_id: turnId } : {}) }, signal);
 }
 export function useLivePermissionMode(id: string | null, turnId: string | null, enabled: boolean, onChanged: (id: string, mode: PermissionMode) => void | Promise<void>) {
   const [saving, setSaving] = useState(false), [error, setError] = useState('');

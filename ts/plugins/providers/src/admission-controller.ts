@@ -108,13 +108,22 @@ export class ModelConcurrencyController {
     };
   }
 
+  /** Clear an expired Retry-After cooldown so snapshots and wake timers never spin on stale deadlines. */
+  #expireCooldown(now: number): void {
+    if (this.#cooldownUntil !== undefined && now >= this.#cooldownUntil) {
+      this.#cooldownUntil = undefined;
+    }
+  }
+
   /** Gate: fewer than `cap` in flight and not in a Retry-After cooldown. */
   canAdmit(now: number): boolean {
-    return this.#inFlight < this.#cap && (this.#cooldownUntil === undefined || now >= this.#cooldownUntil);
+    this.#expireCooldown(now);
+    return this.#inFlight < this.#cap && this.#cooldownUntil === undefined;
   }
 
   /** Idle-reset check only; every admission path calls it first. */
   observe(now: number): ModelConcurrencyChange[] {
+    this.#expireCooldown(now);
     return this.#idleReset(now);
   }
 
@@ -131,6 +140,7 @@ export class ModelConcurrencyController {
    * waiters present and headroom left the cap rises by one.
    */
   succeeded(now: number, epoch: number): ModelConcurrencyChange[] {
+    this.#expireCooldown(now);
     const changes = this.#idleReset(now);
     this.#inFlight = Math.max(0, this.#inFlight - 1);
     if (epoch !== this.#epoch) return changes;
@@ -152,6 +162,7 @@ export class ModelConcurrencyController {
    * to it, otherwise the wall moved and `cap` shrinks by the factor.
    */
   throttled(now: number, epoch: number, retryAfterMs?: number, reason: ConcurrencyThrottleReason = "rate_limited"): ModelConcurrencyChange[] {
+    this.#expireCooldown(now);
     const changes = this.#idleReset(now);
     this.#inFlight = Math.max(0, this.#inFlight - 1);
     this.#successStreak = 0;
@@ -181,6 +192,7 @@ export class ModelConcurrencyController {
 
   /** Transient non-throttle failure (timeout / 5xx / network): streak reset, cap unchanged. */
   failedTransient(now: number): ModelConcurrencyChange[] {
+    this.#expireCooldown(now);
     const changes = this.#idleReset(now);
     this.#inFlight = Math.max(0, this.#inFlight - 1);
     this.#successStreak = 0;
@@ -189,6 +201,7 @@ export class ModelConcurrencyController {
 
   /** A request ended without a verdict (terminal failure, cancellation, bare release). */
   ended(now: number): ModelConcurrencyChange[] {
+    this.#expireCooldown(now);
     const changes = this.#idleReset(now);
     this.#inFlight = Math.max(0, this.#inFlight - 1);
     return changes;
