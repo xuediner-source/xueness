@@ -8,6 +8,7 @@
     "./manifest.json": "./manifest.json"
   },
   "dependencies": {
-    "@xueness/kernel": "0.2.1"
+    "@xueness/kernel": "0.2.1",
+    "@xueness/sessions": "0.2.1"
   }
 }

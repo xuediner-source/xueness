@@ -31,7 +31,8 @@ async function requestJson<T>(path: string, init: RequestInit): Promise<T> {
   }
   if (!response.ok) {
     const detail = (payload as { error?: unknown } | null | undefined)?.error;
-    const code = (payload as { error_code?: unknown } | null | undefined)?.error_code;
+    const code = (payload as { error_code?: unknown; code?: unknown } | null | undefined)?.error_code
+      ?? (payload as { code?: unknown } | null | undefined)?.code;
     const errorCode = typeof code === 'string' && code.trim() ? code : undefined;
     const backendDetail = typeof detail === 'string' && detail.trim() ? detail : undefined;
     const appendDetail = (message: string) => backendDetail ? trf('{0}\n服务器说明：{1}', [message, backendDetail]) : message;

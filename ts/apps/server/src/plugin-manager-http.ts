@@ -30,6 +30,8 @@ export interface PluginManagerOptions {
   enabled?(id: string): boolean;
   /** The visualize skill directory; defaults to the bundled one. */
   visualizeSkill?: string;
+  /** Called after a plugin state mutation (`POST /api/plugins/:id`) succeeds; `remote` is true when triggered over the phone door. */
+  onChanged?(remote: boolean): void | Promise<void>;
 }
 
 const SESSION_ID = /^[0-9a-f]{32}$/;
@@ -92,8 +94,14 @@ export function createPluginManager(options: PluginManagerOptions) {
   return {
     routes: ["GET /api/plugins", "POST /api/plugins/:id", "GET /api/visualizations"],
     owns,
-    async dispatch(method: string, parts: readonly string[], query: Record<string, string[]>, data: Record<string, unknown>): Promise<Reply> {
-      if (ownsPluginCatalog(catalog, parts)) return dispatchPluginCatalog(catalog, method, parts, data);
+    async dispatch(method: string, parts: readonly string[], query: Record<string, string[]>, data: Record<string, unknown>, request?: { device?: string }): Promise<Reply> {
+      if (ownsPluginCatalog(catalog, parts)) {
+        const reply = await dispatchPluginCatalog(catalog, method, parts, data);
+        if (method.toUpperCase() === "POST" && reply && reply[0] >= 200 && reply[0] < 300) {
+          await options.onChanged?.(Boolean(request?.device));
+        }
+        return reply;
+      }
       if (visualizations(parts)) {
         if (method.toUpperCase() !== "GET") return [405, { error: "method not allowed" }];
         if (options.enabled && !options.enabled("skills")) return [403, { error: "plugin disabled or dependency unavailable: skills", plugin: "skills" }];

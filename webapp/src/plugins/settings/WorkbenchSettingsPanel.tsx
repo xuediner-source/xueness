@@ -100,7 +100,17 @@ function settingsContent({ settings, isPluginEffective, capabilityKinds, capSect
   if (settingsSection === "network") return <NetworkSettings enabled={isPluginEffective('network')} disabled={busy || settingsSaving || pluginCatalogLoading} />;
   if (settingsSection === "tool-judge") return <ToolJudgeSettings enabled={isPluginEffective('tool_judge')} disabled={busy || settingsSaving || pluginCatalogLoading} />;
   if (settingsSection === "swarm") return <SwarmSettings enabled={isPluginEffective('swarm')} disabled={busy || settingsSaving || pluginCatalogLoading} />;
-  if (settingsSection === "phone-remote") return <PhoneRemoteSettings enabled={isPluginEffective('phone_remote')} />;
+  if (settingsSection === "phone-remote") {
+    const phonePlugin = pluginCatalog.find(plugin => plugin.id === "phone_remote");
+    return <PhoneRemoteSettings
+      enabled={isPluginEffective("phone_remote")}
+      pluginEnabled={phonePlugin?.enabled === true}
+      blockedBy={phonePlugin?.blockedBy ?? []}
+      disabled={busy || settingsSaving || pluginCatalogLoading}
+      onEnable={async () => { await togglePlugin("phone_remote", true); }}
+      onManage={() => setSettingsSection("plugins")}
+    />;
+  }
   if (settingsSection === 'updates') return <DesktopUpdates embedded enabled={isPluginEffective('updates') && isPluginEffective('desktop')} />;
   if (settingsSection === "browser") return <BrowserSettings enabled={isPluginEffective("browser")} disabled={busy || settingsSaving || pluginCatalogLoading}
     onEnabledChange={async enabled => {

@@ -113,23 +113,35 @@ export async function runDesktopHost(options: DesktopHostOptions): Promise<numbe
   const stateDir = join(data, "state");
   // The phone remote's LAN door (phone_remote plugin): the same API and CSRF token behind the plugin's own
   // authorizer and certificate, answering the phone UI at `/`. It opens only when the plugin asks.
+  const families = routeFamilies(projectRoot);
   let shared: ApplicationApi | null = null;
   const phoneDoor: PhoneDoorHost = {
     async open(config) {
       if (!shared) throw new Error("the desktop host is still starting");
-      const door = createFrontDoor({ webappDir: assets, api: shared, families: routeFamilies(projectRoot), authorize: config.authorize, tls: config.tls, rootFile: "mobile.html",
+      const door = createFrontDoor({ webappDir: assets, api: shared, families, authorize: config.authorize, tls: config.tls, rootFile: "mobile.html",
         describeBackend: () => ({ managed: true, mode: "phone" }) });
       // XUENESS_PHONE_DOOR_HOST=127.0.0.1 keeps a test instance off the network (and off the OS firewall prompt).
       const host = env.XUENESS_PHONE_DOOR_HOST === "127.0.0.1" ? "127.0.0.1" : "0.0.0.0";
       await new Promise<void>((ready, fail) => { door.once("error", fail); door.listen(config.port, host, () => { door.off("error", fail); ready(); }); });
       door.on("error", () => {});
-      return { port: (door.address() as AddressInfo).port, close: () => { door.close(); door.closeAllConnections(); } };
+      return {
+        port: (door.address() as AddressInfo).port,
+        close: () => new Promise<void>((done) => {
+          let settled = false;
+          const finish = () => { if (!settled) { settled = true; done(); } };
+          try { door.close(() => finish()); } catch { finish(); }
+          door.closeAllConnections();
+          const fallback = setTimeout(finish, 1000);
+          fallback.unref();
+        }),
+      };
     },
   };
   const api = await createApplicationApi({ projectRoot, projectDir: project, stateDir, webRuns: join(data, "runs"),
     desktopToken: token, desktopBridge: bridge, phoneDoor, webappDir: assets, allowReal: (env.XUENESS_ALLOW_REAL ?? "1") === "1", env });
   shared = api;
-  const door = createFrontDoor({ webappDir: assets, desktopToken: token, families: routeFamilies(projectRoot), api,
+  await api.syncPhoneRemote?.();
+  const door = createFrontDoor({ webappDir: assets, desktopToken: token, families, api,
     describeBackend: () => ({ managed: true, mode: "desktop" }) });
   try {
     await new Promise<void>((ready, fail) => {

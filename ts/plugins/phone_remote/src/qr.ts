@@ -129,7 +129,14 @@ export function encodeQr(text: string): boolean[][] {
   const penalty = (grid: boolean[][]): number => {
     let score = 0, dark = 0;
     const runs = (line: boolean[]) => { let run = 1; for (let k = 1; k <= line.length; k++) { if (k < line.length && line[k] === line[k - 1]) run++; else { if (run >= 5) score += run - 2; run = 1; } } };
-    for (let y = 0; y < size; y++) { runs(grid[y]!); runs(grid.map((row) => row[y]!)); }
+    const finderLike = (line: boolean[]) => {
+      for (let k = 0; k <= line.length - 11; k++) {
+        const a = line[k] && !line[k + 1] && line[k + 2] && line[k + 3] && line[k + 4] && !line[k + 5] && line[k + 6] && !line[k + 7] && !line[k + 8] && !line[k + 9] && !line[k + 10];
+        const b = !line[k] && !line[k + 1] && !line[k + 2] && !line[k + 3] && line[k + 4] && !line[k + 5] && line[k + 6] && line[k + 7] && line[k + 8] && !line[k + 9] && line[k + 10];
+        if (a || b) score += 40;
+      }
+    };
+    for (let y = 0; y < size; y++) { const col = grid.map((row) => row[y]!); runs(grid[y]!); runs(col); finderLike(grid[y]!); finderLike(col); }
     for (let y = 0; y < size - 1; y++) for (let x = 0; x < size - 1; x++) {
       const c = grid[y]![x]; if (c === grid[y]![x + 1] && c === grid[y + 1]![x] && c === grid[y + 1]![x + 1]) score += 3;
     }

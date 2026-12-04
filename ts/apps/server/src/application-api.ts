@@ -70,7 +70,7 @@ export interface DesktopBridgeLike {
   chooseDirectory(initialRoot: string | null): Promise<string | null>;
 }
 export type AgentService = ReturnType<typeof createAgentService>;
-export type ApplicationApi = ApiDispatcher & { close(): Promise<void>; agent: AgentService; store: SessionStore; enabled(id: string): boolean; dynamicWorkflows: DynamicWorkflowService; memoryDreams: MemoryDreamService; swarms: SwarmService };
+export type ApplicationApi = ApiDispatcher & { close(): Promise<void>; syncPhoneRemote?(): Promise<void>; agent: AgentService; store: SessionStore; enabled(id: string): boolean; dynamicWorkflows: DynamicWorkflowService; memoryDreams: MemoryDreamService; swarms: SwarmService };
 /** web.py desktop mode: the picker is offered while the desktop plugin is on, and opens Electron's dialog. */
 function desktopPicker(bridge: DesktopBridgeLike, enabled: (id: string) => boolean): { chooser(initialRoot: string | null): Promise<string | null>; capability(): { available: boolean; platform: string } } {
   return {
@@ -257,8 +257,14 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
     return { output: typeof page.output === "string" ? page.output : "", truncated: page.truncated === true };
   } });
   const hostServices = createHostServices({ stateDir: options.stateDir, enabled, store, allowedRoots, resolveAllowed: (value) => workspaces.resolveAllowed(value), taskRegistry, sessionsRunning: () => running.size > 0, ...(options.desktopBridge ? { desktopBridge: options.desktopBridge } : {}), ...(options.desktopToken ? { desktopToken: options.desktopToken } : {}), ...(options.webappDir ? { webappDir: options.webappDir } : {}) });
-  const pluginManager = createPluginManager({ projectRoot: options.projectRoot, stateDir: options.stateDir, locks, enabled });
   const phoneRemote = createPhoneRemote({ stateDir: options.stateDir, enabled, ...(options.phoneDoor ? { door: options.phoneDoor } : {}) });
+  const pluginManager = createPluginManager({
+    projectRoot: options.projectRoot, stateDir: options.stateDir, locks, enabled,
+    onChanged: async (remote) => {
+      if (remote) { const t = setTimeout(() => { void phoneRemote.sync(); }, 20); t.unref(); }
+      else await phoneRemote.sync();
+    },
+  });
   // A plugin switch has no hook: the side-panel browser worker and the terminals stop once their plugin is off.
   const sweeper = setInterval(() => {
     try {
@@ -270,6 +276,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const migratedOwns = (method: string, parts: readonly string[]): boolean => pluginManager.owns(method, parts) || hooksHttp.owns(method, parts) || skillsHttp.owns(method, parts) || mcpResources.owns(method, parts) || mcpOps.owns(method, parts) || elicitationHttp.owns(method, parts) || appsHttp.owns(method, parts) || subagentResources.owns(method, parts) || subagentTasks.owns(method, parts) || runtimeConfigApi.owns(method, parts) || shellHttp.owns(method, parts) || networkHttp.owns(method, parts) || swarmSettingsHttp.owns(method, parts) || toolJudgeHttp.owns(method, parts) || memoryHttp.owns(method, parts) || filesHttp.owns(method, parts) || extensionsHttp.owns(method, parts) || hostServices.owns(method, parts) || integrations.owns(method, parts) || workflowsAutomation.owns(method, parts);
   return {
     agent, store, enabled, dynamicWorkflows, memoryDreams, swarms,
+    syncPhoneRemote: () => phoneRemote.sync(),
     asset: extensionsHttp.asset,
     csrfToken: bridge.csrfToken, routes: [...phoneRemote.routes, ...memoryDreamApi.routes, ...oceanDreamApi.routes,...settingsApi.routes, ...providers.routes, ...sessions.routes, ...commands.routes, ...composer.routes, ...hooksHttp.routes, ...skillsHttp.routes, ...mcpResources.routes, ...mcpOps.routes, ...elicitationHttp.routes, ...appsHttp.routes, ...subagentResources.routes, ...subagentTasks.routes, ...runtimeConfigApi.routes, ...shellHttp.routes, ...networkHttp.routes, ...swarmSettingsHttp.routes, ...toolJudgeHttp.routes, ...memoryHttp.routes, ...filesHttp.routes, ...extensionsHttp.routes, ...hostServices.routes, ...integrations.routes, ...workflowsAutomation.routes, ...pluginManager.routes],
     owns: (method, parts) => phoneRemote.owns(method, parts) || memoryDreamApi.owns(method, parts) || oceanDreamApi.owns(method, parts) ||settingsApi.owns(method, parts) || providers.owns(method, parts) || sessions.owns(method, parts) || browserHandoff.owns(method, parts) || commands.owns(method, parts) || composer.owns(method, parts) || migratedOwns(method, parts),
@@ -279,7 +286,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
       if (phoneRemote.owns(method, parts)) return phoneRemote.dispatch(method, parts, query, data, request);
       if (memoryDreamApi.owns(method, parts)) return memoryDreamApi.dispatch(method, parts, query, data);
       if (oceanDreamApi.owns(method, parts)) return oceanDreamApi.dispatch(method, parts, query, data);
-      if (pluginManager.owns(method, parts)) return pluginManager.dispatch(method, parts, query, data);
+      if (pluginManager.owns(method, parts)) return pluginManager.dispatch(method, parts, query, data, request);
       if (browserHandoff.owns(method, parts)) return browserHandoff.dispatch(method, parts, data);
       if (commands.owns(method, parts)) return commands.dispatch(method, parts, query, data);
       if (composer.owns(method, parts)) return composer.dispatch(method, parts, query, data);
@@ -306,6 +313,6 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
       if (providerResult !== null) return providerResult;
       return sessions.dispatch(method, parts, query, data, request);
     },
-    async close() { clearInterval(sweeper); phoneRemote.close(); tavernRoleplay.close(); await swarms.close(); hostServices.close(); await shutdownBrowser(options.stateDir).catch(() => {}); await integrations.close(); await memoryDreams.close(); oceanDreams.close(); await dynamicWorkflows.close(); await agent.dispose(); await workflowsAutomation.close(); await locks.close(); },
+    async close() { clearInterval(sweeper); await phoneRemote.close(); tavernRoleplay.close(); await swarms.close(); hostServices.close(); await shutdownBrowser(options.stateDir).catch(() => {}); await integrations.close(); await memoryDreams.close(); oceanDreams.close(); await dynamicWorkflows.close(); await agent.dispose(); await workflowsAutomation.close(); await locks.close(); },
   };
 }

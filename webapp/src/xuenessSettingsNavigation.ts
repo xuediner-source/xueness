@@ -55,7 +55,7 @@ const definitions: readonly SectionDefinition[] = [
 
 export function settingsNavigation(effectiveIds: ReadonlySet<string>, installedIds: ReadonlySet<string> = effectiveIds): XuenessSettingsSection[] {
   return definitions
-    .filter(([, , , group, requiredPlugin]) => !requiredPlugin || (group === 'extensions' ? effectiveIds : installedIds).has(requiredPlugin))
+    .filter(([id, , , group, requiredPlugin]) => !requiredPlugin || (group === 'extensions' && id !== 'phone-remote' ? effectiveIds : installedIds).has(requiredPlugin))
     .map(([id, label, description, group]) => ({
       id,
       label: tr(label),

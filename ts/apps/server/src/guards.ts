@@ -9,7 +9,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { IncomingHttpHeaders } from "node:http";
 import { pyStrip } from "@xueness/contracts";
-import { isLoopbackAddress, parseNetloc, parsePort, splitSchemeNetloc } from "./loopback-url.ts";
+import { isLoopbackAddress, parseIPv4, parseNetloc, parsePort, splitSchemeNetloc } from "./loopback-url.ts";
 
 export type Authority = readonly [hostname: string, port: number];
 export type HeaderValues = Record<string, readonly string[] | undefined>;
@@ -94,8 +94,51 @@ export function tokenMatches(presented: readonly string[], secret: string): bool
 }
 
 export interface GuardFailure {
-  status: 403 | 429;
+  status: 403 | 415 | 429;
   payload: { error: string; code: string };
+}
+
+const DNS_HOST = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.?$/;
+
+function parsePhoneAuthority(raw: string, defaultPort: number): Authority | null {
+  const value = pyStrip(raw ?? "");
+  if (!value || /[ /\\?#@\t\r\n%]/.test(value) || hasControl(value)) return null;
+  const info = parseNetloc(value);
+  if (!info?.hostname || info.hasUserinfo) return null;
+  const hostname = info.hostname.toLowerCase();
+  if (!value.startsWith("[") && !parseIPv4(hostname) && (hostname.length > 253 || !DNS_HOST.test(hostname))) return null;
+  const hasPort = value.startsWith("[") ? value.slice(value.indexOf("]") + 1).startsWith(":") : value.includes(":");
+  if (!hasPort) return [hostname, defaultPort];
+  if (info.port === null) return null;
+  const port = parsePort(info.port);
+  return port !== null && port >= 1 ? [hostname, port] : null;
+}
+
+function phoneOriginAuthority(raw: string): Authority | null {
+  if (!raw || hasControl(raw)) return null;
+  const { scheme, netloc } = splitSchemeNetloc(pyStrip(raw));
+  if (scheme !== "https") return null;
+  return parsePhoneAuthority(netloc, 443);
+}
+
+/** Phone door transport checks: single valid Host, Sec-Fetch-Site, and HTTPS Origin/Referer matching Host. */
+export function checkPhoneRequest(headers: HeaderValues | IncomingHttpHeaders): GuardFailure | null {
+  const distinct = headers as HeaderValues;
+  const hosts = values(distinct, "host");
+  const expected = hosts.length === 1 ? parsePhoneAuthority(hosts[0] as string, 443) : null;
+  if (!expected || !fetchSiteOk(distinct)) {
+    return { status: 403, payload: { error: "host not permitted", code: "host_not_permitted" } };
+  }
+  for (const name of ["origin", "referer"]) {
+    const found = values(distinct, name);
+    if (found.length > 1) return { status: 403, payload: { error: "host not permitted", code: "host_not_permitted" } };
+    if (!found.length || !found[0]) continue;
+    const actual = phoneOriginAuthority(found[0]);
+    if (!actual || actual[0] !== expected[0] || actual[1] !== expected[1]) {
+      return { status: 403, payload: { error: "host not permitted", code: "host_not_permitted" } };
+    }
+  }
+  return null;
 }
 
 export interface GuardOptions {

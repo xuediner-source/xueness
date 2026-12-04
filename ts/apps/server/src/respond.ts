@@ -11,6 +11,13 @@ import { isDict, normalizeError, PROTOCOL_ERRORS, pyJsonDumps } from "@xueness/c
 
 export const SERVER_HEADER = "XuenessWeb/0.1 (front door)";
 
+/** Defense-in-depth headers applied to every response served by the LAN/Tailscale phone door. */
+export const PHONE_SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; connect-src 'self'; form-action 'self'",
+});
+
 export interface SendOptions {
   /** Close the connection after the response (request body left unread). */
   close?: boolean;

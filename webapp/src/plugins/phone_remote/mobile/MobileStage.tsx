@@ -2,7 +2,7 @@
 import React, { Suspense, useState, type ReactNode } from "react";
 import { optionalComponent } from "../../extensions/optionalFrontend";
 
-type Speaker = { name: string; avatar?: string | null };
+type Speaker = { name: string; avatarUrl: string | null };
 export type StagePresentation = { plugin: string; assistant: Speaker; user: Speaker | null; reply?: { statusPanel: boolean; suggestions: boolean } | null };
 type StageProps = {
   sessionId: string; title: string; presentation: StagePresentation; timeline: ReactNode; notices: ReactNode;
@@ -13,9 +13,14 @@ type StageProps = {
 const ChatStage = optionalComponent<StageProps>("tavern", "ChatStage");
 
 export function MobileStage(props: Omit<StageProps, "draft" | "setDraft"> & { fallback: ReactNode }): React.JSX.Element {
-  // On a phone the stage opens on the story itself: the stories list and the memory panel start closed (the Tavern
-  // remembers them per origin, and the phone door is its own origin).
-  useState(() => { try { localStorage.setItem("xn-tavern:stories", "closed"); localStorage.setItem("xn-tavern:memory", "closed"); } catch { /* optional */ } return true; });
+  // Default the side drawers to closed only on first visit on this origin; keep the user's later choices.
+  useState(() => {
+    try {
+      if (localStorage.getItem("xn-tavern:stories") === null) localStorage.setItem("xn-tavern:stories", "closed");
+      if (localStorage.getItem("xn-tavern:memory") === null) localStorage.setItem("xn-tavern:memory", "closed");
+    } catch { /* optional */ }
+    return true;
+  });
   const [draft, setDraft] = useState("");
   const { fallback, ...stage } = props;
   return <div className="xn-m-stage">

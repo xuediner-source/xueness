@@ -7,6 +7,7 @@ export function isAsyncBody(value: unknown): value is AsyncIterable<Uint8Array> 
 export async function sendStream(res: ServerResponse, status: number, body: AsyncIterable<Uint8Array>, type: string, signal: AbortSignal, options: SendOptions = {}): Promise<void> {
   if (res.destroyed || signal.aborted) return;
   res.statusCode = status;
+  for (const [name, value] of Object.entries(options.headers ?? {})) res.setHeader(name, value);
   res.setHeader("Server", SERVER_HEADER); res.setHeader("Content-Type", type);
   res.setHeader("Cache-Control", "no-store"); res.setHeader("X-Content-Type-Options", "nosniff");
   res.removeHeader("Content-Length");
