@@ -16,8 +16,9 @@ export const SUBAGENT_TOOL_OPTIONS = [
   "todo_read", "todo_write", "ask_user", "workflow_create", "workflow_amend",
   "workflow_run", "workflow_status", "background_exec", "background_status",
   "background_cancel", "background_logs", "workflow_answer_actor", "web_fetch",
-  "web_search", "browser_navigate", "browser_inspect", "browser_click", "browser_fill",
-  "browser_screenshot", "remote_exec",
+  "web_search", "browser_navigate", "browser_navigate_back", "browser_inspect", "browser_snapshot",
+  "browser_find", "browser_click", "browser_fill", "browser_fill_form", "browser_select_option",
+  "browser_press_key", "browser_wait_for", "browser_screenshot", "remote_exec",
 ] as const;
 
 export type SubagentResource = ResourceItem & {

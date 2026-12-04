@@ -50,7 +50,8 @@ const EXEC_RENDERER: ToolRenderer = Object.freeze({
 /** Native identities are enumerated from bundled manifests, never prefix-matched. */
 export const NATIVE_TOOL_IDENTITIES = Object.freeze({
   files: Object.freeze(['list', 'glob', 'grep']),
-  browser: Object.freeze(['browser_navigate', 'browser_inspect', 'browser_snapshot', 'browser_click', 'browser_fill', 'browser_screenshot']),
+  browser: Object.freeze(['browser_navigate', 'browser_navigate_back', 'browser_inspect', 'browser_snapshot', 'browser_find', 'browser_click', 'browser_fill',
+    'browser_fill_form', 'browser_select_option', 'browser_press_key', 'browser_wait_for', 'browser_screenshot']),
   workflow: Object.freeze(['workflow_create', 'workflow_amend', 'workflow_run', 'workflow_status', 'save_workflow', 'list_saved_workflows', 'run_saved_workflow', 'background_exec', 'background_status', 'background_cancel', 'background_logs', 'workflow_answer_actor']),
   task: Object.freeze(['task', 'task_collect', 'task_resume', 'task_send_message']),
 });

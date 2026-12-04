@@ -4,12 +4,13 @@
  * cancellation, the reply limit, the deadline and the "input outcome unknown" rule are the same on both.
  */
 import type { Context } from "@xueness/kernel";
-import type { OsInputAction } from "./platform.ts";
+import type { AdapterInputAction, SnapshotFilter } from "./platform.ts";
 import { MAX_PNG_BASE64 } from "./tools.ts";
 
 const MAX_REPLY = MAX_PNG_BASE64 + 4096;
 
-export type HelperRequest = { command: "windows" } | { command: "screenshot" | "snapshot"; windowId?: string } | { command: "input"; action: OsInputAction };
+export type HelperRequest = { command: "windows" } | { command: "screenshot"; windowId?: string } | { command: "snapshot"; windowId?: string; filter?: SnapshotFilter } | { command: "input"; action: AdapterInputAction }
+  | { command: "apps" } | { command: "open_app"; name: string };
 type Reply<T> = { ok: true; value: T } | { ok: false; code: string; message: string };
 export interface HelperProcess {
   /** Executable and arguments of the bundled helper. */
@@ -20,12 +21,16 @@ export interface HelperProcess {
   /** Platform name used in messages, such as "macOS". */
   label: string;
   timeoutMs: number;
+  /** Extra arguments that start a long-lived helper answering one request per line (see served-helper.ts). */
+  serveArgs?: readonly string[];
+  /** Deadline for a long-lived helper to report ready. */
+  startTimeoutMs?: number;
 }
 
 let busy = false;
 export const helperError = (code: string, message: string): Error => Object.assign(new Error(message), { code });
 /** Once an input action may have reached the desktop, any failure means "unknown": never retry blindly. */
-const stopError = (request: HelperRequest, code: string, message: string): Error => request.command === "input"
+export const stopError =(request: HelperRequest, code: string, message: string): Error => request.command === "input"
   ? helperError("os_cua_input_unknown", message + " Observe the window again before retrying input.")
   : helperError(code, message);
 
