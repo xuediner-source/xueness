@@ -80,6 +80,7 @@ export const XUENESS_PLUGIN_REGISTRY = {
   tools: { name: "工具执行策略", description: "对其他插件工具调用的实验性执行策略（干跑预览、每轮工具调用预算）", panels: [] },
   tool_judge: { name: "工具调用判定", description: "可选判定模型在高风险工具调用执行前给出建议，可选修正或拦下一次，失败放行", panels: [] },
   swarm: { name: "蜂群", description: "协调者、工作者与验证者在共享看板上协作：一次批准计划、强制路径与命令归属、被提及才唤醒、无模型监视与关系图回放", panels: ["swarm"] },
+  phone_remote: { name: "手机遥控", description: "配对的安卓手机经局域网或 Tailscale 使用这台电脑上的 Xueness：会话、审批、模型切换、拍照发图与酒馆", panels: [] },
   deepseek_harness: { name: "DeepSeek Harness", description: "为通用扩展包导入提供 DSH 包类型：导入声明式 DSH 扩展包，并识别公开发布的 DSH 代码插件。", panels: [] },
 } as const satisfies Record<string, { name: string; description: string; panels: readonly PluginPanel[] }>;
 

@@ -44,7 +44,7 @@ export default defineConfig({
     },
   }],
   build: { rollupOptions: {
-    input: { workbench: resolve(import.meta.dirname, 'index.html'), tray: resolve(import.meta.dirname, 'tray.html') },
+    input: { workbench: resolve(import.meta.dirname, 'index.html'), tray: resolve(import.meta.dirname, 'tray.html'), mobile: resolve(import.meta.dirname, 'mobile.html') },
     output: { onlyExplicitManualChunks: true, manualChunks(id) {
       // Give the shared React runtime a stable cache identity across plugin chunks.
       if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react-vendor';

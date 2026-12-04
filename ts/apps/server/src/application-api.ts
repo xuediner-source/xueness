@@ -42,6 +42,7 @@ import { createWorkflowsAutomation } from "./workflows-http.ts";
 import { createPluginManager } from "./plugin-manager-http.ts";
 import { DynamicServiceError, DynamicWorkflowService, createDynamicWorkflowApi } from '@xueness/plugin-workflows';
 import { createDynamicWorkflowDriver } from './dynamic-workflow-driver.ts';
+import { createPhoneRemote, type PhoneDoorHost } from "@xueness/plugin-phone_remote";
 
 export interface ApplicationApiOptions {
   projectRoot: string;
@@ -52,6 +53,8 @@ export interface ApplicationApiOptions {
   desktopToken?: string;
   /** Desktop host: Electron answers updates, the permission guide and the folder dialog over stdio. */
   desktopBridge?: DesktopBridgeLike;
+  /** Desktop host: opens the phone remote's LAN door (phone_remote). */
+  phoneDoor?: PhoneDoorHost;
   webappDir?: string;
   allowReal?: boolean;
   /** The Python backend's environment and working directory: declared roots resolve as it resolves them. */
@@ -255,6 +258,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   } });
   const hostServices = createHostServices({ stateDir: options.stateDir, enabled, store, allowedRoots, resolveAllowed: (value) => workspaces.resolveAllowed(value), taskRegistry, sessionsRunning: () => running.size > 0, ...(options.desktopBridge ? { desktopBridge: options.desktopBridge } : {}), ...(options.desktopToken ? { desktopToken: options.desktopToken } : {}), ...(options.webappDir ? { webappDir: options.webappDir } : {}) });
   const pluginManager = createPluginManager({ projectRoot: options.projectRoot, stateDir: options.stateDir, locks, enabled });
+  const phoneRemote = createPhoneRemote({ stateDir: options.stateDir, enabled, ...(options.phoneDoor ? { door: options.phoneDoor } : {}) });
   // A plugin switch has no hook: the side-panel browser worker and the terminals stop once their plugin is off.
   const sweeper = setInterval(() => {
     try {
@@ -267,11 +271,12 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   return {
     agent, store, enabled, dynamicWorkflows, memoryDreams, swarms,
     asset: extensionsHttp.asset,
-    csrfToken: bridge.csrfToken, routes: [...memoryDreamApi.routes, ...oceanDreamApi.routes,...settingsApi.routes, ...providers.routes, ...sessions.routes, ...commands.routes, ...composer.routes, ...hooksHttp.routes, ...skillsHttp.routes, ...mcpResources.routes, ...mcpOps.routes, ...elicitationHttp.routes, ...appsHttp.routes, ...subagentResources.routes, ...subagentTasks.routes, ...runtimeConfigApi.routes, ...shellHttp.routes, ...networkHttp.routes, ...swarmSettingsHttp.routes, ...toolJudgeHttp.routes, ...memoryHttp.routes, ...filesHttp.routes, ...extensionsHttp.routes, ...hostServices.routes, ...integrations.routes, ...workflowsAutomation.routes, ...pluginManager.routes],
-    owns: (method, parts) => memoryDreamApi.owns(method, parts) || oceanDreamApi.owns(method, parts) ||settingsApi.owns(method, parts) || providers.owns(method, parts) || sessions.owns(method, parts) || browserHandoff.owns(method, parts) || commands.owns(method, parts) || composer.owns(method, parts) || migratedOwns(method, parts),
+    csrfToken: bridge.csrfToken, routes: [...phoneRemote.routes, ...memoryDreamApi.routes, ...oceanDreamApi.routes,...settingsApi.routes, ...providers.routes, ...sessions.routes, ...commands.routes, ...composer.routes, ...hooksHttp.routes, ...skillsHttp.routes, ...mcpResources.routes, ...mcpOps.routes, ...elicitationHttp.routes, ...appsHttp.routes, ...subagentResources.routes, ...subagentTasks.routes, ...runtimeConfigApi.routes, ...shellHttp.routes, ...networkHttp.routes, ...swarmSettingsHttp.routes, ...toolJudgeHttp.routes, ...memoryHttp.routes, ...filesHttp.routes, ...extensionsHttp.routes, ...hostServices.routes, ...integrations.routes, ...workflowsAutomation.routes, ...pluginManager.routes],
+    owns: (method, parts) => phoneRemote.owns(method, parts) || memoryDreamApi.owns(method, parts) || oceanDreamApi.owns(method, parts) ||settingsApi.owns(method, parts) || providers.owns(method, parts) || sessions.owns(method, parts) || browserHandoff.owns(method, parts) || commands.owns(method, parts) || composer.owns(method, parts) || migratedOwns(method, parts),
     lossless: (method, parts) => settingsApi.lossless(method, parts) || commands.lossless(method, parts) || hooksHttp.lossless(method, parts) || skillsHttp.lossless(method, parts) || mcpResources.lossless(method, parts) || subagentResources.lossless(method, parts) || extensionsHttp.lossless(method, parts) || workflowsAutomation.lossless(method, parts),
     async dispatch(method, parts, query, data, request) {
       if (settingsApi.owns(method, parts)) return settingsApi.dispatch(method, parts, query, data, { loopback: isLoopbackAddress((request?.remoteAddress ?? "").split("%")[0]!) });
+      if (phoneRemote.owns(method, parts)) return phoneRemote.dispatch(method, parts, query, data, request);
       if (memoryDreamApi.owns(method, parts)) return memoryDreamApi.dispatch(method, parts, query, data);
       if (oceanDreamApi.owns(method, parts)) return oceanDreamApi.dispatch(method, parts, query, data);
       if (pluginManager.owns(method, parts)) return pluginManager.dispatch(method, parts, query, data);
@@ -301,6 +306,6 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
       if (providerResult !== null) return providerResult;
       return sessions.dispatch(method, parts, query, data, request);
     },
-    async close() { clearInterval(sweeper); tavernRoleplay.close(); await swarms.close(); hostServices.close(); await shutdownBrowser(options.stateDir).catch(() => {}); await integrations.close(); await memoryDreams.close(); oceanDreams.close(); await dynamicWorkflows.close(); await agent.dispose(); await workflowsAutomation.close(); await locks.close(); },
+    async close() { clearInterval(sweeper); phoneRemote.close(); tavernRoleplay.close(); await swarms.close(); hostServices.close(); await shutdownBrowser(options.stateDir).catch(() => {}); await integrations.close(); await memoryDreams.close(); oceanDreams.close(); await dynamicWorkflows.close(); await agent.dispose(); await workflowsAutomation.close(); await locks.close(); },
   };
 }

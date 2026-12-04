@@ -94,7 +94,7 @@ export function tokenMatches(presented: readonly string[], secret: string): bool
 }
 
 export interface GuardFailure {
-  status: 403;
+  status: 403 | 429;
   payload: { error: string; code: string };
 }
 

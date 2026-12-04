@@ -54,10 +54,11 @@ async function fileOrNotFound(path: string, contentType: string): Promise<Static
   }
 }
 
-export async function serveStatic(path: string, webappDir: string, optionalAsset?: (name: string) => Buffer | null): Promise<StaticResponse | null> {
+export async function serveStatic(path: string, webappDir: string, optionalAsset?: (name: string) => Buffer | null, rootFile = "index.html"): Promise<StaticResponse | null> {
   if (path === "/" || path === "/index.html") {
     try {
-      return { kind: "file", status: 200, body: await readFile(join(webappDir, "index.html")), contentType: "text/html; charset=utf-8" };
+      const page = path === "/" && /^[a-z]+\.html$/.test(rootFile) ? rootFile : "index.html";
+      return { kind: "file", status: 200, body: await readFile(join(webappDir, page)), contentType: "text/html; charset=utf-8" };
     } catch {
       return { kind: "error", status: 503, payload: { error: "ui asset missing" } };
     }

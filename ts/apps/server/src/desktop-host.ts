@@ -23,7 +23,8 @@ import { isDict } from "@xueness/contracts";
 import { updatePolicy } from "@xueness/plugin-updates";
 import { createFrontDoor, type FrontDoor } from "./front-door.ts";
 import { routeFamilies } from "./manifests.ts";
-import { createApplicationApi, type DesktopBridgeLike } from "./application-api.ts";
+import { createApplicationApi, type ApplicationApi, type DesktopBridgeLike } from "./application-api.ts";
+import type { PhoneDoorHost } from "@xueness/plugin-phone_remote";
 import { CliExit, Parser } from "./cli/argparse.ts";
 
 /** The 32-byte hex token `backend.cjs` generates. */
@@ -110,8 +111,24 @@ export async function runDesktopHost(options: DesktopHostOptions): Promise<numbe
   const assets = args.assets != null ? resolve(String(args.assets)) : join(projectRoot, "webapp", "dist");
   const bridge = new DesktopBridge(options.output ?? process.stdout);
   const stateDir = join(data, "state");
+  // The phone remote's LAN door (phone_remote plugin): the same API and CSRF token behind the plugin's own
+  // authorizer and certificate, answering the phone UI at `/`. It opens only when the plugin asks.
+  let shared: ApplicationApi | null = null;
+  const phoneDoor: PhoneDoorHost = {
+    async open(config) {
+      if (!shared) throw new Error("the desktop host is still starting");
+      const door = createFrontDoor({ webappDir: assets, api: shared, families: routeFamilies(projectRoot), authorize: config.authorize, tls: config.tls, rootFile: "mobile.html",
+        describeBackend: () => ({ managed: true, mode: "phone" }) });
+      // XUENESS_PHONE_DOOR_HOST=127.0.0.1 keeps a test instance off the network (and off the OS firewall prompt).
+      const host = env.XUENESS_PHONE_DOOR_HOST === "127.0.0.1" ? "127.0.0.1" : "0.0.0.0";
+      await new Promise<void>((ready, fail) => { door.once("error", fail); door.listen(config.port, host, () => { door.off("error", fail); ready(); }); });
+      door.on("error", () => {});
+      return { port: (door.address() as AddressInfo).port, close: () => { door.close(); door.closeAllConnections(); } };
+    },
+  };
   const api = await createApplicationApi({ projectRoot, projectDir: project, stateDir, webRuns: join(data, "runs"),
-    desktopToken: token, desktopBridge: bridge, webappDir: assets, allowReal: (env.XUENESS_ALLOW_REAL ?? "1") === "1", env });
+    desktopToken: token, desktopBridge: bridge, phoneDoor, webappDir: assets, allowReal: (env.XUENESS_ALLOW_REAL ?? "1") === "1", env });
+  shared = api;
   const door = createFrontDoor({ webappDir: assets, desktopToken: token, families: routeFamilies(projectRoot), api,
     describeBackend: () => ({ managed: true, mode: "desktop" }) });
   try {
