@@ -42,6 +42,8 @@ import {
   sessionsCompactPersistenceExtension,
   sessionsCompletionExtension,
   sessionsRuntimeEventsExtension,
+  pendingDenials,
+  queueRunExtension,
   sessionsStableBoundariesExtension,
   sessionsSteeringExtension,
   sessionsToolActivityExtension,
@@ -58,8 +60,6 @@ import { swarmParentExtension, type SwarmService } from "@xueness/plugin-swarm";
 import { dynamicWorkflowParentExtension, type DynamicWorkflowService } from "@xueness/plugin-workflows";
 import type { Session } from "@xueness/sessions";
 import type { ToolBridge } from "@xueness/tool-bridge";
-import { pendingDenials } from "../../../plugins/sessions/src/public-session.ts";
-import { queueRunExtension } from "../../../plugins/sessions/src/queue-run.ts";
 import { approvalReplayExtension } from "./agent-approvals.ts";
 import { judgeToolRegistry, toolJudgeFor } from "./tool-judge-host.ts";
 
