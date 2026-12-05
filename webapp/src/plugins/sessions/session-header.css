@@ -17,6 +17,9 @@ html[data-xn-palette] .xn-shell-layout .xn-session-header.xn-conv-header { heigh
 .xn-session-header__mode[data-permission="yolo"] { color: var(--error-fg, #dc4141); font-weight: 650; }
 .xn-session-header__mode[data-permission="guarded"] { color: var(--warning, #a66b00); }
 .xn-shell-layout .xn-session-header .xn-conv-header__main { height: 40px; display: flex; align-items: center; flex: 0 0 auto; }
+/* Prevent Chromium ::details-content content-visibility:hidden from exposing closed dropdown hit-boxes over row-2 controls. */
+.xn-shell-layout .xn-conv-header__more:not([open]) > .xn-conv-header__menu,
+.xn-session-header__splits:not([open]) > div { display: none; }
 .xn-session-header__navigation { flex: 1 0 100%; width: 100%; min-width: 0; }
 .xn-session-tabs { display: flex; align-items: center; gap: 14px; min-width: 0; width: 100%; }
 .xn-session-tabs__primary { display: flex; align-items: stretch; gap: 24px; height: 38px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; min-width: 0; }

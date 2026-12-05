@@ -183,8 +183,11 @@ type FrameHandle = { cancel: () => void };
 
 let reducedMotionQuery: MediaQueryList | null | undefined;
 
-/** The paced reveal is non-essential motion; honour the system setting. */
+/** The paced reveal is non-essential motion; honour system and in-app settings. */
 function prefersReducedMotion(): boolean {
+  if (typeof document !== "undefined" && document.documentElement?.dataset?.xnMotion === "reduced") {
+    return true;
+  }
   if (reducedMotionQuery === undefined) {
     reducedMotionQuery = typeof window !== "undefined" && typeof window.matchMedia === "function"
       ? window.matchMedia("(prefers-reduced-motion: reduce)")
@@ -209,40 +212,80 @@ function nowMs(): number {
 /** Reveal growing stream text at an even pace. `revealing` stays true after
  * the stream ends until the remaining text has been shown, so the caller can
  * keep its streaming presentation for that short tail instead of popping the
- * rest at once. Text present at mount, and all text when the system asks for
- * reduced motion, is shown immediately. */
+ * rest at once. Text present at mount, and all text when reduced motion is
+ * requested, is shown immediately. */
 export function useStreamingReveal(text: string, streaming: boolean): { text: string; revealing: boolean } {
+  const reduced = prefersReducedMotion();
   const pacerRef = React.useRef<StreamingRevealPacer | null>(null);
   if (pacerRef.current === null) pacerRef.current = new StreamingRevealPacer(text, streaming);
-  const pacer = pacerRef.current;
-  pacer.setTarget(text, nowMs(), streaming);
-  if (prefersReducedMotion()) pacer.finish();
-  const [, render] = React.useReducer((value: number) => value + 1, 0);
+  const [state, setState] = React.useState<{ text: string; revealing: boolean }>(() => ({
+    text,
+    revealing: false,
+  }));
   const frameRef = React.useRef<FrameHandle | null>(null);
   const renderedAtRef = React.useRef(Number.NEGATIVE_INFINITY);
-  const done = pacer.done;
 
   React.useEffect(() => {
-    if (done || frameRef.current !== null) return;
+    const pacer = pacerRef.current!;
+    pacer.setTarget(text, nowMs(), streaming);
+    if (reduced) {
+      pacer.finish();
+      frameRef.current?.cancel();
+      frameRef.current = null;
+      setState(prev => (prev.text === text && !prev.revealing ? prev : { text, revealing: false }));
+      return;
+    }
+
+    const syncState = () => {
+      const visible = pacer.visible();
+      const revealing = !pacer.done;
+      setState(prev => (prev.text === visible && prev.revealing === revealing ? prev : { text: visible, revealing }));
+    };
+
+    if (pacer.done) {
+      frameRef.current?.cancel();
+      frameRef.current = null;
+      syncState();
+      return;
+    }
+
+    syncState();
     const tick = () => {
       frameRef.current = null;
+      if (typeof document !== "undefined" && document.hidden) return;
       const now = nowMs();
       if (now - renderedAtRef.current >= STREAM_REVEAL_FRAME_MS - 4) {
         renderedAtRef.current = now;
         pacer.advance(now);
-        render();
+        syncState();
       }
       if (!pacer.done) frameRef.current = requestRevealFrame(tick);
     };
-    frameRef.current = requestRevealFrame(tick);
-  });
 
-  React.useEffect(() => () => {
-    frameRef.current?.cancel();
-    frameRef.current = null;
-  }, []);
+    const schedule = () => {
+      if (pacer.done || frameRef.current !== null) return;
+      if (typeof document !== "undefined" && document.hidden) return;
+      frameRef.current = requestRevealFrame(tick);
+    };
 
-  return { text: pacer.visible(), revealing: !done };
+    schedule();
+    const onVisibility = () => {
+      if (typeof document !== "undefined" && !document.hidden && !pacer.done) {
+        pacer.advance(nowMs());
+        syncState();
+        schedule();
+      }
+    };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+      frameRef.current?.cancel();
+      frameRef.current = null;
+    };
+  }, [text, streaming, reduced]);
+
+  if (reduced) return { text, revealing: false };
+  return state;
 }
 
 /** Quantize growing stream text. The latest held text is committed once the

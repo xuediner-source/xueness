@@ -17,17 +17,15 @@ function prepareGoalState(context: Parameters<NonNullable<AgentExtension["prepar
   const atTail = lightweight(context);
   const reminder = goalStateReminder(context.session, elapsedSeconds, atTail);
   if (!reminder) return request;
-  if (atTail) {
-    // The reminder carries elapsed time and token counts, so it changes every step. It rides only with the
-    // per-step guidance at the end of the request: in the injected block it sat right after the system prompt,
-    // where it made a local server reprocess the whole history on every step of a goal, and it was sent twice.
-    const hostInstructions = request.hostInstructions ?? [];
-    return { ...request, hostInstructions: hostInstructions.includes(reminder) ? hostInstructions : [...hostInstructions, reminder] };
-  }
-  const prior = request.messages.filter((message) => message._meta_source !== "goal_state_change");
-  const message = { role: "user", content: reminder, _meta_source: "goal_state_change" };
-  const systemIndex = prior[0]?.role === "system" ? 1 : 0;
-  return { ...request, messages: [...prior.slice(0, systemIndex), message, ...prior.slice(systemIndex)] };
+  // The reminder carries elapsed time and token counts, so it changes every step. Delivering it
+  // via hostInstructions places it at the request tail for both standard and lightweight profiles,
+  // keeping the system prompt and conversation history byte-stable for provider prefix caching.
+  const prior = request.messages.some((message) => message._meta_source === "goal_state_change")
+    ? request.messages.filter((message) => message._meta_source !== "goal_state_change")
+    : request.messages;
+  const hostInstructions = request.hostInstructions ?? [];
+  const nextInstructions = hostInstructions.includes(reminder) ? hostInstructions : [...hostInstructions, reminder];
+  return { ...request, messages: prior, hostInstructions: nextInstructions };
 }
 
 export function planningGoalExtension(model: GoalModelJson, now = () => performance.now() / 1000): AgentExtension {

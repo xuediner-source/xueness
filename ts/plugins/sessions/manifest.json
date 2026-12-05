@@ -402,6 +402,21 @@
     "sub_sessions"
   ],
   "commands": [
+    "new",
+    "run",
+    "chat",
+    "list",
+    "show",
+    "journal",
+    "answer",
+    "sessions",
     "headless"
+  ],
+  "httpFamilies": [
+    "composer",
+    "sessions",
+    "sessions/index",
+    "sessions/*/model",
+    "conversation_shares"
   ]
 }

@@ -12,7 +12,7 @@
  */
 import { BUNDLED_PLUGIN_IDS, PyValueError } from "@xueness/contracts";
 import { isPyOSError, isPyValueError, type FileLockProvider } from "@xueness/sessions";
-import { componentSummary } from "./components.ts";
+import { componentOwners, componentSummaryFromOwners } from "./components.ts";
 import { isOptionalId } from "@xueness/kernel";
 import { brokenState, readState, resolveRows, writeState, type SwitchState } from "./runtime.ts";
 
@@ -94,12 +94,15 @@ export function catalogItems(options: PluginCatalogOptions): Dict[] {
     error = BROKEN;
   }
   const manifests = options.manifests();
-  const items = resolveRows(options.stateDir, state.enabled, state.profile.overlay).map((row) => {
+  const owners = componentOwners(options.stateDir);
+  const rows = resolveRows(options.stateDir, state.enabled, state.profile.overlay)
+    .filter((row) => !(isOptionalId(row.id) && !row.installed));
+  const items = rows.map((row) => {
     const item: Dict = { ...manifests.get(row.id) };
     const ui = options.ui.get(row.id);
     for (const key of UI_FIELDS) if (ui && (ui[key] !== undefined || Object.hasOwn(item, key))) item[key] = [...ui[key] ?? []];
     // F07.05: the panel answers "which components live in this plugin" without a second round trip.
-    item.components = componentSummary(options.stateDir, row.id);
+    item.components = componentSummaryFromOwners(owners, row.id);
     // Official plugins come in two kinds: shipped inside the app, or downloaded on demand from the plugin center.
     // Imported third-party packages are not catalog rows; the import page lists them.
     item.category = isOptionalId(row.id) ? "center" : "bundled";
@@ -123,10 +126,9 @@ export async function setPluginEnabled(options: PluginCatalogOptions, pluginId: 
   try {
     const state = readState(options.stateDir);
     if (enabled) {
-      const item = catalogItems(options).find((row) => row.id === pluginId)!;
-      if (!item.installed) throw new PyValueError("install the optional package from the marketplace first");
-      const unavailable = item.blockedBy as string[];
-      if (unavailable.length) throw new PyValueError("enable dependencies first: " + unavailable.join(", "));
+      const row = resolveRows(options.stateDir, state.enabled, state.profile.overlay).find((item) => item.id === pluginId)!;
+      if (!row.installed) throw new PyValueError("install the optional package from the marketplace first");
+      if (row.blockedBy.length) throw new PyValueError("enable dependencies first: " + row.blockedBy.join(", "));
     }
     state.enabled[pluginId] = enabled;
     writeState(options.stateDir, state.enabled, state.profile);

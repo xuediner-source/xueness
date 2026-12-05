@@ -8,20 +8,40 @@
  * reviewed under a different configuration.
  */
 import { createHash } from "node:crypto";
+import { lstatSync } from "node:fs";
 import { resolve } from "node:path";
 import { readCapped } from "./files.ts";
 import { canonicalWorkspace, discover, sha256Payload } from "./workspace.ts";
 import { FEATURE_FILENAME, FEATURE_MAX_BYTES } from "./trust.ts";
 
 export const REVISION_VERSION = 1;
+const DIGEST_CACHE = new Map<string, { sig: string; digest: string | null }>();
+const MAX_DIGEST_CACHE = 128;
+
+function statSig(path: string, maxBytes: number): string {
+  try {
+    const info = lstatSync(path);
+    return `${maxBytes}:${info.isSymbolicLink() ? "L" : info.isFile() ? "F" : "O"}:${info.mtimeMs}:${info.size}:${info.ino}`;
+  } catch {
+    return `${maxBytes}:X`;
+  }
+}
 
 /** The digest of one state file's exact bytes; null when absent or unreadable. */
 export function stateFileDigest(stateDir: string, name: string, maxBytes: number): string | null {
   // `resolve`, never `join`: source files arrive as absolute paths.
   const path = resolve(stateDir, name);
+  const sig = statSig(path, maxBytes);
+  const cached = DIGEST_CACHE.get(path);
+  if (cached && cached.sig === sig) return cached.digest;
   const raw = readCapped(path, maxBytes);
-  if (raw === null || raw.length > maxBytes) return null;
-  return createHash("sha256").update(raw).digest("hex");
+  const digest = raw === null || raw.length > maxBytes ? null : createHash("sha256").update(raw).digest("hex");
+  if (DIGEST_CACHE.size >= MAX_DIGEST_CACHE && !DIGEST_CACHE.has(path)) {
+    const oldest = DIGEST_CACHE.keys().next().value;
+    if (oldest !== undefined) DIGEST_CACHE.delete(oldest);
+  }
+  DIGEST_CACHE.set(path, { sig, digest });
+  return digest;
 }
 
 export interface RevisionInputs { feature: string | null; sources: [string, string, string][] }

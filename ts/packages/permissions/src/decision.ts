@@ -42,7 +42,7 @@ export interface PermissionSettings {
   ask?: readonly string[];
   /**
    * Rules that always ask, even when the command is read-only, an allow rule
-   * matches, or the mode is yolo or plan. Optional; absent means no extra prompts.
+   * matches, or the mode is plan or guarded. Full access (`yolo`) skips them.
    * Deny rules and `disallow` still win. A one-shot approval can pass the prompt.
    */
   alwaysAsk?: readonly string[];

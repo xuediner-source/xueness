@@ -109,13 +109,18 @@ export function DesktopUpdates({ enabled, compact = false, embedded = false, onM
   useEffect(() => {
     if (!enabled) return;
     let active = true;
+    const settingsController = new AbortController();
     const stopPolling = startUpdateStatusPolling<UpdateState | null>({
-      readStatus: () => get<UpdateState>('/api/updates/status'), compact,
+      readStatus: (signal) => get<UpdateState>('/api/updates/status', signal), compact,
       onStatus: next => { setState(next); setError(''); },
       onError: cause => setError(cause instanceof Error ? cause.message : t('检查失败')),
     });
-    if (!compact) void get<{ autoDownload: boolean }>('/api/updates/settings').then(value => { if (active && typeof value.autoDownload === 'boolean') setAutoDownload(value.autoDownload); }).catch(() => {});
-    return () => { active = false; stopPolling(); };
+    if (!compact) {
+      void get<{ autoDownload: boolean }>('/api/updates/settings', settingsController.signal)
+        .then(value => { if (active && typeof value.autoDownload === 'boolean') setAutoDownload(value.autoDownload); })
+        .catch(() => {});
+    }
+    return () => { active = false; settingsController.abort(); stopPolling(); };
   }, [enabled, compact]);
   const action = async (name: string) => {
     if (!enabled || busy) return;

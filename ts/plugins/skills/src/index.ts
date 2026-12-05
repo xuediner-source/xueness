@@ -14,7 +14,7 @@ import type { ToolDefinition, ToolResult } from "@xueness/engine-tools";
 import { definePlugin, type BundledPlugin } from "@xueness/kernel";
 import manifest from "../manifest.json" with { type: "json" };
 import { contextReminder, observeRead } from "./continuity.ts";
-import { CATALOG_PREAMBLE, listAll, listedSkills, loadSkill, pythonCatalog, validateSkill, zcodeSkillsListing } from "./render.ts";
+import { CATALOG_PREAMBLE, listAllCached, listedSkills, loadSkill, pythonCatalog, validateSkill, zcodeSkillsListing } from "./render.ts";
 import { interactiveViewsSection, VISUALIZE_SKILL } from "./visualize.ts";
 
 export * from "./render.ts";
@@ -97,7 +97,7 @@ export function skillsExtension(options: SkillsExtensionOptions): AgentExtension
       if (context.session.remote_connection) return request;
       const names = toolNames(request);
       if (!names.includes("skill_read") && !names.includes("Skill")) return request;
-      const rows = listAll(options.stateDir, context.root, true, options.bundled ?? null).skills;
+      const rows = listAllCached(options.stateDir, context.root, true, options.bundled ?? null).skills;
       if (lightweight(context)) {
         const catalog = pythonCatalog(rows);
         return catalog ? { ...request, injected: [...request.injected ?? [], `${CATALOG_PREAMBLE}\n\n${catalog}`] } : request;
@@ -114,7 +114,7 @@ export function skillsExtension(options: SkillsExtensionOptions): AgentExtension
       return result;
     },
     completionInstructions(context) {
-      const allowed = new Set(listAll(options.stateDir, context.root ?? null, true, options.bundled ?? null).skills.filter(row => !row.shadowed && row.enabled !== false).map(row => row.id));
+      const allowed = new Set(listAllCached(options.stateDir, context.root ?? null, true, options.bundled ?? null).skills.filter(row => !row.shadowed && row.enabled !== false).map(row => row.id));
       const reminder = contextReminder(context.session as Row, !lightweight(context), allowed);
       return reminder ? [reminder] : [];
     },

@@ -237,19 +237,27 @@ export class MemoryDreamService {
 
   async start(sessionId: string, id: string, approval: MemoryDreamApproval): Promise<MemoryDreamView> {
     const { record, owner } = await this.#owned(sessionId, id);
+    if (this.#closed) fail(409, "memory dream host is closed");
     if (approval.confirmed !== true || approval.digest !== record.startDigest) fail(409, "review and confirm the current memory dream digest");
     if (approval.allowReal !== true || !this.#options.allowRealHost || !this.#options.enabled("providers")) fail(403, "real model execution requires the host switch and explicit allowReal");
     if (record.status !== "draft" || this.#active.has(id)) fail(409, "only a draft memory dream can be started");
     let lease: Awaited<ReturnType<MemoryDreamStore["acquireWorkspace"]>>;
     try { lease = await this.store.acquireWorkspace(record.root); }
-    catch { return fail(409, "another memory dream owns this workspace"); }
+    catch { return fail(409, this.#closed ? "memory dream host is closed" : "another memory dream owns this workspace"); }
     const controller = new AbortController();
     try {
+      if (this.#closed) fail(409, "memory dream host is closed");
       await this.#revalidate(record, sessionId, owner);
+      if (this.#closed) fail(409, "memory dream host is closed");
       const running = await this.store.update(id, (value) => {
+        if (this.#closed) fail(409, "memory dream host is closed");
         if (value.status !== "draft") fail(409, "memory dream is no longer a draft");
         value.status = "running"; value.startedAt = now(); delete value.error;
       });
+      if (this.#closed) {
+        try { await this.store.update(id, (value) => { if (value.status === "running") { value.status = "cancelled"; value.settledAt = now(); } }); } catch { /* store already closed */ }
+        fail(409, "memory dream host is closed");
+      }
       const active: ActiveDream = { controller, lease, done: Promise.resolve() };
       this.#active.set(id, active);
       active.done = Promise.resolve().then(() => this.#execute(running, active)).finally(async () => {

@@ -10,7 +10,7 @@ export interface UsageHttpOptions extends UsageSources {
 }
 
 const on = (enabled: UsageHttpOptions["enabled"], id: string): boolean => typeof enabled === "function" ? enabled(id) : enabled;
-const disabled = (): [number, { error: string; plugin: string }] => [403, { error: "plugin disabled or dependency unavailable: usage", plugin: "usage" }];
+const disabled = (): [number, { error: string; plugin: string; code: string }] => [403, { error: "plugin disabled or dependency unavailable: usage", plugin: "usage", code: "plugin_disabled" }];
 
 export function createUsageHttp(options: UsageHttpOptions) {
   return {

@@ -44,6 +44,8 @@ export type WorkbenchPrimaryStageProps = {
   secondaryContent: React.ReactNode;
   tavernSpace: boolean;
   stagePresentation: ConversationPresentation | null;
+  activeStagePanel: Exclude<WorkbenchPanel, "chat"> | null;
+  activeStagePanelLabel: string | null;
   tavernPanel: React.ReactNode;
   openTavernSession: (id: string, modelId?: string | null) => void;
   receiveFocusedIdentity: (identity: PaneIdentity | null) => void;
@@ -64,7 +66,7 @@ export type WorkbenchPrimaryStageProps = {
 export function WorkbenchPrimaryStage({
   panel, setPanel, activeId, locale, isPluginEffective, effectivePluginIds, isSessionsEffective, settingsValues, shortcutBindings,
   lightweightLayout, claudexAppearance, composerShared, composerModelRecovery, hydrateEmptyPrimaryDraftScope, onConfigureModels,
-  viewSwitcher, workspaceContext, sessionHeader, secondaryContent, tavernSpace, stagePresentation, tavernPanel, openTavernSession,
+  viewSwitcher, workspaceContext, sessionHeader, secondaryContent, tavernSpace, stagePresentation, activeStagePanel, activeStagePanelLabel, tavernPanel, openTavernSession,
   receiveFocusedIdentity, activity, sessionCore, workspace, filesPanel, shareDialogOpen, setShareDialogOpen, goalEditorOpen,
   setGoalEditorOpen, deliveryEditorRequest, contextSidepaneOpen, setContextSidepaneOpen,
 }: WorkbenchPrimaryStageProps): React.JSX.Element {
@@ -110,12 +112,12 @@ export function WorkbenchPrimaryStage({
             modelLabel={selectedComposerModel?.name ?? null}
             onSend={(text, accepted) => handleSend(text, undefined, accepted)}
             openSession={openTavernSession}
-            openLibrary={() => setPanel("tavern")}
+            openLibrary={() => { if (activeStagePanel) setPanel(activeStagePanel); }}
             exit={startNewTask}
           />
-        ) : panel === "tavern" ? tavernPanel : (
+        ) : activeStagePanel && panel === activeStagePanel ? tavernPanel : (
           <p role="status" className="xn-view-loading">
-            {tr("正在打开故事…")} <button type="button" className="xn-zc-retry" onClick={() => setPanel("tavern")}>{tr("返回酒馆大厅")}</button>
+            {tr("正在加载界面…")} {activeStagePanel && <button type="button" className="xn-zc-retry" onClick={() => setPanel(activeStagePanel)}>{activeStagePanelLabel ?? tr("返回酒馆大厅")}</button>}
           </p>
         )}
       </div>

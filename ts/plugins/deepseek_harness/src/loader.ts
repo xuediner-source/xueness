@@ -194,7 +194,7 @@ function readJsonSafe(path: string, limit: number): { ok: true; document: unknow
     return { ok: false, code: "unreadable", message: `cannot read ${path}: ${(error as Error).message}` };
   }
   try {
-    return { ok: true, document: JSON.parse(raw) as unknown };
+    return { ok: true, document: JSON.parse(raw.replace(/^\ufeff/, "")) as unknown };
   } catch (error) {
     return { ok: false, code: "invalid_json", message: `${path}: ${(error as Error).message}` };
   }

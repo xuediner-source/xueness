@@ -114,7 +114,7 @@
 
 `App` 块变大约 9.5 KB（gzip 2.7 KB）：`Composer` 拆成组件后多了 props 传递和组件边界，这是拆分的代价，已计入上面的净值。
 
-**验收**：`check:plugins`、`npm --prefix ts run check`、`webapp typecheck`、`webapp build` 通过；私有测试 overlay 新增 `webapp/src/ui/select-deferred.test.ts`（占位触发器与 Radix 触发器结构一致、隐藏表单值、构建后的启动图不含 `markdown-vendor`、`markdownRenderer`、`radix-vendor`、`WorkbenchSettingsPanel`；最后一项在改动前的构建上按预期失败），连同第一轮共 15 项全部通过。真实构建在隔离状态目录、本机模拟模型下检查：Radix 在 `App` 之后约 110–145ms 加载，选择器随后变为 Radix 实现；视图切换选择器打开 12 个选项，选择后切换视图、菜单关闭、焦点回到触发器；输入框 `/` 建议、方向键高亮与 `aria-activedescendant`、Esc 关闭；接受 `/workflow` 打开工作流面板；加号菜单与模型菜单打开后焦点在菜单内、Esc 关闭并回到按钮；发送后 Markdown 回答正常渲染；供应商编辑器的 API 兼容设置与轻量高级选项正常渲染，编辑字段后草稿更新、保存与恢复按钮变为可用。没有控制台错误。轻量高级选项的 `<details>` 展开没能在 1024×768 视口里用鼠标点到（外层面板裁切，与本轮改动无关），只验证了内容和编辑。桌面应用用 `--quit` 正常退出后由 `Start-Xueness-Desktop.cmd` 重新启动，应用缓存中出现第二轮构建的入口与 `App` 块，随后才是 `radix-vendor`。
+**验收**：`check:plugins`、`npm --prefix ts run check`、`webapp typecheck`、`webapp build` 通过；私有验证库（`xueness-private-tests`）的 overlay 测试新增选择器延后加载用例（`select-deferred.test.ts`，验证占位触发器与 Radix 触发器结构一致、隐藏表单值、构建后的启动图不含 `markdown-vendor`、`markdownRenderer`、`radix-vendor`、`WorkbenchSettingsPanel`；最后一项在改动前的构建上按预期失败），连同第一轮共 15 项全部通过。真实构建在隔离状态目录、本机模拟模型下检查：Radix 在 `App` 之后约 110–145ms 加载，选择器随后变为 Radix 实现；视图切换选择器打开 12 个选项，选择后切换视图、菜单关闭、焦点回到触发器；输入框 `/` 建议、方向键高亮与 `aria-activedescendant`、Esc 关闭；接受 `/workflow` 打开工作流面板；加号菜单与模型菜单打开后焦点在菜单内、Esc 关闭并回到按钮；发送后 Markdown 回答正常渲染；供应商编辑器的 API 兼容设置与轻量高级选项正常渲染，编辑字段后草稿更新、保存与恢复按钮变为可用。没有控制台错误。轻量高级选项的 `<details>` 展开没能在 1024×768 视口里用鼠标点到（外层面板裁切，与本轮改动无关），只验证了内容和编辑。桌面应用用 `--quit` 正常退出后由 `Start-Xueness-Desktop.cmd` 重新启动，应用缓存中出现第二轮构建的入口与 `App` 块，随后才是 `radix-vendor`。
 
 ## 2026-11-19 前端优化：数据层拆分与启动包瘦身
 
@@ -137,7 +137,7 @@
 
 全部 JS 的总量基本不变（代码是挪后加载，不是删除）。构建警告从两条减为一条：混合静态/动态导入的提示消失；超过 500 kB 的提示仍在（PPTX 渲染器、wasm、shiki 的 cpp 语法和 `App` 块）。
 
-**验收**：`npm --prefix ts run check:plugins`、`npm --prefix ts run check`、`webapp typecheck`、`webapp build`（设计门禁与启动包预算）通过；私有测试 overlay 新增 `webapp/src/plugins/sessions/workbench-data-layer.test.ts`（12 项：转出口导出集合与拆分前一致、投影/结构共享/文件变更/命令行格式化、CSRF 变更请求、Markdown 挂起态与就绪后的 GFM 表格、代码块、URL 白名单），全部通过。真实构建在隔离状态目录中用本机模拟模型（只回答 Markdown，不调用工具）检查：起始页无控制台错误；设置面板在打开时才请求自己的块；流式回答渲染出标题、列表、表格、高亮代码块，`javascript:` 链接降为纯文本；直接打开会话链接时解析器块约 160ms 到达、对话数据约 920ms 到达，没有残留的纯文本挂起态；分享对话框通过新的分享接口模块读取预览。之后用工作区的 `Start-Xueness-Desktop.cmd` 启动桌面应用，其后端以 `--assets xueness\webapp\dist` 运行，应用自己的 Chromium 缓存中出现新构建的入口与 `App` 块，没有旧构建的文件名。
+**验收**：`npm --prefix ts run check:plugins`、`npm --prefix ts run check`、`webapp typecheck`、`webapp build`（设计门禁与启动包预算）通过；私有验证库（`xueness-private-tests`）的 overlay 测试新增工作台数据层用例（`workbench-data-layer.test.ts`，12 项：转出口导出集合与拆分前一致、投影/结构共享/文件变更/命令行格式化、CSRF 变更请求、Markdown 挂起态与就绪后的 GFM 表格、代码块、URL 白名单），全部通过。真实构建在隔离状态目录中用本机模拟模型（只回答 Markdown，不调用工具）检查：起始页无控制台错误；设置面板在打开时才请求自己的块；流式回答渲染出标题、列表、表格、高亮代码块，`javascript:` 链接降为纯文本；直接打开会话链接时解析器块约 160ms 到达、对话数据约 920ms 到达，没有残留的纯文本挂起态；分享对话框通过新的分享接口模块读取预览。之后用工作区的 `Start-Xueness-Desktop.cmd` 启动桌面应用，其后端以 `--assets xueness\webapp\dist` 运行，应用自己的 Chromium 缓存中出现新构建的入口与 `App` 块，没有旧构建的文件名。
 
 ## 2026-11-13 记忆之海
 

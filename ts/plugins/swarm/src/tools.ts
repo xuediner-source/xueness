@@ -15,6 +15,7 @@
 import type { CapabilityDeclaration, JsonSchema } from "@xueness/contracts";
 import type { ToolDefinition, ToolEnv, ToolResult } from "@xueness/engine-tools";
 import { describeAddress, detailedEdges, POST_CHARS, type Post } from "./board.ts";
+import { THREAD_SCHEMA } from "./channels.ts";
 import { diagnoseStall, memberStats } from "./engine.ts";
 import { normalizeChannelName, normalizeModel, normalizePlan, PlanError, renderPlanSubject, type SwarmPlan } from "./plan.ts";
 import type { SwarmModelOption } from "./roster.ts";
@@ -65,6 +66,7 @@ export function swarmSummary(record: SwarmRecord, running: readonly string[] = [
     pauseReason: record.pauseReason,
     goal: record.goal,
     ...(record.channels ? { channels: record.channels } : {}),
+    ...(record.threads ? { threads: record.threads } : {}),
     members: record.members.map((member) => {
       const st = stats?.get(member.name);
       return {
@@ -78,7 +80,14 @@ export function swarmSummary(record: SwarmRecord, running: readonly string[] = [
         ...(member.groups.length ? { groups: member.groups } : {}),
         ...(member.channels?.length ? { channels: member.channels } : {}),
         ...(member.wakeMode ? { wakeMode: member.wakeMode } : {}),
-        ...(st ? { posts: st.posts, unread: st.unread, lastPostSeq: st.lastPostSeq, lastPostAt: st.lastPostAt } : {}),
+        ...(st ? {
+          posts: st.posts,
+          unread: st.unread,
+          lastPostSeq: st.lastPostSeq,
+          lastPostAt: st.lastPostAt,
+          ...(st.lastPostText !== undefined ? { lastPostText: st.lastPostText } : {}),
+          ...(st.lastPostKind !== undefined ? { lastPostKind: st.lastPostKind } : {}),
+        } : {}),
         summary: member.summary || undefined,
         error: member.error || undefined,
         ...(member.failureKind ? { failureKind: member.failureKind } : {}),
@@ -121,6 +130,7 @@ function parentTools(binding: SwarmBinding): ToolDefinition[] {
         goal: { type: "string" }, members: { type: "array", items: MEMBER_SCHEMA, minItems: 2, maxItems: 6 },
         judge: { description: "Tool-call judge for the members: \"inherit\" (settings), \"off\", or {provider_id, model}." },
         acceptance: { type: "array", maxItems: 8, items: { type: "string" }, description: "Optional done-contract: up to 8 checkable statements that must all hold (e.g. \"npm test exits 0\", \"GET /health returns 200\"). Needs a verifier, who grades each one; the swarm cannot finish as completed until all pass." },
+        threads: { type: "array", maxItems: 8, items: THREAD_SCHEMA, description: "Optional workstream threads grouping swarm members." },
       } },
       gate: "exec", subjectKind: "text", mutating: false, readOnly: false, concurrencySafe: false, requires: STATE,
       subject: (input) => { try { return renderPlanSubject(plan(input)); } catch (error) { return `invalid swarm plan: ${(error as Error).message}`; } },

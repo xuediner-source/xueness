@@ -26,8 +26,8 @@ export async function historyPage(store: SessionStore, sid: string, cursor: unkn
     throw new PyValueError("invalid history cursor");
   }
   return store.withJournalLock(sid, () => {
-    const session = store.readJournal(sid);
-    const token = prepare(store, session);
+    const session = store.readJournal(sid, { allowRepair: true });
+    const token = prepare(store, session, { quarantineCorrupt: false });
     if (token !== null) {
       store.writeJournal(session);
       commit(token);

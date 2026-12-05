@@ -7,11 +7,11 @@
  * lines as `path-line-text`, `--` between groups) and is paged with
  * head_limit/offset.
  */
-import { readFile, stat } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import { compileGlob } from "./glob-pattern.ts";
 import { joinDisplay, mapLimit } from "./glob.ts";
 import { toLf } from "./line-endings.ts";
-import { resolveWorkspacePath } from "./paths.ts";
+import { hasUnrestrictedWorkspaceAccess, isWithinPath, resolveRealRoots, resolveWorkspacePath } from "./paths.ts";
 import { compileSearchRegex } from "./search-regex.ts";
 import { decodeText, detectEncoding, looksBinary } from "./text-codec.ts";
 import { failure, READS_WORKSPACE, statOrNull, type ToolDefinition } from "./tool.ts";
@@ -161,13 +161,17 @@ export const grepTool: ToolDefinition<GrepInput, GrepData> = {
     let walkTruncated = false;
     if (info.isFile()) candidates = [{ path: base.display, absolute: base.absolute }];
     else {
-      const walk = await walkFiles(base.absolute, { respectIgnore: ignoring, skipDefaultExcludes: ignoring, ...(env.signal ? { signal: env.signal } : {}) });
+      const walk = await walkFiles(base.absolute, {
+        respectIgnore: ignoring, skipDefaultExcludes: ignoring, roots: env.roots,
+        ...(env.signal ? { signal: env.signal } : {}),
+      });
       walkTruncated = walk.truncated;
       candidates = walk.files
         .filter((file) => !fileFilter || fileFilter.test(file.path))
         .map((file) => ({ path: joinDisplay(base.display, file.path), absolute: file.absolute }))
         .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
     }
+    const realRoots = hasUnrestrictedWorkspaceAccess(env.roots) ? null : await resolveRealRoots(env.roots);
     const skipped = { binary: 0, tooLarge: 0, undecodable: 0 };
     const limit = input.head_limit ?? GREP_DEFAULT_HEAD_LIMIT;
     const offset = input.offset ?? 0;
@@ -179,13 +183,19 @@ export const grepTool: ToolDefinition<GrepInput, GrepData> = {
       env.signal?.throwIfAborted();
       const batch = candidates.slice(start, start + READ_CONCURRENCY * 4);
       const results = await mapLimit(batch, READ_CONCURRENCY, async (file): Promise<FileHit | null> => {
-        const size = (await stat(file.absolute).catch(() => null))?.size;
+        let targetPath = file.absolute;
+        if (realRoots) {
+          const real = await realpath(file.absolute).catch(() => null);
+          if (!real || !realRoots.some((allowed) => isWithinPath(allowed, real))) return null;
+          targetPath = real;
+        }
+        const size = (await stat(targetPath).catch(() => null))?.size;
         if (size === undefined) return null;
         if (size > GREP_MAX_FILE_BYTES) {
           skipped.tooLarge += 1;
           return null;
         }
-        const bytes = await readFile(file.absolute).catch(() => null);
+        const bytes = await readFile(targetPath).catch(() => null);
         if (!bytes) return null;
         if (looksBinary(bytes)) {
           skipped.binary += 1;

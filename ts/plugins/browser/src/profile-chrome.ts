@@ -1,5 +1,5 @@
 /** Chrome user-data discovery (`chrome_root`, `chrome_profiles`, `chrome_running`). */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { lstatSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -81,6 +81,56 @@ function csvRows(text: string): string[][] {
     rows.push(row);
   }
   return rows;
+}
+
+function spawnCaptureAsync(command: string, args: readonly string[], timeoutMs = 5_000): Promise<{ status: number | null; stdout: string; error?: Error }> {
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn(command, [...args], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+    } catch (error) {
+      resolve({ status: null, stdout: "", error: error instanceof Error ? error : new Error(String(error)) });
+      return;
+    }
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    let settled = false;
+    const finish = (out: { status: number | null; stdout: string; error?: Error }): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(out);
+    };
+    const timer = setTimeout(() => {
+      try { child.kill(); } catch { /* exited */ }
+      finish({ status: null, stdout: "", error: new Error("timeout") });
+    }, timeoutMs);
+    timer.unref?.();
+    child.stdout?.on("data", (chunk: Buffer) => {
+      if (bytes >= 256 * 1024) return;
+      const keep = chunk.subarray(0, 256 * 1024 - bytes);
+      chunks.push(keep);
+      bytes += keep.length;
+    });
+    child.once("error", (error) => finish({ status: null, stdout: "", error }));
+    child.once("close", (code) => finish({ status: code, stdout: Buffer.concat(chunks, bytes).toString("utf8") }));
+  });
+}
+
+/** Async version of `chromeRunning` that avoids blocking the server event loop. */
+export async function chromeRunningAsync(root: string | null = defaultChromeRoot()): Promise<boolean> {
+  if (process.platform === "win32") {
+    const result = await spawnCaptureAsync("tasklist.exe", ["/FI", "IMAGENAME eq chrome.exe", "/FO", "CSV", "/NH"], 5_000);
+    if (result.error || result.status !== 0) throw new ProfileError("source_busy");
+    return csvRows(result.stdout).some((row) => row[0]?.toLowerCase() === "chrome.exe");
+  }
+  if (root) {
+    try { if (isLink(join(root, "SingletonLock"))) return true; } catch { throw new ProfileError("source_busy"); }
+  }
+  const result = await spawnCaptureAsync("pgrep", ["-x", process.platform === "darwin" ? "Google Chrome" : "chrome"], 5_000);
+  if (result.status === 0) return true;
+  if (result.status === 1) return false;
+  throw new ProfileError("source_busy");
 }
 
 /** True when Chrome is open. A failed process listing is `source_busy`, not "closed". */

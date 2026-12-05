@@ -69,6 +69,12 @@
   "panels": [
     "providers"
   ],
+  "commands": [
+    "providers"
+  ],
+  "httpFamilies": [
+    "providers"
+  ],
   "frontendModules": [
     "plugins/providers/LocalRuntimeMonitor.tsx",
     "plugins/providers/LocalRuntimeProbe.tsx",

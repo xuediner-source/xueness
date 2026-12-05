@@ -187,6 +187,7 @@ export const READONLY_MULTIWORD_POLICY_ENTRIES_GH = [
         "--owner": "string",
         "--size": "string",
       },
+      additionalCommandIsDangerousCallback: ghCommandIsDangerous,
     },
   ],
   [
@@ -211,6 +212,7 @@ export const READONLY_MULTIWORD_POLICY_ENTRIES_GH = [
         "--tree": "string",
         "--visibility": "string",
       },
+      additionalCommandIsDangerousCallback: ghCommandIsDangerous,
     },
   ],
   [
@@ -249,6 +251,7 @@ export const READONLY_MULTIWORD_POLICY_ENTRIES_GH = [
         "--updated": "string",
         "--visibility": "string",
       },
+      additionalCommandIsDangerousCallback: ghCommandIsDangerous,
     },
   ],
   [
@@ -297,6 +300,7 @@ export const READONLY_MULTIWORD_POLICY_ENTRIES_GH = [
         "--updated": "string",
         "--visibility": "string",
       },
+      additionalCommandIsDangerousCallback: ghCommandIsDangerous,
     },
   ],
   [
@@ -324,6 +328,7 @@ export const READONLY_MULTIWORD_POLICY_ENTRIES_GH = [
         "--updated": "string",
         "--visibility": "string",
       },
+      additionalCommandIsDangerousCallback: ghCommandIsDangerous,
     },
   ],
   [

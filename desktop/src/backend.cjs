@@ -1,11 +1,12 @@
 const { spawn } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
-const { createInterface } = require('node:readline');
 const { EventEmitter } = require('node:events');
 const { readyOrigin } = require('./security.cjs');
 const { isPermissionsRequest } = require('./permissions.cjs');
 
 const POSIX_GROUP_DRAIN_MS = 3000;
+const TASKKILL_TIMEOUT_MS = 3000;
+const MAX_LINE_BYTES = 65536;
 const UPDATE_ACTIONS = new Set(['status', 'check', 'download', 'install', 'cancel']);
 const UPDATE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
@@ -68,16 +69,19 @@ const STARTUP_LOG_LIMIT = 4000;
 const STARTUP_TIMEOUT_MS = 90000;
 
 class Backend extends EventEmitter {
-  constructor({ executable, args, env = {}, cwd, data, assets, node, playwright }) {
-    super(); this.config = { executable, args, env, cwd, data, assets, node, playwright };
-    this.token = randomBytes(32).toString('hex'); this.stopping = false;
+  constructor({ executable, args, env = {}, cwd, data, assets, node, playwright, iabUrl, iabToken }) {
+    super(); this.config = { executable, args, env, cwd, data, assets, node, playwright, iabUrl, iabToken };
+    this.token = randomBytes(32).toString('hex'); this.stopping = false; this.stopPromise = null; this.stdoutCleanup = null;
   }
   start() {
-    const { executable, args, env, cwd, data, assets, node, playwright } = this.config;
+    const { executable, args, env, cwd, data, assets, node, playwright, iabUrl, iabToken } = this.config;
+    const iabEnv = (typeof iabUrl === 'string' && iabUrl && typeof iabToken === 'string' && iabToken)
+      ? { XUENESS_IAB_URL: iabUrl, XUENESS_IAB_TOKEN: iabToken }
+      : {};
     this.child = spawn(executable, [...args, '--data', data, '--assets', assets], {
       cwd, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true,
-      env: { ...process.env, ...env, XUENESS_DESKTOP_TOKEN: this.token, XUENESS_DESKTOP_HOST: '1', PYTHONUNBUFFERED: '1',
-        XUENESS_DESKTOP_NODE: node, XUENESS_DESKTOP_PLAYWRIGHT: playwright },
+      env: { ...process.env, ...env, XUENESS_DESKTOP_TOKEN: this.token, XUENESS_DESKTOP_HOST: '1',
+        XUENESS_DESKTOP_NODE: node, XUENESS_DESKTOP_PLAYWRIGHT: playwright, ...iabEnv },
     });
     this.child.stdin.on('error', () => {});
     // Before `ready` no request has run, so the tail of startup stderr is kept
@@ -98,13 +102,14 @@ class Backend extends EventEmitter {
       };
       const timer = setTimeout(() => { fail('timeout'); void this.stop(); }, STARTUP_TIMEOUT_MS);
       this.child.once('error', fail); this.child.once('exit', fail);
-      const lines = createInterface({ input: this.child.stdout });
-      lines.on('line', line => {
-        if (line.length > 65536) return;
+      const handleLine = line => {
+        if (line.length > MAX_LINE_BYTES) return;
         let message; try { message = JSON.parse(line); } catch { return; }
         if (message.type === 'ready' && !settled) {
           try {
-            this.origin = readyOrigin(message.url); settled = true; clearTimeout(timer); resolve(this.origin);
+            this.origin = readyOrigin(message.url);
+            process.env.XUENESS_BACKEND_ORIGIN = this.origin;
+            settled = true; clearTimeout(timer); resolve(this.origin);
           } catch { fail(); }
         } else if (message.type === 'dialog' && typeof message.id === 'string' && /^[a-f0-9]{32}$/.test(message.id)) {
           this.emit('dialog', message);
@@ -117,15 +122,86 @@ class Backend extends EventEmitter {
           && Object.keys(message).every(key => ['type', 'enabled', 'autoDownload'].includes(key))) {
           this.emit('update-policy', { enabled: message.enabled, autoDownload: message.autoDownload !== false });
         }
-      });
+      };
+      let chunks = [];
+      let bufferedBytes = 0;
+      let dropping = false;
+      const emitBuffered = () => {
+        if (dropping) {
+          dropping = false;
+          chunks = [];
+          bufferedBytes = 0;
+          return;
+        }
+        if (bufferedBytes === 0) return;
+        const raw = Buffer.concat(chunks, bufferedBytes).toString('utf8').replace(/\r$/, '');
+        chunks = [];
+        bufferedBytes = 0;
+        handleLine(raw);
+      };
+      const onStdoutData = chunk => {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        let offset = 0;
+        while (offset < buf.length) {
+          const nl = buf.indexOf(0x0a, offset);
+          if (nl === -1) {
+            const tail = buf.subarray(offset);
+            if (!dropping) {
+              if (bufferedBytes + tail.length > MAX_LINE_BYTES) {
+                dropping = true;
+                chunks = [];
+                bufferedBytes = 0;
+              } else {
+                chunks.push(tail);
+                bufferedBytes += tail.length;
+              }
+            }
+            break;
+          }
+          const part = buf.subarray(offset, nl);
+          if (!dropping) {
+            if (bufferedBytes + part.length > MAX_LINE_BYTES) {
+              dropping = true;
+              chunks = [];
+              bufferedBytes = 0;
+            } else if (part.length > 0) {
+              chunks.push(part);
+              bufferedBytes += part.length;
+            }
+          }
+          emitBuffered();
+          offset = nl + 1;
+        }
+      };
+      const onStdoutEnd = () => { emitBuffered(); };
+      const stdout = this.child.stdout;
+      stdout.on('data', onStdoutData);
+      stdout.once('end', onStdoutEnd);
+      this.stdoutCleanup = () => {
+        stdout.removeListener('data', onStdoutData);
+        stdout.removeListener('end', onStdoutEnd);
+        chunks = [];
+        bufferedBytes = 0;
+        dropping = false;
+      };
     });
   }
   reply(message) {
     if (this.child?.stdin.writable) this.child.stdin.write(JSON.stringify(message)+'\n');
   }
-  async stop() {
-    if (this.stopping) return; this.stopping = true;
-    const child = this.child; if (!child) return;
+  stop() {
+    if (this.stopPromise) return this.stopPromise;
+    this.stopping = true;
+    this.stopPromise = this._stopInternal();
+    return this.stopPromise;
+  }
+  async _stopInternal() {
+    if (this.origin && process.env.XUENESS_BACKEND_ORIGIN === this.origin) {
+      delete process.env.XUENESS_BACKEND_ORIGIN;
+    }
+    const child = this.child;
+    if (this.stdoutCleanup) { this.stdoutCleanup(); this.stdoutCleanup = null; }
+    if (!child) return;
     if (child.exitCode === null && child.signalCode === null) {
       this.reply({ type: 'shutdown' });
       await waitForChildExit(child, 3000);
@@ -134,8 +210,21 @@ class Backend extends EventEmitter {
       if (child.exitCode === null && child.signalCode === null) {
         if (Number.isInteger(child.pid)) {
           await new Promise(resolve => {
+            let done = false;
+            const finish = () => {
+              if (done) return;
+              done = true;
+              clearTimeout(killTimer);
+              resolve();
+            };
             const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
-            killer.once('exit', resolve); killer.once('error', resolve);
+            const killTimer = setTimeout(() => {
+              try { killer.kill(); } catch {}
+              finish();
+            }, TASKKILL_TIMEOUT_MS);
+            killTimer.unref?.();
+            killer.once('exit', finish);
+            killer.once('error', finish);
           });
         }
       }

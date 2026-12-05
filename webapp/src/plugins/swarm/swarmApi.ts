@@ -8,6 +8,8 @@ export type SwarmStatus = "running" | "paused" | "interrupted" | "stalled" | "co
 export type SwarmOutcome = { status: string; summary: string } | null;
 export type SwarmVerification = { verdict: string; findings: unknown; at: string; criteria?: { criterion: number; met: boolean; evidence: string }[] } | null;
 export type SwarmChannel = { name: string; topic: string; createdBy: string; archived?: boolean };
+export type SwarmChannelOp = "create" | "archive" | "subscribe" | "unsubscribe";
+export type SwarmThread = { id: string; title: string; goal?: string; members: string[] };
 export type SystemAttention = { id: string; kind: "quota" | "error" | "unanswered" | "idle"; member: string; seq?: number; text: string; detail?: string };
 export type DetailedEdge = { from: string; to: string; count: number; direct: number; viaAll: number };
 
@@ -17,12 +19,12 @@ export type SwarmListMember = {
   name: string; role: SwarmRole; state: MemberState; turns: number; steps: number;
   summary?: string; error?: string; failureKind?: FailureKind | null;
   channels?: string[]; wakeMode?: WakeMode; posts?: number; unread?: number;
-  lastPostSeq?: number; lastPostAt?: string | null; activity?: string;
-  addedBy?: string;
+  lastPostSeq?: number; lastPostAt?: string | null; lastPostText?: string; lastPostKind?: BoardPost["kind"];
+  activity?: string; addedBy?: string;
 };
 export type SwarmSummary = {
   id: string; title?: string; status: SwarmStatus; pauseReason: string; goal: string;
-  channels?: SwarmChannel[]; members: SwarmListMember[];
+  channels?: SwarmChannel[]; threads?: SwarmThread[]; members: SwarmListMember[];
   edges?: DetailedEdge[]; systemAttention?: SystemAttention[];
   verification: SwarmVerification; outcome: SwarmOutcome;
 };
@@ -63,6 +65,13 @@ export const stopSwarm = (sid: string, id: string, reason?: string) => post<unkn
 export const resumeSwarm = (sid: string, id: string) => post<{ swarm: SwarmDetail }>(`${base(sid, id)}/resume`, {});
 export const updateSwarmTitle = (sid: string, id: string, title: string) =>
   post<{ swarm: SwarmDetail }>(`${base(sid, id)}/title`, { title });
+export const updateSwarmThreads = (sid: string, id: string, threads: SwarmThread[]) =>
+  post<{ swarm: SwarmDetail }>(`${base(sid, id)}/threads`, { threads });
+export const manageSwarmChannel = (
+  sid: string,
+  id: string,
+  body: { op: SwarmChannelOp; channel: string; topic?: string; member?: string },
+) => post<{ swarm: SwarmDetail }>(`${base(sid, id)}/channels`, body);
 export const addSwarmMember = (
   sid: string,
   id: string,
@@ -71,8 +80,11 @@ export const addSwarmMember = (
     role?: "worker" | "verifier";
     task?: string;
     count?: number;
+    tasks?: string[];
     owns?: string[];
     commands?: string[];
+    groups?: string[];
+    channels?: string[];
     fork?: string;
     model?: "inherit" | { provider_id: string; model?: string };
   },

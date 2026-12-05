@@ -5,7 +5,7 @@ import type { HttpResponse } from "./http.ts";
 import { reportedModel, reportedUsage, type Usage } from "./metadata.ts";
 import { readSse } from "./sse.ts";
 import { normalizeModelToolArguments } from "./tool-input-normalization.ts";
-import { notifyToolSnapshot, type OpenAiStreamOptions, type StreamResult } from "./streams.ts";
+import { ToolSnapshotTracker, notifyToolSnapshot, type OpenAiStreamOptions, type StreamResult } from "./streams.ts";
 import { raiseStreamError } from "./transport.ts";
 
 type Dict = Record<string, unknown>;
@@ -113,11 +113,11 @@ function responsesUsage(raw: unknown): Usage | null {
 }
 
 function responsesFinish(resp: Dict, hasCalls: boolean): string {
-  if (hasCalls) return "tool_calls";
   if (resp.status === "incomplete") {
     const why = isDict(resp.incomplete_details) ? resp.incomplete_details.reason : null;
     return why === "content_filter" ? "content_filter" : "length";
   }
+  if (hasCalls) return "tool_calls";
   return "stop";
 }
 
@@ -148,21 +148,53 @@ export function parseResponsesBody(payload: unknown): Dict {
   return result;
 }
 
+interface ResponseCallSlot {
+  order: number;
+  id: string;
+  name: string;
+  arguments: string;
+  tracker: ToolSnapshotTracker;
+}
+
 /** Read an OpenAI Responses API SSE stream into Xueness's StreamResult shape. */
 export async function readResponsesStream(response: HttpResponse, options: OpenAiStreamOptions): Promise<StreamResult> {
   const { markDelivered, finishMetadata = null } = options;
   const textParts: string[] = [];
-  const slots = new Map<string, { order: number; id: string; name: string; arguments: string }>();
+  const slotList: ResponseCallSlot[] = [];
+  const slotsByKey = new Map<string, ResponseCallSlot>();
   let usage: Usage | null = null;
   let finished = false;
   let order = 0;
+
+  const itemKeys = (item: Dict, outputIndex: unknown): string[] => {
+    const keys: string[] = [];
+    if (typeof item.id === "string" && item.id) keys.push(`id:${item.id}`);
+    if (typeof item.call_id === "string" && item.call_id) keys.push(`call:${item.call_id}`);
+    if (outputIndex !== undefined && outputIndex !== null) keys.push(`idx:${String(outputIndex)}`);
+    return keys;
+  };
+  const lookupSlot = (keys: string[]): ResponseCallSlot | undefined => {
+    for (const key of keys) {
+      const found = slotsByKey.get(key);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  const registerSlot = (slot: ResponseCallSlot, keys: string[]): void => {
+    for (const key of keys) slotsByKey.set(key, slot);
+  };
 
   for await (const payload of readSse(response, { idleTimeoutMs: options.idleTimeoutMs, signal: options.signal })) {
     if (payload === "[DONE]") { finished = true; break; }
     const event = pyJsonLoads(payload);
     if (!isDict(event)) throw new PyValueError("provider SSE event must be an object");
     const kind = event.type;
-    if (kind === "error" || kind === "response.failed" || event.error != null) raiseStreamError(event);
+    if (kind === "error" || kind === "response.failed" || event.error != null) {
+      const errPayload = kind === "response.failed" && isDict(event.response) && isDict(event.response.error)
+        ? { error: event.response.error }
+        : event;
+      raiseStreamError(errPayload);
+    }
     if (kind === "response.output_text.delta" && typeof event.delta === "string" && event.delta) {
       textParts.push(event.delta);
       markDelivered();
@@ -171,35 +203,53 @@ export async function readResponsesStream(response: HttpResponse, options: OpenA
       if (options.onReasoningDelta) { markDelivered(); notifyStreamCallback(options.onReasoningDelta, event.delta); }
     } else if (kind === "response.output_item.added" && isDict(event.item) && event.item.type === "function_call") {
       const item = event.item;
-      const key = String(item.id ?? item.call_id ?? event.output_index ?? order);
-      if (!slots.has(key)) slots.set(key, { order: order++, id: String(item.call_id ?? item.id ?? ""), name: String(item.name ?? ""), arguments: typeof item.arguments === "string" ? item.arguments : "" });
-      const slot = slots.get(key)!;
-      if (options.onToolDelta) notifyToolSnapshot(options.onToolDelta, markDelivered, slot.order, slot.id, slot.name, slot.arguments);
+      const keys = itemKeys(item, event.output_index);
+      let slot = lookupSlot(keys);
+      if (!slot) {
+        const initArgs = typeof item.arguments === "string" ? item.arguments : "";
+        const tracker = new ToolSnapshotTracker();
+        tracker.append(initArgs);
+        slot = { order: order++, id: String(item.call_id ?? item.id ?? ""), name: String(item.name ?? ""), arguments: initArgs, tracker };
+        slotList.push(slot);
+      }
+      registerSlot(slot, keys.length ? keys : [`ord:${slot.order}`]);
+      if (options.onToolDelta) notifyToolSnapshot(options.onToolDelta, markDelivered, slot.order, slot.id, slot.name, slot.arguments, slot.tracker);
     } else if (kind === "response.function_call_arguments.delta" && typeof event.delta === "string") {
-      const key = String(event.item_id ?? event.output_index ?? 0);
-      const slot = slots.get(key);
+      const keys: string[] = [];
+      if (typeof event.item_id === "string" && event.item_id) keys.push(`id:${event.item_id}`, `call:${event.item_id}`);
+      if (event.output_index !== undefined && event.output_index !== null) keys.push(`idx:${String(event.output_index)}`);
+      if (!keys.length) keys.push("idx:0");
+      const slot = lookupSlot(keys);
       if (slot) {
         slot.arguments += event.delta;
-        if (options.onToolDelta) notifyToolSnapshot(options.onToolDelta, markDelivered, slot.order, slot.id, slot.name, slot.arguments);
+        slot.tracker.append(event.delta);
+        if (options.onToolDelta) notifyToolSnapshot(options.onToolDelta, markDelivered, slot.order, slot.id, slot.name, slot.arguments, slot.tracker);
       }
     } else if (kind === "response.output_item.done" && isDict(event.item) && event.item.type === "function_call") {
       const item = event.item;
-      const key = String(item.id ?? item.call_id ?? event.output_index ?? order);
-      const slot = slots.get(key) ?? { order: order++, id: String(item.call_id ?? item.id ?? ""), name: String(item.name ?? ""), arguments: "" };
+      const keys = itemKeys(item, event.output_index);
+      let slot = lookupSlot(keys);
+      if (!slot) {
+        slot = { order: order++, id: String(item.call_id ?? item.id ?? ""), name: String(item.name ?? ""), arguments: "", tracker: new ToolSnapshotTracker() };
+        slotList.push(slot);
+      }
       if (!slot.id) slot.id = String(item.call_id ?? item.id ?? "");
       if (!slot.name) slot.name = String(item.name ?? "");
-      if (!slot.arguments && typeof item.arguments === "string") slot.arguments = item.arguments;
-      slots.set(key, slot);
+      if (!slot.arguments && typeof item.arguments === "string") {
+        slot.arguments = item.arguments;
+        slot.tracker.append(item.arguments);
+      }
+      registerSlot(slot, keys.length ? keys : [`ord:${slot.order}`]);
     } else if ((kind === "response.completed" || kind === "response.incomplete") && isDict(event.response)) {
       finished = true;
       reportedModel(finishMetadata, event.response.model);
       const nextUsage = responsesUsage(event.response.usage);
       if (nextUsage) usage = { ...(usage ?? {}), ...nextUsage };
-      if (finishMetadata) finishMetadata._finish_reason = responsesFinish(event.response, slots.size > 0);
+      if (finishMetadata) finishMetadata._finish_reason = responsesFinish(event.response, slotList.length > 0);
     }
   }
   if (!finished) throw new ProviderTransportError("connection_failed", "ConnectionError", "incomplete provider stream");
-  const calls: Dict[] = [...slots.values()].sort((a, b) => a.order - b.order).map((slot) => ({
+  const calls: Dict[] = [...slotList].sort((a, b) => a.order - b.order).map((slot) => ({
     id: slot.id, type: "function", function: { name: slot.name, arguments: normalizeModelToolArguments(slot.arguments || "{}") },
   }));
   return { text: textParts.join(""), calls, usage };

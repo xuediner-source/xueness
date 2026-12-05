@@ -3,7 +3,7 @@
  *
  * Wires the data layer (xuenessWorkbench.ts) to the views. The view owns no
  * IO; this file owns no styling beyond structural seams. Every action here is
- * a real round trip through the server API: a button only exists if it has a
+ * a real round trip through the Xueness API: a button only exists if it has a
  * handler, and a failed call renders the server's error instead of silently
  * doing nothing.
  *
@@ -24,34 +24,25 @@
 // (between styles.css and styles/workbench.css in App.tsx) instead of
 // following whichever module happens to import them first.
 import "./plugins/sessions/ContextUsageRing.css";
-import "./plugins/sessions/FullAccessConfirmationDialog.css";
 import "./ui/select.css";
 import "./plugins/sessions/session-header.css";
-import "./plugins/sessions/context-compaction-status.css";
 import "./plugins/sessions/ApprovalChoiceMenu.css";
 import "./plugins/desktop/desktop-titlebar.css";
 import "./plugins/sessions/sessions.css";
-import "./styles/conversation-history-rail.css";
 import "./ui/code-preview.css";
 import "./ui/code-content.css";
-import "./plugins/providers/LightweightWorkbench.css";
 import "./plugins/sessions/CurrentTurnInput.css";
 import "./plugins/sessions/ComposerCapabilityMenu.css";
 import "./plugins/sessions/ComposerRecovery.css";
 import "./styles/start-page.css";
 import "./styles/usage-quick-card.css";
 import "./plugins/sessions/task-list.css";
-import "./plugins/sessions/ClaudexSidebar.css";
 import "./plugins/sessions/sidebar-resize.css";
-import "./plugins/sessions/zcode-conversation.css";
 import "./plugins/sessions/chat-stage.css";
-import "./plugins/tools/ToolExecutionSettings.css";
-import "./styles/settings.css";
-import "./styles/plugins.css";
 import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ChevronDown, UserRound } from "lucide-react";
 import { t as tr, useLocale, setLocale } from './i18n';
-import { loadMemoryTracks, loadProviders, loadUsage, type MemoryTrack, type ProviderSummary, type UsageSummary } from "./xuenessWorkspace";
+import { loadMemoryTracks, type MemoryTrack } from "./xuenessWorkspace";
 import { useCapabilitySections, useWorkbenchPanelNavigation, type WorkbenchPanel } from "./xuenessPluginRegistry";
 import type { CapabilitySectionProps } from "./XuenessCapabilitiesPanel";
 import { Shell } from "./XuenessShell";
@@ -105,7 +96,8 @@ export function XuenessWorkbenchContainer() {
   // -- navigation: the visible panel and the primary session, with back / forward history
   const [activeId, setActiveId] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
-    return new URLSearchParams(window.location.search).get('session')?.trim() || null;
+    const raw = new URLSearchParams(window.location.search).get('session')?.trim() || '';
+    return /^[0-9a-f]{32}$/i.test(raw) ? raw.toLowerCase() : null;
   });
   const activeIdRef = useRef<string | null>(activeId);
   activeIdRef.current = activeId;
@@ -142,10 +134,7 @@ export function XuenessWorkbenchContainer() {
   const defaultModel = useDefaultModelSelection({ choices, isPluginEffective, setPanel, setError });
   useWorkbenchGlobalShortcuts({ settingsValues, isPluginEffective, panel, busy, setPanel, startNewTask, openCommandPalette, setSidebarToggleToken, handleRefreshAll, handleUpdateSetting });
 
-  // Panel summaries load each time their panel (or settings section) opens. The provider and
-  // usage summaries are still requested as before, although no current view reads them.
-  usePanelResource<ProviderSummary[]>(panel === "providers" && isPluginEffective("providers"), loadProviders, [], [panel, settingsSection, isPluginEffective]);
-  usePanelResource<UsageSummary | null>((panel === "usage" || (panel === "settings" && settingsSection === "usage")) && isPluginEffective("usage"), loadUsage, null, [panel, settingsSection, isPluginEffective]);
+  // Panel summaries load each time their panel (or settings section) opens.
   const memoryTracks = usePanelResource<MemoryTrack[]>((panel === "memory" || (panel === "settings" && settingsSection === "memory")) && isPluginEffective("memory"), loadMemoryTracks, [], [panel, settingsSection, isPluginEffective]);
 
   const composerRunning = activeSessionRunning;
@@ -179,8 +168,21 @@ export function XuenessWorkbenchContainer() {
     beginFork={fork.beginFork} contextSidepaneOpen={contextSidepaneOpen} setContextSidepaneOpen={setContextSidepaneOpen}
     setDeliveryEditorRequest={setDeliveryEditorRequest} setShareDialogOpen={setShareDialogOpen} listActions={listActions} sessions={liveSessions} selectSession={selectSession} />;
 
-  // The Tavern's own space: its lobby, and its chats drawn by its own stage, without the workbench sidebar or panes.
-  const { space: tavernSpace, stage: stagePresentation } = usePluginSpace({ panel, activeId, session, effective: isPluginEffective("sessions") && isPluginEffective("tavern") && canShowPanel("tavern") });
+  // Optional plugins declaring `<id>.stage` own an independent space (their lobby panel and stage-rendered chats).
+  const stagePlugins = pluginCatalog.filter(plugin =>
+    plugin.effective
+    && plugin.features?.some(feature => feature.id === `${plugin.id}.stage`)
+    && plugin.panels.some(item => canShowPanel(item as WorkbenchPanel)),
+  );
+  const activeStagePlugin = stagePlugins.find(plugin =>
+    plugin.panels.includes(panel)
+    || (session?.presentation?.stage === true && session.presentation.plugin === plugin.id),
+  ) ?? stagePlugins[0] ?? null;
+  const activeStagePanel = (activeStagePlugin?.panels.find(item => canShowPanel(item as WorkbenchPanel)) ?? null) as Exclude<WorkbenchPanel, "chat"> | null;
+  const { space: tavernSpace, stage: stagePresentation } = usePluginSpace({
+    panel, activeId, session,
+    effective: isPluginEffective("sessions") && activeStagePlugin !== null && activeStagePanel !== null,
+  });
   const openTavernSession = (id: string, modelId?: string | null) => { selectSession(id); if (modelId) { loadedSessionChoices.current = id; composer.selectProviderForCurrentRun(modelId); } setPanel("chat"); };
   const secondaryPanel = (which: Exclude<WorkbenchPanel, "chat">) => <WorkbenchSecondaryPanel which={which}
     panel={panel} setPanel={setPanel} activeId={activeId} activeIdRef={activeIdRef} session={session} busy={busy} locale={locale} isPluginEffective={isPluginEffective} settings={settings}
@@ -209,6 +211,7 @@ export function XuenessWorkbenchContainer() {
         dark={settings.darkTheme} sessions={liveSessions} onNew={startNewTask} onSession={panes.selectTraySession} />
       <Shell
         titlebar={buildDesktopTitlebar({ isPluginEffective, busy, historyPosition, navigateHistory, panel, tavernSpace, setSidebarToggleToken, setPanel, viewSwitcher })}
+        visualizationsEnabled={isPluginEffective("skills")}
         navigationKey={`${panel}:${activeId ?? ""}:${palette.commandOpen}:${workspace.workspacePicking}:${heroFocusTick}`}
         sidebarToggleToken={sidebarToggleToken}
         initialSidebarCollapsed={lightweightLayout}
@@ -266,7 +269,8 @@ export function XuenessWorkbenchContainer() {
                 composerShared={composerShared} composerModelRecovery={composerModelRecovery} hydrateEmptyPrimaryDraftScope={hydrateEmptyPrimaryDraftScope}
                 onConfigureModels={composerStartActions.onModels} viewSwitcher={viewSwitcher} workspaceContext={workspaceContext}
                 sessionHeader={sessionHeader} secondaryContent={secondaryContent} tavernSpace={tavernSpace} stagePresentation={stagePresentation}
-                tavernPanel={tavernSpace && panel === "tavern" ? secondaryPanel("tavern") : null} openTavernSession={openTavernSession}
+                activeStagePanel={activeStagePanel} activeStagePanelLabel={activeStagePanel ? panelLabels[activeStagePanel] : null}
+                tavernPanel={tavernSpace && activeStagePanel && panel === activeStagePanel ? secondaryPanel(activeStagePanel) : null} openTavernSession={openTavernSession}
                 receiveFocusedIdentity={receiveFocusedIdentity} activity={activity} sessionCore={sessionCore} workspace={workspace}
                 filesPanel={filesPanel} shareDialogOpen={shareDialogOpen} setShareDialogOpen={setShareDialogOpen}
                 goalEditorOpen={goalEditorOpen} setGoalEditorOpen={setGoalEditorOpen} deliveryEditorRequest={deliveryEditorRequest}

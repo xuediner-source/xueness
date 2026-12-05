@@ -85,17 +85,33 @@ export function openSessionLock(directory: string, name: string): number {
   }
   const info = lstatSync(directory);
   if (info.isSymbolicLink() || !info.isDirectory()) throw new PyValueError("invalid lock directory");
-  const flags = constants.O_CREAT | constants.O_RDWR | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+  const target = join(directory, name);
+  const nofollow = constants.O_NOFOLLOW ?? 0;
+  if (!nofollow) {
+    try {
+      if (lstatSync(target).isSymbolicLink()) throw new PyValueError("invalid session lock");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+  const flags = constants.O_CREAT | constants.O_RDWR | nofollow | (constants.O_NONBLOCK ?? 0);
   let fd: number;
   try {
-    fd = openSync(join(directory, name), flags, 0o600);
+    fd = openSync(target, flags, 0o600);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ELOOP" || code === "ENOTDIR" || code === "EISDIR") throw new PyValueError("invalid session lock", { cause: error });
     throw error;
   }
   try {
-    if (!fstatSync(fd).isFile()) throw new PyValueError("invalid session lock");
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) throw new PyValueError("invalid session lock");
+    if (!nofollow) {
+      const linkInfo = lstatSync(target);
+      if (linkInfo.isSymbolicLink() || !linkInfo.isFile() || linkInfo.ino !== stat.ino || linkInfo.dev !== stat.dev) {
+        throw new PyValueError("invalid session lock");
+      }
+    }
   } catch (error) {
     closeSync(fd);
     throw error;

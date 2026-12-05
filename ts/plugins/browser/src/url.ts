@@ -1,8 +1,8 @@
 /**
- * Python's navigate pre-check, `urllib.parse.urlsplit` semantics (CPython 3.11):
- * scheme `https`, a hostname, no user or password, at most 4096 characters.
- * The worker checks the URL again (WHATWG parsing plus public-address DNS);
- * this is the same early refusal Python makes before the worker sees anything.
+ * Browser URL shape validation: strict public HTTPS by default, with explicit opt-in support
+ * for localhost development servers (`localhost`, `127.0.0.1`, `[::1]`) or proxy FakeIP targets.
+ * Credentials in URLs (`user:pass@host`) and unsafe schemes (`file:`, `javascript:`, `data:`)
+ * are always refused before the worker sees anything.
  */
 import { pyLen } from "@xueness/contracts";
 
@@ -38,7 +38,6 @@ function ipv6(text: string): boolean {
   return [...parts.slice(0, hi), ...(lo ? parts.slice(-lo) : [])].every((group) => /^[0-9A-Fa-f]{1,4}$/.test(group));
 }
 
-/** `_check_bracketed_netloc`. */
 function bracketedOk(netloc: string): boolean {
   const hostAndPort = netloc.slice(netloc.lastIndexOf("@") + 1);
   const open = hostAndPort.indexOf("[");
@@ -47,12 +46,10 @@ function bracketedOk(netloc: string): boolean {
   const bracketed = hostAndPort.slice(open + 1), close = bracketed.indexOf("]");
   const host = close < 0 ? bracketed : bracketed.slice(0, close), port = close < 0 ? "" : bracketed.slice(close + 1);
   if (port && !port.startsWith(":")) return false;
-  // `\Av[a-fA-F0-9]+\..+\z`: `.` stops at a newline.
   if (host.startsWith("v")) return /^v[a-fA-F0-9]+\.[^\n]+$/.test(host);
   return !!host && !ipv4(host) && ipv6(host);
 }
 
-/** `_checknetloc`: NFKC must not introduce URL delimiters. */
 function netlocOk(netloc: string): boolean {
   if (/^[\x00-\x7f]*$/.test(netloc)) return true;
   const n = netloc.replace(/[@:#?]/g, "");
@@ -60,9 +57,13 @@ function netlocOk(netloc: string): boolean {
   return n === normalized || ![..."/?#@:"].some((c) => normalized.includes(c));
 }
 
-/** True when Python's `_call` would let this navigate URL through to the worker. */
-export function publicHttpsShape(value: unknown): boolean {
-  if (typeof value !== "string") return false;
+export interface BrowserUrlPolicy {
+  allowLocalhost?: boolean;
+  allowProxyFakeIp?: boolean;
+}
+
+function parseNetloc(value: unknown): { scheme: string; host: string; port: string; user: string; password: string } | null {
+  if (typeof value !== "string" || pyLen(value) > 4096) return null;
   let url = value.replace(C0_OR_SPACE, "").replace(/[\t\r\n]/g, "");
   let scheme = "";
   const colon = url.indexOf(":");
@@ -72,17 +73,51 @@ export function publicHttpsShape(value: unknown): boolean {
     let end = url.length;
     for (const c of "/?#") { const at = url.indexOf(c, 2); if (at >= 0) end = Math.min(end, at); }
     netloc = url.slice(2, end);
-    if (netloc.includes("[") !== netloc.includes("]")) return false;
-    if (netloc.includes("[") && !bracketedOk(netloc)) return false;
+    if (netloc.includes("[") !== netloc.includes("]")) return null;
+    if (netloc.includes("[") && !bracketedOk(netloc)) return null;
   }
-  if (!netlocOk(netloc)) return false;
+  if (!netlocOk(netloc)) return null;
   const at = netloc.lastIndexOf("@");
   const userinfo = at >= 0 ? netloc.slice(0, at) : null, hostinfo = netloc.slice(at + 1);
   let user = "", password = "";
   if (userinfo !== null) { const split = userinfo.indexOf(":"); user = split >= 0 ? userinfo.slice(0, split) : userinfo; password = split >= 0 ? userinfo.slice(split + 1) : ""; }
   const open = hostinfo.indexOf("[");
-  let host: string;
-  if (open >= 0) { const bracketed = hostinfo.slice(open + 1), close = bracketed.indexOf("]"); host = close < 0 ? bracketed : bracketed.slice(0, close); }
-  else { const split = hostinfo.indexOf(":"); host = split >= 0 ? hostinfo.slice(0, split) : hostinfo; }
-  return scheme === "https" && !!host && !user && !password && pyLen(value) <= 4096;
+  let host: string, port = "";
+  if (open >= 0) {
+    const bracketed = hostinfo.slice(open + 1), close = bracketed.indexOf("]");
+    host = close < 0 ? bracketed : bracketed.slice(0, close);
+    const tail = close < 0 ? "" : bracketed.slice(close + 1);
+    if (tail.startsWith(":")) port = tail.slice(1);
+  } else {
+    const split = hostinfo.indexOf(":");
+    host = split >= 0 ? hostinfo.slice(0, split) : hostinfo;
+    port = split >= 0 ? hostinfo.slice(split + 1) : "";
+  }
+  return { scheme, host, port, user, password };
+}
+
+export function isLocalhostName(host: string): boolean {
+  const lower = host.toLowerCase();
+  return lower === "localhost" || lower === "127.0.0.1" || lower === "::1";
+}
+
+/** True when strict public-HTTPS precheck passes (backward-compatible default). */
+export function publicHttpsShape(value: unknown): boolean {
+  const parsed = parseNetloc(value);
+  return !!parsed && parsed.scheme === "https" && !!parsed.host && !parsed.user && !parsed.password;
+}
+
+/** Checks URL shape against active browser runtime policy (strict public HTTPS, optional localhost / proxy HTTP). */
+export function allowedBrowserUrlShape(value: unknown, policy: BrowserUrlPolicy = {}): boolean {
+  const parsed = parseNetloc(value);
+  if (!parsed || !parsed.host || parsed.user || parsed.password) return false;
+  if (parsed.port && !/^\d{1,5}$/.test(parsed.port)) return false;
+  const portNum = parsed.port ? Number(parsed.port) : 0;
+  if (parsed.port && (portNum < 1 || portNum > 65535)) return false;
+  if (isLocalhostName(parsed.host)) {
+    return policy.allowLocalhost === true && (parsed.scheme === "http" || parsed.scheme === "https");
+  }
+  if (parsed.scheme === "https") return !parsed.port || parsed.port === "443";
+  if (parsed.scheme === "http" && policy.allowProxyFakeIp === true) return !parsed.port || parsed.port === "80";
+  return false;
 }

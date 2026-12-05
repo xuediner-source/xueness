@@ -60,9 +60,9 @@ function usageProjection(raw: unknown): Row | undefined {
   return Object.keys(usage).length ? usage : undefined;
 }
 
-function record(log: SessionRuntimeEventLog, meta: Metadata, type: Parameters<SessionRuntimeEventLog["append"]>[0]["type"], payload: Row, context: AgentContext, traceId?: string, turnId?: string): void {
+function record(log: SessionRuntimeEventLog, meta: Metadata, type: Parameters<SessionRuntimeEventLog["append"]>[0]["type"], payload: Row, context: AgentContext, traceId?: string, turnId?: string, buffered = false): void {
   if (!traceId && type !== 'RunStarted' && context.session.runtime_turn && typeof context.session.runtime_turn === 'object') traceId = safeString((context.session.runtime_turn as Row).traceId);
-  const event = log.append({ type, payload, ...(turnId ? { turnId } : typeof context.session.active_turn_id === "string" ? { turnId: context.session.active_turn_id } : {}), ...(traceId ? { traceId } : {}) });
+  const event = log.append({ type, payload, ...(turnId ? { turnId } : typeof context.session.active_turn_id === "string" ? { turnId: context.session.active_turn_id } : {}), ...(traceId ? { traceId } : {}) }, buffered ? { buffered: true } : undefined);
   meta.lastSequenceNumber = event.sequenceNumber;
 }
 
@@ -151,15 +151,20 @@ export function sessionsRuntimeEventsExtension(): AgentExtension {
       if (!log || !meta) return;
       const mapped = mappedEvent(context, event);
       if (mapped) {
-        record(log, meta, mapped.type, mapped.payload, context, mapped.traceId, mapped.turnId);
+        const buffered = mapped.type === "AssistantDelta" || mapped.type === "ReasoningDelta";
+        record(log, meta, mapped.type, mapped.payload, context, mapped.traceId, mapped.turnId, buffered);
       }
     },
     settleRun(context, returned) {
       const log = logs.get(context), meta = metadata.get(context);
       if (!log || !meta) return;
       record(log, meta, "RunSettled", { status: safeString(context.session.status) ?? "unknown", returned, steps: safeInteger(context.session.steps) ?? 0 }, context);
+      log.flush(true);
     },
-    close(context) { logs.delete(context); metadata.delete(context); },
+    close(context) {
+      const log = logs.get(context);
+      try { log?.close(); } finally { logs.delete(context); metadata.delete(context); }
+    },
   };
   return extension;
 }

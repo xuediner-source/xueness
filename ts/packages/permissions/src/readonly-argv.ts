@@ -40,17 +40,19 @@ export function evaluateBashReadonlyPolicy(
   const prefixPolicyResult = evaluateReadonlyPrefixPolicy(argv, commandPart.commandText);
   if (prefixPolicyResult !== undefined) return prefixPolicyResult;
 
-  if (READONLY_ALLOW_ANY_ARG_COMMANDS.has(argv[0] ?? "")) return true;
   if (process.platform === "win32" && argv[0] === "xargs") return undefined;
 
   const policy = READONLY_COMMAND_POLICIES.get(argv[0] ?? "");
-  if (!policy) return undefined;
-  if (argv[0] === "cd" && argv.length > 2) return false;
-  if (policy.additionalCommandIsDangerousCallback?.(commandPart.commandText, argv.slice(1)))
-    return false;
-  if (!isArgvAllowedByPolicy(argv, policy, argv[0] ?? "")) return false;
-  if (policy.regex && !policy.regex.test(commandPart.commandText)) return false;
-  return true;
+  if (policy) {
+    if (argv[0] === "cd" && argv.length > 2) return false;
+    if (policy.additionalCommandIsDangerousCallback?.(commandPart.commandText, argv.slice(1)))
+      return false;
+    if (!isArgvAllowedByPolicy(argv, policy, argv[0] ?? "")) return false;
+    if (policy.regex && !policy.regex.test(commandPart.commandText)) return false;
+    return true;
+  }
+  if (READONLY_ALLOW_ANY_ARG_COMMANDS.has(argv[0] ?? "")) return true;
+  return undefined;
 }
 
 function evaluateReadonlyPrefixPolicy(

@@ -237,11 +237,11 @@ export class OpenAICompatible implements ChatProvider {
     return Buffer.from(pyJsonDumps(this.#responses ? buildResponsesPayload(payload) : payload, { ensureAscii: true }), "utf8");
   }
 
-  #spec(body: Uint8Array, timeout: number, deadline: number | null, signal: AbortSignal | null | undefined) {
+  #spec(body: Uint8Array, timeout: number, deadline: number | null, signal: AbortSignal | null | undefined, streaming = false) {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (this.key) headers["Authorization"] = `Bearer ${this.key}`;
     return postSpec({
-      url: this.#url, headers, body, timeout, deadline, clock: this.clock, signal,
+      url: this.#url, headers, body, timeout, deadline, clock: this.clock, signal, streaming,
       ...(isLoopbackLiteral(this.#url.hostname) ? { proxy: null } : {}),
     });
   }
@@ -300,11 +300,11 @@ export class OpenAICompatible implements ChatProvider {
     // The lightweight budget is calibrated from reported usage, so streams ask for it unless the profile says otherwise.
     // A local server that rejects the field is asked once more without it and remembered for this process.
     const endpoint = `${this.base}\n${this.model}`;
-    const usageProbe = !this.#responses && this.runtimeProfile === "lightweight" && !Object.hasOwn(this.compatibility, "streamUsage") && STREAM_USAGE.get(endpoint) !== "rejected";
+    const usageProbe = !this.#responses && !Object.hasOwn(this.compatibility, "streamUsage") && STREAM_USAGE.get(endpoint) !== "rejected";
     // JSON tool mode also asks for constrained output, under the same rule: a server that rejects the
     // field is asked again without it and remembered. The profile setting skips the probe either way.
     const formatProbe = this.#wantsJsonObject(messages) && !Object.hasOwn(this.compatibility, "jsonResponseFormat") && JSON_FORMAT.get(endpoint) !== "rejected";
-    let usage: boolean | undefined = usageProbe ? true : this.runtimeProfile === "lightweight" && STREAM_USAGE.get(endpoint) === "rejected" ? false : undefined;
+    let usage: boolean | undefined = usageProbe ? true : !Object.hasOwn(this.compatibility, "streamUsage") && STREAM_USAGE.get(endpoint) === "rejected" ? false : undefined;
     let format: boolean | undefined = formatProbe ? true : undefined;
     if (!usageProbe && !formatProbe) return run(this.#body(messages, tools, true, options.media ?? null, usage, undefined, options));
     let droppedFormat = false, droppedUsage = false;
@@ -330,7 +330,7 @@ export class OpenAICompatible implements ChatProvider {
   async #streamAttempt(body: Uint8Array, deadline: number | null, context: AttemptContext, observers: StreamObservers,
     signal: AbortSignal | null | undefined, streamIdleTimeoutMs?: number): Promise<Dict> {
     const timeout = context.remaining ?? 40;
-    const response = await openWithRetry(this.#spec(body, timeout, deadline, signal), context.delivered);
+    const response = await openWithRetry(this.#spec(body, timeout, deadline, signal, true), context.delivered);
     try {
       const effectiveStreamTimeoutMs = resolveModelStreamIdleTimeoutMs({
         baseTimeoutMs: streamIdleTimeoutMs, retryNumber: context.attempt,

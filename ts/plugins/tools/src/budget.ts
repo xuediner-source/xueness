@@ -1,11 +1,12 @@
 /** Per-turn tool-call budget. Process-local lock; the Python flock is not reproduced. */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { isDict, isPyIntValue, pyJsonDumps, pyJsonLoads } from "@xueness/contracts";
-import { isLink } from "@xueness/sessions";
+import { isDict, isPyIntValue, pyEncodeUtf8, pyJsonDumps, pyJsonLoads } from "@xueness/contracts";
+import { isLink, mkstemp, protectPrivateFile, replaceFile, writeAll } from "@xueness/sessions";
 import { budgetConfig, turnId } from "./flags.ts";
 
 const SID = /^[0-9a-f]{32}$/;
+const MAX_SEEN_KEYS = 256;
 const seen = new Map<string, Set<string>>();
 
 function refuse(message: string): never {
@@ -37,9 +38,25 @@ function readUsed(stateDir: string, sid: string, turn: string): number {
 }
 
 function writeUsed(stateDir: string, sid: string, turn: string, used: number): void {
+  const target = sidecar(stateDir, sid);
   const directory = join(stateDir, ".tools-call-budgets");
   mkdirSync(directory, { recursive: true });
-  writeFileSync(sidecar(stateDir, sid), pyJsonDumps({ turn_id: turn, used }, { ensureAscii: false }));
+  if (isLink(directory) || isLink(target)) refuse("invalid tool budget record");
+  const bytes = pyEncodeUtf8(pyJsonDumps({ turn_id: turn, used }, { ensureAscii: false }));
+  const temp = mkstemp(directory, ".budget-");
+  let fd: number | null = temp.fd;
+  try {
+    protectPrivateFile(fd);
+    writeAll(fd, bytes);
+    fsyncSync(fd);
+    closeSync(fd);
+    fd = null;
+    if (isLink(target)) refuse("invalid tool budget record");
+    replaceFile(temp.path, target);
+  } finally {
+    if (fd !== null) closeSync(fd);
+    if (existsSync(temp.path)) unlinkSync(temp.path);
+  }
 }
 
 export function projectSession(stateDir: string, session: unknown): Record<string, unknown> {
@@ -59,8 +76,18 @@ export function reserve(stateDir: unknown, session: unknown, toolCallId: unknown
   const sid = session.id;
   if (typeof sid !== "string" || !SID.test(sid)) return null;
   const turn = turnId(session);
-  const key = `${stateDir}\0${sid}\0${turn}`;
-  const calls = seen.get(key) ?? new Set<string>();
+  const sessionPrefix = `${stateDir}\0${sid}\0`;
+  const key = `${sessionPrefix}${turn}`;
+  let calls = seen.get(key);
+  if (calls) {
+    seen.delete(key);
+    seen.set(key, calls);
+  } else {
+    for (const existingKey of [...seen.keys()]) {
+      if (existingKey.startsWith(sessionPrefix)) seen.delete(existingKey);
+    }
+    calls = new Set<string>();
+  }
   if (typeof toolCallId === "string" && toolCallId && calls.has(toolCallId)) return null;
   const used = readUsed(stateDir, sid, turn);
   const status = { enabled: true, scope: "session", turn_id: turn, used, limit: config.limit, remaining: Math.max(0, config.limit - used) };
@@ -71,6 +98,10 @@ export function reserve(stateDir: unknown, session: unknown, toolCallId: unknown
   }
   writeUsed(stateDir, sid, turn, used + 1);
   if (typeof toolCallId === "string" && toolCallId) calls.add(toolCallId);
+  if (seen.size >= MAX_SEEN_KEYS && !seen.has(key)) {
+    const oldest = seen.keys().next().value;
+    if (oldest !== undefined) seen.delete(oldest);
+  }
   seen.set(key, calls);
   return null;
 }

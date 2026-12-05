@@ -17,6 +17,8 @@ export interface XmlElement {
 }
 
 const XML_NS = "http://www.w3.org/XML/1998/namespace";
+const EMPTY_NS = new Map<string, string>();
+const MAX_XML_DEPTH = 256;
 const PREDEFINED: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" };
 const NAME = /^[A-Za-z_\u00c0-\uffff][\w.\-\u00b7\u00c0-\uffff]*(?::[A-Za-z_\u00c0-\uffff][\w.\-\u00b7\u00c0-\uffff]*)?/;
 
@@ -123,17 +125,24 @@ export function parseXml(raw: Uint8Array): XmlElement {
       cursor = close + 1;
     }
     flush();
-    const namespaces = new Map(stack.at(-1)?.namespaces ?? []);
+    const inherited = stack.at(-1)?.namespaces;
+    let namespaces = inherited ?? EMPTY_NS;
+    let cloned = false;
     for (const [name, value] of rawAttributes) {
-      if (name === "xmlns") namespaces.set("", value);
-      else if (name.startsWith("xmlns:")) namespaces.set(name.slice(6), value);
+      if (name === "xmlns" || name.startsWith("xmlns:")) {
+        if (!cloned) { namespaces = new Map(inherited ?? []); cloned = true; }
+        namespaces.set(name === "xmlns" ? "" : name.slice(6), value);
+      }
     }
     const attrib: Record<string, string> = {};
     for (const [name, value] of rawAttributes) if (name !== "xmlns" && !name.startsWith("xmlns:")) attrib[resolve(name, namespaces, true)] = value;
     const element: XmlElement = { tag: resolve(rawName, namespaces, false), attrib, text: null, tail: null, children: [] };
     const parent = stack.at(-1);
     if (parent) parent.element.children.push(element); else root = element;
-    if (!selfClosing) stack.push({ element, namespaces, raw: rawName });
+    if (!selfClosing) {
+      if (stack.length >= MAX_XML_DEPTH) throw new XmlParseError("XML nesting depth exceeds limit");
+      stack.push({ element, namespaces, raw: rawName });
+    }
     at = cursor;
   }
   flush();
@@ -153,7 +162,13 @@ function qualify(step: string, ns: Namespaces): string {
 }
 
 function collect(element: XmlElement, into: XmlElement[]): void {
-  for (const child of element.children) { into.push(child); collect(child, into); }
+  const work: XmlElement[] = [];
+  for (let i = element.children.length - 1; i >= 0; i -= 1) work.push(element.children[i]!);
+  while (work.length > 0) {
+    const node = work.pop()!;
+    into.push(node);
+    for (let i = node.children.length - 1; i >= 0; i -= 1) work.push(node.children[i]!);
+  }
 }
 
 /** `Element.findall(path, ns)` for child steps and a leading `.//`. */

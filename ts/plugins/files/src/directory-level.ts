@@ -143,6 +143,7 @@ export function listLevel(roots: readonly string[], path: string | null = null, 
         if (!isDir && !isLink && !dent.isFile()) {
           try { const info = lstatSync(full); isDir = info.isDirectory(); isLink = info.isSymbolicLink(); } catch { continue; }
         }
+        if (!includeFiles && !isDir && !isLink) continue;
         const kind = classifyEntry(full, isDir, isLink);
         if (kind === null || !includeFiles && kind !== "directory") continue;
         if (boundedInsert(window, [dent.name, kind], keep)) evicted = true;

@@ -12,7 +12,7 @@ import {
 } from "./errors.ts";
 import { openHttp, type HttpRequestSpec, type HttpResponse } from "./http.ts";
 import { sanitizeProviderCode } from "./failure-codes.ts";
-import { retryAfterMilliseconds, retryAfterSeconds } from "./retry-after.ts";
+import { retryAfterMilliseconds, retryAfterSeconds, shouldNotRetry } from "./retry-after.ts";
 import { matchesThinkingSignatureRejection } from "./reasoning-history-normalization.ts";
 
 export const QUOTA_ERROR_CODES = new Set(["AccountQuotaExceeded", "QUOTA_EXCEEDED", "insufficient_quota"]);
@@ -130,8 +130,9 @@ export class HttpStatusError extends Error {
   readonly providerCode: string | null;
   readonly retryAfterMs: number | null;
   readonly reasoningSignatureRejected: boolean;
+  readonly noRetry: boolean;
   constructor(status: number, contextOverflow: boolean, quotaExhausted: boolean, quotaResetAt: string | null, delay: number,
-    providerCode: string | null = null, retryAfterMs: number | null = null, reasoningSignatureRejected = false) {
+    providerCode: string | null = null, retryAfterMs: number | null = null, reasoningSignatureRejected = false, noRetry = false) {
     super(`HTTP Error ${status}`);
     this.status = status;
     this.contextOverflow = contextOverflow;
@@ -141,6 +142,7 @@ export class HttpStatusError extends Error {
     this.providerCode = providerCode;
     this.retryAfterMs = retryAfterMs;
     this.reasoningSignatureRejected = reasoningSignatureRejected;
+    this.noRetry = noRetry;
   }
 }
 
@@ -158,8 +160,9 @@ export async function openChecked(spec: HttpRequestSpec): Promise<HttpResponse> 
       }
     }
     const [contextOverflow, quota, resetAt, providerCode, signatureRejected] = await httpErrorMetadata(response);
+    const readHeader = (name: string): string | undefined => response.header(name);
     throw new HttpStatusError(status, contextOverflow, quota, resetAt, retryAfterSeconds(response.header("retry-after")),
-      providerCode, retryAfterMilliseconds((name) => response.header(name)), signatureRejected);
+      providerCode, retryAfterMilliseconds(readHeader), signatureRejected, shouldNotRetry(readHeader));
   } finally {
     response.close();
   }
@@ -173,11 +176,12 @@ export async function openWithRetry(spec: HttpRequestSpec, delivered: () => bool
     if (!(error instanceof HttpStatusError)) throw error;
     const status = error.status;
     throw new RetryableProviderError({
-      retryable: !error.quotaExhausted && (status === 429 || (status >= 500 && status <= 599)),
+      retryable: !error.quotaExhausted && !error.noRetry && (status === 408 || status === 429 || (status >= 500 && status <= 599)),
       delay: error.delay, delivered: delivered(), status, contextOverflow: error.contextOverflow,
       category: error.quotaExhausted ? "quota_exhausted" : null, quotaResetAt: error.quotaResetAt,
       providerCode: error.providerCode, retryAfterMs: error.retryAfterMs,
       reasoningSignatureRejected: error.reasoningSignatureRejected,
+      noRetry: error.noRetry,
     });
   }
 }
@@ -214,7 +218,7 @@ export function raiseStreamError(payload: Record<string, unknown>): never {
   }
   if (status === null) throw new ProviderRequestError({ category: "upstream_failure", stage: "response", providerCode });
   throw new RetryableProviderError({
-    retryable: !quota && (status === 429 || (status >= 500 && status <= 599)),
+    retryable: !quota && (status === 408 || status === 429 || (status >= 500 && status <= 599)),
     status, contextOverflow: overflow, category: quota ? "quota_exhausted" : null, quotaResetAt: resetAt, providerCode,
     reasoningSignatureRejected: matchesThinkingSignatureRejection(status, isDict(details) ? pyGet(details, "message") : undefined),
   });

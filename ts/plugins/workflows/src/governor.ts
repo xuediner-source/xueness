@@ -39,22 +39,28 @@ export class ProviderGovernor {
     } finally { held.release(); }
   }
 
-  #bucket(data: { buckets: Record<string, unknown> }, key: string): Bucket {
-    if (!Object.hasOwn(data.buckets, key)) data.buckets[key] = { limit: this.defaultLimit, active: {}, queue: [], last_owner: null, failures: 0, cooldown_until: new JsonFloat(0) };
+  #bucket(data: { buckets: Record<string, unknown> }, key: string): { bucket: Bucket; dirty: boolean } {
+    const created = !Object.hasOwn(data.buckets, key);
+    if (created) data.buckets[key] = { limit: this.defaultLimit, active: {}, queue: [], last_owner: null, failures: 0, cooldown_until: new JsonFloat(0) };
     const bucket = data.buckets[key] as Bucket;
     if (!isDict(bucket) || !isPyIntValue(bucket.limit) || !isDict(bucket.active) || !Array.isArray(bucket.queue)) throw new PyValueError("invalid provider governor bucket");
     const now = nowSeconds();
     const age = (row: Row): number => now - (Object.hasOwn(row, "at") ? Number(numericValue(row.at)) : now);
-    bucket.active = Object.fromEntries(Object.entries(bucket.active).filter(([, lease]) => isDict(lease) && age(lease) < 7200)) as Record<string, Row>;
-    bucket.queue = bucket.queue.filter((item) => isDict(item) && age(item) < 3600);
-    return bucket;
+    const activeEntries = Object.entries(bucket.active);
+    const keptActive = activeEntries.filter(([, lease]) => isDict(lease) && age(lease) < 7200);
+    const prevQueueLen = bucket.queue.length;
+    const keptQueue = bucket.queue.filter((item) => isDict(item) && age(item) < 3600);
+    const dirty = created || keptActive.length !== activeEntries.length || keptQueue.length !== prevQueueLen;
+    if (keptActive.length !== activeEntries.length) bucket.active = Object.fromEntries(keptActive) as Record<string, Row>;
+    if (keptQueue.length !== prevQueueLen) bucket.queue = keptQueue;
+    return { bucket, dirty };
   }
 
   #save(data: unknown): void { writeJsonAtomic(this.state, ".provider-governor-", this.path, data); }
 
   enqueue(key: string, owner: string, ticket: string): void {
     this.#locked((data) => {
-      const bucket = this.#bucket(data, key);
+      const { bucket } = this.#bucket(data, key);
       if (!bucket.queue.some((item) => item.id === ticket) && !Object.hasOwn(bucket.active, ticket)) {
         bucket.queue.push({ id: ticket, owner, at: pyFloatValue(nowSeconds()) });
         if (bucket.queue.length > 10000) bucket.queue = bucket.queue.slice(-10000);
@@ -65,16 +71,25 @@ export class ProviderGovernor {
 
   tryAcquire(key: string, ticket: string): boolean {
     return this.#locked((data) => {
-      const bucket = this.#bucket(data, key);
+      const { bucket, dirty } = this.#bucket(data, key);
       const now = nowSeconds();
       const cooldown = Object.hasOwn(bucket, "cooldown_until") ? Number(numericValue(bucket.cooldown_until)) : 0;
-      if (now < cooldown || Object.keys(bucket.active).length >= Number(bucket.limit)) { this.#save(data); return false; }
+      if (now < cooldown || Object.keys(bucket.active).length >= Number(bucket.limit)) {
+        if (dirty) this.#save(data);
+        return false;
+      }
       const owners = [...new Set(bucket.queue.map((item) => item.owner))];
-      if (!owners.length) { this.#save(data); return false; }
+      if (!owners.length) {
+        if (dirty) this.#save(data);
+        return false;
+      }
       const last = bucket.last_owner;
       const owner = owners.includes(last) && owners.length > 1 ? owners[(owners.indexOf(last) + 1) % owners.length] : owners[0];
       const winner = bucket.queue.find((item) => item.owner === owner)!;
-      if (winner.id !== ticket) { this.#save(data); return false; }
+      if (winner.id !== ticket) {
+        if (dirty) this.#save(data);
+        return false;
+      }
       bucket.queue.splice(bucket.queue.indexOf(winner), 1);
       bucket.active[ticket] = { owner, at: pyFloatValue(now) };
       bucket.last_owner = owner;
@@ -85,7 +100,7 @@ export class ProviderGovernor {
 
   finish(key: string, ticket: string, success: boolean | null = null, options: { congestion?: boolean; retryAfter?: number | null } = {}): void {
     this.#locked((data) => {
-      const bucket = this.#bucket(data, key);
+      const { bucket } = this.#bucket(data, key);
       delete bucket.active[ticket];
       if (success === true) {
         bucket.limit = Math.min(8, Number(bucket.limit) + 1);
@@ -105,7 +120,7 @@ export class ProviderGovernor {
 
   cancel(key: string, ticket: string): void {
     this.#locked((data) => {
-      const bucket = this.#bucket(data, key);
+      const { bucket } = this.#bucket(data, key);
       bucket.queue = bucket.queue.filter((item) => item.id !== ticket);
       delete bucket.active[ticket];
       this.#save(data);

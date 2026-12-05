@@ -4,13 +4,15 @@
  * the Python catalog text (`skills.catalog`) stays for the lightweight runtime,
  * which keeps the Xueness tool names.
  */
+import { lstatSync } from "node:fs";
+import { join } from "node:path";
 import { pyJsonDumps } from "@xueness/contracts";
-import { find, merge, discover, readBody, type SkillRow } from "./discover.ts";
+import { find, merge, discover, readBody, skillRoots, type SkillRow } from "./discover.ts";
 import { bodyAfterFrontmatter, diagnostic, parseFrontmatter, validateFrontmatter, type Diagnostic, type SkillMeta } from "./frontmatter.ts";
 import { MAX_SKILL_FILE_BYTES } from "./discover.ts";
 import { readResource, resourceRows } from "./resources.ts";
 import { clip, pyLen, pySlice, pyStrip } from "./text.ts";
-import { fileSkillEnabled, fileSkillSwitches } from "./switches.ts";
+import { fileSkillEnabled, fileSkillSwitches, getSkillSwitchEpoch } from "./switches.ts";
 
 type Row = Record<string, unknown>;
 export const CATALOG_HEADER = "# Available skills (use skill_read with an exact id)";
@@ -30,6 +32,58 @@ export function listAll(stateDir: string, root: string | null, includeCompat = t
   const switches = fileSkillSwitches(stateDir);
   if (switches.broken) found.diagnostics.push(diagnostic("skill_state_invalid", "error", "skill-state.json is invalid; file skills are disabled"));
   return { skills: merge(resourceRows(stateDir), found.skills).map(row => ({ ...row, enabled: fileSkillEnabled(row, switches) })), diagnostics: found.diagnostics };
+}
+
+const LIST_CACHE_MAX = 24;
+const LIST_CACHE_TTL_MS = 5_000;
+interface CachedListing { epoch: number; expiresAt: number; stamp: string; result: { skills: SkillRow[]; diagnostics: Diagnostic[] } }
+const listCache = new Map<string, CachedListing>();
+
+function statToken(path: string): string {
+  try {
+    const info = lstatSync(path);
+    return `${info.isSymbolicLink() ? "L" : info.isDirectory() ? "D" : "F"}:${info.mtimeMs}:${info.size}`;
+  } catch { return "missing"; }
+}
+
+function listingFingerprint(stateDir: string, root: string | null, includeCompat: boolean, bundled: string | null, cachedSkills: readonly SkillRow[]): string {
+  const parts: string[] = [
+    String(getSkillSwitchEpoch()),
+    statToken(join(stateDir, "skill-state.json")),
+    statToken(join(stateDir, "skill-directories.json")),
+    statToken(join(stateDir, "resources", "skills")),
+  ];
+  for (const [, base] of skillRoots(stateDir, root, includeCompat)) parts.push(base, statToken(base));
+  if (bundled !== null) parts.push(bundled, statToken(bundled));
+  const seenDirs = new Set<string>();
+  for (const row of cachedSkills) {
+    if (row.source === "extra" && !seenDirs.has(row.rootPath)) { seenDirs.add(row.rootPath); parts.push(row.rootPath, statToken(row.rootPath)); }
+    if (row.directory && !seenDirs.has(row.directory)) { seenDirs.add(row.directory); parts.push(row.directory, statToken(row.directory)); }
+    if (row.path) parts.push(row.path, statToken(row.path));
+  }
+  return parts.join("\0");
+}
+
+/** Directory-mtime and epoch cached `listAll` for hot-path extension calls. */
+export function listAllCached(stateDir: string, root: string | null, includeCompat = true, bundled: string | null = null): { skills: SkillRow[]; diagnostics: Diagnostic[] } {
+  const key = `${stateDir}\0${root ?? ""}\0${includeCompat ? "1" : "0"}\0${bundled ?? ""}`;
+  const now = Date.now();
+  const epoch = getSkillSwitchEpoch();
+  const cached = listCache.get(key);
+  if (cached && cached.epoch === epoch && cached.expiresAt > now && listingFingerprint(stateDir, root, includeCompat, bundled, cached.result.skills) === cached.stamp) {
+    return cached.result;
+  }
+  const result = listAll(stateDir, root, includeCompat, bundled);
+  const stamp = listingFingerprint(stateDir, root, includeCompat, bundled, result.skills);
+  if (listCache.size >= LIST_CACHE_MAX) {
+    for (const [entryKey, entry] of listCache) if (entry.expiresAt <= now) listCache.delete(entryKey);
+    if (listCache.size >= LIST_CACHE_MAX) {
+      const oldest = listCache.keys().next().value;
+      if (oldest !== undefined) listCache.delete(oldest);
+    }
+  }
+  listCache.set(key, { epoch, expiresAt: now + LIST_CACHE_TTL_MS, stamp, result });
+  return result;
 }
 
 /** Python `catalog` (lightweight runtime): JSON lines under a 4000-character budget. */
@@ -97,7 +151,7 @@ export function loadSkill(stateDir: string, root: string | null, key: unknown, b
   const base = item.source === "resource" ? null : item.directory;
   const content = [
     `<skill_content name="${item.name}">`, `# Skill: ${item.name}`, "",
-    base === null ? cut.text : cut.text.replace(/\$\{(CLAUDE_SKILL_DIR|ZCODE_SKILL_DIR)\}/gu, base), "",
+    base === null ? cut.text : cut.text.replace(/\$\{(CLAUDE_SKILL_DIR|ZCODE_SKILL_DIR)\}/gu, () => base), "",
     ...(base === null ? [] : [`Base directory for this skill: ${base}`, "Relative paths in this skill are relative to this base directory."]),
     cut.truncated ? "[Skill content truncated]" : "", "</skill_content>",
   ].filter((line) => line.length > 0).join("\n");

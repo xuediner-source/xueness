@@ -8,7 +8,7 @@
 import { definePlugin, type BundledPlugin } from "@xueness/kernel";
 import manifest from "../manifest.json" with { type: "json" };
 
-export { fullMatch, isRelativeTo, loadState, pyResolve, saveChannel, validateChannel, withConfigLock, writeState, type BotState } from "./store.ts";
+export { deleteChannel, fullMatch, isRelativeTo, loadState, pyResolve, saveChannel, validateChannel, withConfigLock, writeState, type BotState } from "./store.ts";
 export { botRequest, fetchTransport, type BotTransport } from "./telegram.ts";
 export { ChannelNotFound, poll, reply, type InboxOptions } from "./inbox.ts";
 export { BOTS_ROUTES, createBotsHttp, type BotsHttpOptions } from "./http.ts";

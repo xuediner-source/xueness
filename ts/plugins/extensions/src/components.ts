@@ -16,8 +16,9 @@
 import { existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { isDict, PyValueError } from "@xueness/contracts";
-import { isLink, readJsonObject, resourceKindDir, validResourceId } from "@xueness/sessions";
-import { digest, loadManifests, type DataManifest } from "./sdk.ts";
+import { isLink, jsonEntries, pyCodeCompare, readJsonObject, resourceKindDir, validResourceId } from "@xueness/sessions";
+import { isDirectory } from "./io.ts";
+import { digest, loadManifests, validateDataManifest, type DataManifest } from "./sdk.ts";
 
 export const COMPONENT_KINDS = ["skills", "commands", "hooks", "mcp"] as const;
 export type ComponentKind = (typeof COMPONENT_KINDS)[number];
@@ -118,21 +119,23 @@ export interface ComponentPackage extends DataManifest {
   components: ComponentDeclaration[];
 }
 
-/** Installed data manifests that declare components, id ascending. */
+/** Installed data manifests that declare components, id ascending (single file-read pass). */
 export function loadComponentPackages(stateDir: string): ComponentPackage[] {
+  let directory: string;
+  try { directory = pluginsDirectory(stateDir); } catch { return []; }
+  if (!isDirectory(directory)) return [];
   const packages: ComponentPackage[] = [];
-  for (const manifest of loadManifests(stateDir)) {
-    const [components] = validateComponents(rawComponents(stateDir, manifest.id));
+  for (const name of jsonEntries(directory)) {
+    const path = join(directory, name);
+    if (isLink(path)) continue;
+    const item = readJsonObject(path);
+    if (item === null || !Object.hasOwn(item, "id")) continue;
+    const [manifest] = validateDataManifest(item);
+    if (!manifest) continue;
+    const [components] = validateComponents(item.components);
     packages.push({ ...manifest, components });
   }
-  return packages;
-}
-
-function rawComponents(stateDir: string, id: string): unknown {
-  const path = join(pluginsDirectory(stateDir), `${id}.json`);
-  if (!existsSync(path) || isLink(path)) return undefined;
-  const item = readJsonObject(path);
-  return item === null ? undefined : item.components;
+  return packages.sort((left, right) => pyCodeCompare(left.id, right.id));
 }
 
 function pluginsDirectory(stateDir: string): string {
@@ -229,9 +232,8 @@ export function uninstallPackage(stateDir: string, id: string): UninstallResult 
   return { ok: true, removed: id };
 }
 
-/** Components summary for one catalog row: counts, alwaysLoad ids and conflicts. */
-export function componentSummary(stateDir: string, pluginId: string): Record<string, unknown> {
-  const owners = componentOwners(stateDir);
+/** Compute one plugin's components summary from a precomputed ownership table. */
+export function componentSummaryFromOwners(owners: { rows: ComponentOwnership[]; conflicts: Map<string, string[]> }, pluginId: string): Record<string, unknown> {
   const mine = owners.rows.filter((row) => row.adapter === pluginId || row.owner === pluginId);
   const byKind: Record<string, string[]> = {};
   for (const row of mine) byKind[row.kind] = [...(byKind[row.kind] ?? []), row.id];
@@ -244,6 +246,11 @@ export function componentSummary(stateDir: string, pluginId: string): Record<str
     alwaysLoad: mine.filter((row) => row.alwaysLoad).map((row) => row.key),
     conflicts,
   };
+}
+
+/** Components summary for one catalog row: counts, alwaysLoad ids and conflicts. */
+export function componentSummary(stateDir: string, pluginId: string): Record<string, unknown> {
+  return componentSummaryFromOwners(componentOwners(stateDir), pluginId);
 }
 
 /** Guard for panel queries: a component key exists and names its owner. */

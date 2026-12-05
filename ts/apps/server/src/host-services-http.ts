@@ -88,7 +88,15 @@ export function createHostServices(options: HostServicesOptions) {
       if (updatesHttp.owns(method, parts)) return updatesHttp.dispatch(method, parts, query, data);
       if (desktopHttp.owns(method, parts)) {
         hostCapability = request?.hostCapability ?? null;
-        return desktopHttp.dispatch(method, parts, query, data);
+        try {
+          const reply = desktopHttp.dispatch(method, parts, query, data);
+          if (reply instanceof Promise) return reply.finally(() => { hostCapability = null; });
+          hostCapability = null;
+          return reply;
+        } catch (error) {
+          hostCapability = null;
+          throw error;
+        }
       }
       return null;
     },

@@ -1,5 +1,5 @@
 /** State-bound production assembly for the shared agent, plugins and web lifecycle. */
-import { mkdirSync, realpathSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { isAbsolute, join, normalize, resolve } from "node:path";
 import { isDict, pyJsonDumps } from "@xueness/contracts";
 import { AgentRunner, UnsupportedAgentConfiguration, kernelAgentHooks, modelInputOf, type AgentEvent, type AgentExtension, type AgentProvider, type Row, type RunOptions } from "@xueness/agent";
@@ -13,7 +13,6 @@ import { auxiliaryModelAdmission, loadSettings, ProfileStore, requestConversatio
 import { remoteLocalTools } from "@xueness/plugin-remote";
 import { bindMediaPrompt, captureShutdownApprovals, createAutoTitleWorker, loadProjectPermissionRules, recordApproval, restoreShutdownApprovals, switchableProvider, type ApprovalBuckets, type MediaArtifactStore, type PermissionControl, type RunPolicy, type RuntimeSelection, type SwitchableAgentProvider } from "@xueness/plugin-sessions";
 import type { RuntimeConfigPatch } from "@xueness/plugin-settings";
-import { visualizationDirectory } from "@xueness/plugin-skills";
 import { TaskCoordinator, type TaskRegistry } from "@xueness/plugin-subagents";
 import type { SwarmModelOption, SwarmService } from "@xueness/plugin-swarm";
 import type { DynamicWorkflowService, WorkerLauncher } from "@xueness/plugin-workflows";
@@ -23,6 +22,7 @@ import { manualModelCompact } from "./agent-compact.ts";
 import { createAgentEnvironment, knownAgentTools, type AgentEnvironment } from "./agent-environment.ts";
 import { configuredAgentFeatures } from "./agent-features.ts";
 import { buildRunExtensions, pluginEffectiveForRun, RECONCILED_AGENT_PLUGINS, supportedAgentCapabilities } from "./agent-pipeline.ts";
+import { createConfigObserver, evictIdleEnvironments, visualizationRoot } from "./agent-service-runtime.ts";
 import { backgroundChildRunner, childRunner } from "./agent-subagents.ts";
 import { loadMcpServers, pluginGrants } from "./mcp-servers.ts";
 import { planModePort } from "./plan-mode-port.ts";
@@ -70,7 +70,7 @@ export interface AgentServiceOptions {
   switchBus?: PluginSwitchBus;
 }
 export function createAgentService(options: AgentServiceOptions) {
-  const environments = new Map<string, Promise<AgentEnvironment>>();
+  const environments = new Map<string, { promise: Promise<AgentEnvironment>; lastUsed: number }>();
   const active = new Map<string, AgentRunner>();
   const switchers = new Map<string, SwitchableAgentProvider>();
   const permissionControls = new Map<string, PermissionControl>();
@@ -92,38 +92,56 @@ export function createAgentService(options: AgentServiceOptions) {
   /** Settings → 记忆 can switch memory off without disabling the plugin; its tools follow that switch too. */
   const memoryAllowed = (): boolean => { const general = settings().general; return !isDict(general) || general.memoryEnabled !== false; };
   const configurationFor = (root: string) => loadAgentRuntimeConfig({ stateDir: options.stateDir, root, enabled, env: options.configEnv, pluginConfig: options.pluginConfig?.() });
+  const evictIdle = (now = Date.now()): void => evictIdleEnvironments(environments, (sid) => active.has(sid) || pendingSessions.has(sid), now);
   const reconcile = async (environment: AgentEnvironment): Promise<void> => {
-    environment.reconcile = environment.reconcile.catch(() => {}).then(async () => {
-      const runtimeConfig = configurationFor(environment.root).config;
-      const configs = runtimeConfig.plugins ?? {};
-      const serialized = pyJsonDumps(configs, { sortKeys: true });
-      const shellConfig = pyJsonDumps(configs.shell ?? {}, { sortKeys: true });
-      const runtimeFingerprint = pyJsonDumps(runtimeConfig, { sortKeys: true });
-      if (runtimeFingerprint !== environment.runtimeFingerprint && environment.current.session) active.get(String(environment.current.session.id))?.cancel(String(environment.current.session.id));
-      if (environment.current.session?.permission_mode === 'guarded' && !enabled('planning')) active.get(String(environment.current.session.id))?.cancel(String(environment.current.session.id));
-      const gates = { enabled, desktopCuaEnabled, memoryAllowed, remoteConnection: !!environment.current.session?.remote_connection };
-      for (const id of RECONCILED_AGENT_PLUGINS) {
-        const current = environment.host.status(id);
-        const effective = pluginEffectiveForRun(id, gates);
-        if (effective && !current.enabled) await environment.host.enable(id);
-        if (!effective && current.enabled) await environment.host.disable(id);
-        if (serialized !== environment.configs && configs[id]) await environment.host.configure(id, configs[id]!);
-      }
-      environment.configs = serialized; environment.shellConfig = shellConfig; environment.runtimeConfig = runtimeConfig; environment.runtimeFingerprint = runtimeFingerprint;
-    });
-    await environment.reconcile;
+    if (environment.reconcileInFlight) { environment.reconcileDirty = true; await environment.reconcileInFlight; return; }
+    const run = (async () => {
+      do {
+        environment.reconcileDirty = false;
+        const runtimeConfig = configurationFor(environment.root).config;
+        const configs = runtimeConfig.plugins ?? {};
+        const serialized = pyJsonDumps(configs, { sortKeys: true });
+        const shellConfig = pyJsonDumps(configs.shell ?? {}, { sortKeys: true });
+        const runtimeFingerprint = pyJsonDumps(runtimeConfig, { sortKeys: true });
+        if (runtimeFingerprint !== environment.runtimeFingerprint && environment.current.session) active.get(String(environment.current.session.id))?.cancel(String(environment.current.session.id));
+        if (environment.current.session?.permission_mode === 'guarded' && !enabled('planning')) active.get(String(environment.current.session.id))?.cancel(String(environment.current.session.id));
+        const gates = { enabled, desktopCuaEnabled, memoryAllowed, remoteConnection: !!environment.current.session?.remote_connection };
+        for (const id of RECONCILED_AGENT_PLUGINS) {
+          const current = environment.host.status(id);
+          const effective = pluginEffectiveForRun(id, gates);
+          if (effective && !current.enabled) await environment.host.enable(id);
+          if (!effective && current.enabled) await environment.host.disable(id);
+          if (serialized !== environment.configs && configs[id]) await environment.host.configure(id, configs[id]!);
+        }
+        const mcpStatus = environment.host.status("mcp");
+        const mcpEffective = enabled("mcp") && environment.current.mcp !== null;
+        if (mcpEffective && !mcpStatus.enabled) await environment.host.enable("mcp");
+        if (!mcpEffective && mcpStatus.enabled) {
+          const activeSid = environment.current.session ? String(environment.current.session.id) : null;
+          if (activeSid) { resetElicitationState(options.stateDir, activeSid); resetAppsState(options.stateDir, activeSid); }
+          environment.current.mcp = null;
+          await environment.host.disable("mcp");
+        }
+        if (serialized !== environment.configs && configs.mcp) await environment.host.configure("mcp", configs.mcp);
+        environment.configs = serialized; environment.shellConfig = shellConfig; environment.runtimeConfig = runtimeConfig; environment.runtimeFingerprint = runtimeFingerprint;
+      } while (environment.reconcileDirty && !closed);
+    })().finally(() => { environment.reconcileInFlight = null; });
+    environment.reconcileInFlight = run;
+    await run;
   };
   const environmentFor = (session: Session): Promise<AgentEnvironment> => {
-    const sid = String(session.id); const existing = environments.get(sid);
-    if (existing) return existing;
+    const sid = String(session.id), now = Date.now(), existing = environments.get(sid);
+    if (existing) { existing.lastUsed = now; environments.delete(sid); environments.set(sid, existing); return existing.promise; }
     const created = createAgentEnvironment({
       session, stateDir: options.stateDir, store: options.store, enabled, desktopCuaEnabled, memoryAllowed,
       configurationFor, allowModelRequests: options.allowModelRequests, networkNet: options.networkNet,
       workflowLauncher: options.workflowLauncher, dynamicWorkflows: options.dynamicWorkflows,
       swarms: options.swarms, swarmModels: options.swarmModels,
     });
-    environments.set(sid, created);
-    created.catch(() => { if (environments.get(sid) === created) environments.delete(sid); });
+    const entry = { promise: created, lastUsed: now };
+    environments.set(sid, entry);
+    created.catch(() => { if (environments.get(sid) === entry) environments.delete(sid); });
+    evictIdle(now);
     return created;
   };
   /** The servers this run connects: the mcp plugin is enabled for the run only, like Python's per-run activation. */
@@ -148,7 +166,7 @@ export function createAgentService(options: AgentServiceOptions) {
     liveApprovals,
     resolveProvider,
     knownTools: knownAgentTools,
-    async mcpSnapshot(sid: string) { const pending = environments.get(sid); if (!pending) return null; const environment = await pending; return environment.mcpRuntime.current ? { active: true, ...environment.mcpRuntime.current.snapshot() } : null; },
+    async mcpSnapshot(sid: string) { const pending = environments.get(sid); if (!pending) return null; const environment = await pending.promise; return environment.mcpRuntime.current ? { active: true, ...environment.mcpRuntime.current.snapshot() } : null; },
     activeProvider(sid: string): SwitchableAgentProvider | null { return switchers.get(sid) ?? null; },
     permissionControl(sid: string): PermissionControl | null { return permissionControls.get(sid) ?? null; },
     /** Read-only routing decision before the lifecycle mutates model selection. */
@@ -188,7 +206,7 @@ export function createAgentService(options: AgentServiceOptions) {
           const executionShell = { shell, readOnlyCommands: shell === "posix" && !shellInitConfigured } as const;
           if (policy.permissionMode === 'guarded' && !enabled('planning')) throw new UnsupportedAgentConfiguration(['planning.guarded']);
           const permissions = new PermissionSession({ mode: policy.permissionMode === "yolo" ? "yolo" : policy.mode === "plan" ? "plan" : policy.permissionMode,
-            guarded: request => { if (!enabled('planning')) throw new UnsupportedAgentConfiguration(['planning.guarded']); return guardedPermission(request, environment.shell.dialect === 'posix' ? 'posix' : 'powershell'); },
+            guarded: request => { if (!enabled('planning')) throw new UnsupportedAgentConfiguration(['planning.guarded']); return guardedPermission(request, environment.shell.dialect === 'posix' ? 'posix' : environment.shell.dialect === 'cmd' ? 'cmd' : 'powershell'); },
             allow: enabled("sessions") ? loadProjectPermissionRules(options.stateDir, String(value.root)) : [],
             // A swarm plan is approved once and explicitly; it can never become a remembered rule.
             alwaysAsk: [...options.desktopComputerUse ? OS_CUA_TOOL_NAMES : [], "swarm_start"],
@@ -276,7 +294,8 @@ export function createAgentService(options: AgentServiceOptions) {
           pendingSessions.set(sid, pending);
           try { const out = await pending; completed = true; return out; }
           finally { activeRuns.delete(pending);
-            if (mcpRun) { resetElicitationState(options.stateDir); resetAppsState(options.stateDir); await environment.host.disable("mcp").catch(() => {}); environment.current.mcp = null; }
+            const envEntry = environments.get(sid); if (envEntry) envEntry.lastUsed = Date.now();
+            if (mcpRun) { resetElicitationState(options.stateDir, sid); resetAppsState(options.stateDir, sid); await environment.host.disable("mcp").catch(() => {}); environment.current.mcp = null; }
             if (active.get(sid) === runner) {
               // Children outlive no turn: the coordinator's stop predicate is
               // already true here, and closing it releases every worker slot.
@@ -300,55 +319,42 @@ export function createAgentService(options: AgentServiceOptions) {
       const session = liveSessions.get(sid), runner = active.get(sid), pending = pendingSessions.get(sid);
       if (!session || !runner || !pending) return false;
       mutate(session); runner.cancel(sid); liveApprovals.forgetSession(sid);
-      await pending;
-      await options.store.save(session);
+      try { await pending; } finally { await options.store.save(session); }
       return true;
     },
-    async refresh(): Promise<void> { for (const environment of environments.values()) await reconcile(await environment); },
+    notifyConfigChanged(): void { observer.notify(true); },
+    async refresh(): Promise<void> {
+      const entries = [...environments.values()];
+      await Promise.allSettled(entries.map(async (entry) => { const env = await entry.promise; await reconcile(env); }));
+    },
     async dispose(): Promise<void> {
       closed = true;
       unsubscribeSwitch?.();
       unsubscribeSwitch = null;
-      if (fallbackWatcher) { clearInterval(fallbackWatcher); fallbackWatcher = null; }
+      observer.close();
       const deferred = captureShutdownApprovals(liveApprovals.waiting(), liveSessions);
       liveApprovals.defer();
-      shutdown.abort(); await titles.close();
-      for (const runner of active.values()) for (const sid of environments.keys()) runner.cancel(sid);
-      const current = await Promise.all(environments.values());
-      await Promise.allSettled(current.map((environment) => environment.host.dispose()));
+      shutdown.abort();
+      for (const [sid, runner] of active) runner.cancel(sid);
+      const settled = await Promise.allSettled([...environments.values()].map((entry) => entry.promise));
+      const current = settled.filter((item): item is PromiseFulfilledResult<AgentEnvironment> => item.status === "fulfilled").map((item) => item.value);
+      await Promise.allSettled([Promise.resolve().then(() => titles.close()), ...current.map((environment) => environment.host.dispose())]);
       await Promise.allSettled([...activeRuns]);
-      await restoreShutdownApprovals(options.store, deferred);
-      for (const environment of current) { await environment.kernel.dispose(); rmSync(environment.artifacts, { recursive: true, force: true }); }
+      await Promise.allSettled([Promise.resolve().then(() => restoreShutdownApprovals(options.store, deferred))]);
+      await Promise.allSettled(current.map(async (environment) => {
+        try { await environment.kernel.dispose(); } finally { try { rmSync(environment.artifacts, { recursive: true, force: true }); } catch {} }
+      }));
       environments.clear();
     },
   };
-  // The host owns this observer; unloading a plugin aborts its borrowed tools.
-  const syncRuntime = async (): Promise<void> => {
-    if (closed) return;
-    if (!enabled("sessions")) liveApprovals.defer();
-    try {
-      await service.refresh();
-    } catch {
-      for (const [sid, runner] of active) runner.cancel(sid);
-    }
-  };
-  let unsubscribeSwitch: (() => void) | null = null;
-  let fallbackWatcher: ReturnType<typeof setInterval> | null = null;
-  if (options.switchBus) {
-    unsubscribeSwitch = options.switchBus.subscribe(() => syncRuntime());
-  } else {
-    fallbackWatcher = setInterval(() => { void syncRuntime(); }, 1000);
-    fallbackWatcher.unref();
-  }
+  const observer = createConfigObserver({
+    stateDir: options.stateDir, isClosed: () => closed, hasEnvironments: () => environments.size > 0,
+    onBeforeCheck: () => { if (!enabled("sessions")) liveApprovals.defer(); },
+    onRefresh: () => service.refresh(), onError: () => { for (const [sid, runner] of active) runner.cancel(sid); },
+    onFallbackTick: () => evictIdle(),
+  });
+  let unsubscribeSwitch: (() => void) | null = options.switchBus
+    ? options.switchBus.subscribe(() => { observer.notify(true); })
+    : null;
   return service;
-}
-
-/** The real path of the session's visualization directory, created on demand; null when it is (under) a link or cannot be made. */
-function visualizationRoot(stateDir: string, sid: string): string | null {
-  const directory = visualizationDirectory(stateDir, sid);
-  try {
-    mkdirSync(directory, { recursive: true });
-    if (isLink(stateDir) || isLink(join(stateDir, "visualizations")) || isLink(directory)) return null;
-    return realpathSync(directory);
-  } catch { return null; }
 }

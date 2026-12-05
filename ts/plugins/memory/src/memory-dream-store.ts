@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isDict, pyDecodeUtf8, pyEncodeUtf8, pyJsonDumps, pyJsonLoads, PyValueError, uuid4Hex } from "@xueness/contracts";
-import { foldHostPath, isLink, mkstemp, NativeFileLocks, protectPrivateDirectory, protectPrivateFile, realish, replaceFile, writeAll, fsyncDirectory, type FileLockHandle } from "@xueness/sessions";
+import { foldHostPath, isLink, isPyValueError, mkstemp, NativeFileLocks, protectPrivateDirectory, protectPrivateFile, realish, writeAll, fsyncDirectory, type FileLockHandle } from "@xueness/sessions";
+import { replaceFile } from "./atomic-fs.ts";
 import type { MemoryDreamRecord } from "./memory-dream-types.ts";
 
 const ID = /^[a-f0-9]{32}$/;
@@ -108,7 +109,15 @@ export class MemoryDreamStore {
     this.#safe();
     const names = readdirSync(this.directory).filter((name) => /^[a-f0-9]{32}\.json$/.test(name));
     const records: MemoryDreamRecord[] = [];
-    for (const name of names) records.push(await this.load(name.slice(0, -5)));
+    for (const name of names) {
+      try {
+        records.push(await this.load(name.slice(0, -5)));
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException | null)?.code;
+        if (code === "ENOENT" || isPyValueError(error) || error instanceof SyntaxError) continue;
+        throw error;
+      }
+    }
     return records.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
   }
 

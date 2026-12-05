@@ -301,6 +301,8 @@ export function ConversationTimelineViewport({ children, autoScroll, rowsVersion
     }
   }, [autoScroll, rowsVersion, streamingText, queuedMessages, commitFollowing, getActiveUserScrollIntent, markProgrammaticScroll, scrollToBottom, updatePosition]);
 
+  const hasEmptyState = emptyState !== undefined;
+  const hasBottomDock = bottomDock !== undefined;
   useEffect(() => {
     const scroller = scrollerRef.current;
     const content = scroller ? Array.from(scroller.children) : [];
@@ -326,7 +328,7 @@ export function ConversationTimelineViewport({ children, autoScroll, rowsVersion
     observer.observe(scroller);
     content.forEach(child => observer.observe(child));
     return () => observer.disconnect();
-  }, [autoScroll, commitFollowing, getActiveUserScrollIntent, scrollToBottom, updatePosition]);
+  }, [autoScroll, commitFollowing, getActiveUserScrollIntent, scrollToBottom, updatePosition, hasEmptyState, hasBottomDock, centerEmptyStateWithDock, sessionId]);
 
   useEffect(() => () => {
     clearSmoothScrollTimer();
@@ -355,7 +357,8 @@ export function ConversationTimelineViewport({ children, autoScroll, rowsVersion
     if (!scroller) return;
     clearUserScrollIntent();
     commitFollowing(true);
-    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+    const reducedMotion = document.documentElement?.dataset?.xnMotion === "reduced"
+      || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
     if (reducedMotion || typeof scroller.scrollTo !== "function") {
       scrollToBottom();
       return;

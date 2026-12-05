@@ -411,42 +411,54 @@ export class BackgroundTasks {
     const file = createWriteStream(path, { flags: "wx", mode: 0o600 });
     const stats = task.info[name];
     let failed = false;
+    let spilling = Boolean(carried?.spillPath);
+    let spillStream: Readable | null = null;
     file.on("error", () => {
       failed = true;
-      stream.resume();
+      if (spilling) spillStream?.resume();
+      else stream.resume();
     });
-    const save = (chunk: Buffer): void => {
+    const save = (chunk: Buffer, source: Readable | null): void => {
       const room = this.#maxLogBytes - stats.logged;
       if (failed || room <= 0) return;
       const part = chunk.length > room ? chunk.subarray(0, room) : chunk;
       stats.logged += part.length;
-      if (!file.write(part)) {
-        stream.pause();
-        file.once("drain", () => stream.resume());
+      if (!file.write(part) && source) {
+        source.pause();
+        file.once("drain", () => {
+          if (source === stream && spilling) return;
+          source.resume();
+        });
       }
     };
     if (carried) {
       // Foreground output the model already saw: into the log only, never
       // repeated as unread output, so reads after the handoff stay incremental.
-      for (const chunk of carried.chunks) save(chunk);
+      for (const chunk of carried.chunks) save(chunk, null);
       if (carried.spillPath) {
         const spill = createReadStream(carried.spillPath);
+        spillStream = spill;
         carriedDone.push(new Promise<void>((resolve) => {
-          spill.on("data", (chunk: string | Buffer) => save(typeof chunk === "string" ? Buffer.from(chunk) : chunk));
-          spill.on("end", () => resolve());
-          spill.on("error", () => resolve());
+          const finishSpill = (): void => {
+            spilling = false;
+            spillStream = null;
+            resolve();
+          };
+          spill.on("data", (chunk: string | Buffer) => save(typeof chunk === "string" ? Buffer.from(chunk) : chunk, spill));
+          spill.on("end", finishSpill);
+          spill.on("error", finishSpill);
         }));
       }
     }
     stream.on("data", (chunk: Buffer) => {
       stats.bytes += chunk.length;
       task.unread[name].push(chunk);
-      save(chunk);
+      save(chunk, stream);
     });
     // Attaching the listener above resumes a stream the handoff had paused;
     // with a spill copy still running, keep it paused until the carried
     // output is written, so the log keeps its order (the handoff resumes it).
-    if (carried?.spillPath) stream.pause();
+    if (spilling) stream.pause();
     stream.on("error", () => {});
     return file;
   }

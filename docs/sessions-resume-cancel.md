@@ -1,4 +1,4 @@
-> Historical reference from 2026-10-12, before the TypeScript/Z8 migration; current behavior is defined by [README.md](../README.md) and [ts/docs/z8-guarded-goal-memory.md](session-goals-and-context-compaction.md).
+> Historical reference from 2026-10-12, before the TypeScript/Z8 migration; current behavior is defined by [README.md](../README.md) and [会话目标与上下文压缩](session-goals-and-context-compaction.md).
 
 # 取消、重连与事件续传
 
@@ -66,7 +66,7 @@
 
 开关关闭时不创建探针线程，`stream` / `complete` 的参数也不变。响应头仍由原来的打开超时限制（普通请求 40 秒，轻量请求走它自己的截止时间）；这次补上的是头已经返回、正文却不再前进的情况。
 
-`providers/cancel_watch.py` 只提供这次传输中断，不表示新的模型能力。功能登记在 `sessions.cancel_propagate`。
+（历史记录：原 Python 版的传输中断助手已随 TypeScript 迁移由 AbortSignal 取消链路替代；功能仍登记在 `sessions.cancel_propagate`。）
 
 ## stdio 帧重放 `remote.frame_replay`
 
@@ -81,6 +81,6 @@
 ## 本轮没有做的相邻缺口
 
 - 命令幂等（同一次调用重复提交不执行第二次）。
-- 进程创建时间身份。回收已退出的组长 pid 不能用来寻找孙进程，查不到也不能当成已经退出。见 `xueness/process_runtime.py` 的 `terminate_process_tree`。
+- 进程创建时间身份。回收已退出的组长 pid 不能用来寻找孙进程，查不到也不能当成已经退出（当前 TypeScript 进程树回收实现见 `ts/packages/engine-tools/src/process.ts` 与 `windows-job.ts`）。
 - 一次性 host capability 票据已由 BE-Z3 以默认关闭的实验提供，消费不提升权限。见 [宿主能力](host-capability.md)。向远程机器部署 Agent 仍然没做。
 - 冻结的 `xueness.events.v1` 在 cursor 超过头部时仍返回空页。续传要用上面的实验路由。

@@ -36,6 +36,7 @@ export function useTimelineVirtualWindow({ count, enabled, initialTail, followTa
   const entryHeights = React.useRef(new WeakMap<HTMLElement, number>());
   const observedNodes = React.useRef(new Set<HTMLElement>());
   const resizeObserver = React.useRef<ResizeObserver | null>(null);
+  const cachedRowGap = React.useRef<number | null>(null);
   const [scroller, setScroller] = React.useState<HTMLElement | null>(null);
   const [model] = React.useState(() => new TimelineWindowModel({
     readViewport: () => {
@@ -61,15 +62,20 @@ export function useTimelineVirtualWindow({ count, enabled, initialTail, followTa
       const stream = streamRef.current;
       const scroller = findTimelineScroller(stream);
       if (!stream || !scroller) return null;
-      const node = stream.querySelector<HTMLElement>(`[data-window-index="${index}"]`);
+      const node = entryNodes.current.get(index) ?? stream.querySelector<HTMLElement>(`[data-window-index="${index}"]`);
       if (!node) return null;
-      return node.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      const nodeTop = node.getBoundingClientRect().top;
+      const scrollerTop = scroller.getBoundingClientRect().top;
+      return nodeTop - scrollerTop + scroller.scrollTop;
     },
     readRowGap: () => {
+      if (cachedRowGap.current !== null) return cachedRowGap.current;
       const stream = streamRef.current;
       if (!stream || typeof window === "undefined" || typeof window.getComputedStyle !== "function") return 0;
       const gapValue = Number.parseFloat(window.getComputedStyle(stream).rowGap);
-      return Number.isFinite(gapValue) ? gapValue : 0;
+      const resolved = Number.isFinite(gapValue) ? gapValue : 0;
+      cachedRowGap.current = resolved;
+      return resolved;
     },
   }, { enabled, initialTail: effectiveInitialTail, followTail, initialCount: count }));
 
@@ -88,23 +94,24 @@ export function useTimelineVirtualWindow({ count, enabled, initialTail, followTa
     for (const node of observedNodes.current) if (!next.has(node)) resizeObserver.current?.unobserve(node);
     for (const node of next) if (!observedNodes.current.has(node)) resizeObserver.current?.observe(node);
     observedNodes.current = next;
-  });
+  }, [count, snapshot.start, snapshot.end, enabled, scopeKey, scroller]);
 
   React.useLayoutEffect(() => {
     const nextScope = scopeKey ?? null;
     if (sessionScope.current !== nextScope) {
       sessionScope.current = nextScope;
+      cachedRowGap.current = null;
       model.resetForSession(effectiveInitialTail, followTail);
     } else {
       model.setFollowTailAllowed(followTail);
     }
     model.setEnabled(enabled);
     model.setCount(count);
-  });
+  }, [model, count, enabled, effectiveInitialTail, followTail, scopeKey]);
 
   React.useLayoutEffect(() => {
     model.syncAfterCommit(getUserScrollIntent());
-  });
+  }, [model, count, snapshot.start, snapshot.end, enabled, followTail, scopeKey, getUserScrollIntent]);
 
   React.useEffect(() => {
     if (!scroller) return;
@@ -118,7 +125,11 @@ export function useTimelineVirtualWindow({ count, enabled, initialTail, followTa
     if (!stream || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(entries => {
       for (const entry of entries) {
-        if (entry.target !== stream) entryHeights.current.set(entry.target as HTMLElement, entry.borderBoxSize[0]?.blockSize ?? entry.target.getBoundingClientRect().height);
+        if (entry.target === stream) {
+          cachedRowGap.current = null;
+        } else {
+          entryHeights.current.set(entry.target as HTMLElement, entry.borderBoxSize[0]?.blockSize ?? entry.target.getBoundingClientRect().height);
+        }
       }
       model.syncAfterCommit(getUserScrollIntent());
     });

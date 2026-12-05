@@ -6,6 +6,7 @@ import { DynamicServiceError, type DynamicWorkflowService } from './dynamic-serv
 const BASE = '/api/sessions/:id/workflow-scripts';
 export const DYNAMIC_WORKFLOW_ROUTES = [
   `GET ${BASE}`, `POST ${BASE}`, `POST ${BASE}/compile`, `POST ${BASE}/run`, `GET ${BASE}/:runId`, `GET ${BASE}/:runId/events`,
+  `GET ${BASE}/:runId/actors/:actorId/journal`,
   ...['start', 'resume', 'cancel', 'concurrency', 'resolve', 'amend', 'recover'].map(op => `POST ${BASE}/:runId/${op}`),
 ];
 const text = (value: unknown, field: string): string => {
@@ -62,6 +63,12 @@ export function createDynamicWorkflowApi(service: DynamicWorkflowService) {
           if (!Number.isSafeInteger(after) || after < 0) throw new TypeError('afterSeq must be a non-negative integer');
           const oldestSeq = run.events[0]?.seq ?? 0;
           return [200, { runId: id, status: run.status, oldestSeq, gap: after > 0 && after < oldestSeq - 1, events: run.events.filter(event => event.seq > after) }];
+        }
+        if (parts.length === 8 && op === 'actors' && parts[7] === 'journal') {
+          if (method !== 'GET') return [405, { error: 'method not allowed' }];
+          let actorId: string;
+          try { actorId = decodeURIComponent(parts[6]!); } catch { return [400, { error: 'invalid actor id' }]; }
+          return [200, { actorId, messages: await service.actorJournal(sid, id, actorId) }];
         }
         if (parts.length !== 6 || method !== 'POST') return [405, { error: 'method not allowed' }];
         if (op === 'start' || op === 'resume') {

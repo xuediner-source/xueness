@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Folder, Pencil, Pin, Plus, Trash2 } from 'lucide-react';
 import { SidebarNav } from './SidebarNav';
 import { isImeComposingEvent } from '../../xuenessShortcutDisplay';
@@ -117,14 +117,20 @@ export function XuenessTaskList({
   const projectMenuReturnFocusRef=useRef<HTMLElement|null>(null);
   const dialogRef=useRef<HTMLFormElement|null>(null);
   const editorReturnFocusRef=useRef<HTMLElement|null>(null);
-  const groups = Array.isArray(preferences.groups) ? preferences.groups.filter(g=>g&&typeof g.id==='string'&&typeof g.label==='string'&&Array.isArray(g.taskIds)) : [];
-  const collapsed = Array.isArray(preferences.collapsed) ? preferences.collapsed : [];
-  const projectSections = normalizeSidebarProjectSections(preferences.projectSections);
-  const pinnedProjectRoots = normalizeSidebarProjectRoots(preferences.pinnedProjectRoots);
+  const groups = useMemo(() => Array.isArray(preferences.groups) ? preferences.groups.filter(g=>g&&typeof g.id==='string'&&typeof g.label==='string'&&Array.isArray(g.taskIds)) : [], [preferences.groups]);
+  const collapsed = useMemo(() => Array.isArray(preferences.collapsed) ? preferences.collapsed : [], [preferences.collapsed]);
+  const projectSections = useMemo(() => normalizeSidebarProjectSections(preferences.projectSections), [preferences.projectSections]);
+  const pinnedProjectRoots = useMemo(() => normalizeSidebarProjectRoots(preferences.pinnedProjectRoots), [preferences.pinnedProjectRoots]);
   const view: SidebarView=preferences.view??'projects';
-  const timeline=view==='timeline' ? timelineBuckets(sessions) : [];
-  const sorted=view==='timeline' ? timeline.flatMap(bucket=>bucket.items)
-    : [...sessions].sort((a,b)=> preferences.sort==='name' ? (a.title||a.task).localeCompare(b.title||b.task) : ((Date.parse(b.updatedAt??'')||0)-(Date.parse(a.updatedAt??'')||0))*(preferences.sort==='oldest'?-1:1));
+  const timeline = useMemo(() => view==='timeline' ? timelineBuckets(sessions) : [], [view, sessions]);
+  const sorted = useMemo(() => view==='timeline' ? timeline.flatMap(bucket=>bucket.items)
+    : [...sessions].sort((a,b)=> preferences.sort==='name' ? (a.title||a.task).localeCompare(b.title||b.task) : ((Date.parse(b.updatedAt??'')||0)-(Date.parse(a.updatedAt??'')||0))*(preferences.sort==='oldest'?-1:1)),
+    [view, timeline, sessions, preferences.sort]);
+  const pinnedSessions = useMemo(() => sorted.filter(s => s.pinned), [sorted]);
+  const unpinned = useMemo(() => sorted.filter(s => !s.pinned), [sorted]);
+  const recentSessions = useMemo(() => compact && view !== 'timeline' && unpinned.length > 0
+    ? [...unpinned].sort((a, b) => (Date.parse(b.updatedAt ?? '') || 0) - (Date.parse(a.updatedAt ?? '') || 0)).slice(0, 8)
+    : [], [compact, view, unpinned]);
   const save=(patch:Partial<SidebarPreferences>)=>onPreferences({...preferences,...patch});
   const subSessions=useSubSessionNesting(activeId); // children sit under their parent (sessions.sub_sessions)
   const rowItems=(items:SessionSummary[])=>subSessions.nest(items).map(({session:s,fields})=>{
@@ -195,11 +201,10 @@ export function XuenessTaskList({
   ><SidebarNav items={rowItems(items)} onToggleSubSessions={subSessions.toggle} onSelect={onSelect} onRename={compact ? undefined : onRename} onDelete={compact ? undefined : onArchive}
     followSelection={!recent} testIdPrefix={recent ? 'xn-sidebar-recent-item-' : undefined} label={recent ? tr('最近会话') : undefined}
     onMenu={compact ? (id, trigger) => { const bounds=trigger.getBoundingClientRect(); openTaskMenu(id,bounds.left,bounds.bottom,trigger); } : undefined}/></div>;
-  const unpinned=sorted.filter(s=>!s.pinned);
-  const projectBuckets = view==='projects'
+  const projectBuckets = useMemo(() => view==='projects'
     ? mergeProjectBuckets(unpinned, projectRoots, preferences.hiddenProjectRoots, preferences.projectLabels, pinnedProjectRoots, projectSections)
-    : [];
-  const buckets: SidebarBucket[] = view==='timeline'
+    : [], [view, unpinned, projectRoots, preferences.hiddenProjectRoots, preferences.projectLabels, pinnedProjectRoots, projectSections]);
+  const buckets = useMemo<SidebarBucket[]>(() => view==='timeline'
     ? timeline.map(bucket=>({...bucket,items:bucket.items.filter(s=>!s.pinned)})).filter(bucket=>bucket.items.length>0)
     : view==='projects'
     ? projectBuckets
@@ -210,8 +215,8 @@ export function XuenessTaskList({
         : [
           ...groups.map(g=>({...g,items:unpinned.filter(s=>g.taskIds.includes(s.id)),project:false})),
           {id:'__ungrouped__',label:tr('未分组'),items:unpinned.filter(s=>!groups.some(g=>g.taskIds.includes(s.id))),project:false}
-        ];
-  const viewCollapsed=collapsed.filter(id=>buckets.some(bucket=>bucket.id===id));
+        ], [view, timeline, projectBuckets, unpinned, groups]);
+  const viewCollapsed = useMemo(() => collapsed.filter(id=>buckets.some(bucket=>bucket.id===id)), [collapsed, buckets]);
   const toggleAll=()=>save({collapsed:toggleSidebarBuckets(collapsed,buckets.map(bucket=>bucket.id))});
   const toggle=(id:string)=>save({collapsed:collapsed.includes(id)?collapsed.filter(v=>v!==id):[...collapsed,id]});
   const current=sessions.find(s=>s.id===menu?.id);
@@ -240,7 +245,7 @@ export function XuenessTaskList({
   };
   const editorOpen=editor!==null;
 
-  const projectPartitions = view === 'projects'
+  const projectPartitions = useMemo(() => view === 'projects'
     ? [
       ...(projectBuckets.some(bucket => bucket.pinned)
         ? [{ id: '__project_pinned__', label: tr('已置顶项目'), items: projectBuckets.filter(bucket => bucket.pinned) }]
@@ -254,7 +259,7 @@ export function XuenessTaskList({
         ]
         : [{ id: '__project_all__', label: '', items: projectBuckets.filter(bucket => !bucket.pinned) }]),
     ]
-    : [{ id: '__project_all__', label: '', items: buckets }];
+    : [{ id: '__project_all__', label: '', items: buckets }], [view, projectBuckets, projectSections, buckets]);
 
   const setProjectPin = (path: string, pinned: boolean) => {
     const current = isSidebarProjectPinned(preferences.pinnedProjectRoots, path);
@@ -350,12 +355,12 @@ export function XuenessTaskList({
     if(next!==null)items[next]?.focus();
   };
   return <div ref={rootRef} className="xn-task-list">
-    {compact && renderRows(sorted.filter(s=>s.pinned))}
+    {compact && renderRows(pinnedSessions)}
     <XuenessTaskListToolbar compact={compact} view={view} busy={busy} preferences={preferences} viewCollapsedCount={viewCollapsed.length}
       optionsOpen={optionsOpen} optionsMenuId={optionsMenuId} optionsRef={optionsRef} optionsTriggerRef={optionsTriggerRef}
       setOptionsOpen={setOptionsOpen} closeOptions={closeOptions} handleOptionsKeyDown={handleOptionsKeyDown} save={save}
       toggleAll={toggleAll} beginGroupEditor={beginGroupEditor} onAddProject={onAddProject} onOpenArchived={onOpenArchived} />
-    {!compact && renderRows(sorted.filter(s=>s.pinned))}
+    {!compact && renderRows(pinnedSessions)}
     {projectPartitions.map(partition=><React.Fragment key={partition.id}>
       {partition.label&&<div className="xn-task-list__project-partition-heading" data-testid="xn-project-section-heading" data-section-id={partition.id}>{partition.label}</div>}
       {partition.items.map(group=>{
@@ -397,9 +402,9 @@ export function XuenessTaskList({
         </section>;
       })}
     </React.Fragment>)}
-    {compact && view!=='timeline' && unpinned.length > 0 && <section className="xn-task-list__recent" aria-label={tr('最近会话')}>
+    {compact && view!=='timeline' && recentSessions.length > 0 && <section className="xn-task-list__recent" aria-label={tr('最近会话')}>
       <h2 className="xn-task-list__section-label">{tr('最近')}</h2>
-      {renderRows([...unpinned].sort((a,b)=>(Date.parse(b.updatedAt??'')||0)-(Date.parse(a.updatedAt??'')||0)).slice(0,8),true)}
+      {renderRows(recentSessions, true)}
     </section>}
     {view==='groups'&&<button className="xn-task-list__new-group" onClick={e=>beginGroupEditor({label:''},e.currentTarget)}><Plus size={14}/>{tr('新建分组')}</button>}
     <XuenessTaskContextMenu menu={menu} current={current} menuRef={menuRef} menuReturnFocusRef={menuReturnFocusRef} busy={busy} groups={groups}

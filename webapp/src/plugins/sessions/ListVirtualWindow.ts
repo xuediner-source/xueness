@@ -294,6 +294,8 @@ export function useUniformListWindow({
   pinned = [],
 }: UseUniformListWindowProps): UniformListWindowController {
   const committedStart = React.useRef(0);
+  const cachedRowGap = React.useRef<number | null>(null);
+  const pinnedKey = pinned.length === 0 ? "" : pinned.join(",");
   const [model] = React.useState(() => new UniformListWindowModel({
     readViewport: () => {
       const list = listRef.current;
@@ -308,7 +310,8 @@ export function useUniformListWindow({
       if (!list) return null;
       const node = list.firstElementChild as HTMLElement | null;
       if (!node) return null;
-      const stride = node.offsetHeight + rowGapOf(list);
+      if (cachedRowGap.current === null) cachedRowGap.current = rowGapOf(list);
+      const stride = node.offsetHeight + cachedRowGap.current;
       if (!(stride > 0)) return null;
       const renderedIndex = Number(node.getAttribute('data-list-window-index'));
       const index = node.hasAttribute('data-list-window-index') && Number.isInteger(renderedIndex) && renderedIndex >= 0
@@ -326,7 +329,8 @@ export function useUniformListWindow({
     model.setCount(count);
     model.setPinned(pinned);
     model.syncAfterCommit();
-  });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model, count, snapshot.start, snapshot.end, pinnedKey]);
 
   React.useEffect(() => {
     const list = listRef.current;
@@ -341,10 +345,16 @@ export function useUniformListWindow({
     const list = listRef.current;
     if (!list || typeof ResizeObserver === "undefined") return;
     const scroller = findScroller(list);
-    const observer = new ResizeObserver(() => model.syncAfterCommit());
+    const observer = new ResizeObserver(() => {
+      cachedRowGap.current = null;
+      model.syncAfterCommit();
+    });
     observer.observe(list);
     if (scroller) observer.observe(scroller);
-    return () => observer.disconnect();
+    return () => {
+      cachedRowGap.current = null;
+      observer.disconnect();
+    };
   }, [model, listRef, findScroller]);
 
   const ensureIndex = React.useCallback((index: number) => {

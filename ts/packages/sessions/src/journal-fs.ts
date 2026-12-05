@@ -7,8 +7,11 @@
  * Reads never follow links and refuse non-regular files. Every refusal uses
  * the Python message so callers and HTTP routes classify it identically.
  */
+import { randomBytes } from "node:crypto";
 import { constants, closeSync, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, openSync, readdirSync, readSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { rename } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { setTimeout as delayAsync } from "node:timers/promises";
 import { PyValueError } from "@xueness/contracts";
 import { isPyOSError, PyOSError } from "./errors.ts";
 import { protectWindowsDirectory, protectWindowsFile } from "./windows-native.ts";
@@ -67,6 +70,9 @@ export function readAll(fd: number, expected = -1): Buffer {
 
 /** `_read_regular_bytes`: the file's bytes, refusing links and non-regular files. */
 export function readRegularBytes(path: string): Buffer {
+  if (!NOFOLLOW && isLink(path)) {
+    throw new PyValueError("session file is a symbolic link or reparse point");
+  }
   let fd: number;
   try {
     fd = openSync(path, constants.O_RDONLY | NONBLOCK | NOFOLLOW);
@@ -80,6 +86,12 @@ export function readRegularBytes(path: string): Buffer {
   try {
     const stat = fstatSync(fd);
     if (!stat.isFile()) throw new PyValueError("session file is a symbolic link or reparse point");
+    if (!NOFOLLOW) {
+      const linkInfo = lstatSync(path);
+      if (linkInfo.isSymbolicLink() || !linkInfo.isFile() || linkInfo.ino !== stat.ino || linkInfo.dev !== stat.dev) {
+        throw new PyValueError("session file is a symbolic link or reparse point");
+      }
+    }
     return readAll(fd, stat.size);
   } finally {
     closeSync(fd);
@@ -170,36 +182,73 @@ export function mkstemp(directory: string, prefix: string): { fd: number; path: 
   throw new PyOSError("No usable temporary file name found", "EEXIST");
 }
 
-/** `_rotate_journal_backup`: point `<path>.bak` at the current inode before replacing it. */
+/** `_rotate_journal_backup`: atomically point `<path>.bak` at the current inode without unlinking first. */
 export function rotateJournalBackup(path: string): void {
   const backup = path + ".bak";
   if (isLink(path) || isLink(backup)) return;
+  const parent = dirname(path);
+  let staging: string | null = null;
   try {
-    if (exists(backup)) unlinkSync(backup);
-    linkSync(path, backup);
+    for (let attempt = 0; attempt < 16; attempt += 1) {
+      const candidate = join(parent, `.session-bak-${randomBytes(4).toString("hex")}`);
+      try {
+        linkSync(path, candidate);
+        staging = candidate;
+        break;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+        throw error;
+      }
+    }
+    if (staging === null) return;
+    replaceFile(staging, backup);
+    staging = null;
   } catch (error) {
     if (isPyOSError(error)) return;
     throw error;
+  } finally {
+    if (staging !== null) {
+      try { unlinkSync(staging); } catch { /* Best-effort staging cleanup. */ }
+    }
   }
-  fsyncDirectory(dirname(path));
+  fsyncDirectory(parent);
 }
 
 const SHARING_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
+const SLEEP_CELL = new Int32Array(new SharedArrayBuffer(4));
 
-/** `replace_file`: atomic rename, retrying brief Windows sharing collisions for 0.5 s. */
+/** `replace_file`: atomic rename, retrying brief Windows sharing collisions for 0.5 s without CPU spin. */
 export function replaceFile(source: string, destination: string): void {
   const deadline = performance.now() + 500;
+  let pause = 2;
   for (;;) {
     try {
       renameSync(source, destination);
       return;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code ?? "";
-      if (process.platform !== "win32" || !SHARING_CODES.has(code) || performance.now() >= deadline) throw error;
-      const until = performance.now() + 10;
-      while (performance.now() < until) {
-        // A short spin keeps the rename synchronous, as in Python.
-      }
+      const remaining = deadline - performance.now();
+      if (process.platform !== "win32" || !SHARING_CODES.has(code) || remaining <= 0) throw error;
+      Atomics.wait(SLEEP_CELL, 0, 0, Math.max(1, Math.min(pause, Math.ceil(remaining))));
+      pause = Math.min(pause * 2, 25);
+    }
+  }
+}
+
+/** Async `replaceFile` variant for callers on the event loop. */
+export async function replaceFileAsync(source: string, destination: string): Promise<void> {
+  const deadline = performance.now() + 500;
+  let pause = 2;
+  for (;;) {
+    try {
+      await rename(source, destination);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? "";
+      const remaining = deadline - performance.now();
+      if (process.platform !== "win32" || !SHARING_CODES.has(code) || remaining <= 0) throw error;
+      await delayAsync(Math.max(1, Math.min(pause, Math.ceil(remaining))));
+      pause = Math.min(pause * 2, 25);
     }
   }
 }

@@ -30,7 +30,7 @@ export async function execute(cli: Cli): Promise<number | null> {
   if (a.action === 'list') return cli.report(await cli.api('GET', base));
   const target = `${base}/${encodeURIComponent(String(a.id))}`;
   if (a.action === 'show') return cli.report(await cli.api('GET', target));
-  if (a.action === 'board') return cli.report(await cli.api('GET', `${target}/board?after=${Number(a.after ?? 0)}`));
+  if (a.action === 'board') return cli.report(await cli.api('GET', `${target}/board`, {}, { after: [String(Number(a.after ?? 0))] }));
   if (a.action === 'post') return cli.report(await cli.api('POST', `${target}/post`, { text: String(a.text), to: a.to ? String(a.to).split(',').map((item) => item.trim()).filter(Boolean) : [], ...(a.channel ? { channel: String(a.channel) } : {}) }));
   if (a.action === 'stop') return cli.report(await cli.api('POST', `${target}/stop`, a.reason ? { reason: String(a.reason) } : {}));
   if (a.action === 'kill') return cli.report(await cli.api('POST', `${target}/members/${encodeURIComponent(String(a.member))}/kill`, a.reason ? { reason: String(a.reason) } : {}));

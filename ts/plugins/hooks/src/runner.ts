@@ -21,12 +21,31 @@ import { WORKSPACE_HOOK_ORIGIN, type WorkspaceHookOrigin } from "./origin.ts";
 export const EXIT_BLOCK = 2;
 export const DEFAULT_TIMEOUT_CAP = 30;
 export const DEFAULT_OUTPUT_CAP = 2000;
+export const MAX_HOOK_STDOUT_BYTES = 128 * 1024;
+export const MAX_HOOK_STDERR_BYTES = 32 * 1024;
 const WINDOWS_ENV_KEYS = new Set(`PATH SYSTEMROOT SYSTEMDRIVE WINDIR TEMP TMP COMSPEC PATHEXT USERPROFILE APPDATA LOCALAPPDATA HOMEDRIVE HOMEPATH USERNAME USERDOMAIN COMPUTERNAME
 OS NUMBER_OF_PROCESSORS PROCESSOR_ARCHITECTURE PROGRAMDATA ALLUSERSPROFILE PUBLIC PROGRAMFILES PROGRAMFILES(X86) PROGRAMW6432 COMMONPROGRAMFILES COMMONPROGRAMFILES(X86)
 COMMONPROGRAMW6432 PSMODULEPATH PSMODULEANALYSISCACHEPATH`.split(/\s+/));
 
-export interface HookResult { id: unknown; event: string; exit_code: number; blocked: boolean; timeout: boolean; duration_ms: number; output: string }
-export interface Completed { code: number; stdout: Buffer; timedOut: boolean }
+export interface HookResult {
+  id: unknown;
+  event: string;
+  exit_code: number;
+  blocked: boolean;
+  timeout: boolean;
+  duration_ms: number;
+  output: string;
+  stdout_raw?: string;
+  stdout_truncated?: boolean;
+}
+export interface Completed {
+  code: number;
+  stdout: Buffer;
+  stderr?: Buffer;
+  stdoutTruncated?: boolean;
+  stderrTruncated?: boolean;
+  timedOut: boolean;
+}
 /** Runs one argv; throws a NodeJS.ErrnoException when the program cannot start. */
 export type Execute = (argv: readonly string[], options: { cwd: string; input: string; timeoutMs: number; signal?: AbortSignal }) => Promise<Completed>;
 
@@ -56,9 +75,29 @@ export function scopedExecute(ctx: () => Context | null): Execute {
       const resolved = resolveExecutionCommand(argv, { cwd: options.cwd, env: hookEnvironment() });
       const child = scope.spawn(resolved.argv[0]!, resolved.argv.slice(1), { cwd: resolved.cwd, env: resolved.env, stdio: ["pipe", "pipe", "pipe"], killGraceMs: 0,
         ...(resolved.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}) });
-      const chunks: Buffer[] = [];
-      child.stdout?.on("data", (chunk: Buffer) => chunks.push(chunk));
-      child.stderr?.on("data", (chunk: Buffer) => chunks.push(chunk));
+      const outChunks: Buffer[] = [];
+      const errChunks: Buffer[] = [];
+      let outBytes = 0, errBytes = 0, stdoutTruncated = false, stderrTruncated = false;
+      child.stdout?.on("data", (chunk: Buffer) => {
+        if (stdoutTruncated) return;
+        const remaining = MAX_HOOK_STDOUT_BYTES - outBytes;
+        if (chunk.length <= remaining) { outChunks.push(chunk); outBytes += chunk.length; }
+        else {
+          if (remaining > 0) outChunks.push(chunk.subarray(0, remaining));
+          outBytes = MAX_HOOK_STDOUT_BYTES;
+          stdoutTruncated = true;
+        }
+      });
+      child.stderr?.on("data", (chunk: Buffer) => {
+        if (stderrTruncated) return;
+        const remaining = MAX_HOOK_STDERR_BYTES - errBytes;
+        if (chunk.length <= remaining) { errChunks.push(chunk); errBytes += chunk.length; }
+        else {
+          if (remaining > 0) errChunks.push(chunk.subarray(0, remaining));
+          errBytes = MAX_HOOK_STDERR_BYTES;
+          stderrTruncated = true;
+        }
+      });
       child.stdin?.on("error", () => {});
       const cancel = (): void => { void scope.dispose().catch(() => {}); };
       options.signal?.addEventListener("abort", cancel, { once: true });
@@ -70,7 +109,13 @@ export function scopedExecute(ctx: () => Context | null): Execute {
         timer = setTimeout(() => { resolve({ code: -1, timedOut: true }); }, options.timeoutMs);
         child.stdin?.end(options.input, "utf8");
       }).finally(() => { clearTimeout(timer); options.signal?.removeEventListener("abort", cancel); });
-      return { ...outcome, stdout: Buffer.concat(chunks) };
+      return {
+        ...outcome,
+        stdout: Buffer.concat(outChunks),
+        stderr: Buffer.concat(errChunks),
+        stdoutTruncated,
+        stderrTruncated,
+      };
     } finally { await scope.dispose().catch(() => {}); }
   };
 }
@@ -156,8 +201,14 @@ export class HookRunner {
     if (bad !== undefined) { result.output = clip(`TypeError: expected str, bytes or os.PathLike object, not ${typeName(bad)}`, this.outputCap); result.duration_ms = elapsed(); return result; }
     try {
       const completed = await this.#execute([command as string, ...extra as string[]], { cwd: root!, input: pyJsonDumps(payload, { ensureAscii: true }), timeoutMs: this.timeoutFor(hook) * 1000, signal });
-      if (completed.timedOut) { result.timeout = true; result.exit_code = -1; result.output = clip(decodeTimeout(completed.stdout), this.outputCap); }
-      else { result.exit_code = completed.code; result.output = clip(decodeText(completed.stdout), this.outputCap); }
+      const decode = completed.timedOut ? decodeTimeout : decodeText;
+      const stdoutText = decode(completed.stdout);
+      const stderrText = completed.stderr?.length ? decode(completed.stderr) : "";
+      const combined = stderrText ? (stdoutText ? `${stdoutText}\n${stderrText}` : stderrText) : stdoutText;
+      result.stdout_raw = stdoutText;
+      if (completed.stdoutTruncated) result.stdout_truncated = true;
+      if (completed.timedOut) { result.timeout = true; result.exit_code = -1; result.output = clip(combined, this.outputCap); }
+      else { result.exit_code = completed.code; result.output = clip(combined, this.outputCap); }
     } catch (error) {
       result.exit_code = -1;
       result.output = clip(spawnFailure(error, command as string), this.outputCap);

@@ -8,7 +8,8 @@
  * re-reads each source and reports a structured, per-item check report.
  */
 import { statSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
+import { isLink } from "@xueness/sessions";
 import {
   HARNESS_SDK_API_VERSION, HarnessAlreadyMountedError, readHarnessManifest,
   type HarnessManifest, type HarnessMountSnapshot, type HarnessMountTarget, type HarnessSourceKind,
@@ -158,7 +159,7 @@ export class HarnessRegistry implements HarnessMountTarget {
         push("manifest_current", false, `source manifest no longer loads: ${read.error.message}`);
       }
       const missing = mounted.manifest.skills
-        .filter((skill) => skill.path && !existsFile(join(mounted.source, skill.path)))
+        .filter((skill) => skill.path && !existsSafeSkillFile(mounted.source, skill.path))
         .map((skill) => skill.id);
       push("contributions_resolved", missing.length === 0, missing.length ? `skill files missing on disk: ${missing.join(", ")}` : `${mounted.contributions.length} indexed contributions`);
     } else {
@@ -190,9 +191,27 @@ export class HarnessRegistry implements HarnessMountTarget {
   }
 }
 
-function existsFile(path: string): boolean {
+const SAFE_SKILL_PATH = /^[A-Za-z0-9._\-/ ]{1,240}$/;
+const RESERVED_WIN_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+
+function normalizeSafeSkillPath(value: string): string | null {
+  const unified = value.replace(/\\/g, "/");
+  if (!SAFE_SKILL_PATH.test(unified) || unified.startsWith("/")) return null;
+  if (unified.split("/").some((part) => part === ".." || (part !== "." && (/[ .]$/.test(part) || RESERVED_WIN_NAME.test(part))))) return null;
+  const normal = posix.normalize(unified);
+  return normal === "." || normal.startsWith("../") || normal === ".." ? null : normal;
+}
+
+function existsSafeSkillFile(sourceDir: string, skillPath: string): boolean {
+  const safe = normalizeSafeSkillPath(skillPath);
+  if (safe === null || isLink(sourceDir)) return false;
+  let current = sourceDir;
+  for (const part of safe.split("/")) {
+    current = join(current, part);
+    if (isLink(current)) return false;
+  }
   try {
-    return statSync(path).isFile();
+    return statSync(current).isFile();
   } catch {
     return false;
   }

@@ -2,20 +2,20 @@
 import type { AgentContext, AgentExtension, ModelRequest } from "../types.ts";
 import type { EnvInfo } from "./env-sections.ts";
 import { localDate } from "./env-sections.ts";
-import { sessionEnvInfo } from "./environment.ts";
+import { sessionEnvInfoAsync } from "./environment.ts";
 import { buildPromptView } from "./view.ts";
 import { modelToolName } from "../tool-contract/names.ts";
 
 export interface PromptContextOptions {
-  envInfo?: (context: AgentContext) => EnvInfo;
+  envInfo?: (context: AgentContext) => EnvInfo | Promise<EnvInfo>;
   now?: () => Date;
 }
 export function promptContextExtension(options: PromptContextOptions = {}): AgentExtension {
   return {
     id: "sessions", capabilities: ["sessions.prompt_context"],
-    prepareRequest(context: AgentContext, request: ModelRequest): ModelRequest {
+    async prepareRequest(context: AgentContext, request: ModelRequest): Promise<ModelRequest> {
       if ((context.session.runtime_profile ?? context.provider.runtimeProfile) === "lightweight") return request;
-      const envInfo = options.envInfo?.(context) ?? sessionEnvInfo(String(context.session.id ?? ""), context.root);
+      const envInfo = options.envInfo ? await options.envInfo(context) : await sessionEnvInfoAsync(String(context.session.id ?? ""), context.root);
       const model = context.provider.model?.trim();
       const messages = buildPromptView(request.messages, {
         envInfo, currentDate: localDate(options.now?.() ?? new Date()),

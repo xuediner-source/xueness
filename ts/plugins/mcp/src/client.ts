@@ -5,6 +5,7 @@ import { projectCallContent, type McpAttachmentMeta, type McpMedia } from "./con
 import { HttpTransport, SseTransport } from "./http.ts";
 import { type Row } from "./names.ts";
 import { appsEnabled } from "./apps-protocol.ts";
+import { USER_WAIT_SECONDS } from "./elicitation-protocol.ts";
 import { CLIENT_INFO, handshakeOf, HTTP_PROTOCOL_VERSION, McpCancelledError, McpServerError, McpTransportError, timeoutMs, versionLadder, type ServerAnswer } from "./rpc.ts";
 import { StdioTransport, type Transport } from "./stdio.ts";
 
@@ -165,7 +166,10 @@ export class McpClient {
       this.#emit("cancelled");
       throw new McpCancelledError(Promise.resolve());
     }
-    try { return await this.#transport.channel.request(method, params, this.timeoutMs, id, signal); }
+    const waitMs = this.server.elicitation === true && method === "tools/call"
+      ? Math.max(this.timeoutMs, USER_WAIT_SECONDS * 1000 + this.timeoutMs)
+      : this.timeoutMs;
+    try { return await this.#transport.channel.request(method, params, waitMs, id, signal); }
     catch (error) {
       if (error instanceof McpCancelledError || signal?.aborted) {
         this.#emit("cancelled");

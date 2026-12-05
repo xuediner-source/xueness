@@ -8,18 +8,37 @@ function abortError() {
   return error;
 }
 
+function timeoutError(message) {
+  const error = new Error(message);
+  error.name = 'TimeoutError';
+  return error;
+}
+
+const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+const DEFAULT_IDLE_TIMEOUT_MS = 30_000;
+
 function createElectronAssetRequest(net, options = {}) {
   if (!net || typeof net.request !== 'function') {
     throw new TypeError('Electron net.request is required.');
   }
 
-  const { maxRedirects = 5 } = options;
+  const {
+    maxRedirects = 5,
+    requestTimeoutMs: defaultRequestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+    idleTimeoutMs: defaultIdleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS,
+  } = options;
   if (!Number.isSafeInteger(maxRedirects) || maxRedirects < 0) {
     throw new TypeError('maxRedirects must be a non-negative integer.');
   }
 
   return function requestAsset(input, requestOptions = {}) {
-    const { headers = {}, signal, isAllowedUrl } = requestOptions;
+    const {
+      headers = {},
+      signal,
+      isAllowedUrl,
+      requestTimeoutMs = defaultRequestTimeoutMs,
+      idleTimeoutMs = defaultIdleTimeoutMs,
+    } = requestOptions;
     if (typeof isAllowedUrl !== 'function') {
       return Promise.reject(new TypeError('An asset URL policy is required.'));
     }
@@ -44,8 +63,39 @@ function createElectronAssetRequest(net, options = {}) {
       let redirectCount = 0;
       let currentUrl = initialUrl;
       let signalListener = null;
+      let connectTimer = null;
+      let idleTimer = null;
+      let responsePaused = false;
+
+      const clearConnectTimer = () => {
+        if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
+      };
+      const clearIdleTimer = () => {
+        if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+      };
+      const armConnectTimer = () => {
+        clearConnectTimer();
+        if (Number.isFinite(requestTimeoutMs) && requestTimeoutMs > 0) {
+          connectTimer = setTimeout(() => {
+            fail(timeoutError('更新服务器连接超时。'));
+          }, requestTimeoutMs);
+          connectTimer.unref?.();
+        }
+      };
+      const armIdleTimer = () => {
+        clearIdleTimer();
+        if (responseEnded || responsePaused || !responseStream || responseStream.destroyed) return;
+        if (Number.isFinite(idleTimeoutMs) && idleTimeoutMs > 0) {
+          idleTimer = setTimeout(() => {
+            responseStream?.destroy(timeoutError('更新下载响应超时。'));
+          }, idleTimeoutMs);
+          idleTimer.unref?.();
+        }
+      };
 
       const detachSignal = () => {
+        clearConnectTimer();
+        clearIdleTimer();
         if (signal && signalListener) signal.removeEventListener('abort', signalListener);
         signalListener = null;
       };
@@ -64,6 +114,7 @@ function createElectronAssetRequest(net, options = {}) {
           fail(error);
           return;
         }
+        clearIdleTimer();
         responseStream?.destroy(error);
         try { request?.abort(); } catch {}
       };
@@ -83,6 +134,7 @@ function createElectronAssetRequest(net, options = {}) {
 
       signalListener = onAbort;
       signal?.addEventListener('abort', signalListener, { once: true });
+      armConnectTimer();
 
       request.on('redirect', (_statusCode, _method, redirectUrl) => {
         if (settled) return;
@@ -105,6 +157,7 @@ function createElectronAssetRequest(net, options = {}) {
         }
         redirectCount += 1;
         currentUrl = target;
+        armConnectTimer();
         try {
           // Electron cancels manual redirects unless this is called in this event turn.
           request.followRedirect();
@@ -114,15 +167,21 @@ function createElectronAssetRequest(net, options = {}) {
       });
 
       request.on('response', response => {
+        clearConnectTimer();
         if (settled) {
           response.resume?.();
           return;
         }
         responseResolved = true;
+        responsePaused = true;
 
         responseStream = new Readable({
           highWaterMark: 64 * 1024,
-          read() { response.resume?.(); },
+          read() {
+            responsePaused = false;
+            armIdleTimer();
+            response.resume?.();
+          },
           destroy(error, callback) {
             detachSignal();
             if (!responseEnded) {
@@ -134,12 +193,25 @@ function createElectronAssetRequest(net, options = {}) {
         responseStream.on('close', detachSignal);
         response.once('end', () => {
           responseEnded = true;
+          clearIdleTimer();
           responseStream.push(null);
         });
-        response.once('error', error => responseStream.destroy(error));
-        response.once('aborted', () => responseStream.destroy(abortError()));
+        response.once('error', error => {
+          clearIdleTimer();
+          responseStream.destroy(error);
+        });
+        response.once('aborted', () => {
+          clearIdleTimer();
+          responseStream.destroy(abortError());
+        });
         response.on('data', chunk => {
-          if (!responseStream.push(Buffer.from(chunk))) response.pause?.();
+          if (!responseStream.push(Buffer.from(chunk))) {
+            responsePaused = true;
+            clearIdleTimer();
+            response.pause?.();
+          } else {
+            armIdleTimer();
+          }
         });
         response.pause?.();
 
@@ -160,12 +232,16 @@ function createElectronAssetRequest(net, options = {}) {
 
       request.on('error', error => {
         if (!responseResolved) fail(error);
-        else responseStream?.destroy(error);
+        else {
+          clearIdleTimer();
+          responseStream?.destroy(error);
+        }
       });
       request.once('close', () => {
         // Electron can close the writable request side before emitting the response, including
         // while following a redirect. The response stream is the reliable completion boundary.
         if (responseResolved && !responseEnded && !responseStream?.destroyed) {
+          clearIdleTimer();
           responseStream?.destroy(new Error('Electron updater response closed before it ended.'));
         }
       });

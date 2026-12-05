@@ -1,10 +1,10 @@
 /** `/api/bots` (Python `bots/plugin.py` dispatch). Every refusal is the same generic 400. */
 import { isPyOSError, isPyValueError, type FileLockProvider, type SessionStore } from "@xueness/sessions";
 import { ChannelNotFound, poll, reply } from "./inbox.ts";
-import { loadState, saveChannel } from "./store.ts";
+import { deleteChannel, loadState, saveChannel } from "./store.ts";
 import type { BotTransport } from "./telegram.ts";
 
-export const BOTS_ROUTES = ["GET /api/bots", "POST /api/bots", "POST /api/bots/<id>/poll", "POST /api/bots/<id>/reply"] as const;
+export const BOTS_ROUTES = ["GET /api/bots", "POST /api/bots", "DELETE /api/bots/<id>", "POST /api/bots/<id>/poll", "POST /api/bots/<id>/reply"] as const;
 
 export interface BotsHttpOptions {
   stateDir: string;
@@ -31,6 +31,7 @@ export function createBotsHttp(options: BotsHttpOptions) {
       try {
         if (parts.length === 2 && method === "GET") return [200, loadState(options.stateDir)];
         if (parts.length === 2 && method === "POST") return [200, { channel: await saveChannel(options.stateDir, data, options.createRoots?.() ?? [], options.locks) }];
+        if (parts.length === 3 && method === "DELETE") return [200, await deleteChannel(options.stateDir, parts[2]!, options.locks)];
         if (parts.length === 4 && method === "POST") {
           if (parts[3] === "poll") return [200, await poll(inbox, parts[2]!)];
           if (parts[3] === "reply") return [200, await reply(inbox, parts[2]!, data)];

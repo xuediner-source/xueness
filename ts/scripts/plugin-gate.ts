@@ -58,6 +58,10 @@ const PACKAGE_NEEDS: Readonly<Record<string, readonly Need[]>> = {
 /** These reviewed exports only inspect data / tag object identity; no transport. */
 const PROVIDER_PURE = new Set(["markBoundMediaMessage", "transferToolMedia", "bindToolMedia", "validMediaSignature", "b64decodeStrict", "FINISH_REASONS", "publicDiagnostics", "ProviderCallbackError", "ProviderRequestError", "ProviderCancelled", "notifyStreamCallback", "reportedUsage", "explicitRequestDeadline"]);
 const EVAL_LIKE = new Set(["eval", "Function", "require"]);
+/** Audited out-of-process worker scripts that need one narrow dynamic loader hook. */
+const WORKER_DYNAMIC_IMPORT = new Set(["plugins/browser/bridge.mjs"]);
+const WORKER_NATIVE_ADDON = new Set(["plugins/os_cua/native/windows-ax-worker.mjs"]);
+const NON_SRC_SKIP_DIRS = new Set(["src", "node_modules", "dist", "test", "tests", "__tests__", "bundled"]);
 
 export function declares(manifest: Pick<PluginManifest, "capabilities">, need: Need): boolean {
   const caps = manifest.capabilities;
@@ -107,7 +111,10 @@ export function scanSource(file: string, text: string, manifest: Pick<PluginMani
     const bare = specifier.replace(/^node:/, "");
     const root = bare.split("/")[0] as string;
     if (specifier.startsWith("node:") || builtinModules.includes(bare)) {
-      if (FORBIDDEN_BUILTINS.has(root)) return void report(node, `${specifier} loads or inspects code and is not allowed in plugins`);
+      if (FORBIDDEN_BUILTINS.has(root)) {
+        if (root === "module" && WORKER_NATIVE_ADDON.has(file)) return;
+        return void report(node, `${specifier} loads or inspects code and is not allowed in plugins`);
+      }
       const what = BUILTIN_NEEDS[root];
       if (what) need(node, what, specifier);
       return;
@@ -136,10 +143,11 @@ export function scanSource(file: string, text: string, manifest: Pick<PluginMani
     } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       const [argument] = node.arguments;
       if (argument && ts.isStringLiteralLike(argument)) module(node, argument.text, [{ name: "*", typeOnly: false }]);
-      else report(node, "import() of a computed specifier is not allowed in plugins");
+      else if (!WORKER_DYNAMIC_IMPORT.has(file)) report(node, "import() of a computed specifier is not allowed in plugins");
     } else if ((ts.isCallExpression(node) || ts.isNewExpression(node)) && ts.isIdentifier(node.expression)) {
       const name = node.expression.text;
-      if (EVAL_LIKE.has(name)) report(node, `${name}() is not allowed in plugins`);
+      const addonRequire = name === "require" && WORKER_NATIVE_ADDON.has(file) && ts.isCallExpression(node) && node.arguments.length === 1 && ts.isStringLiteral(node.arguments[0]!) && node.arguments[0]!.text.startsWith("./") && node.arguments[0]!.text.endsWith(".node") && inside(node.arguments[0]!.text);
+      if (EVAL_LIKE.has(name) && !addonRequire) report(node, `${name}() is not allowed in plugins`);
       const what = GLOBAL_NEEDS[name];
       if (what) need(node, what, `global ${name}`);
     } else if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
@@ -155,7 +163,7 @@ export function scanSource(file: string, text: string, manifest: Pick<PluginMani
   return { findings, packages: [...packages] };
 }
 
-function* sourceFiles(dir: string): Generator<string> {
+function* sourceFiles(dir: string, skipDirs?: ReadonlySet<string>, pattern = /\.(?:ts|mts|js|mjs|cjs)$/): Generator<string> {
   let entries;
   try {
     entries = readdirSync(dir, { withFileTypes: true });
@@ -163,9 +171,10 @@ function* sourceFiles(dir: string): Generator<string> {
     return;
   }
   for (const entry of entries) {
+    if (skipDirs?.has(entry.name)) continue;
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) yield* sourceFiles(path);
-    else if (entry.isFile() && /\.(?:ts|mts|js|mjs|cjs)$/.test(entry.name)) yield path;
+    if (entry.isDirectory()) yield* sourceFiles(path, skipDirs, pattern);
+    else if (entry.isFile() && pattern.test(entry.name)) yield path;
   }
 }
 
@@ -184,11 +193,14 @@ function readJson(path: string, problems: string[], shown: string): Record<strin
 }
 
 /** Catalog v1 and executable manifests must describe the same owned surfaces. */
-export function manifestContractDrift(manifest: Pick<PluginManifest, "features" | "dependencies" | "frontendModules">, catalog: Pick<PluginManifest, "features" | "dependencies" | "frontendModules">): string[] {
+export function manifestContractDrift(
+  manifest: Pick<PluginManifest, "features" | "dependencies" | "frontendModules" | "commands" | "httpFamilies">,
+  catalog: Pick<PluginManifest, "features" | "dependencies" | "frontendModules" | "commands" | "httpFamilies">,
+): string[] {
   const sameSet = (left: string[], right: string[]): boolean => JSON.stringify([...new Set(left)].sort()) === JSON.stringify([...new Set(right)].sort());
   const fields: string[] = [];
   if (!sameSet(manifest.features.map(feature => feature.id), catalog.features.map(feature => feature.id))) fields.push("features");
-  for (const field of ["dependencies", "frontendModules"] as const) if (!sameSet(manifest[field], catalog[field])) fields.push(field);
+  for (const field of ["dependencies", "frontendModules", "commands", "httpFamilies"] as const) if (!sameSet(manifest[field], catalog[field])) fields.push(field);
   return fields;
 }
 
@@ -231,7 +243,7 @@ export function checkPlugins(root: string): { problems: string[]; plugins: numbe
       if (existsSync(join(root, "..", "webapp", "src", "plugins", id))) problems.push(`webapp/src/plugins/${id}: marketplace plugin interfaces belong in the xueness-marketplace repository`);
       continue;
     }
-    for (const file of sourceFiles(join(dir, "src"))) {
+    for (const file of [...sourceFiles(join(dir, "src")), ...sourceFiles(dir, NON_SRC_SKIP_DIRS, /\.(?:js|mjs|cjs)$/)]) {
       files += 1;
       const shown = relative(root, file).split("\\").join("/");
       const { findings, packages } = scanSource(shown, readFileSync(file, "utf8"), manifest, (specifier) => within(dir, resolve(dirname(file), specifier)));

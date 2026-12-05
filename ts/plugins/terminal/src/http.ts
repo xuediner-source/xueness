@@ -38,7 +38,7 @@ export function createTerminalHttp(options: TerminalHttpOptions) {
           }
           const session = await Promise.resolve(options.store.load(String(data.session_id)));
           if (!isDict(session)) throw Object.assign(new Error("session"), { name: "ValueError" });
-          if (Object.hasOwn(session, "remote_connection")) return [409, { error: "remote terminals require a scoped remote adapter", error_code: "remote_terminal_unavailable" }];
+          if (session.remote_connection != null) return [409, { error: "remote terminals require a scoped remote adapter", error_code: "remote_terminal_unavailable" }];
           const root = options.allowedRoot(String(session.root));
           const term = broker.open(root, String(session.id), resolveShell(options.defaultShell?.()));
           return [200, { id: term.id, session_id: session.id }];
@@ -61,7 +61,7 @@ export function createTerminalHttp(options: TerminalHttpOptions) {
           if (!isDict(data)) throw Object.assign(new Error("body"), { name: "TypeError" });
           if (parts[3] === "input") term.write(data.text);
           else if (parts[3] === "resize") term.resize(data.cols, data.rows);
-          else if (parts[3] === "close") term.close();
+          else if (parts[3] === "close") broker.closeTerminal(term.id);
           else return [404, { error: "terminal operation not found" }];
           return [200, { ok: true }];
         }

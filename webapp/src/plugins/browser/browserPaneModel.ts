@@ -4,19 +4,192 @@
  * the snapshot text as rows. No IO; nothing here approves or runs an action.
  */
 import { t as tr, tf } from '../../i18n';
-import type { BrowserAction } from './browserSessionRegistry';
+import type { BrowserAction, BrowserTab } from './browserSessionRegistry';
+
+export interface IabBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface IabTab {
+  tabId: string;
+  url: string;
+  title: string;
+  active: boolean;
+  source: 'panel' | 'agent';
+  canGoBack: boolean;
+  canGoForward: boolean;
+  isLoading: boolean;
+  controlMode: 'human' | 'agent';
+  openerTabId?: string;
+  devToolsOpen?: boolean;
+}
+
+export interface IabStateEvent {
+  type: 'tabs-changed' | 'tab-updated' | 'visibility-changed';
+  activeTabId: string | null;
+  visible: boolean;
+  bounds: IabBounds | null;
+  tabs: IabTab[];
+  tab?: IabTab;
+}
+
+export interface InAppBrowserBridge {
+  listTabs?(): Promise<{ ok: boolean; tabs?: IabTab[]; activeTabId?: string | null; visible?: boolean; error?: string }>;
+  createTab?(opts?: { tabId?: string; url?: string; source?: 'panel' | 'agent'; activate?: boolean }): Promise<{ ok: boolean; tabId?: string; tab?: IabTab; tabs?: IabTab[]; activeTabId?: string | null; error?: string }>;
+  activateTab?(tabId: string): Promise<{ ok: boolean; tabId?: string; tab?: IabTab; tabs?: IabTab[]; activeTabId?: string | null; error?: string }>;
+  closeTab?(tabId?: string): Promise<{ ok: boolean; tabs?: IabTab[]; activeTabId?: string | null; error?: string }>;
+  navigate?(opts: { tabId?: string; url: string }): Promise<{ ok: boolean; tabId?: string; url?: string; title?: string; tab?: IabTab; error?: string }>;
+  goBack?(tabId?: string): Promise<{ ok: boolean; tab?: IabTab; error?: string }>;
+  goForward?(tabId?: string): Promise<{ ok: boolean; tab?: IabTab; error?: string }>;
+  reload?(opts?: { tabId?: string; ignoreCache?: boolean } | string): Promise<{ ok: boolean; tab?: IabTab; error?: string }>;
+  setBounds?(bounds: IabBounds): Promise<{ ok: boolean; bounds?: IabBounds; error?: string }>;
+  syncBounds?(bounds: IabBounds): Promise<{ ok: boolean; bounds?: IabBounds; error?: string }>;
+  setVisible?(visible: boolean, tabId?: string): Promise<{ ok: boolean; visible?: boolean; activeTabId?: string | null; error?: string }>;
+  openDevTools?(opts?: { tabId?: string; mode?: 'right' | 'bottom' | 'undocked' | 'detach' } | string): Promise<{ ok: boolean; open?: boolean; error?: string }>;
+  closeDevTools?(tabId?: string): Promise<{ ok: boolean; open?: boolean; error?: string }>;
+  onStateChange?(fn: (ev: IabStateEvent) => void): () => void;
+}
+
+export function getInAppBrowserBridge(): InAppBrowserBridge | null {
+  if (typeof window === 'undefined') return null;
+  const host = (window as unknown as { xuenessDesktop?: { inAppBrowser?: InAppBrowserBridge } }).xuenessDesktop;
+  const bridge = host?.inAppBrowser;
+  if (!bridge || typeof bridge !== 'object') return null;
+  if (typeof bridge.setVisible !== 'function' && typeof bridge.syncBounds !== 'function' && typeof bridge.setBounds !== 'function') {
+    return null;
+  }
+  return bridge;
+}
+
+export const nativeTabIdOf = (tab: Pick<BrowserTab, 'pageId' | 'tabId'>): string => tab.tabId || tab.pageId;
+
+export function syncNativeBounds(bridge: InAppBrowserBridge, bounds: IabBounds): Promise<unknown> {
+  const fn = bridge.syncBounds ?? bridge.setBounds;
+  return typeof fn === 'function' ? Promise.resolve(fn.call(bridge, bounds)).catch(() => undefined) : Promise.resolve();
+}
+
+const MODAL_OVERLAY_SELECTOR = [
+  '[aria-modal="true"]',
+  '[role="dialog"]:not([hidden])',
+  '[role="alertdialog"]:not([hidden])',
+  '.xn-command-overlay',
+  '.xn-dialog-overlay',
+  '.xn-shell-backdrop',
+  '.xn-session-fork__backdrop',
+  '.xn-share-backdrop',
+  '.xn-workspace-picker-dialog__backdrop',
+  '.xn-browser-settings__backdrop',
+].join(', ');
+
+const FLOATING_MENU_SELECTOR = [
+  '.xn-select-menu[data-state="open"]',
+  'details[open] > .xn-conv-header__menu',
+  'details[open] > .xn-pane-group-picker__popover',
+  'details[open] > .xn-session-header__splits > div',
+  'details[open] > .xn-desktop-titlebar__menu',
+].join(', ');
+
+function rectsOverlap(a: DOMRect, b: DOMRect): boolean {
+  return a.width > 0 && a.height > 0 && b.width > 0 && b.height > 0
+    && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+const OVERLAY_CANDIDATE_SELECTOR = `${MODAL_OVERLAY_SELECTOR}, ${FLOATING_MENU_SELECTOR}, details, .xn-select-menu`;
+
+function nodeMayAffectOverlay(node: Node): boolean {
+  if (!(node instanceof Element)) return false;
+  return node.matches(OVERLAY_CANDIDATE_SELECTOR) || Boolean(node.querySelector(OVERLAY_CANDIDATE_SELECTOR));
+}
+
+/** Filters MutationObserver batches so routine chat/streaming DOM edits do not trigger overlay layout scans. */
+export function isOverlayMutation(records: readonly MutationRecord[]): boolean {
+  for (const record of records) {
+    if (record.type === 'attributes') {
+      if (record.target instanceof Element && record.target.matches(OVERLAY_CANDIDATE_SELECTOR)) return true;
+      continue;
+    }
+    if (record.type === 'childList') {
+      for (const node of record.addedNodes) if (nodeMayAffectOverlay(node)) return true;
+      for (const node of record.removedNodes) if (nodeMayAffectOverlay(node)) return true;
+    }
+  }
+  return false;
+}
+
+/** True when a modal, approval dialog, or overlapping popover should temporarily hide the native WebContentsView. */
+export function hasBlockingNativeOverlay(hostEl: HTMLElement | null): boolean {
+  if (typeof document === 'undefined') return false;
+  for (const el of document.querySelectorAll<HTMLElement>(MODAL_OVERLAY_SELECTOR)) {
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) return true;
+  }
+  if (!hostEl) return false;
+  const hostRect = hostEl.getBoundingClientRect();
+  if (hostRect.width <= 0 || hostRect.height <= 0) return false;
+  for (const el of document.querySelectorAll<HTMLElement>(FLOATING_MENU_SELECTOR)) {
+    if (rectsOverlap(hostRect, el.getBoundingClientRect())) return true;
+  }
+  return false;
+}
+
+export function mergeNativeTabs(
+  registryTabs: readonly BrowserTab[],
+  iabTabs: readonly IabTab[],
+  workspaceId: string,
+): { tabs: BrowserTab[]; iabByPageId: Map<string, IabTab>; nativeOnlyIds: Set<string> } {
+  const iabByPageId = new Map<string, IabTab>();
+  const matchedIab = new Set<string>();
+  const tabs: BrowserTab[] = [];
+  for (const tab of registryTabs) {
+    const match = iabTabs.find(item => item.tabId === tab.tabId || item.tabId === tab.pageId);
+    if (match) {
+      iabByPageId.set(tab.pageId, match);
+      matchedIab.add(match.tabId);
+    }
+    tabs.push(tab);
+  }
+  const nativeOnlyIds = new Set<string>();
+  for (const iab of iabTabs) {
+    if (matchedIab.has(iab.tabId)) continue;
+    const synthetic: BrowserTab = {
+      pageId: iab.tabId,
+      tabId: iab.tabId,
+      workspaceId,
+      sessionId: '',
+      title: iab.title || '',
+      url: iab.url || '',
+      source: iab.source,
+      active: iab.active,
+      openerTabId: iab.openerTabId,
+    };
+    tabs.push(synthetic);
+    iabByPageId.set(synthetic.pageId, iab);
+    nativeOnlyIds.add(synthetic.pageId);
+  }
+  return { tabs, iabByPageId, nativeOnlyIds };
+}
 
 /** Actions that change the page; a fresh screenshot is worth asking for after them. */
-export const PAGE_CHANGING = new Set<BrowserAction['action']>(['navigate', 'refresh', 'click', 'fill']);
+export const PAGE_CHANGING = new Set<BrowserAction['action']>(['navigate', 'refresh', 'back', 'forward', 'click', 'fill', 'resize']);
 
-/** A typed address as an HTTPS URL, or an error key. Bare hosts get https://. */
-export function normalizeAddress(raw: string): { url: string } | { error: string } {
+/** A typed address as a permitted browser URL, or an error key. Bare hosts get https:// (or http:// for localhost when allowed). */
+export function normalizeAddress(raw: string, allowLocalhost = false): { url: string } | { error: string } {
   const value = raw.trim();
   if (!value) return { error: tr('请输入网址') };
-  if (/^http:\/\//i.test(value)) return { error: tr('只能打开 HTTPS 网址') };
-  const candidate = /^[a-z][a-z0-9+.-]*:/i.test(value) ? value : `https://${value}`;
+  const localBare = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(value);
+  const candidate = /^[a-z][a-z0-9+.-]*:/i.test(value) ? value : `${localBare && allowLocalhost ? 'http' : 'https'}://${value}`;
   try {
     const url = new URL(candidate);
+    const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+    if (allowLocalhost && isLocal) {
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return { error: tr('只能打开 HTTP/HTTPS 本机地址') };
+      return { url: url.toString() };
+    }
+    if (url.protocol === 'http:') return { error: tr('只能打开 HTTPS 网址') };
     if (url.protocol !== 'https:' || !url.hostname.includes('.')) return { error: tr('只能打开公开的 HTTPS 网址') };
     return { url: url.toString() };
   } catch { return { error: tr('网址格式不正确') }; }
@@ -43,9 +216,13 @@ export function actionSummary(action: BrowserAction, target?: string): string {
   switch (action.action) {
     case 'navigate': return tf('打开 {0}', [clip(action.url ?? '', 80)]);
     case 'refresh': return tr('重新加载当前页面');
+    case 'back': return tr('返回上一页');
+    case 'forward': return tr('前进到下一页');
     case 'inspect': return tr('读取页面文字和链接');
     case 'snapshot': return tr('读取页面元素结构');
-    case 'screenshot': return tr('截取当前页面');
+    case 'diagnostics': return tr('读取控制台、网络与下载诊断');
+    case 'resize': return tf('调整视口为 {0}×{1}', [action.width ?? 1280, action.height ?? 800]);
+    case 'screenshot': return action.annotate ? tr('带元素标注截取当前页面') : tr('截取当前页面');
     case 'click': return tf('点击 {0}', [clip(action.selector ?? '')]);
     case 'fill': return tf('在 {0} 中填写 {1} 个字符', [clip(action.selector ?? '', 40), [...(action.text ?? '')].length]);
   }
@@ -56,14 +233,19 @@ export const sendsToSite = (action: BrowserAction): boolean => PAGE_CHANGING.has
 
 /** Short verb for progress and the activity log. */
 export function actionVerb(action: BrowserAction['action']): string {
-  return ({ navigate: tr('打开页面'), refresh: tr('重新加载'), inspect: tr('读取文字'), snapshot: tr('读取元素'),
-    screenshot: tr('截图'), click: tr('点击'), fill: tr('填写') } as const)[action];
+  return ({ navigate: tr('打开页面'), refresh: tr('重新加载'), back: tr('后退'), forward: tr('前进'), inspect: tr('读取文字'), snapshot: tr('读取元素'),
+    screenshot: tr('截图'), click: tr('点击'), fill: tr('填写'), resize: tr('调整大小'), diagnostics: tr('读取诊断') } as const)[action];
 }
 
 /** The worker and server speak English codes; say what happened and what to do. */
 export function friendlyError(message: string, action?: BrowserAction['action']): string {
   const text = message.trim();
   if (/fakeip DNS answer blocked/i.test(text)) return tr('系统 DNS 返回了代理的 FakeIP 地址（198.18.x.x），浏览器按安全规则拒绝打开。可以把代理的 DNS 模式改为返回真实地址后再试。');
+  if (/no earlier page/i.test(text)) return tr('当前标签页没有可后退的上一页。');
+  if (/no forward page/i.test(text)) return tr('当前标签页没有可前进的下一页。');
+  if (/no dialog is open|dismiss or accept open dialog first/i.test(text)) return tr('请先处理当前弹出的浏览器对话框。');
+  if (/evaluate disabled/i.test(text)) return tr('页面脚本执行已禁用，可在浏览器设置中按需开启。');
+  if (/credential field: ask the user/i.test(text)) return tr('密码或支付字段需由你亲自接管输入。');
   if (/page load timed out/i.test(text)) return tr('页面加载超时，请稍后重试或换一个网址。');
   if (/public HTTPS URL required/i.test(text)) return tr('只能打开公开的 HTTPS 网址，不支持 http、本机或内网地址。');
   if (/navigate to a public HTTPS page first|page unavailable/i.test(text)) return tr('请先在地址栏打开一个 HTTPS 网页。');

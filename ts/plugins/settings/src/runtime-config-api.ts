@@ -49,6 +49,66 @@ function redactPatch(patch: RuntimeConfigPatch): RuntimeConfigPatch {
   return config;
 }
 
+function restoreRedactedValue(
+  incoming: unknown,
+  existing: unknown,
+  key = "",
+  mcpEnv = false,
+): { keep: boolean; value?: unknown } {
+  if (mcpEnv) {
+    if (incoming === REDACTED) {
+      return existing !== undefined ? { keep: true, value: existing } : { keep: false };
+    }
+    if (incoming !== null && typeof incoming === "object" && !Array.isArray(incoming)) {
+      const existingObj = existing !== null && typeof existing === "object" && !Array.isArray(existing)
+        ? (existing as Record<string, unknown>)
+        : {};
+      const out: Record<string, unknown> = {};
+      for (const [envKey, envVal] of Object.entries(incoming as Record<string, unknown>)) {
+        if (envVal === REDACTED) {
+          if (Object.hasOwn(existingObj, envKey)) out[envKey] = existingObj[envKey];
+        } else {
+          out[envKey] = envVal;
+        }
+      }
+      return { keep: true, value: out };
+    }
+    return { keep: true, value: incoming };
+  }
+  if (SECRET_KEY.test(key) && incoming === REDACTED) {
+    return existing !== undefined ? { keep: true, value: existing } : { keep: false };
+  }
+  if (incoming !== null && typeof incoming === "object" && !Array.isArray(incoming)) {
+    const existingObj = existing !== null && typeof existing === "object" && !Array.isArray(existing)
+      ? (existing as Record<string, unknown>)
+      : {};
+    const out: Record<string, unknown> = {};
+    for (const [childKey, childVal] of Object.entries(incoming as Record<string, unknown>)) {
+      const res = restoreRedactedValue(childVal, Object.hasOwn(existingObj, childKey) ? existingObj[childKey] : undefined, childKey, false);
+      if (res.keep) out[childKey] = res.value;
+    }
+    return { keep: true, value: out };
+  }
+  return { keep: true, value: incoming };
+}
+
+function restoreRedactedPatch(incoming: RuntimeConfigPatch, stored: RuntimeConfigPatch | null): RuntimeConfigPatch {
+  const base = restoreRedactedValue(incoming, stored ?? undefined).value as RuntimeConfigPatch;
+  const incomingServers = incoming.mcp?.servers;
+  const storedServers = stored?.mcp?.servers;
+  if (incomingServers && base.mcp?.servers) {
+    for (const [name, server] of Object.entries(incomingServers)) {
+      if (Object.hasOwn(server, "env") && base.mcp.servers[name]) {
+        const prevEnv = storedServers?.[name] && Object.hasOwn(storedServers[name]!, "env") ? storedServers[name]!.env : undefined;
+        const restored = restoreRedactedValue(server.env, prevEnv, "", true);
+        if (restored.keep) base.mcp.servers[name]!.env = restored.value;
+        else delete base.mcp.servers[name]!.env;
+      }
+    }
+  }
+  return base;
+}
+
 export function runtimeConfigHttpView(result: RuntimeConfigLoadResult): Record<string, unknown> {
   const diagnostics: RuntimeConfigDiagnostic[] = result.diagnostics.map(({ source, code }) => ({ source, code }));
   return {
@@ -99,7 +159,7 @@ export function createRuntimeConfigApi(options: RuntimeConfigApiOptions) {
     lossless: owns,
     async dispatch(method: string, parts: readonly string[], query: unknown, data: unknown): Promise<Reply | null> {
       if (!owns(method, parts)) return null;
-      if (!enabled(options)) return [403, { error: "plugin disabled: settings", plugin: "settings" }];
+      if (!enabled(options)) return [403, { error: "plugin disabled: settings", plugin: "settings", code: "plugin_disabled" }];
       const trustRoute = parts.length === 3;
       if (trustRoute && method !== "POST" || !trustRoute && method !== "GET" && method !== "POST") return [405, { error: "method not allowed" }];
 
@@ -135,7 +195,8 @@ export function createRuntimeConfigApi(options: RuntimeConfigApiOptions) {
       if (!patch) return [400, { error: "invalid runtime config shape" }];
       let stored = readRuntimeConfigUserPatch(options.stateDir);
       if (!stored.valid) return [409, { error: "stored runtime config is invalid" }];
-      const nextPatch = mergeRuntimeConfigPatches(stored.patch ?? {}, patch);
+      const safePatch = restoreRedactedPatch(patch, stored.patch);
+      const nextPatch = mergeRuntimeConfigPatches(stored.patch ?? {}, safePatch);
       try { options.validate?.(nextPatch); } catch { return [400, { error: "runtime config validation failed" }]; }
       try { saveRuntimeConfigUserPatch(options.stateDir, nextPatch); }
       catch { return [500, { error: "cannot save runtime config" }]; }

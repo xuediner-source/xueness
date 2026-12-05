@@ -92,6 +92,7 @@ export interface ProviderRequestErrorInit {
   retryAfterMs?: unknown;
   transport?: TransportHint | null;
   reasoningSignatureRejected?: boolean;
+  noRetry?: boolean;
 }
 
 export type TransportHint = "tls" | "proxy";
@@ -118,6 +119,7 @@ export class ProviderRequestError extends Error {
   readonly retryAfterMs: number | null;
   readonly transport: TransportHint | null;
   readonly reasoningSignatureRejected: boolean;
+  readonly noRetry: boolean;
 
   constructor(init: ProviderRequestErrorInit = {}) {
     super("provider request failed (details suppressed)");
@@ -129,8 +131,9 @@ export class ProviderRequestError extends Error {
     this.exceptionType = typeof init.exceptionType === "string" ? pySlice(init.exceptionType, 80) : null;
     this.contextOverflow = Boolean(init.contextOverflow);
     this.quotaResetAt = this.category === "quota_exhausted" ? normalizeIsoReset(init.quotaResetAt) : null;
-    const retryable = this.category !== "quota_exhausted"
-      && (this.status === 429 || (this.status !== null && this.status >= 500 && this.status <= 599));
+    this.noRetry = init.noRetry === true;
+    const retryable = this.category !== "quota_exhausted" && !this.noRetry
+      && (this.status === 408 || this.status === 429 || (this.status !== null && this.status >= 500 && this.status <= 599));
     this.retryAfter = retryable && typeof init.retryAfter === "number" ? pyClamp(init.retryAfter, 0, 2) : null;
     this.providerCode = sanitizeProviderCode(init.providerCode);
     this.retryAfterMs = boundedRetryAfterMs(init.retryAfterMs);
@@ -230,6 +233,7 @@ export interface RetryableInit {
   providerCode?: unknown;
   retryAfterMs?: number | null;
   reasoningSignatureRejected?: boolean;
+  noRetry?: boolean;
 }
 
 /** `_RetryableProviderError`: an HTTP status (or stream error envelope) to classify. */
@@ -245,6 +249,7 @@ export class RetryableProviderError extends Error {
   readonly providerCode: string | null;
   readonly retryAfterMs: number | null;
   readonly reasoningSignatureRejected: boolean;
+  readonly noRetry: boolean;
   constructor(init: RetryableInit) {
     super("provider request failed");
     this.retryable = init.retryable;
@@ -257,6 +262,7 @@ export class RetryableProviderError extends Error {
     this.providerCode = sanitizeProviderCode(init.providerCode);
     this.retryAfterMs = boundedRetryAfterMs(init.retryAfterMs);
     this.reasoningSignatureRejected = init.reasoningSignatureRejected === true;
+    this.noRetry = init.noRetry === true;
   }
 }
 
@@ -269,6 +275,7 @@ export interface ToRequestErrorOptions {
   quotaResetAt?: unknown;
   providerCode?: unknown;
   retryAfterMs?: number | null;
+  noRetry?: boolean;
 }
 
 /** `_provider_request_error`: classify any failure into a sanitized error. */
@@ -285,5 +292,6 @@ export function toProviderRequestError(error: unknown, options: ToRequestErrorOp
     providerCode: options.providerCode ?? null, retryAfterMs: options.retryAfterMs ?? null,
     transport: error instanceof ProviderTransportError ? error.hint : null,
     reasoningSignatureRejected: typeof error === "object" && error !== null && "reasoningSignatureRejected" in error && error.reasoningSignatureRejected === true,
+    noRetry: options.noRetry === true || (typeof error === "object" && error !== null && "noRetry" in error && error.noRetry === true),
   });
 }

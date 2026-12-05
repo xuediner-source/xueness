@@ -10,6 +10,7 @@
  * able to render an honest state ("该工作区不是 git 仓库" comes back verbatim
  * in the 404 body so the view can show a real empty state, not a fake panel).
  */
+import { fetchCsrfToken, invalidateCsrfToken, isCsrfErrorResponse, readJsonResponse } from "./xuenessBridge";
 import type { Result } from "./xuenessWorkbench";
 
 export type GitStatus = {
@@ -58,14 +59,23 @@ function requestGet<T>(path: string, signal?: AbortSignal): Promise<T> {
 }
 
 async function requestPost<T>(path: string, body: object, signal?: AbortSignal): Promise<T> {
-  const csrf = await requestGet<{ csrfToken: string }>("/api/csrf", signal);
-  return requestJson<T>(path, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf.csrfToken },
-    body: JSON.stringify(body),
-    ...(signal ? { signal } : {}),
-  });
+  const dispatch = async (forceRefresh: boolean): Promise<Response> => {
+    const csrfToken = await fetchCsrfToken(forceRefresh, signal);
+    signal?.throwIfAborted();
+    return fetch(path, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+      body: JSON.stringify(body),
+      ...(signal ? { signal } : {}),
+    });
+  };
+  let response = await dispatch(false);
+  if (await isCsrfErrorResponse(response)) {
+    invalidateCsrfToken();
+    response = await dispatch(true);
+  }
+  return readJsonResponse<T>(response);
 }
 
 function gitPath(id: string, verb: string): string {

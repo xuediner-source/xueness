@@ -62,43 +62,49 @@ function exchangeFailure(error: unknown, texts: { timeout: NetworkError; certifi
 /** `_doh_addresses`. */
 async function dohAddresses(net: Net, host: string, endpoint: string, signal?: AbortSignal): Promise<string[]> {
   const { parsed, host: resolverHost } = parseHttpsUrl(endpoint, false);
-  const resolverIp = checkedPublic(await systemAddresses(net, resolverHost))[0]!;
-  const basePath = parsed.path || "/dns-query";
-  const found: string[] = [];
-  for (const recordType of ["A", "AAAA"] as const) {
-    const path = basePath + "?" + urlencode([["name", host], ["type", recordType]]);
-    let raw: Buffer;
-    let response: HttpResponse | null = null;
-    try {
-      response = await net.request({ host: resolverHost, address: resolverIp, method: "GET", path, headers: { Accept: "application/dns-json", "User-Agent": "Xueness/1" }, timeoutMs: DNS_TIMEOUT_MS, ...(signal ? { signal } : {}) });
-      if (response.status !== 200) throw err("doh_request_failed", temporary(response.status), "配置的 DoH 服务未能完成 DNS 查询，请检查解析服务地址后重试。", response.status);
-      if (mediaType(response.contentType) !== "application/dns-json") throw err("doh_response_invalid", false, "配置的 DoH 服务返回格式不受支持，请使用公开 DNS JSON-over-HTTPS 服务。");
-      raw = await response.read(MAX_DOH_BYTES + 1);
-      if (raw.length > MAX_DOH_BYTES) throw err("doh_response_invalid", false, "配置的 DoH 服务返回内容过大，已停止查询。");
-    } catch (error) {
-      const failed = err("doh_request_failed", true, "连接配置的 DoH 服务暂时失败，请检查网络后重试。");
-      throw exchangeFailure(error, { timeout: err("doh_timeout", true, "配置的 DoH 服务响应超时，请检查服务地址或稍后重试。"), certificate: failed, tls: failed, other: failed });
-    } finally { response?.close(); }
-    let payload: unknown;
-    try { payload = pyJsonLoads(pyDecodeUtf8(raw), LOSSLESS); } catch { throw err("doh_response_invalid", false, "配置的 DoH 服务返回了无效 JSON，应更换解析服务。"); }
-    if (!isDict(payload) || !isPyIntValue(payload.Status)) throw err("doh_response_invalid", false, "配置的 DoH 服务返回了无效 DNS 状态码，请检查解析服务配置。");
-    const status = Number(payload.Status);
-    if (status !== 0) {
-      if (status === 3) throw err("dns_name_not_found", false, "DoH 服务确认该域名不存在，请检查网址或 DNS 配置。");
-      if (status === 2) throw err("doh_lookup_failed", true, "配置的 DoH 服务暂时无法完成 DNS 查询，请检查网络后重试。");
-      throw err("doh_lookup_failed", false, "配置的 DoH 服务拒绝或无法解析此 DNS 查询，请检查域名和服务配置。");
+  const budget = requestBudget(signal, DNS_TIMEOUT_MS, () => err("doh_timeout", true, "配置的 DoH 服务响应超时，请检查服务地址或稍后重试。"));
+  try {
+    const resolverIps = checkedPublic(await budget.wait(() => systemAddresses(net, resolverHost)));
+    const basePath = parsed.path || "/dns-query";
+    const found: string[] = [];
+    for (const recordType of ["A", "AAAA"] as const) {
+      const path = basePath + "?" + urlencode([["name", host], ["type", recordType]]);
+      let raw: Buffer;
+      let response: HttpResponse | null = null;
+      try {
+        response = await requestAny(resolverIps, budget, (address, timeoutMs) =>
+          net.request({ host: resolverHost, address, method: "GET", path, headers: { Accept: "application/dns-json", "User-Agent": "Xueness/1" }, timeoutMs, signal: budget.signal }));
+        if (response.status !== 200) throw err("doh_request_failed", temporary(response.status), "配置的 DoH 服务未能完成 DNS 查询，请检查解析服务地址后重试。", response.status);
+        if (mediaType(response.contentType) !== "application/dns-json") throw err("doh_response_invalid", false, "配置的 DoH 服务返回格式不受支持，请使用公开 DNS JSON-over-HTTPS 服务。");
+        raw = await budget.wait(() => response!.read(MAX_DOH_BYTES + 1));
+        if (raw.length > MAX_DOH_BYTES) throw err("doh_response_invalid", false, "配置的 DoH 服务返回内容过大，已停止查询。");
+      } catch (error) {
+        const failed = err("doh_request_failed", true, "连接配置的 DoH 服务暂时失败，请检查网络后重试。");
+        throw exchangeFailure(error, { timeout: err("doh_timeout", true, "配置的 DoH 服务响应超时，请检查服务地址或稍后重试。"), certificate: failed, tls: failed, other: failed });
+      } finally { response?.close(); }
+      let payload: unknown;
+      try { payload = pyJsonLoads(pyDecodeUtf8(raw), LOSSLESS); } catch { throw err("doh_response_invalid", false, "配置的 DoH 服务返回了无效 JSON，应更换解析服务。"); }
+      if (!isDict(payload) || !isPyIntValue(payload.Status)) throw err("doh_response_invalid", false, "配置的 DoH 服务返回了无效 DNS 状态码，请检查解析服务配置。");
+      const status = Number(payload.Status);
+      if (status !== 0) {
+        if (status === 3) throw err("dns_name_not_found", false, "DoH 服务确认该域名不存在，请检查网址或 DNS 配置。");
+        if (status === 2) throw err("doh_lookup_failed", true, "配置的 DoH 服务暂时无法完成 DNS 查询，请检查网络后重试。");
+        throw err("doh_lookup_failed", false, "配置的 DoH 服务拒绝或无法解析此 DNS 查询，请检查域名和服务配置。");
+      }
+      const answers = Object.hasOwn(payload, "Answer") ? payload.Answer : [];
+      if (!Array.isArray(answers) || answers.length > MAX_DNS_ANSWERS) throw err("doh_response_invalid", false, "配置的 DoH 服务返回了无效或过多的 DNS 记录。");
+      const expected = recordType === "A" ? 1 : 28;
+      for (const item of answers) {
+        if (!isDict(item) || !equalsInt(item.type ?? null, expected)) continue;
+        const ip = parseIp(Object.hasOwn(item, "data") ? item.data : null);
+        if (!ip) throw err("doh_response_invalid", false, "配置的 DoH 服务返回了无效地址，已停止连接。");
+        found.push(ipText(ip));
+      }
     }
-    const answers = Object.hasOwn(payload, "Answer") ? payload.Answer : [];
-    if (!Array.isArray(answers) || answers.length > MAX_DNS_ANSWERS) throw err("doh_response_invalid", false, "配置的 DoH 服务返回了无效或过多的 DNS 记录。");
-    const expected = recordType === "A" ? 1 : 28;
-    for (const item of answers) {
-      if (!isDict(item) || !equalsInt(item.type ?? null, expected)) continue;
-      const ip = parseIp(Object.hasOwn(item, "data") ? item.data : null);
-      if (!ip) throw err("doh_response_invalid", false, "配置的 DoH 服务返回了无效地址，已停止连接。");
-      found.push(ipText(ip));
-    }
+    return checkedPublic(found);
+  } finally {
+    budget.close();
   }
-  return checkedPublic(found);
 }
 
 /** `resolve_public`: the validated address set and where it came from. */
@@ -115,16 +121,18 @@ const ACCEPTED = new Set(["text/html", "text/plain", "application/json", "applic
 const LENIENT = new TextDecoder("utf-8", { ignoreBOM: true });
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
-function requestBudget(signal?: AbortSignal): { signal: AbortSignal; wait<T>(operation: () => Promise<T>): Promise<T>; remaining(): number; close(): void } {
+type Budget = { signal: AbortSignal; wait<T>(operation: () => Promise<T>): Promise<T>; remaining(): number; close(): void };
+
+function requestBudget(signal?: AbortSignal, timeoutMs = REQUEST_TIMEOUT_MS, onTimeout?: () => NetworkError): Budget {
   const controller = new AbortController();
-  const deadline = performance.now() + REQUEST_TIMEOUT_MS;
+  const deadline = performance.now() + timeoutMs;
   let timedOut = false, cancelled = false;
   const abortForCaller = (): void => { cancelled = true; controller.abort(); };
   if (signal?.aborted) abortForCaller();
   else signal?.addEventListener("abort", abortForCaller, { once: true });
-  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
   const failure = (): NetworkError => timedOut
-    ? err("network_timeout", true, "连接目标服务器超时，请检查网络后重试。")
+    ? (onTimeout ? onTimeout() : err("network_timeout", true, "连接目标服务器超时，请检查网络后重试。"))
     : err("network_cancelled", false, "网络请求已取消。");
   const remaining = (): number => {
     if (controller.signal.aborted || performance.now() >= deadline) {
@@ -149,6 +157,22 @@ function requestBudget(signal?: AbortSignal): { signal: AbortSignal; wait<T>(ope
     },
     close(): void { clearTimeout(timer); signal?.removeEventListener("abort", abortForCaller); },
   };
+}
+
+async function requestAny(addresses: readonly string[], budget: Budget, attempt: (address: string, timeoutMs: number) => Promise<HttpResponse>): Promise<HttpResponse> {
+  let lastError: unknown;
+  for (let index = 0; index < addresses.length; index += 1) {
+    const address = addresses[index]!;
+    try {
+      return await budget.wait(() => attempt(address, budget.remaining()));
+    } catch (error) {
+      lastError = error;
+      if (index === addresses.length - 1 || budget.signal.aborted || error instanceof NetworkError) throw error;
+      const kind = failureKind(error);
+      if (kind === "certificate" || kind === "tls") throw error;
+    }
+  }
+  throw lastError;
 }
 
 function redirectTarget(current: string, location: string | undefined): ReturnType<typeof normalizeFetchUrl> {
@@ -187,9 +211,10 @@ export async function fetchPage(net: Net, url: unknown, options: { headers?: Rec
       try {
         const [addresses, resolvedBy] = await budget.wait(() => resolvePublic(net, host, options.dohEndpoint ?? "", budget.signal));
         source = resolvedBy;
-        response = await budget.wait(() => net.request({ host, address: addresses[0]!, method: "GET", path,
-          headers: { Accept: "text/html, application/json, text/plain", "User-Agent": "Xueness/1", ...options.headers },
-          timeoutMs: budget.remaining(), signal: budget.signal }));
+        response = await requestAny(addresses, budget, (address, timeoutMs) =>
+          net.request({ host, address, method: "GET", path,
+            headers: { Accept: "text/html, application/json, text/plain", "User-Agent": "Xueness/1", ...options.headers },
+            timeoutMs, signal: budget.signal }));
         if (REDIRECTS.has(response.status)) {
           if (options.followRedirects !== true) throw err("http_permanent", false, "目标服务器拒绝了请求或要求跳转；请检查网址或服务配置。", response.status);
           if (redirects >= MAX_REDIRECTS) throw err("redirect_limit_exceeded", false, "目标页面的跳转次数超过安全上限，已停止请求。", response.status);
@@ -239,17 +264,20 @@ export async function postJson(net: Net, url: string, payload: Row, headers: Rec
   if (/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(text)) throw err("search_model_request_invalid", false, "搜索模型请求内容无效，请检查查询后重试。");
   body = Buffer.from(text, "utf8");
   if (body.length > MAX_MODEL_REQUEST_BYTES) throw err("search_model_request_too_large", false, "搜索模型请求超过大小限制，请缩短查询内容。");
-  const [addresses, source] = await resolvePublic(net, host, options.dohEndpoint ?? "", options.signal);
-  let response: HttpResponse | null = null, raw: Buffer;
+  const budget = requestBudget(options.signal, REQUEST_TIMEOUT_MS, () => err("network_timeout", true, "连接搜索模型服务超时，请检查网络后重试。"));
+  let response: HttpResponse | null = null, raw: Buffer, source: string;
   try {
-    response = await net.request({ host, address: addresses[0]!, method: "POST", path: parsed.path || "/", body,
-      headers: { Accept: "application/json", "Content-Type": "application/json", "User-Agent": "Xueness/1", ...headers }, timeoutMs: REQUEST_TIMEOUT_MS, ...(options.signal ? { signal: options.signal } : {}) });
+    const resolved = await budget.wait(() => resolvePublic(net, host, options.dohEndpoint ?? "", budget.signal));
+    source = resolved[1];
+    response = await requestAny(resolved[0], budget, (address, timeoutMs) =>
+      net.request({ host, address, method: "POST", path: parsed.path || "/", body,
+        headers: { Accept: "application/json", "Content-Type": "application/json", "User-Agent": "Xueness/1", ...headers }, timeoutMs, signal: budget.signal }));
     if (response.status !== 200) {
       const retry = temporary(response.status);
       throw err(retry ? "http_temporary" : "http_permanent", retry, retry ? "搜索模型服务暂时不可用，请稍后重试。" : "搜索模型服务拒绝了请求或要求跳转；为保持安全，Xueness 不跟随重定向。请检查接口地址、模型 ID 和服务商权限。", response.status);
     }
     if (mediaType(response.contentType) !== "application/json") throw err("search_model_response_invalid", false, "搜索模型服务未返回 application/json 响应，请检查 OpenAI-compatible 接口地址。");
-    raw = await response.read(MAX_MODEL_RESPONSE_BYTES + 1);
+    raw = await budget.wait(() => response!.read(MAX_MODEL_RESPONSE_BYTES + 1));
     if (raw.length > MAX_MODEL_RESPONSE_BYTES) throw err("search_model_response_too_large", false, "搜索模型响应超过大小限制，请限制服务端输出长度。");
   } catch (error) {
     throw exchangeFailure(error, {
@@ -258,7 +286,7 @@ export async function postJson(net: Net, url: string, payload: Row, headers: Rec
       tls: err("tls_handshake_failed", false, "搜索模型服务 HTTPS 安全握手失败，连接已停止。"),
       other: err("network_unavailable", true, "连接搜索模型服务暂时失败，请检查网络后重试。"),
     });
-  } finally { response?.close(); }
+  } finally { response?.close(); budget.close(); }
   let result: unknown;
   try { result = pyJsonLoads(pyDecodeUtf8(raw), LOSSLESS); } catch { throw err("search_model_response_invalid", false, "搜索模型服务返回了无效 JSON，请检查接口配置。"); }
   if (!isDict(result)) throw err("search_model_response_invalid", false, "搜索模型服务返回格式无效，请检查接口配置。");

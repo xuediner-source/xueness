@@ -4,8 +4,27 @@ import { BATCH_CALLS_COMPACTION_REMINDER, BATCH_CALLS_POLICY } from "./policy.ts
 type Compaction = { key: string; aliases: string[] };
 type PreparedReminder = { cycle: string; compactions: Set<string> };
 type SessionState = { seen: Set<string>; pending: Map<string, Compaction>; prepared: PreparedReminder | null };
+type RetainedCompactions = { seen: Set<string>; pending: Map<string, Compaction>; updatedAt: number };
+
+const MAX_ACTIVE_STATES = 512;
+const MAX_RETAINED_SESSIONS = 256;
+const MAX_SEEN_PER_SESSION = 64;
+const RETAINED_TTL_MS = 30 * 60 * 1000;
 
 const states = new Map<string, SessionState>();
+const retained = new Map<string, RetainedCompactions>();
+
+function pruneRetained(now: number): void {
+  for (const [key, entry] of retained) {
+    if (now - entry.updatedAt >= RETAINED_TTL_MS) retained.delete(key);
+    else break;
+  }
+  while (retained.size > MAX_RETAINED_SESSIONS) {
+    const oldest = retained.keys().next().value;
+    if (oldest === undefined) break;
+    retained.delete(oldest);
+  }
+}
 
 function sessionId(context: AgentContext): string | null {
   const id = context.session.id;
@@ -16,7 +35,26 @@ function stateFor(context: AgentContext): SessionState | null {
   const id = sessionId(context);
   if (!id) return null;
   let state = states.get(id);
-  if (!state) states.set(id, state = { seen: new Set(), pending: new Map(), prepared: null });
+  if (state) {
+    states.delete(id);
+    states.set(id, state);
+    return state;
+  }
+  const now = Date.now();
+  pruneRetained(now);
+  const prior = retained.get(id);
+  if (prior) {
+    retained.delete(id);
+    state = { seen: prior.seen, pending: prior.pending, prepared: null };
+  } else {
+    state = { seen: new Set(), pending: new Map(), prepared: null };
+  }
+  states.set(id, state);
+  while (states.size > MAX_ACTIVE_STATES) {
+    const oldest = states.keys().next().value;
+    if (oldest === undefined) break;
+    states.delete(oldest);
+  }
   return state;
 }
 
@@ -60,7 +98,14 @@ function persistedCompaction(records: unknown): Compaction | null {
 
 function enqueueCompaction(state: SessionState, compaction: Compaction): void {
   const alreadySeen = compaction.aliases.some((alias) => state.seen.has(alias));
-  for (const alias of compaction.aliases) state.seen.add(alias);
+  for (const alias of compaction.aliases) {
+    state.seen.add(alias);
+    while (state.seen.size > MAX_SEEN_PER_SESSION) {
+      const oldest = state.seen.values().next().value;
+      if (oldest === undefined) break;
+      state.seen.delete(oldest);
+    }
+  }
   if (!alreadySeen) state.pending.set(compaction.key, compaction);
 }
 
@@ -104,10 +149,17 @@ export const batchCallsExtension: AgentExtension = {
     state.prepared = null;
   },
   close(context) {
-    if (!context.enabled("batch_calls")) return;
     const id = sessionId(context);
-    const state = id ? states.get(id) : undefined;
-    // Preserve seen ids after consumption, and keep pending reminders after a cancelled run.
-    if (state) state.prepared = null;
+    if (!id) return;
+    const state = states.get(id);
+    states.delete(id);
+    if (!state || !context.enabled("batch_calls")) return;
+    // Preserve compaction seen/pending state only in a bounded TTL cache for sessions that actually compacted.
+    if (state.seen.size > 0 || state.pending.size > 0) {
+      const now = Date.now();
+      retained.delete(id);
+      retained.set(id, { seen: state.seen, pending: state.pending, updatedAt: now });
+      pruneRetained(now);
+    }
   },
 };

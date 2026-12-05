@@ -7,7 +7,7 @@ import { internalToolName } from "../../xuenessToolNames";
 /** Stable renderer identities owned by the sessions feature.  The registry is
  * deliberately data-first: plugin state can select a renderer, but it cannot
  * inject executable code into the conversation. */
-export type ToolRendererId = "read" | "edit" | "exec" | "files" | "browser" | "workflow" | "task" | "fallback";
+export type ToolRendererId = "read" | "edit" | "exec" | "files" | "browser" | "os_cua" | "workflow" | "task" | "fallback";
 export type ToolRow = Extract<TimelineRow, { kind: "tool" }>;
 
 export type ToolRenderer = Readonly<{
@@ -50,12 +50,19 @@ const EXEC_RENDERER: ToolRenderer = Object.freeze({
 /** Native identities are enumerated from bundled manifests, never prefix-matched. */
 export const NATIVE_TOOL_IDENTITIES = Object.freeze({
   files: Object.freeze(['list', 'glob', 'grep']),
-  browser: Object.freeze(['browser_navigate', 'browser_inspect', 'browser_snapshot', 'browser_click', 'browser_fill', 'browser_screenshot']),
+  browser: Object.freeze([
+    'browser_navigate', 'browser_navigate_back', 'browser_navigate_forward', 'browser_reload', 'browser_tabs',
+    'browser_inspect', 'browser_snapshot', 'browser_find', 'browser_click', 'browser_hover', 'browser_scroll',
+    'browser_drag', 'browser_fill', 'browser_type', 'browser_fill_form', 'browser_select_option', 'browser_press_key',
+    'browser_dialog', 'browser_upload', 'browser_resize', 'browser_wait_for', 'browser_diagnostics', 'browser_evaluate', 'browser_screenshot',
+  ]),
+  os_cua: Object.freeze(['os_screenshot', 'os_windows', 'os_input', 'os_snapshot', 'os_apps', 'os_control', 'os_clipboard']),
   workflow: Object.freeze(['workflow_create', 'workflow_amend', 'workflow_run', 'workflow_status', 'save_workflow', 'list_saved_workflows', 'run_saved_workflow', 'background_exec', 'background_status', 'background_cancel', 'background_logs', 'workflow_answer_actor']),
   task: Object.freeze(['task', 'task_collect', 'task_resume', 'task_send_message']),
 });
 const FILES_RENDERER: ToolRenderer = Object.freeze({ id: 'files', requiredPlugins: required('sessions', 'files'), matches: exact(NATIVE_TOOL_IDENTITIES.files), safeLabel: '文件搜索详情不可用' });
 const BROWSER_RENDERER: ToolRenderer = Object.freeze({ id: 'browser', requiredPlugins: required('sessions', 'browser', 'files'), matches: exact(NATIVE_TOOL_IDENTITIES.browser), safeLabel: '浏览器详情不可用' });
+const OS_CUA_RENDERER: ToolRenderer = Object.freeze({ id: 'os_cua', requiredPlugins: required('sessions', 'os_cua', 'desktop'), matches: exact(NATIVE_TOOL_IDENTITIES.os_cua), safeLabel: '桌面操作详情不可用' });
 const WORKFLOW_RENDERER: ToolRenderer = Object.freeze({ id: 'workflow', requiredPlugins: required('sessions', 'workflows', 'files', 'shell'), matches: exact(NATIVE_TOOL_IDENTITIES.workflow), safeLabel: '工作流详情不可用' });
 const TASK_RENDERER: ToolRenderer = Object.freeze({ id: 'task', requiredPlugins: required('sessions', 'subagents', 'files'), matches: exact(NATIVE_TOOL_IDENTITIES.task), safeLabel: '子任务详情不可用' });
 
@@ -70,7 +77,7 @@ export const TOOL_RENDERER_ORDER: readonly ToolRenderer[] = Object.freeze([
   READ_RENDERER,
   EDIT_RENDERER,
   EXEC_RENDERER,
-  FILES_RENDERER, BROWSER_RENDERER, WORKFLOW_RENDERER, TASK_RENDERER,
+  FILES_RENDERER, BROWSER_RENDERER, OS_CUA_RENDERER, WORKFLOW_RENDERER, TASK_RENDERER,
   FALLBACK_RENDERER,
 ]);
 

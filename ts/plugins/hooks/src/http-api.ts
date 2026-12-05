@@ -4,11 +4,28 @@
  * document; other methods on the family are the JSON store. `trust` is not a
  * resource id on GET.
  */
-import { isAbsolute, join, relative } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { realish, resourceDispatch } from "@xueness/sessions";
 import { configSummary, type PluginHookContribution } from "./lifecycle.ts";
 import type { Row } from "./load.ts";
 import { statusDocument } from "./trust.ts";
+
+function uncSharePrefix(path: string): string | null {
+  if (process.platform !== "win32") return null;
+  const normalized = path.replaceAll("/", "\\");
+  const match = /^\\\\([^\\?\.][^\\]*)\\([^\\]+)/u.exec(normalized);
+  return match ? `\\\\${match[1]!.toLowerCase()}\\${match[2]!.toLowerCase()}` : null;
+}
+
+function isBlockedUncOrDevice(path: string, permittedRoots: readonly string[]): boolean {
+  if (process.platform !== "win32") return false;
+  const normalized = path.replaceAll("/", "\\");
+  if (/^\\\\[?.]\\/u.test(normalized) || normalized === "\\\\?" || normalized === "\\\\.") return true;
+  if (!normalized.startsWith("\\\\")) return false;
+  const share = uncSharePrefix(normalized);
+  if (!share) return true;
+  return !permittedRoots.some((root) => uncSharePrefix(root) === share);
+}
 
 export interface HooksHttpOptions {
   stateDir: string | null;
@@ -30,9 +47,12 @@ export const queryValue = (query: Query, name: string): string => (Object.hasOwn
 /** `web._allowed_root`: relative roots live under web runs; the target must sit inside a permitted base. */
 export function fencedRoot(value: string, o: { webRuns: string; projectDir: string; allowedRoots(): readonly string[] }): string {
   if (value.includes("\0")) throw new Error("embedded null byte");
-  const target = realish(isAbsolute(value) ? value : join(realish(o.webRuns), value));
   const roots = [o.webRuns, o.projectDir, ...o.allowedRoots()].map((root) => realish(root));
-  if (!roots.some((root) => { const rel = relative(root, target); return rel === "" || !rel.startsWith("..") && !isAbsolute(rel); })) throw new Error("workspace root not permitted");
+  if (isBlockedUncOrDevice(value, roots)) throw new Error("workspace root not permitted");
+  const candidate = isAbsolute(value) ? value : join(realish(o.webRuns), value);
+  if (isBlockedUncOrDevice(candidate, roots)) throw new Error("workspace root not permitted");
+  const target = realish(candidate);
+  if (!roots.some((root) => { const rel = relative(root, target); return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)); })) throw new Error("workspace root not permitted");
   return target;
 }
 

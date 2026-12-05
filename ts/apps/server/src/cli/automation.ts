@@ -85,7 +85,11 @@ export async function execute(cli: Cli): Promise<number | null> {
     if (!cli.enabled("automation")) throw new Error("plugin disabled or dependency unavailable: automation");
     if (cli.args.automation_action === "daemon") {
       const service = new Scheduler(cli.state, { allowReal: Boolean(cli.args.allow_real_provider), bridge: bridge as never });
-      await new Promise<void>((done) => { process.once("SIGINT", () => done()); });
+      await new Promise<void>((done) => {
+        const stop = (): void => { process.off("SIGINT", stop); process.off("SIGTERM", stop); done(); };
+        process.once("SIGINT", stop);
+        process.once("SIGTERM", stop);
+      });
       service.close();
       return 0;
     }

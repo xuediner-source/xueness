@@ -11,7 +11,7 @@ export class MessageQueue {
   readonly files: Sidecar;
   readonly media: QueueMedia;
   constructor(store: SessionStore, media?: QueueMediaContext, folder = "session-message-queues", kind = "queue") {
-    this.store = store; this.files = new Sidecar(store.directory, folder); this.media = new QueueMedia(store, kind, media);
+    this.store = store; this.files = new Sidecar(store.directory, folder, false, store.locks); this.media = new QueueMedia(store, kind, media);
   }
   path(sid: string): string { if (!SID.test(sid)) throw new PyValueError("invalid session id"); return this.files.path(sid); }
   locked<T>(sid: string, body: () => T | Promise<T>): Promise<T> { this.path(sid); return this.files.locked(sid, body); }

@@ -77,7 +77,7 @@ export function createOptionalAccounts(o: Context) {
     },
     supplier: record => magpie.get()?.profiles.supplier(record) ?? null,
   };
-  const watcher = o.switchBus ? null : setInterval(() => { void magpie.sync().catch(() => undefined); }, 1000);
+  const watcher = o.switchBus ? null : setInterval(() => { void magpie.sync().catch(() => undefined); }, 5000);
   watcher?.unref();
   return {
     handlers, profiles, sync: magpie.sync,

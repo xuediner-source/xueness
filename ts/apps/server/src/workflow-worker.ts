@@ -18,7 +18,16 @@ import { createActorHost } from "./workflow-actors.ts";
 /** `desktop_lifecycle.owner_gone`. */
 export function desktopOwnerGone(env: NodeJS.ProcessEnv = process.env): boolean {
   const owner = env.XUENESS_DESKTOP_OWNER_PID;
-  return process.platform !== "win32" && !!owner && String(process.ppid) !== owner;
+  if (!owner) return false;
+  if (process.platform !== "win32") return String(process.ppid) !== owner;
+  const pid = Number(owner);
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ESRCH";
+  }
 }
 
 export async function runWorkflowWorker(state: string, wid: string, projectRoot = process.cwd()): Promise<void> {

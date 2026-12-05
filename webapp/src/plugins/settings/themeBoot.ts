@@ -34,11 +34,16 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pointerdown', event => { lastPointer = { x: event.clientX, y: event.clientY }; }, { capture: true, passive: true });
 }
 type RevealDocument = Document & { startViewTransition?: (update: () => void) => { finished: Promise<unknown> } };
+export function isReducedMotionPreferred(): boolean {
+  if (typeof document === 'undefined') return false;
+  return document.documentElement.dataset.xnMotion === 'reduced'
+    || (typeof window !== 'undefined' && (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false));
+}
+
 function revealAppearanceChange(kind: 'theme' | 'palette', animate: boolean, update: () => void): void {
   const doc = document as RevealDocument;
   const root = doc.documentElement;
-  const reduced = root.dataset.xnMotion === 'reduced' || (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
-  if (!animate || reduced || typeof doc.startViewTransition !== 'function' || doc.visibilityState !== 'visible') { update(); return; }
+  if (!animate || isReducedMotionPreferred() || typeof doc.startViewTransition !== 'function' || doc.visibilityState !== 'visible') { update(); return; }
   const x = lastPointer?.x ?? window.innerWidth - 48, y = lastPointer?.y ?? 24;
   root.style.setProperty('--xn-reveal-x', `${Math.round(x)}px`);
   root.style.setProperty('--xn-reveal-y', `${Math.round(y)}px`);
@@ -113,7 +118,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   try {
     cachedTheme = localStorage.getItem('xueness.theme');
     cachedPalette = localStorage.getItem('xueness.colorPalette');
-    applyDocumentMotion(localStorage.getItem('xueness.motion') === 'reduced', false);
+    const storedMotion = localStorage.getItem('xueness.motion');
+    if (storedMotion !== null || document.documentElement.dataset.xnMotion !== 'reduced') {
+      applyDocumentMotion(storedMotion === 'reduced', false);
+    }
     document.documentElement.lang = localStorage.getItem('xueness.language') === 'en' ? 'en' : 'zh-CN';
   } catch { /* System appearance remains available. */ }
   // Palette before theme so theme-color meta sees the active scheme.

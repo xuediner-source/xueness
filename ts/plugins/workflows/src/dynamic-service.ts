@@ -5,7 +5,7 @@ import { coldResumeDecision } from './dynamic-lifecycle.ts';
 import { compileDynamicWorkflow } from './dynamic-compile.ts';
 import { DynamicWorkflowEngine } from './dynamic-engine.ts';
 import { DynamicWorkflowStore } from './dynamic-store.ts';
-import type { DynamicNode, DynamicWorkflowDriver, DynamicWorkflowRun } from './dynamic-types.ts';
+import type { DynamicActorRecord, DynamicNode, DynamicWorkflowDriver, DynamicWorkflowRun } from './dynamic-types.ts';
 import type { Row } from './plan.ts';
 
 export class DynamicServiceError extends Error {
@@ -20,6 +20,7 @@ export interface DynamicServiceOptions {
   allowRealHost(): boolean;
   driver: DynamicWorkflowDriver;
   answerActor?(run: DynamicWorkflowRun, node: DynamicNode, answer: string): Promise<void>;
+  actorJournal?(run: DynamicWorkflowRun, actor: DynamicActorRecord): Promise<Record<string, unknown>[]>;
 }
 interface ActiveRun { controller: AbortController; engine: DynamicWorkflowEngine; done: Promise<unknown>; lease: HeldFileLock }
 const terminal = new Set(['completed', 'failed', 'cancelled', 'interrupted', 'paused', 'awaiting_user', 'draft']);
@@ -81,18 +82,24 @@ export class DynamicWorkflowService {
     // are one synchronous section, so close() either saw this run or cannot
     // start draining before it registers.
     if (this.#closed) { lease.release(); return fail(409, 'workflow host is closed'); }
-    const controller = new AbortController(), engine = new DynamicWorkflowEngine(this.store, id, this.#options.driver);
+    const controller = new AbortController();
+    const engine = new DynamicWorkflowEngine(this.store, id, this.#options.driver, { enabled: this.#options.enabled });
+    let launched = false;
     try {
-      this.store.update(id, value => { value.status = 'queued'; value.allowReal = options.allowReal === true; value.approvedDigest = options.digest; delete value.error; });
+      const queued = this.store.update(id, value => { value.status = 'queued'; value.allowReal = options.allowReal === true; value.approvedDigest = options.digest; delete value.error; });
       const active: ActiveRun = { controller, engine, lease, done: Promise.resolve() };
       this.#active.set(id, active);
+      launched = true;
       active.done = Promise.resolve().then(() => engine.execute(controller.signal)).finally(() => {
         this.#active.delete(id); lease.release();
       });
       // The engine persists its outcome; a background rejection is observed here too.
       void active.done.catch(() => {});
-      return this.store.load(id);
-    } catch (error) { lease.release(); throw error; }
+      return queued;
+    } catch (error) {
+      if (!launched) lease.release();
+      throw error;
+    }
   }
   async cancel(sessionId: string, id: string): Promise<DynamicWorkflowRun> {
     const { run } = await this.#owned(sessionId, id), active = this.#active.get(id);
@@ -121,7 +128,8 @@ export class DynamicWorkflowService {
       if (coldResumeDecision(run.status, false) !== 'recover_interrupted') return run;
       return this.store.update(id, value => {
         value.status = 'interrupted';
-        for (const node of Object.values(value.nodes)) if (node.status === 'running') node.status = 'interrupted';
+        const at = new Date().toISOString();
+        for (const node of Object.values(value.nodes)) if (node.status === 'running') { node.status = 'interrupted'; node.endedAt ??= at; }
       });
     } finally { lease.release(); }
   }
@@ -137,11 +145,18 @@ export class DynamicWorkflowService {
     if (node.kind === 'hole') {
       const encoded = JSON.stringify(answer);
       if (encoded === undefined) fail(400, 'hole answer must be JSON data');
-      return this.store.update(id, value => { const target = value.nodes[nodeId]!; target.result = JSON.parse(encoded); target.status = 'completed'; delete target.question; value.status = 'paused'; });
+      return this.store.update(id, value => { const target = value.nodes[nodeId]!; target.result = JSON.parse(encoded); target.status = 'completed'; target.endedAt = new Date().toISOString(); delete target.question; value.status = 'paused'; });
     }
     if (node.kind !== 'ask' || typeof answer !== 'string' || !answer.trim() || !this.#options.answerActor) fail(400, 'actor question requires a text answer');
     await this.#options.answerActor(run, node, answer as string);
-    return this.store.update(id, value => { const target = value.nodes[nodeId]!; target.status = 'pending'; delete target.question; value.status = 'paused'; });
+    return this.store.update(id, value => { const target = value.nodes[nodeId]!; target.status = 'pending'; delete target.endedAt; delete target.question; value.status = 'paused'; });
+  }
+  async actorJournal(sessionId: string, id: string, actorId: string): Promise<Record<string, unknown>[]> {
+    const { run } = await this.#owned(sessionId, id);
+    const actor = Object.hasOwn(run.actors, actorId) ? run.actors[actorId] : undefined;
+    if (!actor) fail(404, 'actor not found');
+    if (!actor.sessionId || !this.#options.actorJournal) return [];
+    return this.#options.actorJournal(run, actor);
   }
   async wait(id: string, timeoutMs?: number): Promise<boolean> {
     const active = this.#active.get(id);

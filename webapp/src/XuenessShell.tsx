@@ -50,6 +50,8 @@ export type ShellProps = {
   canGoForward?: boolean;
   onGoBack?: () => void;
   onGoForward?: () => void;
+  /** Whether inline `::visualize{...}` frames are permitted (`skills` plugin effective). */
+  visualizationsEnabled?: boolean;
   children: React.ReactNode;
 };
 
@@ -69,6 +71,7 @@ export function Shell({
   canGoForward = false,
   onGoBack,
   onGoForward,
+  visualizationsEnabled = false,
   children,
 }: ShellProps): React.JSX.Element {
   const [sidebarOpen, setSidebarOpen] = React.useState(false);
@@ -266,7 +269,9 @@ export function Shell({
           </button>
         )}
         <div className="xn-shell-main__panel" data-testid="xn-shell-panel">
-          {children}
+          <VisualizationCapabilityContext.Provider value={visualizationsEnabled}>
+            {children}
+          </VisualizationCapabilityContext.Provider>
         </div>
       </main>
     </div>
@@ -349,6 +354,9 @@ export const MarkdownRenderOptionsContext = React.createContext<MarkdownRenderOp
   cacheParseResults: true,
 });
 
+/** Whether inline visualizations (`skills` plugin) may mount frames. Fails closed by default. */
+export const VisualizationCapabilityContext = React.createContext<boolean>(false);
+
 type MarkdownRendererModule = typeof import("./plugins/sessions/markdownRenderer");
 let markdownRenderer: MarkdownRendererModule | undefined;
 let markdownRendererLoading: Promise<MarkdownRendererModule> | undefined;
@@ -384,6 +392,7 @@ function useMarkdownRenderer(): MarkdownRendererModule | undefined {
  */
 export const SimpleMarkdown = React.memo(function SimpleMarkdown({ text }: { text: string }): React.JSX.Element {
   const options = React.useContext(MarkdownRenderOptionsContext);
+  const visualizationsEnabled = React.useContext(VisualizationCapabilityContext);
   const renderer = useMarkdownRenderer();
   const streaming = options.codeHighlightTiming === "after-stream";
   const segments = splitVisualizations(text);
@@ -405,8 +414,8 @@ export const SimpleMarkdown = React.memo(function SimpleMarkdown({ text }: { tex
   }
   return (
     <div className="xn-md" data-testid="xn-simple-markdown">
-      {streaming
-        ? cachedMarkdownElements(proseWithoutVisualizations(segments), options.cacheParseResults, true)
+      {streaming || !visualizationsEnabled
+        ? cachedMarkdownElements(proseWithoutVisualizations(segments), options.cacheParseResults, streaming)
         : segments.map((segment, index) => segment.kind === "markdown"
           ? <React.Fragment key={index}>{cachedMarkdownElements(segment.text, options.cacheParseResults, false)}</React.Fragment>
           : <VisualizationFrame key={index} reference={segment.reference} label={tr("可视化")} />)}

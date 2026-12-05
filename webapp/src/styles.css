@@ -2050,6 +2050,78 @@ code, kbd, samp, pre {
   }
 }
 
+/* -- Shared confirmation dialog (always loaded, never depends on lazy plugin CSS) -- */
+.xn-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.45);
+}
+.xn-confirm-dialog {
+  width: min(420px, 100%);
+  padding: 20px;
+  border-radius: var(--radius-lg, 12px);
+  border: 1px solid var(--border);
+  background: var(--bg-panel, #ffffff);
+  color: var(--fg);
+  box-shadow: var(--shadow-lg, 0 18px 40px rgba(0, 0, 0, 0.22));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.xn-confirm-dialog__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.xn-confirm-dialog__desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--fg-muted);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.xn-confirm-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+.xn-confirm-dialog__btn {
+  padding: 6px 14px;
+  border-radius: var(--radius-md, 8px);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--fg);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.xn-confirm-dialog__btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+.xn-confirm-dialog__btn--primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-fg, #ffffff);
+}
+.xn-confirm-dialog__btn--danger {
+  background: var(--error-fg, #dc2626);
+  border-color: var(--error-fg, #dc2626);
+  color: #ffffff;
+}
+.xn-confirm-dialog__btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 /* -- Window chrome: system font smoothing and thin overlay scrollbars -- */
 body { -webkit-font-smoothing:auto; }
 * { scrollbar-width:thin; scrollbar-color:var(--border-strong) transparent; }

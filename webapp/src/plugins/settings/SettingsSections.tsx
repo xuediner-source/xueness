@@ -35,52 +35,22 @@ export type SettingsSectionsProps = {
   sessionScopedCommands?: boolean;
   terminalEffective?: boolean;
   browserEffective?: boolean;
+  desktopEffective?: boolean;
+  remoteEffective?: boolean;
 };
 
-function SettingsToggle({
-  label,
-  checked,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  checked: boolean;
-  disabled: boolean;
-  onChange: (checked: boolean) => void;
+function SettingsToggle({ label, checked, disabled, onChange }: {
+  label: string; checked: boolean; disabled: boolean; onChange: (checked: boolean) => void;
 }): React.ReactElement {
-  return (
-    <input
-      type="checkbox"
-      role="switch"
-      className="xn-settings-switch"
-      aria-label={label}
-      checked={checked}
-      disabled={disabled}
-      onChange={(event) => onChange(event.currentTarget.checked)}
-    />
-  );
+  return <input type="checkbox" role="switch" className="xn-settings-switch" aria-label={label} checked={checked} disabled={disabled}
+    onChange={(event) => onChange(event.currentTarget.checked)} />;
 }
 
-function SettingsSelect({
-  label,
-  value,
-  disabled,
-  onChange,
-  children,
-}: {
-  label: string;
-  value: string;
-  disabled: boolean;
-  onChange: (value: string) => void;
-  children: React.ReactNode;
+function SettingsSelect({ label, value, disabled, onChange, children }: {
+  label: string; value: string; disabled: boolean; onChange: (value: string) => void; children: React.ReactNode;
 }): React.ReactElement {
-  return (
-    <div className="xn-settings-select-wrap">
-      <Select aria-label={label} value={value} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)}>
-        {children}
-      </Select>
-    </div>
-  );
+  return <div className="xn-settings-select-wrap"><Select aria-label={label} value={value} disabled={disabled}
+    onChange={(event) => onChange(event.currentTarget.value)}>{children}</Select></div>;
 }
 
 function SettingsFontSizeInput({
@@ -145,6 +115,14 @@ const CAPABILITY_SETTINGS: {
   { key: "allowHooks", label: "允许 Hooks", description: "允许运行已配置的工具调用钩子。" },
 ];
 
+const EXPERIMENTAL_FLAGS: { key: string; owner: "desktop" | "remote" | "sessions"; label: string; description: string }[] = [
+  { key: "desktopHostCapabilityEnabled", owner: "desktop", label: "宿主能力探测与一次性票据", description: "启用宿主平台探测与 30 秒一次性能力票据接口（不替换桌面认证）。" },
+  { key: "remoteHandshakeEnabled", owner: "remote", label: "远程 SSH 握手协商", description: "执行远程命令前先探测远端平台与架构，拒绝不受支持的系统。" },
+  { key: "remoteFrameReplayEnabled", owner: "remote", label: "远程 stdio 帧重放", description: "为 app-server stdio JSON-RPC 启用序号确认与有界帧重放。" },
+  { key: "sessionsEventResumeEnabled", owner: "sessions", label: "会话事件续传", description: "启用带日志水位校验的事件续传端点，历史变化时触发重同步。" },
+  { key: "sessionsCancelReceiptEnabled", owner: "sessions", label: "停止操作取消回执", description: "停止会话或任务时在响应中附带结构化取消回执明细。" },
+];
+
 export function SettingsSections({
   activeSection,
   values,
@@ -154,7 +132,7 @@ export function SettingsSections({
   saving = false,
   embedded = false,
   pluginSettings,
-  sessionScopedCommands, terminalEffective, browserEffective,
+  sessionScopedCommands, terminalEffective, browserEffective, desktopEffective, remoteEffective,
 }: SettingsSectionsProps): React.ReactElement {
   const shortcutCommands = useMemo(() => {
     if (sessionScopedCommands === undefined) return undefined;
@@ -253,6 +231,20 @@ export function SettingsSections({
         <SettingsRow label={tr("终端字体")} description={tr("缺少所选字体时使用系统等宽字体。")} control={select("终端字体", String(values.terminalFontFamily ?? "system"), <><option value="system">{tr("系统等宽")}</option><option value="Menlo">Menlo</option><option value="SFMono-Regular">SF Mono</option><option value="monospace">monospace</option></>, next => { void update("terminalFontFamily", next); })} />
         <SettingsRow label={tr("终端字号")} description={tr("调整交互式终端中的文字大小。")} control={<SettingsFontSizeInput label={tr("终端字号")} value={Number(values.terminalFontSize ?? 13)} disabled={!onUpdateSetting || saving} min={10} max={24} onCommit={next => update("terminalFontSize", next)} />} />
       </SettingsGroup>
+      {(() => {
+        const visibleFlags = EXPERIMENTAL_FLAGS.filter((item) =>
+          (item.owner === "desktop" && desktopEffective !== false)
+          || (item.owner === "remote" && remoteEffective !== false)
+          || (item.owner === "sessions" && sessionScopedCommands !== false));
+        if (!visibleFlags.length) return null;
+        return (
+          <SettingsGroup title={tr("实验性协议与能力")} description={tr("默认关闭的高级诊断、远程协商与事件续传能力，按需开启。")}>
+            {visibleFlags.map((item) => (
+              <SettingsRow key={item.key} label={tr(item.label)} description={tr(item.description)} control={toggle(item.key, item.label, false)} />
+            ))}
+          </SettingsGroup>
+        );
+      })()}
     </>;
   } else if (activeSection === "agent") {
     controls = <SettingsGroup>

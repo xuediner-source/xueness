@@ -17,5 +17,7 @@
     {"id": "git.checkpoint", "name": "检查点、恢复预览与恢复前备份", "nameEn": "Checkpoints, restore review and recovery backups"}
   ],
   "panels": ["git"],
+  "commands": ["git"],
+  "httpFamilies": ["sessions/*/git", "git/clone"],
   "frontendModules": ["plugins/git/XuenessGitView.tsx", "plugins/git/XuenessCloneDialog.tsx", "xuenessGit.ts", "plugins/git/useGitPanel.ts"]
 }

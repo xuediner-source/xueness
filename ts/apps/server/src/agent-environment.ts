@@ -42,7 +42,8 @@ export interface AgentEnvironment {
   artifacts: string;
   root: string;
   configs: string;
-  reconcile: Promise<void>;
+  reconcileInFlight: Promise<void> | null;
+  reconcileDirty: boolean;
   current: { session: Session | null; planMode: PlanModePort | null; mcp: McpRun | null; provider: ToolSearchProviderView | null };
   hooks: HooksBinding;
   subagents: SubagentsBinding;
@@ -151,15 +152,14 @@ export async function createAgentEnvironment(input: AgentEnvironmentInput): Prom
     await host.start();
     return {
       kernel, host, env: createToolEnv({ cwd: root, artifactsDir: artifacts, owner: sid }),
-      artifacts, root, configs: pyJsonDumps(configs, { sortKeys: true }), reconcile: Promise.resolve(), current,
+      artifacts, root, configs: pyJsonDumps(configs, { sortKeys: true }), reconcileInFlight: null, reconcileDirty: false, current,
       hooks: hookBinding, subagents: subagentBinding, shell: shellBinding,
       shellConfig: pyJsonDumps(configs.shell ?? {}, { sortKeys: true }), runtimeConfig,
       runtimeFingerprint: pyJsonDumps(runtimeConfig, { sortKeys: true }), mcpRuntime, nativeOps: nativeOpsBinding,
     };
   } catch (error) {
-    await host.dispose();
-    await kernel.dispose();
-    rmSync(artifacts, { recursive: true, force: true });
+    await Promise.allSettled([host.dispose(), kernel.dispose()]);
+    try { rmSync(artifacts, { recursive: true, force: true }); } catch {}
     throw error;
   }
 }

@@ -6,7 +6,7 @@
  *   GET  /api/sessions/:sid/swarms
  *   GET  /api/sessions/:sid/swarms/:id
  *   GET  /api/sessions/:sid/swarms/:id/board?after=
- *   POST /api/sessions/:sid/swarms/:id/{post,stop,resume}
+ *   POST /api/sessions/:sid/swarms/:id/{post,stop,resume,title,members,threads,channels}
  *   POST /api/sessions/:sid/swarms/:id/members/:name/{kill,model,reassign}
  *   GET  /api/sessions/:sid/swarms/:id/members/:name/journal
  * Settings (`createSwarmSettingsHttp`): GET|POST /api/swarm/settings.
@@ -24,7 +24,7 @@ type Reply = [number, unknown];
 const BASE = "/api/sessions/:id/swarms";
 export const SWARM_SESSION_ROUTES = [
   `GET ${BASE}`, `GET ${BASE}/models`, `GET ${BASE}/:swarm`, `GET ${BASE}/:swarm/board`,
-  ...["post", "stop", "resume", "title", "members"].map((op) => `POST ${BASE}/:swarm/${op}`),
+  ...["post", "stop", "resume", "title", "members", "threads", "channels"].map((op) => `POST ${BASE}/:swarm/${op}`),
   ...["kill", "model", "reassign"].map((op) => `POST ${BASE}/:swarm/members/:name/${op}`),
   `GET ${BASE}/:swarm/members/:name/journal`,
 ] as const;
@@ -78,7 +78,18 @@ export function createSwarmSessionApi(options: SwarmSessionApiOptions) {
             members: record.members.map((m) => {
               const sm = byName.get(m.name);
               const act = acts[m.name]?.activity;
-              return { ...m, ...(sm ? { posts: sm.posts, unread: sm.unread, lastPostSeq: sm.lastPostSeq, lastPostAt: sm.lastPostAt } : {}), ...(act ? { activity: act } : {}) };
+              return {
+                ...m,
+                ...(sm ? {
+                  posts: sm.posts,
+                  unread: sm.unread,
+                  lastPostSeq: sm.lastPostSeq,
+                  lastPostAt: sm.lastPostAt,
+                  ...(sm.lastPostText !== undefined ? { lastPostText: sm.lastPostText } : {}),
+                  ...(sm.lastPostKind !== undefined ? { lastPostKind: sm.lastPostKind } : {}),
+                } : {}),
+                ...(act ? { activity: act } : {}),
+              };
             }),
           };
           return [200, { swarm: enriched, running }];
@@ -99,6 +110,17 @@ export function createSwarmSessionApi(options: SwarmSessionApiOptions) {
           if (op === "stop") return [200, { swarm: service.stop(id, typeof body.reason === "string" && body.reason.trim() ? body.reason.trim().slice(0, 300) : "stopped by the user") }];
           if (op === "resume") return [200, { swarm: service.resume(id) }];
           if (op === "title") return [200, { swarm: service.setTitle(id, typeof body.title === "string" ? body.title : "", "user") }];
+          if (op === "threads") return [200, { swarm: service.setThreads(id, body.threads, "user") }];
+          if (op === "channels") {
+            return [200, {
+              swarm: service.manageChannel(id, {
+                op: typeof body.op === "string" ? body.op : "",
+                channel: typeof body.channel === "string" ? body.channel : "",
+                topic: typeof body.topic === "string" ? body.topic : undefined,
+                member: typeof body.member === "string" ? body.member : undefined,
+              }, "user"),
+            }];
+          }
           if (op === "members") {
             const added = service.addMember(id, {
               name: typeof body.name === "string" ? body.name : "",

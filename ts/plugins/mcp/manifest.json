@@ -62,7 +62,14 @@
     "runtime",
     "runtime_extension"
   ],
+  "commands": [
+    "mcp",
+    "mcp-check"
+  ],
   "httpFamilies": [
+    "mcp",
+    "resources/mcp",
+    "sessions/*/elicitation",
     "sessions/*/mcp-runtime",
     "sessions/*/mcp-apps"
   ]

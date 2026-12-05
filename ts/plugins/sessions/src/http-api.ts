@@ -1,6 +1,6 @@
 /** Feature-owned HTTP operations. Host retains framing, authentication and CSRF. */
 import { existsSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { isDict, pyInt, pyLen, pyStrip, PyValueError } from "@xueness/contracts";
 import { historyPage, isPyOSError, isPyValueError, pyExceptionName, realish, type Session, type SessionStore } from "@xueness/sessions";
 import { eventsPage, journalPage, oneQuery, sseBody, StaleJournalCursor } from "./journal-http.ts";
@@ -115,7 +115,7 @@ export function createSessionsApi(options: SessionsApiOptions) {
   const allowedRoot = (value: string): string => {
     const target = realish(isAbsolute(value) ? value : join(options.webRuns, value));
     const roots = [options.webRuns, options.projectDir, ...(options.allowedRoots?.() ?? [])].map(realish);
-    if (!roots.some((root) => { const rel = relative(root, target); return rel === "" || !rel.startsWith("..") && !isAbsolute(rel); })) throw new PyValueError("workspace root not permitted");
+    if (!roots.some((root) => { const rel = relative(root, target); return rel === "" || rel !== ".." && !rel.startsWith(".." + sep) && !rel.startsWith("../") && !isAbsolute(rel); })) throw new PyValueError("workspace root not permitted");
     return target;
   };
   const load = async (sid: string): Promise<Session | SessionReply> => {

@@ -158,7 +158,18 @@ const REMARK_PLUGINS = [remarkGfm];
 
 /** Entries kept in the content-keyed markdown element cache before the oldest is evicted. */
 export const MARKDOWN_ELEMENT_CACHE_LIMIT = 240;
-const markdownElementCache = new Map<string, React.JSX.Element>();
+/** Byte budget for cached markdown sources so large outputs cannot pin unbounded memory. */
+export const MARKDOWN_ELEMENT_CACHE_MAX_BYTES = 2 * 1024 * 1024;
+const MARKDOWN_SINGLE_ENTRY_MAX_BYTES = 512 * 1024;
+const markdownElementCache = new Map<string, { element: React.JSX.Element; bytes: number }>();
+let markdownElementCacheBytes = 0;
+
+/** Completed top-level blocks split out of a live stream are cached by content
+ * so streaming only reparses the active tail block instead of the full document. */
+const STREAMING_BLOCK_CACHE_LIMIT = 128;
+const STREAMING_BLOCK_CACHE_MAX_BYTES = 1024 * 1024;
+const streamingBlockCache = new Map<string, { element: React.JSX.Element; bytes: number }>();
+let streamingBlockCacheBytes = 0;
 
 /** Streaming text is revealed a few characters per frame; while the reveal
  * is inside a withheld row or marker the prepared source is unchanged, so a
@@ -167,26 +178,126 @@ const streamingElementCache = new Map<string, React.JSX.Element>();
 const streamingRawCache = new Map<string, React.JSX.Element>();
 const STREAMING_ELEMENT_CACHE_LIMIT = 8;
 
-function renderMarkdownElements(text: string, streaming = false): React.JSX.Element {
-  const rawHit = streaming ? streamingRawCache.get(text) : undefined;
-  if (rawHit) return rawHit;
-  const source = streaming ? prepareStreamingMarkdown(text) : text;
-  const reused = streaming ? streamingElementCache.get(source) : undefined;
-  const elements = reused ?? ReactMarkdown({
+function compileMarkdown(source: string): React.JSX.Element {
+  return ReactMarkdown({
     children: source,
     remarkPlugins: REMARK_PLUGINS,
     components: markdownComponents,
     skipHtml: true,
     urlTransform: safeMarkdownUrl,
   });
+}
+
+function cachedStreamingBlock(block: string): React.JSX.Element {
+  const hit = streamingBlockCache.get(block);
+  if (hit) {
+    streamingBlockCache.delete(block);
+    streamingBlockCache.set(block, hit);
+    return hit.element;
+  }
+  const prepared = prepareStreamingMarkdown(`${block}\n`);
+  const element = compileMarkdown(prepared);
+  const bytes = block.length * 2;
+  if (bytes <= MARKDOWN_SINGLE_ENTRY_MAX_BYTES) {
+    streamingBlockCache.set(block, { element, bytes });
+    streamingBlockCacheBytes += bytes;
+    while (streamingBlockCache.size > STREAMING_BLOCK_CACHE_LIMIT || streamingBlockCacheBytes > STREAMING_BLOCK_CACHE_MAX_BYTES) {
+      const oldestKey = streamingBlockCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = streamingBlockCache.get(oldestKey);
+      streamingBlockCache.delete(oldestKey);
+      if (oldest) streamingBlockCacheBytes -= oldest.bytes;
+    }
+  }
+  return element;
+}
+
+/** Split streaming markdown into completed top-level blocks and the active tail.
+ * Returns null if the text has no safe top-level split or uses link/footnote
+ * definitions that span blocks. */
+function splitStreamingMarkdownBlocks(text: string): { settled: string[]; tail: string } | null {
+  if (text.length < 256) return null;
+  const normalized = text.replace(/\r\n?/gu, "\n");
+  if (/^\s{0,3}\[[^\]]+\]:/mu.test(normalized) || /\[\^[^\]]+\]/u.test(normalized)) return null;
+  const lines = normalized.split("\n");
+  const settled: string[] = [];
+  let blockStart = 0;
+  let fence: { marker: string; length: number } | null = null;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? "";
+    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/u);
+    if (fenceMatch) {
+      const marker = fenceMatch[1] ?? "";
+      if (!fence) fence = { marker: marker[0] ?? "`", length: marker.length };
+      else if (fence.marker === marker[0] && marker.length >= fence.length) fence = null;
+      continue;
+    }
+    if (fence || line.trim().length > 0) continue;
+
+    // Blank line outside any fence: find the next non-blank line.
+    let next = i + 1;
+    while (next < lines.length && (lines[next] ?? "").trim().length === 0) next += 1;
+    if (next >= lines.length) break;
+
+    const nextLine = lines[next] ?? "";
+    // Do not split if the next block could continue an indented/list/quote structure.
+    if (/^(?:\s{2,}|\t|[-*+]\s|\d{1,9}[.)]\s|>)/u.test(nextLine)) {
+      i = next - 1;
+      continue;
+    }
+    const chunk = lines.slice(blockStart, i).join("\n").trimEnd();
+    if (chunk.length > 0) settled.push(chunk);
+    blockStart = next;
+    i = next - 1;
+  }
+
+  if (settled.length === 0) return null;
+  return { settled, tail: lines.slice(blockStart).join("\n") };
+}
+
+function renderMarkdownElements(text: string, streaming = false): React.JSX.Element {
+  const rawHit = streaming ? streamingRawCache.get(text) : undefined;
+  if (rawHit) return rawHit;
+
+  let elements: React.JSX.Element;
   if (streaming) {
+    const split = splitStreamingMarkdownBlocks(text);
+    if (split) {
+      const tailSource = prepareStreamingMarkdown(split.tail);
+      const cachedTail = streamingElementCache.get(tailSource);
+      const tailElement = cachedTail ?? compileMarkdown(tailSource);
+      if (!cachedTail) {
+        streamingElementCache.set(tailSource, tailElement);
+        if (streamingElementCache.size > STREAMING_ELEMENT_CACHE_LIMIT) {
+          const oldest = streamingElementCache.keys().next().value;
+          if (oldest !== undefined) streamingElementCache.delete(oldest);
+        }
+      }
+      elements = (
+        <>
+          {split.settled.map((block, index) => (
+            <React.Fragment key={index}>{cachedStreamingBlock(block)}</React.Fragment>
+          ))}
+          {tailElement}
+        </>
+      );
+    } else {
+      const source = prepareStreamingMarkdown(text);
+      const reused = streamingElementCache.get(source);
+      elements = reused ?? compileMarkdown(source);
+      if (!reused) {
+        streamingElementCache.set(source, elements);
+        if (streamingElementCache.size > STREAMING_ELEMENT_CACHE_LIMIT) {
+          const oldest = streamingElementCache.keys().next().value;
+          if (oldest !== undefined) streamingElementCache.delete(oldest);
+        }
+      }
+    }
     streamingRawCache.set(text, elements);
     if (streamingRawCache.size > STREAMING_ELEMENT_CACHE_LIMIT) streamingRawCache.delete(streamingRawCache.keys().next().value!);
-    streamingElementCache.set(source, elements);
-    if (streamingElementCache.size > STREAMING_ELEMENT_CACHE_LIMIT) {
-      const oldest = streamingElementCache.keys().next().value;
-      if (oldest !== undefined) streamingElementCache.delete(oldest);
-    }
+  } else {
+    elements = compileMarkdown(text);
   }
   return elements;
 }
@@ -210,13 +321,20 @@ export function cachedMarkdownElements(text: string, cacheResults = true, stream
     // Re-insert so Map insertion order keeps this entry as most-recently used.
     markdownElementCache.delete(cacheKey);
     markdownElementCache.set(cacheKey, cached);
-    return cached;
+    return cached.element;
   }
-  const elements = renderMarkdownElements(text, streaming);
-  markdownElementCache.set(cacheKey, elements);
-  if (markdownElementCache.size > MARKDOWN_ELEMENT_CACHE_LIMIT) {
-    const oldest = markdownElementCache.keys().next().value;
-    if (oldest !== undefined) markdownElementCache.delete(oldest);
+  const element = renderMarkdownElements(text, streaming);
+  const bytes = cacheKey.length * 2;
+  if (bytes <= MARKDOWN_SINGLE_ENTRY_MAX_BYTES) {
+    markdownElementCache.set(cacheKey, { element, bytes });
+    markdownElementCacheBytes += bytes;
+    while (markdownElementCache.size > MARKDOWN_ELEMENT_CACHE_LIMIT || markdownElementCacheBytes > MARKDOWN_ELEMENT_CACHE_MAX_BYTES) {
+      const oldestKey = markdownElementCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = markdownElementCache.get(oldestKey);
+      markdownElementCache.delete(oldestKey);
+      if (oldest) markdownElementCacheBytes -= oldest.bytes;
+    }
   }
-  return elements;
+  return element;
 }

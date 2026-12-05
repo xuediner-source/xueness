@@ -1,7 +1,7 @@
 import { closeSync, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readSync, constants, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { isDict, pyDecodeUtf8, pyJsonDumps, pyJsonLoads, PyValueError } from "@xueness/contracts";
-import { fsyncDirectory, KeyedMutex, NativeFileLocks, mkstemp, protectPrivateDirectory, protectPrivateFile, replaceFile, writeAll, type FileLockProvider } from "@xueness/sessions";
+import { fsyncDirectory, KeyedMutex, mkstemp, protectPrivateDirectory, protectPrivateFile, replaceFile, SHARED_NATIVE_LOCKS, writeAll, type FileLockProvider } from "@xueness/sessions";
 import { Owner } from "./media-owner.ts";
 export const MAX_SELECTION = 8, MAX_IMAGE_BYTES = 20 * 1024 * 1024, MAX_SELECTION_BYTES = 64 * 1024 * 1024, MAX_STAGED_BYTES = 64 * 1024 * 1024, MAX_DISK_BYTES = 512 * 1024 * 1024, MAX_RECORDS = 4096, MAX_INDEX_BYTES = 4 * 1024 * 1024;
 export const IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
@@ -33,7 +33,7 @@ export function readMedia(path: string, limit: number): Buffer {
     return Buffer.concat(blocks);
   } finally { closeSync(fd); }
 }
-const MUTEX = new KeyedMutex(), DEFAULT_LOCKS = new NativeFileLocks();
+const MUTEX = new KeyedMutex();
 export class MediaDatabase {
   readonly directory: string;
   readonly blobs: string;
@@ -44,7 +44,7 @@ export class MediaDatabase {
     if (!state.isDirectory() || state.isSymbolicLink()) throw new MediaArtifactError("invalid state directory");
     this.directory = join(stateDir, "media-artifacts"); privateDir(this.directory, false);
     this.blobs = join(this.directory, "blobs"); privateDir(this.blobs, false);
-    this.index = join(this.directory, "index.json"); this.locks = locks ?? DEFAULT_LOCKS;
+    this.index = join(this.directory, "index.json"); this.locks = locks ?? SHARED_NATIVE_LOCKS;
   }
   async transaction<T>(body: (db: MediaDb) => T): Promise<T> {
     const release = await MUTEX.acquire(this.directory);
@@ -69,7 +69,10 @@ export class MediaDatabase {
     if (bytes.length > MAX_INDEX_BYTES) throw new MediaArtifactError("media metadata budget exceeded");
     const temp = mkstemp(this.directory, ".index-"); let fd: number | null = temp.fd;
     try { protectPrivateFile(fd); writeAll(fd, bytes); fsyncSync(fd); closeSync(fd); fd = null; replaceFile(temp.path, this.index); fsyncDirectory(this.directory); }
-    finally { if (fd !== null) closeSync(fd); if (existsSync(temp.path)) unlinkSync(temp.path); }
+    finally {
+      if (fd !== null) { try { closeSync(fd); } catch { /* ignore */ } }
+      try { if (existsSync(temp.path)) unlinkSync(temp.path); } catch { /* Preserve primary error. */ }
+    }
   }
   ref(record: MediaRecord): MediaRef { const { id, name, mimeType, size, sha256 } = record; return { id, name, mimeType, size, sha256 }; }
   owned(db: MediaDb, owner: Owner, id: string): MediaRecord {

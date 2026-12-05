@@ -80,7 +80,7 @@ export class WorkflowStore {
     if (pyTruthy(reuse)) {
       const previous = this.load(reuse);
       if (ACTIVE.has(previous.status) || previous.root !== root) throw new PyValueError("reuse requires a settled run in the same workspace");
-      const current = workspaceFingerprint(root, this.state);
+      const current = record.cache_fingerprint;
       const matches = current !== null && previous.cache_fingerprint === current;
       const oldSpecs = new Map(((previous.plan as Row).nodes as Row[]).map((node) => [node.id, node]));
       const reusable = new Set<string>();

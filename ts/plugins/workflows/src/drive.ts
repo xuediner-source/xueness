@@ -23,6 +23,10 @@ export type NodeExecutor = (store: WorkflowStore, record: Row, spec: Row, contro
 export interface DriveOptions {
   /** `is_enabled(state, "workflows")`; a disabled plugin pauses the run. */
   enabled?: () => boolean;
+  /** Optional abort signal to cancel waiting for the `.runner` lock. */
+  signal?: AbortSignal;
+  /** Maximum milliseconds to wait for `.runner` lock before exiting (default 30s). */
+  acquireTimeoutMs?: number;
 }
 
 /** A dispatched node: `done` flips once, with the row the executor returned. */
@@ -32,19 +36,42 @@ interface Active {
 }
 
 const RUNNER_POLL_MS = 50;
+const RUNNER_MAX_POLL_MS = 500;
+const RUNNER_ACQUIRE_TIMEOUT_MS = 30_000;
 const EXECUTOR_FAILED: Row = { status: "failed", error: "node execution failed; inspect local configuration" };
 
-const pause = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, Math.max(0, ms));
+    signal?.addEventListener("abort", done, { once: true });
+  });
+}
 
 /**
- * `with store.lock(wid, '.runner'):` blocks until the launcher lets go. The
- * wait polls the nonblocking form instead, so a driver in a server process
- * never parks its event loop behind a peer's lock.
+ * `with store.lock(wid, '.runner'):` blocks until the launcher lets go. Polls
+ * the nonblocking form with bounded backoff and exits on owner loss, abort or
+ * timeout so a detached worker never spins indefinitely.
  */
-async function acquireRunner(store: WorkflowStore, wid: string): Promise<HeldFileLock> {
+async function acquireRunner(
+  store: WorkflowStore, wid: string, control: RunControl, options: DriveOptions,
+): Promise<HeldFileLock | null> {
+  const timeoutMs = options.acquireTimeoutMs ?? RUNNER_ACQUIRE_TIMEOUT_MS;
+  const deadline = performance.now() + Math.max(0, timeoutMs);
+  let delay = RUNNER_POLL_MS;
   for (;;) {
-    try { return store.lock(wid, ".runner", { blocking: false }); } catch (error) { if (!(error instanceof PyBlockingIOError)) throw error; }
-    await pause(RUNNER_POLL_MS);
+    if (control.ownerGone() || options.signal?.aborted) return null;
+    try { return store.lock(wid, ".runner", { blocking: false }); }
+    catch (error) { if (!(error instanceof PyBlockingIOError)) throw error; }
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) return null;
+    await pause(Math.min(delay, remaining), options.signal);
+    delay = Math.min(RUNNER_MAX_POLL_MS, Math.ceil(delay * 1.5));
   }
 }
 
@@ -81,7 +108,8 @@ export async function drive(
   control: RunControl,
   options: DriveOptions = {},
 ): Promise<void> {
-  const runner = await acquireRunner(store, wid);
+  const runner = await acquireRunner(store, wid, control, options);
+  if (runner === null) return;
   try {
     if (store.load(wid).status !== "queued") return;
     store.update(wid, (record) => { record.status = "running"; store.event(record, "started"); });

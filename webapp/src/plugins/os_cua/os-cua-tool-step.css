@@ -1,0 +1,13 @@
+.xn-cua-step { display: grid; gap: 6px; min-width: 0; margin: 4px 0 2px; overflow-wrap: anywhere; color: var(--conversation-fg); }
+.xn-cua-step__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; }
+.xn-cua-step__badge { padding: 1px 7px; border-radius: 999px; background: var(--bg-panel); border: 1px solid var(--border); color: var(--conversation-muted); }
+.xn-cua-step__badge[data-kind="accepted"] { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-border); }
+.xn-cua-step__badge[data-kind="possibly_sent"], .xn-cua-step__badge[data-kind="unchanged"] { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-border); }
+.xn-cua-step__badge[data-kind="not_sent"] { background: var(--error-bg); color: var(--error-fg); border-color: var(--error-border); }
+.xn-cua-step__window { color: var(--conversation-muted); font-weight: 500; }
+.xn-cua-step__failure { display: grid; gap: 2px; padding: 2px 0 2px 10px; border-left: 2px solid color-mix(in oklab, var(--danger) 55%, var(--border)); }
+.xn-cua-step__failure > strong { font-weight: 600; color: var(--danger-fg, var(--danger)); }
+.xn-cua-step__failure > code { justify-self: start; max-width: 100%; color: var(--conversation-muted); font: 11.5px/1.5 var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xn-cua-step__note { margin: 0; color: var(--conversation-muted); font-size: 12px; }
+.xn-cua-step__body { box-sizing: border-box; max-height: 280px; margin: 0; overflow: auto; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg-panel); white-space: pre; font: 12px/1.55 var(--font-mono); tab-size: 2; }

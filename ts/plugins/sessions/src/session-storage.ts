@@ -1,8 +1,8 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDict, pyJsonDumps, pyJsonLoads, PyValueError } from "@xueness/contracts";
 import {
-  foldHostPath, historyPath, readRegularBytes, realish, scan, SessionStore, SESSIONS_SAVE_HOOK,
+  foldHostPath, historyPath, isLink, quarantineCorruptHistory, readRegularBytes, realish, scan, SessionStore, SESSIONS_SAVE_HOOK,
   type SaveHook, type Session, type SessionStoreOptions,
 } from "@xueness/sessions";
 import {
@@ -111,7 +111,7 @@ export function exportSessionLibrary(stateDirectory: string, outputDirectory: st
   const outputPath = realish(requestedOutput);
   const within = (parent: string, child: string): boolean => {
     const rel = relative(parent, child);
-    return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+    return rel === "" || (rel !== ".." && !rel.startsWith(".." + sep) && !rel.startsWith("../") && !isAbsolute(rel));
   };
   if (within(sourcePath, outputPath) || within(outputPath, sourcePath)) {
     throw new PyValueError("export output must be separate from the source state directory");
@@ -254,7 +254,15 @@ export async function repairSessions(store: SessionStore, options: RepairSession
         const cursor = repairHistoryCursor(store, sid, session);
         if (cursor !== null) repairs.push(cursor);
       } catch {
-        reason = `history_chain_invalid: ${historyPath(store, sid)} cannot be replayed`;
+        const hpath = historyPath(store, sid);
+        if (!isLink(hpath) && existsSync(hpath) && lstatSync(hpath).isFile()) {
+          if (!options.dryRun) quarantineCorruptHistory(hpath);
+          delete session.history_revision;
+          delete session.history_hash;
+          repairs.push("history_quarantined_and_rebased");
+        } else {
+          reason = `history_chain_invalid: ${hpath} cannot be replayed`;
+        }
       }
     }
     if (reason !== undefined) {

@@ -25,4 +25,4 @@ npm --prefix webapp run build
 npm --prefix ts run build
 ```
 
-前端构建会更新可选插件资源 pin，随后再构建 TypeScript 后端。桌面打包依照 `desktop/package.json` 的平台命令执行；保留原生构建架构检查和安装包校验和生成。测试与界面复核依改动范围和当前用户要求执行，不默认重复整套测试。
+可选插件（`magpie`、`model_monitor`、`tavern`）的源码、界面与下载包在独立仓库 [xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace) 中构建与发布，并在该仓库发布流程中更新本仓库 `ts/packages/kernel/src/optional-packages.json` 的固定摘要；本仓库的 `webapp` 构建仅生成核心工作台产物。桌面打包依照 `desktop/package.json` 的平台命令执行；保留原生构建架构检查和安装包校验和生成。测试与界面复核依改动范围和当前用户要求执行，不默认重复整套测试。

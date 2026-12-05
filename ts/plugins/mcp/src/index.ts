@@ -129,22 +129,43 @@ export function createMcp(options: { run(): McpRun | null; binding?: McpRuntimeB
         ctx.scope.add(cleanup);
 
         const register = async (entry: Bound, tools: readonly Row[]): Promise<void> => {
-          await unregister(entry);
-          if (unloading || !ctx.scope.active) return;
+          const oldDisposers = [...entry.disposers.values()];
+          entry.disposers.clear();
+          await Promise.all(oldDisposers.map((dispose) => dispose().catch(() => {})));
+          if (unloading || !ctx.scope.active) {
+            entry.names.clear();
+            entry.specials.clear();
+            entry.registered.clear();
+            return;
+          }
+          const nextNames = new Map<string, string>();
+          const nextSpecials = new Map<string, Special>();
+          const nextRegistered = new Set<string>();
+          const nextDisposers = new Map<string, () => Promise<void>>();
           for (const definition of serverTools(entry.server, tools, entry.client.capabilities, call)) {
             try {
               const dispose = ctx.tool(definition);
-              entry.disposers.set(definition.name, dispose);
-              entry.registered.add(definition.name);
+              nextDisposers.set(definition.name, dispose);
+              nextRegistered.add(definition.name);
               const raw = tools.find((tool) => typeof tool.name === "string" && definition.name === `mcp__${String(entry.server.id)}__${sanitizeNamePart(tool.name)}`);
-              if (raw) entry.names.set(definition.name, String(raw.name));
+              if (raw) nextNames.set(definition.name, String(raw.name));
               else if (definition.name.startsWith(`mcp__${String(entry.server.id)}___xueness_`)) {
                 const suffix = definition.name.slice(`mcp__${String(entry.server.id)}___xueness_`.length);
                 const match = suffix.match(/^(resources|prompts)_(list|read|subscribe|unsubscribe)$/);
-                if (match) entry.specials.set(definition.name, { kind: match[1] as ResourceKind, operation: match[2] as Special["operation"] });
+                if (match) nextSpecials.set(definition.name, { kind: match[1] as ResourceKind, operation: match[2] as Special["operation"] });
               }
             } catch { /* a conflicting sanitized name keeps the first registration */ }
           }
+          entry.names = nextNames;
+          entry.specials = nextSpecials;
+          entry.registered = nextRegistered;
+          entry.disposers = nextDisposers;
+        };
+
+        const enqueueRefresh = <T>(entry: Bound, work: () => Promise<T>): Promise<T> => {
+          const next = entry.refresh.then(work, work);
+          entry.refresh = next.then(() => {}, () => {});
+          return next;
         };
 
         const call = async (name: string, input: Row, signal?: AbortSignal): Promise<ToolResult> => {
@@ -153,13 +174,23 @@ export function createMcp(options: { run(): McpRun | null; binding?: McpRuntimeB
           if (!parsed || !entry || unloading) return failed(parsed ? "mcp server not connected" : "unknown mcp tool");
           if (signal?.aborted) return cancelled(name);
           try {
+            await entry.refresh;
+            if (unloading) return failed("mcp server not connected");
             if (!entry.client.active) {
-              if (!await entry.client.start()) { entry.lease.markFailed(); return failed("mcp tool unavailable after reconnect"); }
-              const fresh = await entry.client.listTools();
-              entry.lease.markConnected(fresh);
-              await register(entry, fresh);
+              const ready = await enqueueRefresh(entry, async () => {
+                if (unloading || !ctx.scope.active) return false;
+                if (entry.client.active) return true;
+                if (!await entry.client.start()) { entry.lease.markFailed(); return false; }
+                const fresh = await entry.client.listTools();
+                if (!entry.client.active || entry.client.error) { entry.lease.markFailed(); return false; }
+                entry.lease.markConnected(fresh);
+                await register(entry, fresh);
+                return true;
+              });
               const target = entry.names.get(name) ?? parsed[1];
-              if (!entry.client.active || (!fresh.some((tool) => tool.name === target) && !entry.specials.has(name))) return failed("mcp tool unavailable after reconnect");
+              if (!ready || !entry.client.active || (!entry.client.tools.some((tool) => tool.name === target) && !entry.specials.has(name))) {
+                return failed("mcp tool unavailable after reconnect");
+              }
             }
             const special = entry.specials.get(name);
             if (special) {
@@ -198,21 +229,20 @@ export function createMcp(options: { run(): McpRun | null; binding?: McpRuntimeB
         };
 
         const unregister = async (entry: Bound): Promise<void> => {
-          for (const registered of entry.registered) {
-            entry.names.delete(registered);
-            entry.specials.delete(registered);
-          }
-          entry.registered.clear();
-          await Promise.all([...entry.disposers.values()].map((dispose) => dispose().catch(() => {})));
+          const oldDisposers = [...entry.disposers.values()];
           entry.disposers.clear();
+          await Promise.all(oldDisposers.map((dispose) => dispose().catch(() => {})));
+          entry.names.clear();
+          entry.specials.clear();
+          entry.registered.clear();
         };
 
         const refreshTools = (entry: Bound): void => {
-          entry.refresh = entry.refresh.then(async () => {
+          void enqueueRefresh(entry, async () => {
             if (unloading || !ctx.scope.active) return;
             let tools = await entry.client.listTools();
             for (let attempt = 0; entry.client.toolsDirty && attempt < 4; attempt += 1) tools = await entry.client.listTools();
-            if (!entry.client.active) { entry.lease.markFailed(); await unregister(entry); return; }
+            if (!entry.client.active || entry.client.error) { entry.lease.markFailed(); await unregister(entry); return; }
             entry.lease.markConnected(tools);
             await register(entry, tools);
           }).catch(() => {});

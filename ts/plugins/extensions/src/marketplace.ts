@@ -10,7 +10,7 @@ import { isDict, pyJsonLoads, pyStr, pyTypeName, PyAttributeError, PyValueError 
 import { isPyKeyError, isPyOSError, isPyValueError } from "@xueness/sessions";
 import { uninstallPackage } from "./components.ts";
 import { digest, installAll, loadManifests, validateDataManifest, type InstallResult } from "./sdk.ts";
-import type { ExtensionsReply } from "./validate.ts";
+import { validateManifestDocument, type ExtensionsReply } from "./validate.ts";
 import { optionalArtifactByPackage, optionalInstalledArtifact, optionalLatestByPackage } from "@xueness/kernel";
 
 /** Python `NetworkError`: marketplace does not turn this into a 400. */
@@ -33,7 +33,7 @@ export const TAVERN_MARKET_MANIFEST = { id: TAVERN_PACKAGE_ID, version: "1.0.0",
 
 /** The official downloadable plugins, in the order the catalog lists them. */
 const OFFICIAL_ROWS = [
-  { manifest: MAGPIE_MARKET_MANIFEST, name: "Magpie 模型网关", description: "可选安装。原版 magpie 本机网关：统一管理 API 密钥、订阅登录账号与路由组，查看额度与用量，并在会话中使用它的模型；按平台下载，约 50 MB。安装后还需在插件管理中启用。" },
+  { manifest: MAGPIE_MARKET_MANIFEST, name: "Magpie 模型网关", description: "可选安装。原版 magpie 本机网关：统一管理 API 密钥、订阅登录账号与路由组，查看额度与用量，并在会话中使用它的模型；按平台下载，压缩包约 55 MB，解压安装约 100–140 MB。安装后还需在插件管理中启用。" },
   { manifest: MONITOR_MARKET_MANIFEST, name: "返回模型监测", description: "可选安装。随会话显示请求型号与上游返回型号，判断一致或不同；不自动发送额外请求。" },
   { manifest: TAVERN_MARKET_MANIFEST, name: "酒馆", description: "可选安装。SillyTavern 兼容的角色卡、世界书、预设与人设，在酒馆面板中进行角色扮演对话；安装后还需在插件管理中启用。" },
 ];
@@ -80,10 +80,16 @@ export function marketplaceCatalog(stateDir: string, options: MarketplaceOptions
   const installed = new Map(loadManifests(stateDir).map((item) => [item.id, item]));
   const output: Record<string, unknown>[] = [];
   const seen = new Set<string>();
+  const ids = new Set<unknown>(rows.filter(isDict).map((row) => row.id));
   for (const row of rows) {
     if (!isDict(row)) throw new PyValueError("invalid marketplace item");
     const [manifest, errors] = validateDataManifest(row.manifest);
     if (errors.length || !manifest || row.id !== manifest.id || seen.has(manifest.id)) throw new PyValueError("invalid marketplace manifest");
+    // Remote marketplace manifests must satisfy the full manifest/component contract (no executable fields or unvalidated hooks).
+    if (optionalArtifactByPackage(manifest.id) === null) {
+      const [docErrors] = validateManifestDocument(row.manifest, ids);
+      if (docErrors.length) throw new PyValueError("invalid marketplace manifest");
+    }
     seen.add(manifest.id);
     const itemDigest = digest(row.manifest);
     const declared = Object.hasOwn(row, "sha256") ? row.sha256 : itemDigest;
@@ -118,7 +124,7 @@ function versionParts(value: string): number[] {
   });
 }
 
-function versionAtMost(left: string, right: string): boolean {
+export function versionAtMost(left: string, right: string): boolean {
   const a = versionParts(left);
   const b = versionParts(right);
   const count = Math.min(a.length, b.length);

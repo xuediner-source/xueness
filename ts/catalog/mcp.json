@@ -27,7 +27,8 @@
     "mcp",
     "resources/mcp",
     "sessions/*/elicitation",
-    "sessions/*/mcp-runtime"
+    "sessions/*/mcp-runtime",
+    "sessions/*/mcp-apps"
   ],
   "modules": [
     "command_cli",

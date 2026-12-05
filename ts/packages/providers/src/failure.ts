@@ -90,6 +90,7 @@ const BUSINESS: Record<BusinessCodeKind, Shape> = {
 interface Facts {
   status?: number; category?: string; stage?: string; contextOverflow: boolean; transport?: string | null;
   providerCode?: string; code?: string; retryAfterMs?: number; markedRetryable: boolean; timeoutName: boolean;
+  noRetry?: boolean;
 }
 
 const TIMEOUT_CODES = new Set(["ETIMEDOUT", "ESOCKETTIMEDOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
@@ -102,7 +103,7 @@ function isAbort(error: unknown, signal?: AbortSignal | null): boolean {
 function factsOf(error: unknown): Facts {
   if (error instanceof ProviderRequestError) {
     const facts: Facts = { category: error.category, stage: error.stage, contextOverflow: error.contextOverflow,
-      transport: error.transport, markedRetryable: false, timeoutName: false };
+      transport: error.transport, markedRetryable: false, timeoutName: false, noRetry: error.noRetry };
     if (error.status !== null) facts.status = error.status;
     if (error.providerCode !== null) facts.providerCode = error.providerCode;
     if (error.retryAfterMs !== null) facts.retryAfterMs = error.retryAfterMs;
@@ -126,8 +127,9 @@ function factsOf(error: unknown): Facts {
 
 function build(shape: Shape, facts: Facts, withDelay: boolean): ClassifiedModelFailure {
   const [code, reason, retryReason, retryable, message] = shape;
-  const failure: ClassifiedModelFailure = { code, message, reason, retryReason, retryable };
-  if (withDelay && facts.retryAfterMs !== undefined) failure.retryAfterMs = facts.retryAfterMs;
+  const effectiveRetryable = facts.noRetry ? false : retryable;
+  const failure: ClassifiedModelFailure = { code, message, reason, retryReason, retryable: effectiveRetryable };
+  if (withDelay && effectiveRetryable && facts.retryAfterMs !== undefined) failure.retryAfterMs = facts.retryAfterMs;
   if (facts.status !== undefined) failure.statusCode = facts.status;
   if (facts.providerCode !== undefined) failure.providerCode = facts.providerCode;
   return failure;
@@ -137,11 +139,11 @@ function build(shape: Shape, facts: Facts, withDelay: boolean): ClassifiedModelF
 export function classifyModelFailure(error: unknown, signal?: AbortSignal | null): ClassifiedModelFailure {
   const facts = factsOf(error);
   const shape = (...value: Shape): Shape => value;
+  if (isAbort(error, signal)) return build(shape(E.ModelRequestCancelled, F.Cancelled, R.NetworkError, false, M.cancelled), facts, false);
   if (facts.code === E.InvalidModelResponse || facts.category === "invalid_response" || facts.stage === "parse") {
     return build(shape(E.InvalidModelResponse, F.InvalidRequest, R.NetworkError, false, M.invalidResponse), facts, false);
   }
   if (facts.code === E.InvalidModelRequest) return build(shape(E.InvalidModelRequest, F.InvalidRequest, R.NetworkError, false, M.rejected), facts, false);
-  if (isAbort(error, signal)) return build(shape(E.ModelRequestCancelled, F.Cancelled, R.NetworkError, false, M.cancelled), facts, false);
   if (isModelStreamIdleTimeoutError(error)) {
     return build(shape(E.ModelRequestTimeout, F.StreamIdleTimeout, R.StreamIdleTimeout, true, M.streamIdleTimeout), facts, false);
   }

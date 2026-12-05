@@ -13,8 +13,14 @@ export type Row = Record<string, unknown>;
 export const ID = /^[a-f0-9]{32}$/;
 export const NODE = /^[A-Za-z0-9_-]{1,64}$/;
 export const ACTIVE: ReadonlySet<unknown> = new Set(["queued", "running", "stopping", "pausing"]);
-const FINGERPRINT_FILE_LIMIT = 10_000;
-const FINGERPRINT_BYTE_LIMIT = 256 * 1024 * 1024;
+const FINGERPRINT_FILE_LIMIT = 4_000;
+const FINGERPRINT_BYTE_LIMIT = 32 * 1024 * 1024;
+const FINGERPRINT_TIME_MS = 2_000;
+const FINGERPRINT_SKIP_DIRS = new Set([
+  ".git", "node_modules", "dist", "build", "target", "coverage",
+  ".next", ".nuxt", ".turbo", ".cache", ".parcel-cache", ".vite",
+  "__pycache__", ".venv", "venv", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".gradle",
+]);
 const NODE_FIELDS = new Set(["id", "needs", "kind", "argv", "prompt", "cwd", "timeout", "provider_id", "model", "writable", "phase"]);
 
 export const nowSeconds = (): number => Date.now() / 1000;
@@ -35,7 +41,7 @@ export function isDirectory(path: string): boolean {
 /** `Path.is_relative_to` on resolved paths. */
 export function isInside(root: string, path: string): boolean {
   const rel = relative(root, path);
-  return rel === "" || (!rel.startsWith("..") && !rel.startsWith(sep) && !/^[A-Za-z]:/.test(rel));
+  return rel === "" || (rel !== ".." && !rel.startsWith(".." + sep) && !rel.startsWith("../") && !rel.startsWith(sep) && !/^[A-Za-z]:/.test(rel));
 }
 
 function between(value: unknown, low: number, high: number, lowInclusive = true): boolean {
@@ -43,8 +49,12 @@ function between(value: unknown, low: number, high: number, lowInclusive = true)
   return number !== null && (lowInclusive ? number >= low : number > low) && number <= high;
 }
 
-export function validatePlan(value: unknown, rootPath: string): Row {
+export function validatePlan(value: unknown, rootPath: string, options?: { allowedRoots?: readonly string[] }): Row {
   const root = resolvePath(rootPath);
+  if (options?.allowedRoots) {
+    const roots = options.allowedRoots.map((entry) => resolvePath(entry));
+    if (!roots.some((allowed) => isInside(allowed, root))) fail("workspace root not permitted");
+  }
   if (!isDict(value) || Object.keys(value).some((key) => !["name", "nodes", "concurrency"].includes(key))) fail("plan fields: name, nodes, concurrency");
   const plan = value as Row;
   const nodes = Object.hasOwn(plan, "nodes") ? plan.nodes : null;
@@ -102,29 +112,46 @@ function isDirFollowing(path: string): boolean {
 }
 
 /**
- * Hash every workspace file for conservative result reuse. A tree that is too
- * large, or a file that changes while it is read, disables reuse (null).
+ * Hash workspace source files for conservative result reuse, skipping VCS,
+ * dependency and build-artifact directories. A tree that exceeds file, byte or
+ * wall-time budgets, or a file that changes while read, disables reuse (null).
  */
 export function workspaceFingerprint(rootPath: string, stateDir?: string): string | null {
   const root = resolvePath(rootPath);
   const ignored = stateDir === undefined ? null : resolvePath(stateDir);
   const digest = createHash("sha256");
   let count = 0, total = 0;
-  const chunk = Buffer.allocUnsafe(1024 * 1024);
+  const deadline = performance.now() + FINGERPRINT_TIME_MS;
+  const chunk = Buffer.allocUnsafe(64 * 1024);
+  const isIgnored = (path: string, symlink: boolean): boolean => {
+    if (ignored === null) return false;
+    return path === ignored || (symlink && resolvePath(path) === ignored);
+  };
   const walk = (current: string): boolean => {
-    let entries: string[];
-    try { entries = readdirSync(current); } catch { return true; }
-    const dirs: string[] = [], files: string[] = [];
-    for (const name of entries) (isDirFollowing(join(current, name)) ? dirs : files).push(name);
-    const keptDirs = dirs.filter((name) => name !== ".git" && (ignored === null || resolvePath(join(current, name)) !== ignored)).sort(pyCodeCompare);
-    for (const name of [...keptDirs, ...files].sort(pyCodeCompare)) {
+    if (performance.now() > deadline) return false;
+    let dirents;
+    try { dirents = readdirSync(current, { withFileTypes: true }); } catch { return true; }
+    const dirs: string[] = [];
+    const entries: { name: string; symlink: boolean }[] = [];
+    for (const dirent of dirents) {
+      const name = dirent.name;
+      const symlink = dirent.isSymbolicLink();
+      if (FINGERPRINT_SKIP_DIRS.has(name) && (dirent.isDirectory() || (!symlink && isDirFollowing(join(current, name))))) continue;
       const path = join(current, name);
-      if (ignored !== null && resolvePath(path) === ignored) continue;
+      if (isIgnored(path, symlink)) continue;
+      entries.push({ name, symlink });
+      if (dirent.isDirectory() && !symlink) dirs.push(name);
+    }
+    entries.sort((left, right) => pyCodeCompare(left.name, right.name));
+    dirs.sort(pyCodeCompare);
+    for (const { name, symlink } of entries) {
+      if (performance.now() > deadline) return false;
+      const path = join(current, name);
       const rel = relative(root, path).split(sep).join("/");
       const info = lstatSync(path, { bigint: true });
       digest.update(Buffer.concat([Buffer.from(rel, "utf8"), Buffer.from([0])]));
-      if (info.isSymbolicLink()) { digest.update(Buffer.concat([Buffer.from("L"), Buffer.from(readlinkSync(path), "utf8")])); continue; }
-      if (!isRegularFollowing(path)) { digest.update("D"); continue; }
+      if (symlink || info.isSymbolicLink()) { digest.update(Buffer.concat([Buffer.from("L"), Buffer.from(readlinkSync(path), "utf8")])); continue; }
+      if (!info.isFile()) { digest.update("D"); continue; }
       count += 1; total += Number(info.size);
       if (count > FINGERPRINT_FILE_LIMIT || total > FINGERPRINT_BYTE_LIMIT) return false;
       digest.update(`F:${info.size}:${info.mtimeNs}:${Number(info.mode & 0o777n)}\0`);
@@ -133,16 +160,11 @@ export function workspaceFingerprint(rootPath: string, stateDir?: string): strin
       finally { closeSync(fd); }
       if (statSync(path, { bigint: true }).mtimeNs !== info.mtimeNs) return false;
     }
-    for (const name of keptDirs) {
-      const path = join(current, name);
-      if (!lstatSync(path).isSymbolicLink() && !walk(path)) return false;
+    for (const name of dirs) {
+      if (!walk(join(current, name))) return false;
     }
     return true;
   };
   try { return walk(root) ? digest.digest("hex") : null; }
   catch { return null; }
-}
-
-function isRegularFollowing(path: string): boolean {
-  try { return statSync(path).isFile(); } catch { return false; }
 }

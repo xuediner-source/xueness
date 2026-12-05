@@ -15,28 +15,35 @@
 import { closeSync, existsSync, fsyncSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { isDict, pyDecodeUtf8, pyEncodeUtf8, pyJsonDumps, pyJsonLoads, PyValueError } from "@xueness/contracts";
-import { mkstemp, replaceFile, writeAll } from "@xueness/sessions";
+import { isLink, mkstemp, replaceFile, writeAll } from "@xueness/sessions";
 import { validate } from "./preferences.ts";
 
 export const SECTION_IDS: readonly string[] = Object.freeze(["general", "appearance", "shortcuts", "browser", "agent"]);
 export const SETTINGS_FILENAME = "settings.json";
 export type Settings = Record<string, unknown>;
 export type Reply = [number, unknown];
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
-/** `load_settings`: missing, unreadable, corrupt or non-object files read as `{}`. */
+/** `load_settings`: missing, unreadable, symlinked, corrupt or non-object files read as `{}`. */
 export function loadSettings(stateDir: string): Settings {
-  let raw: Buffer;
-  try { raw = readFileSync(join(stateDir, SETTINGS_FILENAME)); } catch { return {}; }
-  // Like `Path.read_text(encoding="utf-8")`, undecodable bytes raise (a ValueError).
-  const text = pyDecodeUtf8(raw);
-  let parsed: unknown;
-  try { parsed = pyJsonLoads(text, { lossless: true }); } catch { return {}; }
-  return isDict(parsed) ? parsed : {};
+  const path = join(stateDir, SETTINGS_FILENAME);
+  if (isLink(stateDir) || isLink(path)) return {};
+  try {
+    const raw = readFileSync(path);
+    const text = pyDecodeUtf8(raw);
+    const parsed = pyJsonLoads(text, { lossless: true });
+    return isDict(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
 }
 
 /** `save_settings`: mkstemp, write, fsync, replace; the temp file never survives. */
 export function saveSettings(stateDir: string, settings: Settings): void {
+  if (isLink(stateDir)) throw new PyValueError("settings directory must not be a symlink");
   mkdirSync(stateDir, { recursive: true });
+  const target = join(stateDir, SETTINGS_FILENAME);
+  if (isLink(target)) throw new PyValueError("settings file must not be a symlink");
   // A lone surrogate fails to encode (UnicodeEncodeError) before anything is replaced.
   const bytes = pyEncodeUtf8(pyJsonDumps(settings, { indent: 2 }));
   const temp = mkstemp(stateDir, ".settings-");
@@ -46,7 +53,8 @@ export function saveSettings(stateDir: string, settings: Settings): void {
     fsyncSync(fd);
     closeSync(fd);
     fd = null;
-    replaceFile(temp.path, join(stateDir, SETTINGS_FILENAME));
+    if (isLink(target)) throw new PyValueError("settings file must not be a symlink");
+    replaceFile(temp.path, target);
   } finally {
     if (fd !== null) closeSync(fd);
     if (existsSync(temp.path)) unlinkSync(temp.path);
@@ -59,6 +67,14 @@ export function updateSettings(stateDir: string, mutate: (settings: Settings) =>
   mutate(settings);
   saveSettings(stateDir, settings);
   return settings;
+}
+
+function safeShallowMerge(existing: Settings, incoming: Settings): Settings {
+  const merged: Settings = { ...existing };
+  for (const [key, value] of Object.entries(incoming)) {
+    if (!FORBIDDEN_KEYS.has(key)) merged[key] = value;
+  }
+  return merged;
 }
 
 /** `settings_store.dispatch`; null leaves the request to the next owner. */
@@ -78,10 +94,17 @@ export function dispatchSettings(method: string, parts: readonly string[], data:
   if (!isDict(values)) return [400, { error: "values must be an object" }];
   try {
     validate(section, values);
+    let merged: Settings = {};
+    updateSettings(stateDir, (current) => {
+      const existing = isDict(current[section]) ? (current[section] as Settings) : {};
+      merged = safeShallowMerge(existing, values);
+      current[section] = merged;
+    });
+    return [200, { section, values: merged }];
   } catch (error) {
-    if (error instanceof PyValueError) return [400, { error: error.message }];
+    if (error instanceof PyValueError || (error instanceof Error && (error.name === "UnicodeEncodeError" || error.name === "UnicodeDecodeError"))) {
+      return [400, { error: error.message }];
+    }
     throw error;
   }
-  updateSettings(stateDir, (current) => { current[section] = values; });
-  return [200, { section, values }];
 }

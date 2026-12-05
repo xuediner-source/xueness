@@ -145,15 +145,20 @@ export async function runDesktopHost(options: DesktopHostOptions): Promise<numbe
     describeBackend: () => ({ managed: true, mode: "desktop" }) });
   try {
     await new Promise<void>((ready, fail) => {
-      door.once("error", fail);
-      door.listen(0, "127.0.0.1", () => ready());
+      const onError = (error: Error): void => { fail(error); };
+      door.once("error", onError);
+      door.listen(0, "127.0.0.1", () => { door.off("error", onError); ready(); });
     });
   } catch (error) {
+    door.close();
     await api.close().catch(() => {});
     throw error;
   }
+  const origin = `http://127.0.0.1:${(door.address() as AddressInfo).port}`;
+  const previousEnvOrigin = env !== process.env ? env.XUENESS_BACKEND_ORIGIN : undefined;
+  env.XUENESS_BACKEND_ORIGIN = origin;
   options.onListening?.(door);
-  bridge.send({ type: "ready", url: `http://127.0.0.1:${(door.address() as AddressInfo).port}`, instance: randomBytes(16).toString("hex") });
+  bridge.send({ type: "ready", url: origin, instance: randomBytes(16).toString("hex") });
   // Electron keeps updates off until told otherwise; plugin switches and the
   // auto-download setting change without a hook, so the policy is re-read.
   let sentPolicy = "";
@@ -169,7 +174,14 @@ export async function runDesktopHost(options: DesktopHostOptions): Promise<numbe
   await new Promise<void>((stopped) => {
     const lines = createInterface({ input: options.input ?? process.stdin, crlfDelay: Infinity });
     let done = false;
-    const stop = (): void => { if (done) return; done = true; lines.close(); stopped(); };
+    const signals = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
+    const stop = (): void => {
+      if (done) return;
+      done = true;
+      if (options.forwardSignals) for (const signal of signals) process.off(signal, stop);
+      lines.close();
+      stopped();
+    };
     lines.on("line", (line) => {
       if (line.length > MAX_LINE) return stop();
       let message: unknown;
@@ -179,12 +191,16 @@ export async function runDesktopHost(options: DesktopHostOptions): Promise<numbe
       bridge.receive(message);
     });
     lines.once("close", stop);
-    if (options.forwardSignals) for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(signal, stop);
+    if (options.forwardSignals) for (const signal of signals) process.once(signal, stop);
   });
   clearInterval(policyTimer);
   bridge.close();
-  door.close();
   door.closeAllConnections();
+  await new Promise<void>((done) => door.close(() => done()));
+  if (env !== process.env && env.XUENESS_BACKEND_ORIGIN === origin) {
+    if (previousEnvOrigin === undefined) delete env.XUENESS_BACKEND_ORIGIN;
+    else env.XUENESS_BACKEND_ORIGIN = previousEnvOrigin;
+  }
   // Plugin cleanup may wait on unref'd timers; keep the loop alive until it is done.
   const hold = setInterval(() => {}, 1000);
   try { await api.close().catch(() => {}); } finally { clearInterval(hold); }

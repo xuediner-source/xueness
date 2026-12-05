@@ -10,9 +10,11 @@
  * When `XUENESS_MEMORY_ROOT` is set, the curated track entries for the
  * workspace join the view as read-only lights.
  */
+import { statSync } from "node:fs";
+import { foldHostPath } from "@xueness/sessions";
 import { buildMemoryIndex } from "./memory-index.ts";
-import { pyResolve } from "./memory.ts";
-import { oceanGraph } from "./memory-ocean-graph.ts";
+import { isRelativeTo, pyResolve, trackPaths } from "./memory.ts";
+import { cachedOceanGraph, oceanGraph } from "./memory-ocean-graph.ts";
 import { MAX_MEMORIES, MemoryOceanStore, OceanError, projectOf, type OceanMemory } from "./memory-ocean-store.ts";
 
 type Reply = [number, unknown];
@@ -26,7 +28,12 @@ export const OCEAN_HTTP_ROUTES = [
 ] as const;
 const ID = /^m_[0-9a-f]{12}$/;
 
-export interface OceanHttpOptions { stateDir: string; projectDir: string; memoryRoot: () => string | null }
+export interface OceanHttpOptions {
+  stateDir: string;
+  projectDir: string;
+  memoryRoot: () => string | null;
+  allowedRoots?: () => readonly string[];
+}
 
 export function ownsOcean(method: string, parts: readonly string[]): boolean {
   if (parts[0] !== "api" || parts[1] !== "memory" || parts[2] !== "ocean") return false;
@@ -34,11 +41,34 @@ export function ownsOcean(method: string, parts: readonly string[]): boolean {
   return parts[3] === "memories" && parts.length >= 4 && parts.length <= 6;
 }
 
-function rootOf(query: Record<string, unknown>, fallback: string): string {
-  const value = Array.isArray(query.root) ? query.root[0] : query.root;
-  if (value === undefined || value === null || value === "") return fallback;
+function isRootPermitted(canonical: string, allowed: readonly string[]): boolean {
+  const folded = foldHostPath(canonical);
+  return allowed.some((root) => {
+    if (typeof root !== "string" || !root.trim() || root.includes("\0")) return false;
+    return isRelativeTo(folded, foldHostPath(pyResolve(root)));
+  });
+}
+
+function rootOf(raw: unknown, options: OceanHttpOptions): string {
+  let value = raw;
+  if (Array.isArray(value)) {
+    if (value.length !== 1) throw new OceanError(400, "invalid workspace");
+    value = value[0];
+  }
+  if (value === undefined || value === null || value === "") return pyResolve(options.projectDir);
   if (typeof value !== "string" || value.length > 4096 || value.includes("\0")) throw new OceanError(400, "invalid workspace");
-  return value;
+  const canonical = pyResolve(value);
+  if (options.allowedRoots && !isRootPermitted(canonical, options.allowedRoots())) {
+    throw new OceanError(403, "workspace root not permitted");
+  }
+  return canonical;
+}
+
+function curatedStamp(memoryRoot: string | null, root: string): string {
+  if (!memoryRoot) return "";
+  return memoryRoot + "|" + Object.values(trackPaths(memoryRoot, root)).map((path) => {
+    try { const stat = statSync(path, { bigint: true }); return `${stat.ino}:${stat.size}:${stat.mtimeNs}`; } catch { return "missing"; }
+  }).join("|");
 }
 
 /** Curated track entries as read-only memories (memory and user tracks are global; the key track belongs to the project). */
@@ -57,17 +87,19 @@ function curated(memoryRoot: string | null, root: string): OceanMemory[] {
 }
 
 export function oceanDispatch(options: OceanHttpOptions, method: string, parts: readonly string[], query: Record<string, unknown>, data: unknown): Reply {
-  const store = new MemoryOceanStore(options.stateDir);
+  const store = MemoryOceanStore.forStateDir(options.stateDir);
   const body: Row = data && typeof data === "object" && !Array.isArray(data) ? data as Row : {};
   try {
     if (parts.length === 3) {
-      const root = rootOf(query, options.projectDir);
-      const file = store.read();
-      return [200, oceanGraph(file.memories, file.events, projectOf(root), curated(options.memoryRoot(), root))];
+      const root = rootOf(query.root, options);
+      const snapshot = store.readSnapshot();
+      const memRoot = options.memoryRoot();
+      const cacheKey = `${store.file}|${snapshot.stamp}|${foldHostPath(root)}|${curatedStamp(memRoot, root)}`;
+      return [200, cachedOceanGraph(cacheKey, () => oceanGraph(snapshot.data.memories, snapshot.data.events, projectOf(root), curated(memRoot, root)))];
     }
     if (method !== "POST") return [405, { error: "method not allowed" }];
     if (parts.length === 4) {
-      const root = typeof body.root === "string" ? rootOf({ root: body.root }, options.projectDir) : options.projectDir;
+      const root = rootOf(body.root, options);
       const saved = store.remember(body, { root, source: { by: "user" } });
       return [200, { memory: saved.memory, merged: saved.merged }];
     }

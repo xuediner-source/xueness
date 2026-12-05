@@ -61,6 +61,13 @@ function modelBody(params: Row): Row {
   return body;
 }
 
+const sameWorkspace = (candidate: unknown, identity: string): boolean => {
+  if (typeof candidate !== "string" || !candidate) return false;
+  let resolved: string;
+  try { resolved = realpathSync(candidate); } catch { return false; }
+  return process.platform === "win32" ? resolved.toLowerCase() === identity.toLowerCase() : resolved === identity;
+};
+
 interface Turn { sid: string; cursor: number; stop: boolean; done: Promise<void> }
 
 export class AppServer {
@@ -92,7 +99,7 @@ export class AppServer {
         let session: Row;
         try { session = await (await this.cli.store()).load(id) as Row; }
         catch (error) { if (pyExceptionName(error) === 'FileNotFoundError') throw new Refused('session not found', REFUSED, { status: 404 }); throw error; }
-        if (session.remote_connection || typeof session.root !== 'string' || realpathSync(session.root) !== workspaceIdentity) throw new Refused('session belongs to another workspace', REFUSED, { status: 403 });
+        if (session.remote_connection || !sameWorkspace(session.root, workspaceIdentity)) throw new Refused('session belongs to another workspace', REFUSED, { status: 403 });
       } };
     this.core = createAppProtocolCore(port);
     this.subscriptions = new AppProtocolSubscriptions({ port, version: () => this.protocolVersion, notify: (m, p) => this.notify(m, p), wrap: (m, s, r) => this.core.transfers.wrap(m, s, r) as Row });
@@ -221,13 +228,22 @@ export class AppServer {
     for (const [source, target] of TURN_FIELDS) if (Object.hasOwn(params, source)) body[target] = params[source];
     const text = params.text;
     if (text !== undefined && text !== null && typeof text !== "string") throw new Refused("text must be a string", INVALID_PARAMS);
-    if (typeof text === "string" && text.trim()) await this.ask("POST", `/api/sessions/${id}/messages`, { text, ...(Object.keys(selection).length ? { model_selection: selection } : {}) });
     if (this.turns.has(id)) throw new Refused("session run already in progress", REFUSED, { status: 409, sessionId: id });
-    const startedAt = await this.headCursor(id);
-    const turn: Turn = { sid: id, cursor: startedAt, stop: false, done: Promise.resolve() };
+    const turn: Turn = { sid: id, cursor: 0, stop: false, done: Promise.resolve() };
     this.turns.set(id, turn);
+    let startedAt: number;
+    try {
+      if (typeof text === "string" && text.trim()) await this.ask("POST", `/api/sessions/${id}/messages`, { text, ...(Object.keys(selection).length ? { model_selection: selection } : {}) });
+      startedAt = await this.headCursor(id);
+    } catch (error) {
+      if (this.turns.get(id) === turn) this.turns.delete(id);
+      throw error;
+    }
+    turn.cursor = startedAt;
     turn.done = new Promise<void>((done) => setImmediate(done)).then(() => this.runTurn(turn, body, startedAt)).catch((error) => {
-      this.turns.delete(id); this.log('app-server: turn transport ended: ' + String(error)); void this.shutdown().catch((e) => this.log(String(e)));
+      if (this.turns.get(id) === turn) this.turns.delete(id);
+      this.log('app-server: turn transport ended: ' + String(error));
+      void this.shutdown().catch((e) => this.log(String(e)));
     });
     return { sessionId: id, accepted: true, cursor: startedAt };
   }
@@ -257,10 +273,15 @@ export class AppServer {
   private async closeOwned(): Promise<Row> {
     this.stopping = true; clearInterval(this.watchdog); await this.subscriptions.close(); this.core.close();
     const turns = [...this.turns.values()], commands = [...this.commands], ids = [...new Set([...turns.map((t) => t.sid), ...commands.map(([, id]) => id)])];
-    for (const id of ids) await this.call('POST', `/api/sessions/${id}/stop`).catch(() => null);
+    const pendingHost = this.cli.loadedHost();
+    if (pendingHost) {
+      for (const id of ids) await this.call('POST', `/api/sessions/${id}/stop`).catch(() => null);
+    }
     for (const turn of turns) turn.stop = true;
-    const host = await this.cli.host();
-    await host.dynamicWorkflows.close(); await host.agent.dispose();
+    if (pendingHost) {
+      const host = await pendingHost.catch(() => null);
+      if (host) await Promise.allSettled([host.dynamicWorkflows.close(), host.agent.dispose(), host.close()]);
+    }
     await Promise.allSettled([...turns.map((turn) => turn.done), ...commands.map(([request]) => request)]);
     return { ok: true, stoppedTurns: ids };
   }
@@ -341,6 +362,7 @@ export async function appServer(cli: Cli): Promise<number> {
   process.stdout.write = process.stderr.write.bind(process.stderr) as typeof process.stdout.write;
   const workspaceIdentity = roots[0] ?? realpathSync(process.cwd());
   if (!roots.length) roots.push(workspaceIdentity);
-  try { return await new AppServer(cli, (text) => new Promise<void>((done, reject) => { stdout(text, (error) => error ? reject(error) : done()); }), log, workspaceIdentity).serve(); }
-  finally { process.stdout.write = original; }
+  const server = new AppServer(cli, (text) => new Promise<void>((done, reject) => { stdout(text, (error) => error ? reject(error) : done()); }), log, workspaceIdentity);
+  try { return await server.serve(); }
+  finally { await server.shutdown().catch(() => {}); process.stdout.write = original; }
 }

@@ -1,6 +1,6 @@
 # GitHub 源码与构建
 
-公开主仓库保存 Xueness 应用源码、前端预构建资源、可选插件发布资源、安装器构建与使用说明。开发测试、测试 CI、验收、审查和压测材料在独立的私有验证库维护。
+公开主仓库保存 Xueness 应用源码、前端预构建资源、可选插件描述与固定摘要（`ts/plugins/<id>/{manifest,package}.json`、`ts/catalog/<id>.json`、`ts/packages/kernel/src/optional-packages.json`）、安装器构建与使用说明。可选插件（Magpie 模型网关、返回模型监测、酒馆）的源码、界面与下载包在独立的 [xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace) 仓库维护和发布。开发测试、测试 CI、验收、审查和压测材料在独立的私有验证库维护。
 
 主仓库的 Desktop installers 工作流构建 Windows x64、macOS Intel 和 Apple Silicon 安装包，生成校验和并上传构建产物。测试由私有 QA 工作流手动针对指定源码提交运行；发布前应完成相关验证。
 

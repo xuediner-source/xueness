@@ -118,7 +118,10 @@ async function headlessCommand(cli: Cli): Promise<number> {
       if (cli.args.mode === null && session.mode === "plan") cli.args.mode = "plan";
       await applyTarget(cli, store, session);
       if (prepared === null) prepared = prepareAgent(cli, host, session);
-      else if (staged?.model_selection) session.model_selection = staged.model_selection;
+      else {
+        if (staged?.model_selection) session.model_selection = staged.model_selection;
+        if (staged?.runtime_profile) session.runtime_profile = staged.runtime_profile;
+      }
       if (cli.args.permission_mode !== null) persistPermissionMode(session, cli.args.permission_mode);
       session.skill_catalog = cli.args.skill_catalog;
       await store.save(session);
@@ -141,19 +144,31 @@ async function headlessCommand(cli: Cli): Promise<number> {
 
   let failed: unknown = null;
   let result = "";
+  let signalCode: number | null = null;
+  const onSigint = (): void => { signalCode ??= 130; io.terminal.stopRequested = true; io.terminal.onCancel?.(); };
+  const onSigterm = (): void => { signalCode ??= 143; io.terminal.stopRequested = true; io.terminal.onCancel?.(); };
+  process.on("SIGINT", onSigint);
+  process.on("SIGTERM", onSigterm);
   try {
-    session = await runAgent(cli, host, io, session, prepared!, onEvent);
-    result = assistantResultForTurn(session as Row, turn);
+    if (signalCode === null) {
+      session = await runAgent(cli, host, io, session, prepared!, onEvent);
+      result = assistantResultForTurn(session as Row, turn);
+    }
   } catch (error) {
     failed = error;
     try { session = await store.load(sessionId); } catch { /* keep the last durable snapshot */ }
-  } finally { io.terminal.close(); }
+  } finally {
+    process.off("SIGINT", onSigint);
+    process.off("SIGTERM", onSigterm);
+    io.terminal.close();
+  }
 
   if (failed === null && format === "text" && result) process.stdout.write(result);
   if (format === "json" || format === "stream-json") writePacket(resultEnvelope(session as Row, failed === null ? result : ""));
   if (failed !== null) throw failed;
   err(`HEADLESS STATUS: ${String(session.status)} (${Number(session.steps ?? 0)} steps)`);
   if (session.status === "awaiting_user" && session.pending_question) err("AWAITING USER: " + String(session.pending_question));
+  if (signalCode !== null && session.status !== "completed") return signalCode;
   return session.status === "completed" ? 0 : 2;
 }
 

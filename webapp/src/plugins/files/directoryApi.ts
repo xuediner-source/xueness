@@ -20,8 +20,8 @@ export type DirectoryListing = {
 };
 
 /** GET /api/system —— 宿主账号的 home，作为选择器的起始锚点。 */
-export async function getSystemHome(): Promise<{ homedir: string }> {
-  return get<{ homedir: string }>("/api/system");
+export async function getSystemHome(signal?: AbortSignal): Promise<{ homedir: string }> {
+  return get<{ homedir: string }>("/api/system", signal);
 }
 
 /**
@@ -34,13 +34,14 @@ export async function listDirectory(
   path?: string,
   includeHidden = false,
   includeFiles = false,
+  signal?: AbortSignal,
 ): Promise<DirectoryListing> {
   const query = new URLSearchParams();
   if (path) query.set("path", path);
   if (includeHidden) query.set("includeHidden", "1");
   if (includeFiles) query.set("includeFiles", "1");
   const suffix = query.toString() ? `?${query.toString()}` : "";
-  return get<DirectoryListing>(`/api/directory${suffix}`);
+  return get<DirectoryListing>(`/api/directory${suffix}`, signal);
 }
 
 /** POST /api/directory —— 在已有父目录下建一个子目录（非递归）。 */

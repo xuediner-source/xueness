@@ -1,10 +1,10 @@
 /** Workflow records wrap the pure script execution contracts. */
 import type { JsonSchema } from '@xueness/contracts';
-import type { DynamicActor, DynamicTrajectoryFilter } from '@xueness/agent';
+import type { DynamicActor, DynamicTrajectoryFilter } from './script/dynamic-types.ts';
 export type {
   DynamicDiagnostic, DynamicSite, CompiledDynamicWorkflow, DynamicActor, DynamicActorPersona,
   DynamicTrajectoryEntry, DynamicTrajectoryFilter, DynamicScriptHost, DynamicEvaluationOptions,
-} from '@xueness/agent';
+} from './script/dynamic-types.ts';
 
 export type DynamicRunStatus = 'draft' | 'queued' | 'running' | 'paused' | 'awaiting_user' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
 export interface DynamicActorRecord extends DynamicActor { sessionId?: string; asks: number }
@@ -12,6 +12,7 @@ export interface DynamicNode {
   id: string; siteId: string; ordinal: number; kind: 'ask' | 'read' | 'hole' | 'report' | 'trajectory';
   inputHash: string; status: 'pending' | 'running' | 'completed' | 'failed' | 'interrupted' | 'awaiting_user';
   actorId?: string; actorSeq?: number; result?: unknown; error?: string; question?: string;
+  phase?: string; label?: string; model?: string; startedAt?: string; endedAt?: string;
 }
 export interface DynamicEvent { seq: number; type: string; at: string; nodeId?: string; actorId?: string; message?: string; phase?: string }
 export interface DynamicWorkflowRun {

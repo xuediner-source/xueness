@@ -30,6 +30,7 @@
     {"id": "subagents.sidepane", "name": "Web 端子代理运行态侧栏", "nameEn": "Web subagent runtime sidepane"}
   ],
   "panels": ["capabilities", "subagents"],
+  "httpFamilies": ["sessions/*/tasks", "resources/subagents"],
   "frontendModules": [
     "plugins/subagents/subagentsApi.ts",
     "plugins/subagents/SubagentSettings.tsx",

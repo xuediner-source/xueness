@@ -20,6 +20,11 @@ export function MemoryOceanDreamDrawer({ workspaceRoot, onClose, onApplied }: { 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const shownFor = useRef("");
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const show = useCallback((next: OceanDream | null): void => {
     setDream(next);
@@ -38,14 +43,64 @@ export function MemoryOceanDreamDrawer({ workspaceRoot, onClose, onApplied }: { 
   const running = dream?.status === "running", dreamId = dream?.id;
   useEffect(() => {
     if (!running || !dreamId) return;
-    const controller = new AbortController();
-    const timer = window.setInterval(() => { loadDream(dreamId, controller.signal).then((reply) => show(reply.dream)).catch(() => undefined); }, POLL_MS);
-    return () => { controller.abort(); window.clearInterval(timer); };
+    let stopped = false;
+    let timer = 0;
+    let controller: AbortController | null = null;
+    const isVisible = () => typeof document === "undefined" || document.visibilityState !== "hidden";
+    const schedule = () => {
+      window.clearTimeout(timer);
+      if (!stopped && isVisible()) timer = window.setTimeout(() => { void poll(); }, POLL_MS);
+    };
+    const poll = async () => {
+      if (stopped || controller || !isVisible()) return;
+      const current = new AbortController();
+      controller = current;
+      try {
+        const reply = await loadDream(dreamId, current.signal);
+        if (!stopped && !current.signal.aborted) show(reply.dream);
+      } catch {
+        // transient error; retry on next tick
+      } finally {
+        if (controller === current) {
+          controller = null;
+          schedule();
+        }
+      }
+    };
+    const onVisibility = () => {
+      window.clearTimeout(timer);
+      if (!isVisible()) {
+        const previous = controller;
+        controller = null;
+        previous?.abort();
+      } else {
+        void poll();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    schedule();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      const previous = controller;
+      controller = null;
+      previous?.abort();
+    };
   }, [running, dreamId, show]);
 
   const act = async (work: () => Promise<{ dream: OceanDream }>, after?: () => void): Promise<void> => {
     setBusy(true); setError("");
-    try { show((await work()).dream); after?.(); } catch (failure) { setError(message(failure)); } finally { setBusy(false); }
+    try {
+      const reply = await work();
+      if (!mountedRef.current) return;
+      show(reply.dream);
+      after?.();
+    } catch (failure) {
+      if (mountedRef.current) setError(message(failure));
+    } finally {
+      if (mountedRef.current) setBusy(false);
+    }
   };
   const toggle = (index: number): void => setAccepted((current) => { const next = new Set(current); if (next.has(index)) next.delete(index); else next.add(index); return next; });
   const ready = dream?.status === "ready", settled = dream && !running && !ready;

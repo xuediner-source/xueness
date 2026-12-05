@@ -11,10 +11,11 @@
  * generic editor failure string. The Memory Ocean routes (`/api/memory/ocean…`)
  * are handled by `memory-ocean-http.ts`.
  */
-import { createHash, randomBytes } from "node:crypto";
-import { closeSync, constants, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { createHash } from "node:crypto";
+import { lstatSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { basename, dirname } from "node:path";
 import { pyDecodeUtf8, pyEncodeUtf8, pyLen, PyUnicodeDecodeError, PyUnicodeEncodeError, pyStrip } from "@xueness/contracts";
+import { writeAtomicBytes } from "./atomic-fs.ts";
 import { isRelativeTo, pyResolve, TRACK_NAMES, trackPaths, type TrackName } from "./memory.ts";
 import { OCEAN_HTTP_ROUTES, oceanDispatch, ownsOcean } from "./memory-ocean-http.ts";
 
@@ -142,38 +143,9 @@ function readTrack(root: string, cwd: string, name: string): { name: string; con
   return { name, content: pyDecodeUtf8(raw), digest: createHash("sha256").update(raw).digest("hex") };
 }
 
-/** `replace_file`: rename over the destination, retrying brief Windows sharing errors. */
-function replaceFile(source: string, destination: string): void {
-  const deadline = performance.now() + 500;
-  for (;;) {
-    try { renameSync(source, destination); return; }
-    catch (error) {
-      const code = (error as NodeJS.ErrnoException).code ?? "";
-      if (process.platform !== "win32" || !["EPERM", "EBUSY", "EACCES"].includes(code) || performance.now() >= deadline) throw error;
-      const until = performance.now() + 10;
-      while (performance.now() < until) { /* same half-second budget as Python */ }
-    }
-  }
-}
-
 /** Temp file in the track directory, fsync, then replace. `newline="\\n"` means the bytes are unchanged. */
 function writeAtomic(target: string, bytes: Buffer): void {
-  const tmp = join(dirname(target), `.memory-${randomBytes(8).toString("hex")}`);
-  const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), 0o600);
-  try {
-    for (let at = 0; at < bytes.length;) at += writeSync(fd, bytes, at, bytes.length - at);
-    fsyncSync(fd);
-  } catch (error) {
-    try { closeSync(fd); } catch { /* the original error is the one that matters */ }
-    try { unlinkSync(tmp); } catch { /* already gone */ }
-    throw error;
-  }
-  closeSync(fd);
-  try { replaceFile(tmp, target); }
-  finally {
-    try { unlinkSync(tmp); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-  }
+  writeAtomicBytes(target, bytes, ".memory-");
 }
 
 function record(data: unknown): Record<string, unknown> {
@@ -259,7 +231,12 @@ export function createMemoryHttp(options: MemoryHttpOptions) {
       if (!owns(method, parts)) return null;
       if (!options.enabled("memory")) return [403, { error: "plugin disabled or dependency unavailable: memory", plugin: "memory" }];
       const env = envOf();
-      if (ownsOcean(method, parts)) return oceanDispatch({ stateDir: options.stateDir, projectDir: options.projectDir, memoryRoot: () => memoryRoot(env) }, method, parts, query, data);
+      if (ownsOcean(method, parts)) {
+        return oceanDispatch(
+          { stateDir: options.stateDir, projectDir: options.projectDir, memoryRoot: () => memoryRoot(env), allowedRoots: () => workspaceIds(options) },
+          method, parts, query, data,
+        );
+      }
       try {
         if (parts.length === 3 && parts[2] === "workspaces") return [200, workspaceList(options, env)];
         if (parts.length === 3) return [200, { tracks: memoryRoot(env) == null ? [] : trackEntries(memoryRoot(env)!, cwdOf(options, undefined)) }];

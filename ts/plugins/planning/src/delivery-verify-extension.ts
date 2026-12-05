@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { isDict, uuid4Hex } from "@xueness/contracts";
 import type { AgentContext, ModelRequest, Row } from "@xueness/agent";
 import { deliveryFingerprint, importChecks, importContract } from "./delivery-verification.ts";
-import { codeChange } from "./repair-input.ts";
+import { codeChange, codeChangePaths } from "./repair-input.ts";
 
 export function deliveryVerification() {
   const runs = new WeakMap<Row, { available: boolean; blocked: boolean; generated: Set<string> }>();
@@ -29,8 +29,7 @@ export function deliveryVerification() {
           const input: unknown = typeof fn.arguments === "string" ? JSON.parse(fn.arguments) : fn.arguments;
           if (!isDict(input)) return [];
           const path = input.path ?? input.file_path;
-          const change = { name: String(fn.name).toLowerCase(), input: { ...input, path } };
-          return codeChange(change) && typeof path === "string" ? [path] : [];
+          return codeChangePaths({ name: String(fn.name), input: path !== undefined ? { ...input, path } : input });
         } catch { return []; }
       });
       const { paths } = importContract(context.session);
@@ -40,7 +39,7 @@ export function deliveryVerification() {
       if (!changes.length && !unchecked) return response;
       const id = "delivery_verify_" + uuid4Hex(); run.generated.add(id);
       context.emit({ type: "delivery_verification_scheduled", callId: id, paths });
-      return { ...response, tool_calls: [...calls, { id, type: "function", function: { name: "delivery_verify", arguments: JSON.stringify({ timeout_ms: Math.min(10000, Math.floor(remaining * 1000) - 1000) }) } }] };
+      return { ...response, tool_calls: [...calls, { id, type: "function", function: { name: "delivery_verify", arguments: JSON.stringify({ timeout_ms: Math.max(1, Math.min(10000, Math.floor(remaining * 1000) - 1000)) }) } }] };
     },
     beforeTool(context: AgentContext, call: { id: string; name: string }): Row | undefined {
       const run = runs.get(context.session);

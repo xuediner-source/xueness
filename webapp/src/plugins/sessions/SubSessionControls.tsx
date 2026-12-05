@@ -26,12 +26,16 @@ export function NewSubSessionMenuItem({ session, disabled = false, onCreated }: 
   useLocale();
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
-  const close = () => { setOpen(false); window.requestAnimationFrame(() => opener.current?.isConnected && opener.current.focus({ preventScroll: true })); };
+  const close = () => { setOpen(false); };
   return <>
     <button type="button" className="xn-conv-header__action" data-testid="sub-session-new" disabled={disabled}
-      onClick={() => { opener.current = document.querySelector<HTMLElement>('.xn-conv-header__more > summary'); setOpen(true); }}>
+      onClick={event => {
+        opener.current = event.currentTarget.closest('.xn-conv-header__more')?.querySelector<HTMLElement>(':scope > summary')
+          ?? event.currentTarget;
+        setOpen(true);
+      }}>
       <GitFork size={14} aria-hidden="true" /><span>{tr('新建子会话…')}</span></button>
-    {open && createPortal(<Suspense fallback={null}><SubSessionDialog parentId={session.id} onClose={close} onCreated={onCreated} /></Suspense>, document.body)}
+    {open && createPortal(<Suspense fallback={null}><SubSessionDialog parentId={session.id} returnFocusTo={opener.current} onClose={close} onCreated={onCreated} /></Suspense>, document.body)}
   </>;
 }
 

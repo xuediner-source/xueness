@@ -2,16 +2,17 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { createHttpRouter, createPluginSwitchBus, type HttpRequestContext } from "@xueness/kernel";
+import { createHttpRouter, createPluginSwitchBus, optionalAsset, type HttpRequestContext } from "@xueness/kernel";
 import { createSettingsApi, createRuntimeConfigApi, declaredWorkspaceRoots, loadSettings as loadUserSettings, nativePickerCapability, PickerFailed } from "@xueness/plugin-settings";
 import { auxiliaryModelAdmission, configurationError, createProvidersApi, declaredReasoningLevels, loadSettings, requestAuxiliaryText } from "@xueness/plugin-providers";
-import { appendAcceptedQueuedTurn, createAttachmentsApi, createSessionRuntimeApi, createSessionsApi, createSessionsStore, createSessionRuntimeEventLog, createSessionStorageApi, recoverInterruptedSessions, validateSessionWorkspace, messageRevision, MediaArtifactStore, type ApprovalBuckets, type LifecycleOptions } from "@xueness/plugin-sessions";
+import { appendAcceptedQueuedTurn, closeSqliteSessionLibraries, createAttachmentsApi, createSessionRuntimeApi, createSessionsApi, createSessionsStore, createSessionRuntimeEventLog, createSessionStorageApi, recoverInterruptedSessions, validateSessionWorkspace, messageRevision, MediaArtifactStore, type ApprovalBuckets, type LifecycleOptions } from "@xueness/plugin-sessions";
 import { createFilesHttp, createFileRewindApi, createFileBytesApi, listLevel, statWorkspaceReference } from "@xueness/plugin-files";
 import { previewBytes } from "@xueness/plugin-office";
 import { createMemoryHttp, createMemoryDreamApi, createOceanDreamApi, type MemoryDreamService } from "@xueness/plugin-memory";
 import { createMemoryDreamDriver, createOceanDreamDriver } from './memory-dream-driver.ts';
 import { isLink, isPyOSError, isPyValueError, NativeFileLocks, SessionStore, type Session } from "@xueness/sessions";
 import type { ApiDispatcher } from "./api-body.ts";
+import { BUNDLED_INDEX_TOOLS } from "./api-router.ts";
 import { effectivePlugins } from "./plugin-state.ts";
 import { createContextLensHttp, ownersFromManifests } from "@xueness/plugin-context_lens";
 import { BUNDLED_TS_PLUGINS } from "./bundled-plugins.ts";
@@ -42,7 +43,7 @@ import { createOptionalTavernRoleplay, observeOptionalProvider } from "./optiona
 import { createWorkflowsAutomation } from "./workflows-http.ts";
 import { createPluginManager } from "./plugin-manager-http.ts";
 import { DynamicServiceError, DynamicWorkflowService, createDynamicWorkflowApi } from '@xueness/plugin-workflows';
-import { createDynamicWorkflowDriver } from './dynamic-workflow-driver.ts';
+import { createDynamicWorkflowDriver, readDynamicActorJournal } from './dynamic-workflow-driver.ts';
 import { createPhoneRemote, type PhoneDoorHost } from "@xueness/plugin-phone_remote";
 
 export interface ApplicationApiOptions {
@@ -72,6 +73,9 @@ export interface DesktopBridgeLike {
 }
 export type AgentService = ReturnType<typeof createAgentService>;
 export type ApplicationApi = ApiDispatcher & { close(): Promise<void>; syncPhoneRemote?(): Promise<void>; agent: AgentService; store: SessionStore; enabled(id: string): boolean; dynamicWorkflows: DynamicWorkflowService; memoryDreams: MemoryDreamService; swarms: SwarmService };
+const MAX_SWARM_ACTIVITY_CACHE = 256;
+const SWARM_ACTIVITY_TTL_MS = 5 * 60 * 1000;
+class NetworkPluginDisabledError extends Error {}
 /** web.py desktop mode: the picker is offered while the desktop plugin is on, and opens Electron's dialog. */
 function desktopPicker(bridge: DesktopBridgeLike, enabled: (id: string) => boolean): { chooser(initialRoot: string | null): Promise<string | null>; capability(): { available: boolean; platform: string } } {
   return {
@@ -112,19 +116,6 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const media = new MediaArtifactStore(options.stateDir, locks);
   const applyGoal = (session: Session, text: string): void => { stageGoal(session, text, { enabled, replace: true, source: "composer" }); };
   const taskRegistry = new TaskRegistry();
-  const dynamicDriver = createDynamicWorkflowDriver({
-    stateDir: options.stateDir, store, enabled,
-    resolveProvider: (providerId, model) => providers.resolve({ providerId, model, reasoningEffort: null }),
-  });
-  const dynamicWorkflows = new DynamicWorkflowService({ stateDir: options.stateDir, enabled, driver: dynamicDriver, allowRealHost: () => options.allowReal === true,
-    owner: async sid => {
-      const session = await store.load(sid);
-      try { await validateSessionWorkspace({ store, stateDir: options.stateDir, webRuns: options.webRuns, projectDir, enabled, allowedRoots }, session); }
-      catch { throw new DynamicServiceError(403, 'workspace is not authorized'); }
-      return session;
-    }, answerActor: dynamicDriver.answer });
-  const dynamicWorkflowApi = createDynamicWorkflowApi(dynamicWorkflows);
-  const swarmActivityCache = new Map<string, { stamp: string; at: number; activity: string }>();
   const listSwarmModels = () => providers.store.list().flatMap((p) => {
     const pid = String(p.id);
     const labelBase = typeof p.name === "string" && p.name ? p.name : pid;
@@ -138,6 +129,28 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
     const single = typeof p.model === "string" && p.model ? p.model : null;
     return [{ providerId: pid, model: single, name: single ? `${labelBase} · ${single}` : labelBase, source }];
   });
+  const dynamicDriver = createDynamicWorkflowDriver({
+    stateDir: options.stateDir, store, enabled, listModels: listSwarmModels,
+    resolveProvider: (providerId, model) => providers.resolve({ providerId, model, reasoningEffort: null }),
+  });
+  const dynamicWorkflows = new DynamicWorkflowService({ stateDir: options.stateDir, enabled, driver: dynamicDriver, allowRealHost: () => options.allowReal === true,
+    owner: async sid => {
+      const session = await store.load(sid);
+      try { await validateSessionWorkspace({ store, stateDir: options.stateDir, webRuns: options.webRuns, projectDir, enabled, allowedRoots }, session); }
+      catch { throw new DynamicServiceError(403, 'workspace is not authorized'); }
+      return session;
+    }, answerActor: dynamicDriver.answer, actorJournal: (run, actor) => readDynamicActorJournal(options.stateDir, enabled, run, actor, locks) });
+  const dynamicWorkflowApi = createDynamicWorkflowApi(dynamicWorkflows);
+  const swarmActivityCache = new Map<string, { stamp: string; at: number; activity: string }>();
+  const setSwarmActivity = (key: string, entry: { stamp: string; at: number; activity: string }): void => {
+    swarmActivityCache.delete(key);
+    while (swarmActivityCache.size >= MAX_SWARM_ACTIVITY_CACHE) {
+      const oldest = swarmActivityCache.keys().next().value;
+      if (oldest === undefined) break;
+      swarmActivityCache.delete(oldest);
+    }
+    swarmActivityCache.set(key, entry);
+  };
   // Swarm members run only where real model calls are allowed; a member without its own model uses its conversation's.
   const swarms: SwarmService = new SwarmService({ stateDir: options.stateDir, enabled, settings: () => readSwarmSettings(options.stateDir),
     foldCase: process.platform === "win32", commandIssue: commandRuleIssue,
@@ -171,28 +184,29 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
     ...options.allowReal === true ? { modelCompact: (session: Session, instructions: string | null, source: string) => agent.compactSession(session, instructions, source) } : {}, defaultApi: (method, data) => providers.dispatch(method, ["api", "providers", "default"], {}, data) });
   const sessions = createSessionsApi({ ...attachmentOptions,
     enabled, running, lifecycle, consumePrepared, preparedRemote: integrations.preparedRemote, checkRemote: integrations.checkRemote, indexRemoteSummary: integrations.remoteSummary,
+    indexTools: () => BUNDLED_INDEX_TOOLS,
     rememberWorkspace: (root) => workspaces.remember(root), expandCommands,
     applyGoal,
     featureApis: [attachments, runtime, dynamicWorkflowApi,
       createSwarmSessionApi({ service: swarms, enabled, listModels: listSwarmModels, owner: async sid => { const session = await store.load(sid); await validateSessionWorkspace(attachmentOptions, session); return session; },
-        journal: async (record, member) => member.sessionId ? (((await createSessionsStore(memberSessionsDirectory(options.stateDir, record.id), { enabled }).load(member.sessionId)).messages ?? []) as Record<string, unknown>[]).slice(-60).map(row => ({ role: row.role, content: typeof row.content === "string" ? row.content.slice(0, 2000) : "", tools: Array.isArray(row.tool_calls) ? row.tool_calls.map(call => String((call as { function?: { name?: unknown } }).function?.name ?? "")) : [] })) : [],
+        journal: async (record, member) => member.sessionId ? (((await createSessionsStore(memberSessionsDirectory(options.stateDir, record.id), { locks, enabled }).load(member.sessionId)).messages ?? []) as Record<string, unknown>[]).slice(-60).map(row => ({ role: row.role, content: typeof row.content === "string" ? row.content.slice(0, 2000) : "", tools: Array.isArray(row.tool_calls) ? row.tool_calls.map(call => String((call as { function?: { name?: unknown } }).function?.name ?? "")) : [] })) : [],
         activities: async (record) => {
-          const mStore = createSessionsStore(memberSessionsDirectory(options.stateDir, record.id), { enabled });
+          const mStore = createSessionsStore(memberSessionsDirectory(options.stateDir, record.id), { locks, enabled });
           const out: Record<string, { activity: string }> = {};
           const now = Date.now();
           for (const m of record.members) {
             if (!m.sessionId) continue;
             // The panel polls this. A member's transcript is read again only after it ran a turn, or every 2 s while it is running.
             const stamp = `${m.turns}:${m.lastActiveAt ?? ""}`, cached = swarmActivityCache.get(m.sessionId);
-            if (cached && cached.stamp === stamp && (m.state !== "active" || now - cached.at < 2000)) { if (cached.activity) out[m.name] = { activity: cached.activity }; continue; }
-            swarmActivityCache.set(m.sessionId, { stamp, at: now, activity: "" });
+            if (cached && now - cached.at < SWARM_ACTIVITY_TTL_MS && cached.stamp === stamp && (m.state !== "active" || now - cached.at < 2000)) { if (cached.activity) out[m.name] = { activity: cached.activity }; continue; }
+            setSwarmActivity(m.sessionId, { stamp, at: now, activity: "" });
             try {
               const rows = ((await mStore.load(m.sessionId)).messages ?? []) as Record<string, unknown>[];
               const last = [...rows].reverse().find((r) => r.role === "assistant");
               if (!last) continue;
               const calls = Array.isArray(last.tool_calls) ? last.tool_calls.map((c) => String((c as { function?: { name?: unknown } }).function?.name ?? "")).filter(Boolean) : [];
               const snippet = calls.length ? `Using ${calls.slice(-2).join(", ")}` : typeof last.content === "string" ? last.content.trim().slice(0, 140) : "";
-              if (snippet) { out[m.name] = { activity: snippet }; swarmActivityCache.set(m.sessionId, { stamp, at: now, activity: snippet }); }
+              if (snippet) { out[m.name] = { activity: snippet }; setSwarmActivity(m.sessionId, { stamp, at: now, activity: snippet }); }
             } catch { /* ignore unreadable member session */ }
           }
           return out;
@@ -202,7 +216,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
       createFileBytesApi({ store, stateDir: options.stateDir, enabled, validateSession: session => validateSessionWorkspace(attachmentOptions, session) }),
       createSessionStorageApi({ ...attachmentOptions, env }),
       createFileRewindApi({ store, stateDir: options.stateDir, enabled, revision: messageRevision, validateSession: session => validateSessionWorkspace(attachmentOptions, session), onApplied: (session, result) => { createSessionRuntimeEventLog(options.stateDir, String(session.id)).append({ type: 'FileRewound', payload: { messageId: result.messageId, paths: result.restored, operationIds: result.operationIds } }); } }),
-      createPlanningApi({ store, enabled, running, interruptSession: agent.interruptSession }), createGitApi({ store, stateDir: options.stateDir, enabled, allowedRoots, rememberWorkspace: (root) => workspaces.remember(root) })], referenceStat: (root, path) => enabled("files") ? statWorkspaceReference(root, path) : null,
+      createPlanningApi({ store, enabled, running, interruptSession: agent.interruptSession }), createGitApi({ store, stateDir: options.stateDir, enabled, allowedRoots, validateSession: session => validateSessionWorkspace(attachmentOptions, session as Session), rememberWorkspace: (root) => workspaces.remember(root) })], referenceStat: (root, path) => enabled("files") ? statWorkspaceReference(root, path) : null,
     defaultRoot, allowedRoots });
   // Tab open reads `workspaceRoots.map` on each request. A Proxy keeps grants
   // remembered after startup (Python `allowed_roots`) without snapshotting them.
@@ -227,15 +241,17 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
     }
     return roots;
   };
+  const fencedRoots = (): string[] => [options.webRuns, projectDir, ...allowedRoots()];
   const memoryHttp = createMemoryHttp({ stateDir: options.stateDir, enabled, projectDir, env, workspaceRoots: workspaces.options.declaredRoots, selectedRoots: () => workspaces.selectedRoots(), sessionRoots: sessionWorkspaceRoots });
-  const dreamPorts = { stateDir: options.stateDir, enabled: (id: string) => enabled(id) && (id !== 'memory' || (loadUserSettings(options.stateDir).general as { memoryEnabled?: boolean } | undefined)?.memoryEnabled !== false), allowRealHost: options.allowReal === true, store,
+  const dreamPorts = { stateDir: options.stateDir, enabled: (id: string) => enabled(id) && (id !== 'memory' || (loadUserSettings(options.stateDir).general as { memoryEnabled?: boolean } | undefined)?.memoryEnabled !== false), allowRealHost: options.allowReal === true, allowedRoots: fencedRoots, store,
     validateSession: (session: Parameters<typeof validateSessionWorkspace>[1]) => validateSessionWorkspace(attachmentOptions, session), resolveProvider: agent.resolveProvider };
   const memoryDreams = createMemoryDreamDriver({ ...dreamPorts, memoryHttp });
   const memoryDreamApi = createMemoryDreamApi(memoryDreams);
   const oceanDreams = createOceanDreamDriver(dreamPorts);
-  const oceanDreamApi = createOceanDreamApi(oceanDreams);
+  const oceanDreamApi = createOceanDreamApi(oceanDreams, { allowedRoots: fencedRoots });
   const filesHttp = createFilesHttp({ enabled, allowedRoots, listRoots: browseRoots, createRoots: browseRoots, maxEntries: workspaces.options.maxEntries, officePreview: (data, suffix) => previewBytes(data, suffix),
-    loadSession: async (sid) => { const session = await store.load(sid); return typeof session.id === "string" && typeof session.root === "string" ? { id: session.id, root: session.root } : null; } });
+    validateSession: session => validateSessionWorkspace(attachmentOptions, session as unknown as Session),
+    loadSession: async (sid) => { const session = await store.load(sid); return typeof session.id === "string" && typeof session.root === "string" ? { id: session.id, root: session.root, remote_connection: session.remote_connection, permission_mode: session.permission_mode, mode: session.mode } : null; } });
   const hooksHttp = createHooksHttp({ stateDir: options.stateDir, webRuns: options.webRuns, projectDir, enabled, allowedRoots });
   const skillsHttp = createSkillsHttp({ stateDir: options.stateDir, webRuns: options.webRuns, projectDir, enabled, allowedRoots });
   const mcpResources = createMcpResourcesHttp({ stateDir: options.stateDir, enabled });
@@ -254,7 +270,8 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const swarmSettingsHttp = createSwarmSettingsHttp({ stateDir: options.stateDir, enabled });
   const toolJudgeHttp = toolJudgeHttpFor(store, enabled);
   const catalogNet = nodeNet();
-  const extensionsHttp = createExtensionsHttp({ stateDir: options.stateDir, projectRoot: options.projectRoot, enabled, env, importers: [skillPackageImporter({ stateDir: options.stateDir }), rulePackImporter({ store: textPackageStore(options.stateDir, "cursor-rules") }), mcpPackageImporter({ stateDir: options.stateDir }), harnessImporter({ stateDir: options.stateDir })], writeResource: (kind, data) => (kind === "skills" ? skillsHttp : kind === "hooks" ? hooksHttp : commands).dispatch("POST", ["api", "resources", kind], {}, data), optionalChanged: async () => { await switchBus.emit({ reason: "optional" }); await integrations.syncOptional(); }, downloadIndex, fetchUrl: async (url) => {
+  const extensionsHttp = createExtensionsHttp({ stateDir: options.stateDir, projectRoot: options.projectRoot, enabled, env, locks, importers: [skillPackageImporter({ stateDir: options.stateDir }), rulePackImporter({ store: textPackageStore(options.stateDir, "cursor-rules") }), mcpPackageImporter({ stateDir: options.stateDir }), harnessImporter({ stateDir: options.stateDir })], writeResource: (kind, data) => (kind === "skills" ? skillsHttp : kind === "hooks" ? hooksHttp : commands).dispatch("POST", ["api", "resources", kind], {}, data), optionalChanged: async () => { await switchBus.emit({ reason: "optional" }); await integrations.syncOptional(); }, downloadIndex, fetchUrl: async (url) => {
+    if (!enabled("network")) throw new NetworkPluginDisabledError("plugin disabled or dependency unavailable: network");
     const page = await fetchPage(catalogNet, url);
     return { output: typeof page.output === "string" ? page.output : "", truncated: page.truncated === true };
   } });
@@ -268,10 +285,19 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
       else await phoneRemote.sync();
     },
   });
+  const onConfigMutation = (method: string): void => {
+    if (method === "GET") return;
+    agent.notifyConfigChanged();
+    void integrations.syncOptional().catch(() => {});
+  };
+  let browserStopping = false;
   // React immediately to switch/optional events, and keep a 1s unref fallback poller for out-of-process state writes.
   switchBus.subscribe(() => {
     try {
-      if (!enabled("browser") && currentWorker(options.stateDir)) void shutdownBrowser(options.stateDir).catch(() => {});
+      if (!enabled("browser") && !browserStopping && currentWorker(options.stateDir)) {
+        browserStopping = true;
+        void shutdownBrowser(options.stateDir).catch(() => {}).finally(() => { browserStopping = false; });
+      }
       hostServices.sweep();
     } catch { /* plugin state unreadable: the next tick retries */ }
   });
@@ -280,28 +306,60 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const router = createHttpRouter<HttpRequestContext>([
     {
       id: "settings", routes: settingsApi.routes, owns: settingsApi.owns, lossless: settingsApi.lossless,
-      dispatch: (method, parts, query, data, request) =>
-        settingsApi.dispatch(method, parts, query, data, { loopback: isLoopbackAddress((request?.remoteAddress ?? "").split("%")[0]!) }),
+      dispatch: async (m, p, q, d, req) => { const r = await settingsApi.dispatch(m, p, q, d, { loopback: isLoopbackAddress((req?.remoteAddress ?? "").split("%")[0]!) }); onConfigMutation(m); return r; },
     },
-    phoneRemote, memoryDreamApi, oceanDreamApi, pluginManager,
-    { id: "browserHandoff", owns: browserHandoff.owns, dispatch: (method, parts, _query, data) => browserHandoff.dispatch(method, parts, data) },
-    commands, composer, hooksHttp, skillsHttp, mcpResources, mcpOps, elicitationHttp, appsHttp, subagentResources, subagentTasks,
+    phoneRemote, memoryDreamApi, oceanDreamApi,
+    { id: "pluginManager", routes: pluginManager.routes, owns: pluginManager.owns, dispatch: async (m, p, q, d, req) => { const r = await pluginManager.dispatch(m, p, q, d, req); onConfigMutation(m); return r; } },
+    { id: "browserHandoff", owns: browserHandoff.owns, dispatch: (m, p, q, d) => browserHandoff.dispatch(m, p, m === "GET" && Object.keys(q).length ? { ...Object.fromEntries(Object.entries(q).map(([k, v]) => [k, v.at(-1) === "true" ? true : v.at(-1) === "false" ? false : v.at(-1)])), ...d } : d) },
+    commands, composer, hooksHttp, skillsHttp, mcpResources, mcpOps, elicitationHttp,
+    { id: "apps", routes: appsHttp.routes, owns: appsHttp.owns, dispatch: (m, p, q, d, req) => appsHttp.dispatch(m, p, q, d, req?.signal) },
+    subagentResources, subagentTasks,
     {
       id: "runtimeConfig", routes: runtimeConfigApi.routes, owns: runtimeConfigApi.owns,
-      dispatch: (method, parts, query, data) => (enabled("settings") ? runtimeConfigApiForRequest() : runtimeConfigApi).dispatch(method, parts, query, data),
+      dispatch: async (m, p, q, d) => { const r = await (enabled("settings") ? runtimeConfigApiForRequest() : runtimeConfigApi).dispatch(m, p, q, d); onConfigMutation(m); return r; },
     },
-    shellHttp, networkHttp, swarmSettingsHttp, toolJudgeHttp, memoryHttp, filesHttp, extensionsHttp, hostServices, integrations, workflowsAutomation,
-    providers, sessions,
+    { id: "shell", routes: shellHttp.routes, owns: shellHttp.owns, dispatch: async (m, p, q, d) => { const r = await shellHttp.dispatch(m, p, q, d); onConfigMutation(m); return r; } },
+    networkHttp, swarmSettingsHttp, toolJudgeHttp, memoryHttp, filesHttp,
+    {
+      id: "extensions", routes: extensionsHttp.routes, owns: extensionsHttp.owns, lossless: extensionsHttp.lossless,
+      dispatch: async (m, p, q, d) => {
+        try { const r = await extensionsHttp.dispatch(m, p, q, d); onConfigMutation(m); return r; }
+        catch (error) { if (error instanceof NetworkPluginDisabledError) return [403, { error: error.message, plugin: "network" }]; throw error; }
+      },
+    },
+    hostServices, integrations, workflowsAutomation, providers, sessions,
   ]);
+  let closing: Promise<void> | null = null;
   return {
     agent, store, enabled, dynamicWorkflows, memoryDreams, swarms,
     syncPhoneRemote: () => phoneRemote.sync(),
-    asset: extensionsHttp.asset,
+    asset: (name: string): Buffer | null => enabled("extensions") ? optionalAsset(options.stateDir, name, (id) => enabled(id)) : null,
     csrfToken: bridge.csrfToken,
     routes: router.routes,
     owns: (method, parts) => router.owns(method, parts),
     lossless: (method, parts) => router.lossless(method, parts),
     dispatch: (method, parts, query, data, request) => router.dispatch(method, parts, query, data, request),
-    async close() { switchBus.dispose(); await phoneRemote.close(); tavernRoleplay.close(); await swarms.close(); await hostServices.close(); await shutdownBrowser(options.stateDir).catch(() => {}); await integrations.close(); await memoryDreams.close(); oceanDreams.close(); await dynamicWorkflows.close(); await agent.dispose(); await workflowsAutomation.close(); await locks.close(); },
+    close() {
+      return closing ??= (async () => {
+        switchBus.dispose();
+        await Promise.allSettled([
+          Promise.resolve().then(() => phoneRemote.close()),
+          Promise.resolve().then(() => tavernRoleplay.close()),
+          Promise.resolve().then(() => swarms.close()),
+          Promise.resolve().then(() => hostServices.close()),
+          shutdownBrowser(options.stateDir),
+          Promise.resolve().then(() => integrations.close()),
+          Promise.resolve().then(() => memoryDreams.close()),
+          Promise.resolve().then(() => oceanDreams.close()),
+          Promise.resolve().then(() => dynamicWorkflows.close()),
+          Promise.resolve().then(() => agent.dispose()),
+          Promise.resolve().then(() => workflowsAutomation.close()),
+        ]);
+        await Promise.allSettled([
+          Promise.resolve().then(() => closeSqliteSessionLibraries(options.stateDir)),
+          Promise.resolve().then(() => locks.close()),
+        ]);
+      })();
+    },
   };
 }

@@ -7,10 +7,22 @@
  * never writes, refuses a linked directory or entry, and skips one broken
  * entry instead of failing the list.
  */
-import { readdirSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isDict, pyJsonLoads } from "@xueness/contracts";
 import { isLink, readCapped, utf8 } from "./files.ts";
+
+const USER_HOOKS_CACHE = new Map<string, { sig: string; hooks: Row[] }>();
+const MAX_HOOKS_CACHE = 64;
+
+function lstatSig(path: string): string {
+  try {
+    const info = lstatSync(path);
+    return `${info.isSymbolicLink() ? "L" : info.isDirectory() ? "D" : "F"}:${info.mtimeMs}:${info.size}:${info.ino}`;
+  } catch {
+    return "X";
+  }
+}
 
 export type Row = Record<string, unknown>;
 
@@ -64,10 +76,18 @@ export const pyCompare = (a: string, b: string): number => {
 export function loadUserHooks(stateDir: string): Row[] {
   if (!stateDir) return [];
   const state = stateDir; const resources = join(state, "resources"); const directory = join(resources, "hooks");
-  if (isLink(state) || isLink(resources) || isLink(directory)) return [];
-  try { if (!statSync(directory).isDirectory()) return []; } catch { return []; }
+  if (isLink(state) || isLink(resources) || isLink(directory)) { USER_HOOKS_CACHE.delete(stateDir); return []; }
+  let dirSig: string;
+  try {
+    const info = statSync(directory);
+    if (!info.isDirectory()) { USER_HOOKS_CACHE.delete(stateDir); return []; }
+    dirSig = `${info.mtimeMs}:${info.ino}`;
+  } catch { USER_HOOKS_CACHE.delete(stateDir); return []; }
   let names: string[];
   try { names = readdirSync(directory).filter((name) => name.endsWith(".json")).sort(pyCompare); } catch { return []; }
+  const sig = dirSig + "|" + names.map((name) => `${name}=${lstatSig(join(directory, name))}`).join("|");
+  const cached = USER_HOOKS_CACHE.get(stateDir);
+  if (cached && cached.sig === sig) return cached.hooks.map((hook) => ({ ...hook }));
   const hooks: Row[] = [];
   for (const name of names) {
     const item = readResource(join(directory, name));
@@ -80,7 +100,13 @@ export function loadUserHooks(stateDir: string): Row[] {
     hooks.push({ ...item, id: strip(id) });
   }
   // Python's sort is stable: equal ids keep file order.
-  return hooks.sort((a, b) => pyCompare(String(a.id), String(b.id)));
+  hooks.sort((a, b) => pyCompare(String(a.id), String(b.id)));
+  if (USER_HOOKS_CACHE.size >= MAX_HOOKS_CACHE) {
+    const oldest = USER_HOOKS_CACHE.keys().next().value;
+    if (oldest !== undefined) USER_HOOKS_CACHE.delete(oldest);
+  }
+  USER_HOOKS_CACHE.set(stateDir, { sig, hooks: hooks.map((hook) => ({ ...hook })) });
+  return hooks;
 }
 
 const FLAG = /^\(\?([aiLmsux]+)\)/;

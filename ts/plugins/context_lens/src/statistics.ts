@@ -1,4 +1,5 @@
 import { isDict } from '@xueness/contracts';
+import { isInjectedMessage } from './context.ts';
 import type { LensStatistics, Row } from './types.ts';
 
 const rows = (value: unknown): Row[] => Array.isArray(value) ? value.filter(isDict) : [];
@@ -7,7 +8,7 @@ const positive = (value: unknown) => typeof value === 'number' && Number.isFinit
 /** Project only measurements the host already records; never infer phase times from wall-clock gaps. */
 export function lensStatistics(session: Row): LensStatistics {
   const messages = [...rows(session.archived_messages), ...rows(session.messages)];
-  const human = messages.filter(row => row.role === 'user' && !row._injected && row._input_kind !== 'background_notice');
+  const human = messages.filter(row => row.role === 'user' && !isInjectedMessage(row));
   const histories = new Map(rows(session.runtime_activity_history).map(row => [String(row.startedAt), row]));
   if (isDict(session.runtime_activity)) histories.set(String(session.runtime_activity.startedAt), session.runtime_activity);
   const timing: LensStatistics['timing'] = { samples: histories.size, waitingMs: 0, thinkingMs: 0, generatingMs: 0, otherMs: 0,
@@ -28,7 +29,7 @@ export function lensStatistics(session: Row): LensStatistics {
   }
   return { steps: positive(session.steps), humanInputs: human.length,
     answers: messages.filter(row => row.role === 'assistant' && typeof row.content === 'string' && row.content.trim()).length,
-    injections: messages.filter(row => row._injected === true || row._input_kind === 'background_notice').length,
+    injections: messages.filter(row => row.role !== 'system' && isInjectedMessage(row)).length,
     compactions: rows(session.compactions).length,
     masked: rows(session.compactions).reduce((sum, row) => sum + positive(row.masked), 0), timing };
 }

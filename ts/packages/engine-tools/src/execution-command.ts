@@ -29,12 +29,16 @@ export function resolveExecutionCommand(
   const command = argv[0];
   if (!command || platform !== "win32") return { argv: [...argv], cwd: options.cwd, env: options.env };
 
-  const file = resolveWindowsExecutable(command, options);
-  if (!WINDOWS_COMMAND_SHIMS.has(extname(file).toLowerCase())) {
-    return { argv: [file, ...argv.slice(1)], cwd: options.cwd, env: options.env };
+  const resolved = resolveWindowsExecutable(command, options);
+  if (!resolved) {
+    return { argv: [command, ...argv.slice(1)], cwd: options.cwd, env: options.env };
+  }
+  if (!WINDOWS_COMMAND_SHIMS.has(extname(resolved).toLowerCase())) {
+    return { argv: [resolved, ...argv.slice(1)], cwd: options.cwd, env: options.env };
   }
 
-  const commandLine = `"${quoteCmdExecutable(file)} ${argv.slice(1).map(quoteCmdArgument).join(" ")}"`;
+  const quotedArgs = argv.slice(1).map(quoteCmdArgument);
+  const commandLine = `"${[quoteCmdExecutable(resolved), ...quotedArgs].join(" ")}"`;
   const comspec = getWindowsEnvValue(options.env, "ComSpec") ?? "cmd.exe";
   return { argv: [comspec, "/d", "/s", "/c", commandLine], cwd: options.cwd, env: options.env, windowsVerbatimArguments: true };
 }
@@ -42,16 +46,16 @@ export function resolveExecutionCommand(
 function resolveWindowsExecutable(
   file: string,
   options: { cwd: string; env: NodeJS.ProcessEnv; exists?: (path: string) => boolean },
-): string {
+): string | null {
+  if (/[\r\n\0]/.test(file)) return null;
   const exists = options.exists ?? existsSync;
-  return windowsExecutableCandidates(file, options.env, options.cwd).find((candidate) => exists(candidate)) ?? file;
+  return windowsExecutableCandidates(file, options.env, options.cwd).find((candidate) => exists(candidate)) ?? null;
 }
 
 function windowsExecutableCandidates(file: string, env: NodeJS.ProcessEnv, cwd: string): string[] {
   const extensions = windowsPathExtensions(env);
   const candidates = extname(file) ? [file] : [file, ...extensions.map((extension) => `${file}${extension.toLowerCase()}`)];
   if (file.includes("\\") || file.includes("/") || win32.isAbsolute(file)) {
-    const base = !win32.isAbsolute(file) ? win32.resolve(cwd, file) : win32.normalize(file);
     return candidates.map((candidate) => !win32.isAbsolute(candidate) ? win32.resolve(cwd, candidate) : win32.normalize(candidate));
   }
   const pathValue = getWindowsEnvValue(env, "PATH") ?? "";
@@ -71,6 +75,9 @@ function getWindowsEnvValue(env: NodeJS.ProcessEnv, name: string): string | unde
 }
 
 function quoteCmdArgument(value: string): string {
+  if (/[\r\n\0]/.test(value)) {
+    throw Object.assign(new Error("Windows batch argument cannot contain newline or NUL characters"), { code: "invalid_argument" });
+  }
   // First quote for the target program's Windows CRT parsing. Backslashes
   // before quotes need doubling plus an escape slash; trailing backslashes
   // double before the closing quote so they remain part of the argument.
@@ -87,6 +94,9 @@ function quoteCmdArgument(value: string): string {
 }
 
 function quoteCmdExecutable(value: string): string {
+  if (/["\r\n\0]/.test(value)) {
+    throw Object.assign(new Error("Windows batch executable path cannot contain quotes, newlines, or NUL characters"), { code: "invalid_argument" });
+  }
   // The executable path is parsed once as part of cmd's command name, not
   // forwarded through `%*`. Keep its path quotes intact; only percent needs
   // escaping inside quotes because cmd expands environment variables there.

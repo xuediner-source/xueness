@@ -1,0 +1,28 @@
+name: CI
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      XUENESS_ALLOW_REAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '24.20.0'
+      - name: Install dependencies
+        run: |
+          npm ci --prefix ts --ignore-scripts --no-audit --no-fund
+          npm ci --prefix webapp --no-audit --no-fund
+      - name: Backend checks (lines, plugins, version, typecheck)
+        run: npm --prefix ts run check
+      - name: Webapp typecheck
+        run: npm --prefix webapp run typecheck
+      - name: Webapp production build (design & bundle gates)
+        run: npm --prefix webapp run build

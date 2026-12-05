@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 import type { ChildProcess } from "node:child_process";
 import type { Context } from "@xueness/kernel";
 import { failure, hasUnrestrictedWorkspaceAccess, isInside, resolveWorkspacePath, type ToolEnv, type ToolResult } from "@xueness/engine-tools";
-import { NATIVE_OPS_MUTATIONS, type NativeOpsRawName, type NativeWorkerResult } from "./types.ts";
+import { checkNativeDenyRules } from "./policy-guard.ts";
+import { NATIVE_OPS_MUTATIONS, type NativeOpsBinding, type NativeOpsRawName, type NativeWorkerResult } from "./types.ts";
 
 const TIMEOUT_MS = 30_000;
 const MAX_OUTPUT_BYTES = 131_072;
@@ -27,29 +28,39 @@ function workerAsset(): string {
   return fileURLToPath(new URL(`../assets/runtime/${target}`, import.meta.url));
 }
 
-async function workspaceArgument(raw: unknown, cwd: string, rootReal: string, env: ToolEnv): Promise<string> {
-  if (typeof raw !== "string" || !raw.trim() || raw.includes("\0")) throw new TypeError("path must be a non-empty workspace path");
-  if (hasUnrestrictedWorkspaceAccess(env.roots)) return (await resolveWorkspacePath(raw, cwd, env.roots)).absolute;
-  const lexicalRoot = resolve(cwd);
-  const lexical = resolve(cwd, raw);
-  if (!isInside(lexicalRoot, lexical)) throw Object.assign(new Error("path is outside the worker workspace"), { code: "path_outside_workspace" });
-  const checked = await resolveWorkspacePath(raw, cwd, [cwd]);
-  if (!isInside(rootReal, checked.absolute)) throw Object.assign(new Error("path is outside the worker workspace"), { code: "path_outside_workspace" });
-  // Keep model-selected linked components in the pathname so the Rust worker's
-  // component-by-component no-follow traversal can reject them.
-  return resolve(rootReal, relative(lexicalRoot, lexical));
+async function resolveRealRoots(cwd: string, roots: readonly string[]): Promise<string[]> {
+  const raw = roots.length ? roots : [cwd];
+  const out: string[] = [];
+  for (const item of raw) {
+    try { const r = await realpath(item); if (!out.includes(r)) out.push(r); } catch { /* skip missing root */ }
+  }
+  return out.length ? out : [await realpath(cwd)];
 }
 
-async function workerArguments(rawName: NativeOpsRawName, input: Record<string, unknown>, env: ToolEnv): Promise<Record<string, unknown>> {
-  const rootReal = await realpath(env.cwd);
+async function workspaceArgument(raw: unknown, cwd: string, realRoots: readonly string[], env: ToolEnv): Promise<string> {
+  if (typeof raw !== "string" || !raw.trim() || raw.includes("\0")) throw new TypeError("path must be a non-empty workspace path");
+  if (hasUnrestrictedWorkspaceAccess(env.roots)) return (await resolveWorkspacePath(raw, cwd, env.roots)).absolute;
+  const effectiveRoots = env.roots.length ? env.roots : [cwd];
+  const lexical = resolve(cwd, raw);
+  const matchingLexical = effectiveRoots.find((r) => isInside(resolve(r), lexical));
+  if (!matchingLexical) throw Object.assign(new Error("path is outside the worker workspace"), { code: "path_outside_workspace" });
+  const checked = await resolveWorkspacePath(raw, cwd, effectiveRoots);
+  if (!realRoots.some((r) => isInside(r, checked.absolute))) throw Object.assign(new Error("path is outside the worker workspace"), { code: "path_outside_workspace" });
+  // Keep model-selected linked components in the pathname so the Rust worker's
+  // component-by-component no-follow traversal can reject them.
+  const matchedReal = await realpath(matchingLexical);
+  return resolve(matchedReal, relative(resolve(matchingLexical), lexical));
+}
+
+async function workerArguments(rawName: NativeOpsRawName, input: Record<string, unknown>, env: ToolEnv, realRoots: readonly string[]): Promise<Record<string, unknown>> {
   const args: Record<string, unknown> = { ...input };
   if (["glob", "grep", "replace"].includes(rawName) && typeof args.path !== "string") args.path = ".";
-  if (typeof args.path === "string") args.path = await workspaceArgument(args.path, env.cwd, rootReal, env);
-  if (typeof args.to === "string") args.to = await workspaceArgument(args.to, env.cwd, rootReal, env);
+  if (typeof args.path === "string") args.path = await workspaceArgument(args.path, env.cwd, realRoots, env);
+  if (typeof args.to === "string") args.to = await workspaceArgument(args.to, env.cwd, realRoots, env);
   if (Array.isArray(args.files)) {
     args.files = await Promise.all(args.files.map(async (value) => {
       if (!isRecord(value)) return value;
-      return { ...value, path: await workspaceArgument(value.path, env.cwd, rootReal, env) };
+      return { ...value, path: await workspaceArgument(value.path, env.cwd, realRoots, env) };
     }));
   }
   return args;
@@ -114,6 +125,41 @@ async function recordCompleteReads(rawName: NativeOpsRawName, input: Record<stri
   }
 }
 
+async function refreshTrackedFile(env: ToolEnv, rawPath: unknown): Promise<void> {
+  if (typeof rawPath !== "string" || !rawPath) return;
+  try {
+    const target = await resolveWorkspacePath(rawPath, env.cwd, env.roots);
+    let info;
+    try { info = await stat(target.absolute); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") env.tracker.forget(target.absolute);
+      return;
+    }
+    if (!info.isFile()) return;
+    if (info.size > MAX_TRACK_BYTES) { env.tracker.forget(target.absolute); return; }
+    const bytes = await readFile(target.absolute);
+    env.tracker.record(target.absolute, info, bytes, false);
+  } catch { /* best-effort tracker sync */ }
+}
+
+async function syncMutationTracker(rawName: NativeOpsRawName, input: Record<string, unknown>, env: ToolEnv, value: NativeWorkerResult): Promise<void> {
+  if (rawName === "write_file" || rawName === "edit_file" || rawName === "remove") {
+    await refreshTrackedFile(env, input.path);
+  } else if (rawName === "copy") {
+    await refreshTrackedFile(env, input.to);
+  } else if (rawName === "move") {
+    await refreshTrackedFile(env, input.path);
+    await refreshTrackedFile(env, input.to);
+  } else if (rawName === "replace") {
+    if (typeof input.path === "string") await refreshTrackedFile(env, input.path);
+    if (Array.isArray(value.items)) {
+      for (const item of value.items) {
+        if (isRecord(item) && typeof item.path === "string") await refreshTrackedFile(env, item.path);
+      }
+    }
+  }
+}
+
 async function collectWorker(ctx: Context, worker: string, payload: string, env: ToolEnv, mutating: boolean): Promise<ToolResult> {
   if (Buffer.byteLength(payload, "utf8") > MAX_REQUEST_BYTES) return workerFailure("OUTPUT_LIMIT", "Native worker request exceeds 2 MiB.");
   const combinedSignal = env.signal ? AbortSignal.any([ctx.signal, env.signal]) : ctx.signal;
@@ -156,6 +202,7 @@ async function collectWorker(ctx: Context, worker: string, payload: string, env:
     const timeout = setTimeout(() => { timedOut = true; kill(); }, TIMEOUT_MS);
     timeout.unref?.();
     combinedSignal.addEventListener("abort", onAbort, { once: true });
+    child.stdin?.on("error", () => {});
     child.once("error", () => { spawnError = true; });
     child.stdout?.on("data", (chunk: Buffer) => {
       if (stdoutBytes + chunk.length > MAX_OUTPUT_BYTES) { outputLimited = true; kill(); return; }
@@ -197,28 +244,51 @@ async function collectWorker(ctx: Context, worker: string, payload: string, env:
   });
 }
 
+function collectYoloRoots(args: Record<string, unknown>, cwd: string): { root: string; writeRoots: string[] } {
+  const candidates: string[] = [];
+  if (typeof args.path === "string") candidates.push(args.path);
+  if (typeof args.to === "string") candidates.push(args.to);
+  if (Array.isArray(args.files)) {
+    for (const item of args.files) if (isRecord(item) && typeof item.path === "string") candidates.push(item.path);
+  }
+  candidates.push(cwd);
+  const roots: string[] = [];
+  for (const candidate of candidates) {
+    const anchor = parse(candidate).root;
+    if (anchor && !roots.includes(anchor)) roots.push(anchor);
+  }
+  const primary = roots[0] ?? parse(cwd).root;
+  return { root: primary, writeRoots: roots.length ? roots : [primary] };
+}
+
 export async function invokeNativeFileTool(
-  ctx: Context, rawName: NativeOpsRawName, input: Record<string, unknown>, env: ToolEnv,
+  ctx: Context, rawName: NativeOpsRawName, input: Record<string, unknown>, env: ToolEnv, binding?: NativeOpsBinding,
 ): Promise<ToolResult> {
   const mutating = NATIVE_OPS_MUTATIONS.has(rawName);
   try {
     if (!isAbsolute(env.cwd)) return workerFailure("invalid_argument", "The active workspace path must be absolute.");
-    const args = await workerArguments(rawName, input, env);
-    const unrestricted = hasUnrestrictedWorkspaceAccess(env.roots), firstFile = Array.isArray(args.files) && isRecord(args.files[0]) ? args.files[0].path : null;
-    const root = unrestricted ? parse(typeof args.path === 'string' ? args.path : typeof firstFile === 'string' ? firstFile : env.cwd).root : env.cwd;
+    const unrestricted = hasUnrestrictedWorkspaceAccess(env.roots);
+    const realRoots = unrestricted ? [] : await resolveRealRoots(env.cwd, env.roots);
+    const args = await workerArguments(rawName, input, env, realRoots);
+    const denied = await checkNativeDenyRules(rawName, args, env, binding);
+    if (denied) return denied;
+    const roots = unrestricted ? collectYoloRoots(args, env.cwd) : { root: env.cwd, writeRoots: realRoots.length ? realRoots : [env.cwd] };
     const request = {
-      root,
+      root: roots.root,
       scope: env.owner || "session",
       tool: rawName,
       args,
       read_only: !mutating,
-      write_roots: [root],
+      write_roots: roots.writeRoots,
       deny_credential_names: !unrestricted,
     };
     if (request.scope.length > 256) return workerFailure("invalid_argument", "The active session scope is too long.");
     const envelope = { version: 1, requestId: randomUUID(), component: "file", budget: { timeoutMs: TIMEOUT_MS, maxBytes: MAX_OUTPUT_BYTES }, request };
     const result = await collectWorker(ctx, workerAsset(), JSON.stringify(envelope), env, mutating);
-    if (result.ok && isRecord(result.data)) await recordCompleteReads(rawName, input, env, result.data as NativeWorkerResult);
+    if (result.ok && isRecord(result.data)) {
+      await recordCompleteReads(rawName, input, env, result.data as NativeWorkerResult);
+      if (mutating) await syncMutationTracker(rawName, input, env, result.data as NativeWorkerResult);
+    }
     return result;
   } catch (error) {
     const code = typeof error === "object" && error !== null && typeof (error as { code?: unknown }).code === "string"

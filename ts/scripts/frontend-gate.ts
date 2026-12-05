@@ -1,7 +1,6 @@
 /**
- * Frontend ownership gate, run by `check:plugins`. The TS manifests now own the
- * UI declarations that `tools/check_plugin_architecture.py` audits on the
- * Python manifests (same rules, same messages):
+ * Frontend ownership gate, run by `check:plugins`. The TS manifests own all
+ * UI and desktop declarations:
  *
  *  - `panels` equal the panels of the plugin's `XUENESS_PLUGIN_REGISTRY` entry,
  *    and the registry names exactly the bundled plugins;
@@ -38,7 +37,25 @@ export interface FrontendManifest {
   desktopModules: readonly string[];
 }
 
-const EXPORTS = /^export (?:async )?(?:function|class|const) (\w+)/gm;
+const DECL_EXPORTS = /^export\s+(?:async\s+)?(?:function|class|const|let|var)\s+(\w+)/gm;
+const DEFAULT_EXPORT = /^export\s+default\b/m;
+const NAMED_EXPORTS = /^export\s+(?!type\b)\{([^}]+)\}/gm;
+
+function extractExports(text: string): string[] {
+  const names = new Set<string>();
+  for (const match of text.matchAll(DECL_EXPORTS)) names.add(match[1]!);
+  if (DEFAULT_EXPORT.test(text)) names.add("default");
+  for (const match of text.matchAll(NAMED_EXPORTS)) {
+    for (const part of match[1]!.split(",")) {
+      const trimmed = part.trim();
+      if (!trimmed || /^type\s+/.test(trimmed)) continue;
+      const asMatch = /\bas\s+(\w+)\s*$/.exec(trimmed);
+      const name = asMatch ? asMatch[1] : /^(\w+)$/.exec(trimmed)?.[1];
+      if (name) names.add(name);
+    }
+  }
+  return [...names];
+}
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir).sort()) {
@@ -85,7 +102,7 @@ export function frontendIssues(repo: string, manifests: readonly FrontendManifes
       let text: string;
       try { text = readFileSync(join(webapp, file), "utf8"); } catch { errors.push(pid + ": missing frontend module " + ref); continue; }
       if (file.startsWith("plugins/") && parts.length > 2 && parts[1] !== pid) errors.push(pid + ": frontend package owned by another plugin " + file);
-      if (symbol && ![...text.matchAll(EXPORTS)].some((match) => match[1] === symbol)) errors.push(pid + ": missing frontend export " + ref);
+      if (symbol && !extractExports(text).includes(symbol)) errors.push(pid + ": missing frontend export " + ref);
     }
     for (const ref of manifest.desktopModules) {
       if (!ref.startsWith("src/") || ref.split("/").includes("..")) { errors.push(pid + ": invalid desktop module declaration"); continue; }
@@ -103,7 +120,7 @@ export function frontendIssues(repo: string, manifests: readonly FrontendManifes
       if (refs.some((ref) => ref.startsWith(file + "#"))) errors.push("whole-file/export ownership overlap: " + file);
       continue;
     }
-    const exports = [...readFileSync(path, "utf8").matchAll(EXPORTS)].map((match) => match[1]!);
+    const exports = extractExports(readFileSync(path, "utf8"));
     if (!exports.length || exports.some((symbol) => !uiRefs.has(file + "#" + symbol))) errors.push("unowned frontend feature module: " + file);
   }
   const desktop = join(repo, "desktop", "src");

@@ -6,9 +6,10 @@
  * return null (not 405) so the front door proxies them. Directory GET and
  * POST are owned; other directory verbs are not. `/api/home` is not owned.
  */
-import { isPyOSError, isPyValueError, pyExceptionName } from "@xueness/sessions";
+import { isPyOSError, isPyValueError, pyExceptionName, realish } from "@xueness/sessions";
 import { dispatchDirectory, type DirectoryHttpOptions, type DirectoryReply } from "./directory-http.ts";
-import { BINARY_PREVIEW_SUFFIXES, previewSuffix, workspaceBinaryPreview, workspaceFiles, workspacePreview, type OfficePreview } from "./preview.ts";
+import { isWithin, resolveRoots } from "./directory-level.ts";
+import { BINARY_PREVIEW_SUFFIXES, isBlockedUncOrDevicePath, previewSuffix, workspaceBinaryPreview, workspaceFiles, workspacePreview, type OfficePreview } from "./preview.ts";
 
 const SID = /^[0-9a-f]{32}$/u;
 const OFFICE_PREVIEW_SUFFIXES = new Set([".docx", ".xlsx", ".pptx"]);
@@ -20,12 +21,19 @@ export const FILES_HTTP_ROUTES = Object.freeze([
   "GET /api/sessions/:id/file",
 ]);
 
-export interface LoadedSession { id: string; root: string }
+export interface LoadedSession {
+  id: string;
+  root: string;
+  remote_connection?: unknown;
+  permission_mode?: unknown;
+  mode?: unknown;
+}
 export interface FilesHttpOptions extends DirectoryHttpOptions {
   enabled?: (id: string) => boolean;
   /** `None` (and `OSError` / `ValueError` from `store.load`) is 404. */
   loadSession?: (sid: string) => Promise<LoadedSession | null> | LoadedSession | null;
   store?: { load(sid: string): Promise<LoadedSession> };
+  validateSession?: (session: LoadedSession) => Promise<void> | void;
   officePreview?: OfficePreview;
 }
 
@@ -76,9 +84,39 @@ export function createFilesHttp(options: FilesHttpOptions = {}) {
     }
   }
 
+  async function validateWorkspace(session: LoadedSession): Promise<Reply | null> {
+    if (options.validateSession) {
+      try {
+        await options.validateSession(session);
+      } catch (error) {
+        if (isPyOSError(error) || isPyValueError(error)) return [403, { error: "workspace root not permitted" }];
+        throw error;
+      }
+    } else if (options.allowedRoots) {
+      if (typeof session.root !== "string" || !session.root || isBlockedUncOrDevicePath(session.root)) {
+        return [403, { error: "workspace root not permitted" }];
+      }
+      try {
+        const permitted = resolveRoots(options.allowedRoots());
+        const target = realish(session.root);
+        if (!permitted.some((root) => isWithin(target, root))) return [403, { error: "workspace root not permitted" }];
+      } catch {
+        return [403, { error: "workspace root not permitted" }];
+      }
+    }
+    if (typeof session.root !== "string" || !session.root || isBlockedUncOrDevicePath(session.root)) {
+      return [403, { error: "workspace root not permitted" }];
+    }
+    return null;
+  }
+
   async function sessionRoute(parts: readonly string[], query: Record<string, unknown> | null): Promise<Reply> {
+    if (!enabled("sessions")) return [403, { error: "plugin disabled or dependency unavailable: sessions", plugin: "sessions" }];
     const session = await load(parts[2]!);
     if (!session) return [404, { error: "session not found" }];
+    const workspaceError = await validateWorkspace(session);
+    if (workspaceError) return workspaceError;
+    if (session.remote_connection != null) return [409, { error: "Remote session files are unavailable" }];
     if (parts[3] === "files") {
       try { return [200, { id: session.id, ...workspaceFiles(session.root) }]; } catch (error) {
         if (isPyOSError(error) || isPyValueError(error)) return [400, { error: "cannot list workspace" }];

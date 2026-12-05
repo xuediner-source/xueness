@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDict, pyJsonDumps, pyJsonLoads, PyValueError } from "@xueness/contracts";
-import { realish, type Session } from "@xueness/sessions";
+import { foldHostPath, realish, type Session } from "@xueness/sessions";
 
 export const SESSION_LIBRARY_DB_NAME = "session-library.sqlite";
 const SCHEMA_ID = "0001_session_snapshot";
@@ -20,9 +20,63 @@ create table session_snapshot (
   updated_at integer not null
 )
 `;
+const CREATE_INDEXES = [
+  "create index if not exists idx_session_snapshot_updated_at on session_snapshot (updated_at desc, id desc)",
+  "create index if not exists idx_session_snapshot_root_updated_at on session_snapshot (root, updated_at desc, id desc)",
+  ...(process.platform === "win32"
+    ? ["create index if not exists idx_session_snapshot_root_nocase_updated_at on session_snapshot (root collate nocase, updated_at desc, id desc)"]
+    : []),
+];
 const SCHEMA_CHECKSUM = createHash("sha256").update(CREATE_SNAPSHOT.trim()).digest("hex");
 const EXPECTED_COLUMNS = ["id", "root", "title", "task", "status", "payload", "history_revision", "history_hash", "updated_at"];
 const SESSION_ID = /^[0-9a-f]{32}$/;
+const MAX_POOLED_CONNECTIONS = 32;
+const ROOT_COLLATE = process.platform === "win32" ? " collate nocase" : "";
+
+interface PooledDb {
+  db: DatabaseSync;
+  readOnly: boolean;
+  dev: bigint;
+  ino: bigint;
+  migrated: boolean;
+  validated: boolean;
+}
+
+const POOLED_DBS = new Map<string, PooledDb>();
+let exitCleanupRegistered = false;
+
+function registerExitCleanup(): void {
+  if (exitCleanupRegistered) return;
+  exitCleanupRegistered = true;
+  process.once("exit", () => closeSqliteSessionLibraries());
+}
+
+function closeEntry(key: string, entry: PooledDb): void {
+  POOLED_DBS.delete(key);
+  try { entry.db.close(); } catch { /* Best-effort SQLite close. */ }
+}
+
+/** Close cached SQLite session-library connections (optionally scoped to one state directory). */
+export function closeSqliteSessionLibraries(directory?: string): void {
+  if (directory !== undefined) {
+    const key = foldHostPath(sessionLibraryPath(realish(directory)));
+    const entry = POOLED_DBS.get(key);
+    if (entry) closeEntry(key, entry);
+    return;
+  }
+  for (const [key, entry] of [...POOLED_DBS]) closeEntry(key, entry);
+}
+
+function setPooled(key: string, entry: PooledDb): void {
+  POOLED_DBS.delete(key);
+  while (POOLED_DBS.size >= MAX_POOLED_CONNECTIONS) {
+    const oldest = POOLED_DBS.entries().next().value as [string, PooledDb] | undefined;
+    if (!oldest) break;
+    closeEntry(oldest[0], oldest[1]);
+  }
+  registerExitCleanup();
+  POOLED_DBS.set(key, entry);
+}
 
 export interface SerializedSessionSnapshot {
   id: string;
@@ -64,38 +118,55 @@ export function captureSessionSnapshot(session: Session): SerializedSessionSnaps
   };
 }
 
-/** A connection is opened, initialized, used and closed for each operation. */
+/** Reuses one initialized SQLite connection per database path and avoids write locks on reads. */
 export class SqliteSessionLibrary {
   readonly directory: string;
   readonly databasePath: string;
+  readonly #poolKey: string;
 
   constructor(directory: string) {
     this.directory = realish(directory);
     this.databasePath = sessionLibraryPath(this.directory);
+    this.#poolKey = foldHostPath(this.databasePath);
+  }
+
+  close(): void {
+    const entry = POOLED_DBS.get(this.#poolKey);
+    if (entry) closeEntry(this.#poolKey, entry);
   }
 
   count(root?: string): number {
-    return this.withDatabase((db) => {
+    if (!existsSync(this.databasePath)) return 0;
+    return this.withReadDatabase((db) => {
       const row = root === undefined
         ? db.prepare("select count(*) as count from session_snapshot").get()
-        : db.prepare("select count(*) as count from session_snapshot where root = ?").get(realish(root));
+        : db.prepare(`select count(*) as count from session_snapshot where root = ?${ROOT_COLLATE}`).get(realish(root));
       return Number((row as { count: number }).count);
     });
   }
 
   countRoots(roots: readonly string[]): number {
-    const normalized = [...new Set(roots.map(realish))];
-    if (normalized.length === 0) return 0;
-    return this.withDatabase((db) => {
+    const seen = new Set<string>();
+    const normalized: string[] = [];
+    for (const root of roots) {
+      const resolved = realish(root);
+      const folded = foldHostPath(resolved);
+      if (seen.has(folded)) continue;
+      seen.add(folded);
+      normalized.push(resolved);
+    }
+    if (normalized.length === 0 || !existsSync(this.databasePath)) return 0;
+    return this.withReadDatabase((db) => {
       const placeholders = normalized.map(() => "?").join(", ");
-      const row = db.prepare(`select count(distinct id) as count from session_snapshot where root in (${placeholders})`).get(...normalized);
+      const row = db.prepare(`select count(distinct id) as count from session_snapshot where root${ROOT_COLLATE} in (${placeholders})`).get(...normalized);
       return Number((row as { count: number }).count);
     });
   }
 
   list(root?: string, limit = 500): SessionLibraryEntry[] {
     if (!Number.isSafeInteger(limit) || limit < 0 || limit > 10_000) throw new PyValueError("invalid session library limit");
-    return this.withDatabase((db) => this.readEntries(db, root, limit));
+    if (!existsSync(this.databasePath)) return [];
+    return this.withReadDatabase((db) => this.readEntries(db, root, limit));
   }
 
   /** Read-only export path: it never creates the source database or applies migrations. */
@@ -117,9 +188,9 @@ export class SqliteSessionLibrary {
   }
 
   delete(id: string): void {
-    if (!SESSION_ID.test(id)) throw new PyValueError('invalid session id');
+    if (!SESSION_ID.test(id)) throw new PyValueError("invalid session id");
     if (!existsSync(this.databasePath)) return;
-    this.withDatabase(db => { db.prepare('delete from session_snapshot where id = ?').run(id); });
+    this.withWriteDatabase((db) => { db.prepare("delete from session_snapshot where id = ?").run(id); });
   }
 
   /** All rows are committed together; any failed row rolls back the batch. */
@@ -128,7 +199,7 @@ export class SqliteSessionLibrary {
     for (const { snapshot, updatedAt } of items) {
       if (!SESSION_ID.test(snapshot.id) || !Number.isFinite(updatedAt)) throw new PyValueError("invalid session library row");
     }
-    this.withDatabase((db) => {
+    this.withWriteDatabase((db) => {
       db.exec("begin immediate");
       let transaction = true;
       try {
@@ -154,17 +225,68 @@ export class SqliteSessionLibrary {
     });
   }
 
-  private withDatabase<T>(body: (db: DatabaseSync) => T): T {
+  private reuseIfFresh(requireWritable: boolean): PooledDb | null {
+    const entry = POOLED_DBS.get(this.#poolKey);
+    if (!entry) return null;
+    if (requireWritable && entry.readOnly) {
+      closeEntry(this.#poolKey, entry);
+      return null;
+    }
+    try {
+      const info = statSync(this.databasePath, { bigint: true });
+      if (info.dev !== entry.dev || info.ino !== entry.ino) {
+        closeEntry(this.#poolKey, entry);
+        return null;
+      }
+      setPooled(this.#poolKey, entry);
+      return entry;
+    } catch {
+      closeEntry(this.#poolKey, entry);
+      return null;
+    }
+  }
+
+  private withReadDatabase<T>(body: (db: DatabaseSync) => T): T {
+    const existing = this.reuseIfFresh(false);
+    if (existing) return body(existing.db);
+    if (lstatSync(this.databasePath).isSymbolicLink()) throw new PyValueError("session library database is a symbolic link");
+    const info = statSync(this.databasePath, { bigint: true });
+    const db = new DatabaseSync(this.databasePath, { readOnly: true, timeout: 5_000 });
+    try {
+      db.exec("pragma foreign_keys = on");
+      db.exec("pragma busy_timeout = 5000");
+      this.validateCurrentSchema(db);
+      setPooled(this.#poolKey, { db, readOnly: true, dev: info.dev, ino: info.ino, migrated: false, validated: true });
+      return body(db);
+    } catch (error) {
+      const pooled = POOLED_DBS.get(this.#poolKey);
+      if (pooled?.db === db) closeEntry(this.#poolKey, pooled);
+      else try { db.close(); } catch { /* ignore */ }
+      throw error;
+    }
+  }
+
+  private withWriteDatabase<T>(body: (db: DatabaseSync) => T): T {
+    const existing = this.reuseIfFresh(true);
+    if (existing && existing.migrated) return body(existing.db);
     mkdirSync(this.directory, { recursive: true });
+    if (existsSync(this.databasePath) && lstatSync(this.databasePath).isSymbolicLink()) {
+      throw new PyValueError("session library database is a symbolic link");
+    }
     const db = new DatabaseSync(this.databasePath, { timeout: 5_000 });
     try {
       db.exec("pragma foreign_keys = on");
       db.exec("pragma busy_timeout = 5000");
       db.exec("pragma journal_mode = wal");
       this.migrate(db);
+      const info = statSync(this.databasePath, { bigint: true });
+      setPooled(this.#poolKey, { db, readOnly: false, dev: info.dev, ino: info.ino, migrated: true, validated: true });
       return body(db);
-    } finally {
-      db.close();
+    } catch (error) {
+      const pooled = POOLED_DBS.get(this.#poolKey);
+      if (pooled?.db === db) closeEntry(this.#poolKey, pooled);
+      else try { db.close(); } catch { /* ignore */ }
+      throw error;
     }
   }
 
@@ -194,6 +316,7 @@ export class SqliteSessionLibrary {
         db.exec(CREATE_SNAPSHOT);
         db.prepare("insert into schema_migration (id, checksum) values (?, ?)").run(SCHEMA_ID, SCHEMA_CHECKSUM);
       }
+      for (const indexSql of CREATE_INDEXES) db.exec(indexSql);
       this.validateCurrentSchema(db);
       db.exec("commit");
       transaction = false;
@@ -233,7 +356,7 @@ export class SqliteSessionLibrary {
   private readEntries(db: DatabaseSync, root: string | undefined, limit: number): SessionLibraryEntry[] {
     const statement = root === undefined
       ? db.prepare("select * from session_snapshot order by updated_at desc, id desc limit ?")
-      : db.prepare("select * from session_snapshot where root = ? order by updated_at desc, id desc limit ?");
+      : db.prepare(`select * from session_snapshot where root = ?${ROOT_COLLATE} order by updated_at desc, id desc limit ?`);
     const rows = (root === undefined ? statement.all(limit) : statement.all(realish(root), limit)) as unknown as Record<string, unknown>[];
     return rows.map((row) => {
       const session = pyJsonLoads(String(row.payload), { lossless: true });

@@ -64,7 +64,9 @@ export async function activatePackage(options: { stateDir: string; enabled(id: s
   const tag = packageTag(type, packageId);
   const result: ActivationResult = { ok: false, written: [], skipped: [], removed: 0 };
   const keep = new Set<string>();
+  const preserveKinds = new Set<ActivationKind>();
   for (const kind of ACTIVATION_KINDS) {
+    if (!options.enabled(kind)) preserveKinds.add(kind);
     const mine = contributions.filter((item) => item.kind === kind);
     if (!mine.length) continue;
     const existing = new Map(stored(options.stateDir, kind).map((row) => [String(row.id), row]));
@@ -88,18 +90,22 @@ export async function activatePackage(options: { stateDir: string; enabled(id: s
         document = { ...base, ...hook, enabled: unchanged };
       } else document = kind === "skills" ? { ...base, body: item.body } : { ...base, prompt: item.body };
       const reply = await options.write(kind, document);
-      if (reply && reply[0] === 200) { result.written.push({ kind, id: item.id }); keep.add(`${kind}/${id}`); } else skip(reply?.[0] === 403 ? "plugin_disabled" : "write_failed");
+      if (reply && reply[0] === 200) { result.written.push({ kind, id: item.id }); keep.add(`${kind}/${id}`); } else {
+        if (reply?.[0] === 403) preserveKinds.add(kind);
+        skip(reply?.[0] === 403 ? "plugin_disabled" : "write_failed");
+      }
     }
   }
-  result.removed = removeTagged(options.stateDir, tag, keep);
+  result.removed = removeTagged(options.stateDir, tag, keep, preserveKinds);
   result.ok = result.written.length > 0;
   return result;
 }
 
-/** Delete this package's tagged resources (all of them, or all but `keep`). The package's own data, so no plugin switch applies. */
-function removeTagged(stateDir: string, tag: string, keep: ReadonlySet<string> = new Set()): number {
+/** Delete this package's tagged resources (all of them, or all but `keep` and temporarily disabled `preserveKinds`). */
+function removeTagged(stateDir: string, tag: string, keep: ReadonlySet<string> = new Set(), preserveKinds: ReadonlySet<ActivationKind> = new Set()): number {
   let removed = 0;
   for (const kind of ACTIVATION_KINDS) {
+    if (preserveKinds.has(kind)) continue;
     for (const row of stored(stateDir, kind)) {
       if (row.sourcePackage !== tag || typeof row.id !== "string" || keep.has(`${kind}/${row.id}`)) continue;
       const reply = resourceDispatch(stateDir, "DELETE", ["api", "resources", kind, row.id], {});

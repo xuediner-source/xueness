@@ -116,12 +116,13 @@ node ts/apps/server/src/main.ts --port 8138
 
 | 主题 | 文档 |
 | :-- | :-- |
-| 安装与运行 | [桌面端](docs/xueness-desktop.md) · [CLI 安装](docs/xueness-cli-install.md) · [终端聊天](docs/xueness-terminal-chat.md) · [部署](docs/deploy.md) |
+| 安装与运行 | [桌面端](docs/xueness-desktop.md) · [CLI 安装](docs/xueness-cli-install.md) · [终端聊天](docs/xueness-terminal-chat.md) · [部署](docs/deploy.md) · [GitHub 源码与发布](docs/github-publishing.md) |
 | 模型与运行方式 | [本地轻量模式](docs/xueness-local-lightweight-mode.md) · [权限模式](docs/xueness-permission-modes.md) · [可靠性与更新](docs/xueness-reliability-and-updates.md) |
-| 会话与上下文 | [对话体验](docs/xueness-conversation-experience.md) · [目标与上下文压缩](docs/session-goals-and-context-compaction.md) · [消息队列](docs/xueness-message-queue.md) · [恢复与取消](docs/sessions-resume-cancel.md) |
+| 会话与上下文 | [对话体验](docs/xueness-conversation-experience.md) · [输入能力与上下文](docs/xueness-composer-capabilities.md) · [目标与上下文压缩](docs/session-goals-and-context-compaction.md) · [消息队列](docs/xueness-message-queue.md) · [恢复与取消](docs/sessions-resume-cancel.md) · [事件协议 v1](docs/xueness-event-protocol-v1.md) |
 | 记忆与协作 | [记忆之海](docs/xueness-memory-ocean.md) · [蜂群](docs/xueness-swarm.md) · [子代理协作](docs/xueness-subagent-coordination.md) |
-| 工具 | [工具调用判定](docs/xueness-tool-judge.md) · [工具结果统计](docs/xueness-tool-outcomes.md) · [网络工具](docs/xueness-network-tools.md) · [浏览器配置](docs/xueness-browser-profiles.md) |
-| 插件开发 | [插件架构](docs/xueness-plugin-architecture.md) · [插件 SDK](docs/xueness-plugin-sdk.md) · [插件与技能](docs/optional-plugins-and-folder-skills.md) |
+| 工具与频道 | [工具调用判定](docs/xueness-tool-judge.md) · [工具结果统计](docs/xueness-tool-outcomes.md) · [网络工具](docs/xueness-network-tools.md) · [浏览器工具](docs/xueness-browser-tools.md) · [浏览器配置](docs/xueness-browser-profiles.md) · [频道收件箱 (bots)](docs/xueness-bots.md) |
+| 插件与扩展 | [插件架构](docs/xueness-plugin-architecture.md) · [插件 SDK](docs/xueness-plugin-sdk.md) · [插件与技能](docs/optional-plugins-and-folder-skills.md) · [插件适配状态](docs/XUENESS-PLUGIN-ADAPTERS.md) · [Seagull 技能](docs/SEAGULL-SKILLS.md) · [DeepSeek Harness 指南](docs/DEEPSEEK-HARNESS-GUIDE.md) |
+| 远程与协议 | [远程握手](docs/remote-handshake.md) · [宿主能力票据](docs/host-capability.md) |
 | 界面 | [界面设计](docs/xueness-ui-design.md) · [设置与工作区](docs/xueness-settings-workspaces.md) · [起始界面](docs/xueness-start-interface.md) |
 
 ## 开发
@@ -136,7 +137,7 @@ npm --prefix webapp run typecheck
 npm --prefix webapp run build
 ```
 
-前端构建同时生成独立的可选插件包，并从核心界面产物中移除对应的代码与样式。桌面构建包含独立的 Node 运行时，需在目标系统与架构上进行，命令见[桌面端指南](docs/xueness-desktop.md)。
+前端构建仅输出核心工作台产物；官方可选插件（`magpie`、`model_monitor`、`tavern`）的源码、界面与下载包在独立仓库 [xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace) 构建与发布，本仓库仅保留其描述与固定摘要。桌面构建包含独立的 Node 运行时，需在目标系统与架构上进行，命令见[桌面端指南](docs/xueness-desktop.md)。
 
 | 目录 | 内容 |
 | :-- | :-- |

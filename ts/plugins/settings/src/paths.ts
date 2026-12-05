@@ -120,14 +120,16 @@ export function tempDir(): string {
   throw new Error("No usable temporary directory found");
 }
 
-/** `shutil.which(name)` for a bare executable name. */
+/** `shutil.which(name)` for a bare executable name. Never searches CWD (`.`) before `PATH`. */
 export function which(name: string): string | null {
   const path = process.env.PATH ?? (WINDOWS ? "" : "/bin:/usr/bin");
   if (!path) return null;
-  const directories = [...new Set(path.split(delimiter))];
-  if (WINDOWS) directories.unshift(".");
+  const directories = [...new Set(path.split(delimiter).filter((dir) => {
+    const trimmed = dir.trim();
+    return trimmed !== "" && trimmed !== ".";
+  }))];
   for (const directory of directories) {
-    const candidate = directory ? join(directory, name) : name;
+    const candidate = join(directory, name);
     try {
       if (existsSync(candidate) && !statSync(candidate).isDirectory()) { accessSync(candidate, constants.X_OK); return candidate; }
     } catch { /* not executable here */ }

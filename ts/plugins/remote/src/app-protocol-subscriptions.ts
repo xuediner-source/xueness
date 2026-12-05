@@ -143,8 +143,9 @@ export class AppProtocolSubscriptions {
       if (sub.kind === 'workflow') sub.status = envelope.status;
     } catch (error) {
       if (!this.current(sub, generation)) return;
-      this.subscriptions.delete(sub.id);
+      sub.ready = false;
       await this.options.notify('subscription/closed', { subscriptionId: sub.id, topic: this.topic(sub), reason: error instanceof Error ? error.message : 'projection unavailable', resyncRequired: true });
+      if (this.current(sub, generation) && !sub.ready) this.subscriptions.delete(sub.id);
     }
   }
   private async poll(): Promise<void> {

@@ -65,6 +65,7 @@ export type RpcNotificationHandler = (message: Row) => void | Promise<void>;
 export class RpcChannel {
   readonly #waiters = new Map<number, Waiter>();
   #next = 1;
+  #activeServerRequests = 0;
   #closed: Error | null = null;
   readonly #send: (message: Row, signal?: AbortSignal) => Promise<void>;
   readonly #reply: (message: Row) => Promise<void>;
@@ -96,7 +97,11 @@ export class RpcChannel {
       const custom = this.answerServer;
       if (!custom) { this.#reply(serverRequestReply(message as Row)).catch(() => {}); return; }
       // The read loop must not wait out the operator. The reply is sent when the promise settles.
-      void Promise.resolve(custom(message as Row)).then((value) => { if (!this.#closed) this.#reply(value).catch(() => {}); }).catch(() => {});
+      this.#activeServerRequests += 1;
+      void Promise.resolve(custom(message as Row))
+        .then((value) => { if (!this.#closed) this.#reply(value).catch(() => {}); })
+        .catch(() => {})
+        .finally(() => { this.#activeServerRequests = Math.max(0, this.#activeServerRequests - 1); });
       return;
     }
     if (typeof message.method === "string" && !Object.hasOwn(message, "id")) {
@@ -116,13 +121,23 @@ export class RpcChannel {
     if (this.#closed) throw new McpTransportError("server process is not running");
     if (signal?.aborted) throw new McpCancelledError(Promise.resolve());
     const message: Row = { jsonrpc: "2.0", id, method, ...(params === undefined ? {} : { params }) };
+    const maxWaitMs = Math.max(timeoutMs, 600_000 + timeoutMs);
+    const hardDeadline = Date.now() + maxWaitMs;
     let timer: NodeJS.Timeout | undefined;
     const reply = new Promise<Row>((resolve, reject) => {
       this.#waiters.set(id, { resolve, reject });
-      timer = setTimeout(() => {
-        this.#waiters.delete(id);
-        reject(new McpTransportError(`timeout after ${(timeoutMs / 1000).toFixed(1)}s`));
-      }, timeoutMs);
+      const arm = (delay: number): void => {
+        timer = setTimeout(() => {
+          if (!this.#waiters.has(id)) return;
+          if (this.#activeServerRequests > 0 && Date.now() < hardDeadline) {
+            arm(Math.min(timeoutMs, Math.max(100, hardDeadline - Date.now())));
+            return;
+          }
+          this.#waiters.delete(id);
+          reject(new McpTransportError(`timeout after ${(timeoutMs / 1000).toFixed(1)}s`));
+        }, delay);
+      };
+      arm(timeoutMs);
     });
     const cancel = (): void => {
       const waiter = this.#waiters.get(id);

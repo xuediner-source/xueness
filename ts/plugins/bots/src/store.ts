@@ -1,9 +1,9 @@
 /** `bots.json`: symlink refusal, 100000-byte cap, `_validate` / `_load` / save. */
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, fchmodSync, fsyncSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDict, isPyIntValue, pyEncodeUtf8, pyJsonDumps, pyJsonLoadsBytes, pyLen, PyValueError, pyStr } from "@xueness/contracts";
-import type { FileLockProvider } from "@xueness/sessions";
+import { protectPrivateFile, type FileLockProvider } from "@xueness/sessions";
 
 const CHANNEL_FIELDS = new Set(["id", "kind", "tokenEnv", "root", "allowedChats"]);
 const INBOX_FIELDS = ["key", "channel", "chatId", "sessionId"];
@@ -52,7 +52,7 @@ function isSymlink(path: string): boolean {
   try { return lstatSync(path).isSymbolicLink(); } catch { return false; }
 }
 
-function isDirectory(path: string): boolean {
+export function isDirectory(path: string): boolean {
   try { return statSync(path).isDirectory(); } catch { return false; }
 }
 
@@ -62,11 +62,19 @@ function botsFile(stateDir: string): string {
   return path;
 }
 
+const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
+
 function readCapped(path: string): Buffer {
-  const fd = openSync(path, constants.O_RDONLY);
+  let fd: number;
+  try { fd = openSync(path, constants.O_RDONLY | NOFOLLOW); }
+  catch (error) {
+    if (NOFOLLOW && (error as NodeJS.ErrnoException).code === "ELOOP") throw new PyValueError("bot configuration cannot be a symlink");
+    throw error;
+  }
   const chunks: Buffer[] = [];
   let total = 0;
   try {
+    if (!fstatSync(fd).isFile()) throw new PyValueError("bot configuration must be a regular file");
     const block = Buffer.allocUnsafe(65536);
     for (;;) {
       const count = readSync(fd, block, 0, block.length, null);
@@ -89,13 +97,13 @@ function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boo
 }
 
 /** `_validate`: kind, id, token env name, existing workspace, explicit chat ids. */
-export function validateChannel(data: unknown): Record<string, unknown> {
+export function validateChannel(data: unknown, options: { requireExistingRoot?: boolean } = {}): Record<string, unknown> {
   if (!isDict(data) || Object.keys(data).some((key) => !CHANNEL_FIELDS.has(key))) throw new PyValueError("invalid channel fields");
   if (data.kind !== "telegram" || typeof data.id !== "string" || !fullMatch(ID, data.id)) throw new PyValueError("invalid channel");
   if (typeof data.tokenEnv !== "string" || !fullMatch(ENV_NAME, data.tokenEnv)) throw new PyValueError("token environment name required");
   if (typeof data.root !== "string" || data.root.length === 0) throw new PyValueError("channel workspace required");
   const root = pyResolve(data.root);
-  if (!isDirectory(root)) throw new PyValueError("channel workspace required");
+  if (options.requireExistingRoot !== false && !isDirectory(root)) throw new PyValueError("channel workspace required");
   const chats = data.allowedChats;
   if (!Array.isArray(chats) || chats.length < 1 || chats.length > 100 || chats.some((item) => !fullMatch(CHAT, pyStr(item)))) {
     throw new PyValueError("explicit allowed chat ids required");
@@ -125,7 +133,7 @@ export function loadState(stateDir: string): BotState {
     if (!isPyIntValue(offset) || negative(offset)) throw new PyValueError("invalid bot offset");
     const fields: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(channel)) if (key !== "offset") fields[key] = value;
-    const clean = validateChannel(fields);
+    const clean = validateChannel(fields, { requireExistingRoot: false });
     const id = String(clean.id);
     if (ids.has(id)) throw new PyValueError("duplicate bot channel");
     ids.add(id);
@@ -167,7 +175,7 @@ export function writeState(stateDir: string, state: BotState): void {
   const temporary = join(directory, `.resource-${randomBytes(8).toString("hex")}`);
   const fd = openSync(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
   try {
-    try { fchmodSync(fd, 0o600); } catch { /* Windows ACL is best-effort */ }
+    try { protectPrivateFile(fd); } catch { /* Windows ACL is best-effort */ }
     for (let at = 0; at < bytes.length;) {
       const wrote = writeSync(fd, bytes, at, bytes.length - at);
       if (wrote <= 0) throw Object.assign(new Error("bot state write made no progress"), { name: "OSError", code: "EIO", syscall: "write" });
@@ -195,7 +203,8 @@ function lockKey(stateDir: string): string {
 
 /**
  * `_config_lock`: callers in this process queue; with the host's native lock
- * provider the shared `.plugin-state.lock` also excludes Python CLI writers.
+ * provider a dedicated `.bots.lock` serializes bots.json writes without
+ * blocking cross-plugin `.plugin-state.lock` operations.
  */
 export async function withConfigLock<T>(stateDir: string, body: () => Promise<T> | T, locks?: FileLockProvider): Promise<T> {
   const key = lockKey(stateDir);
@@ -203,12 +212,16 @@ export async function withConfigLock<T>(stateDir: string, body: () => Promise<T>
   let release: () => void = () => {};
   const gate = new Promise<void>((done) => { release = done; });
   const tail = previous.then(() => gate);
-  queues.set(key, tail.then(() => {}, () => {}));
+  const marker = tail.then(() => {}, () => {});
+  queues.set(key, marker);
   await previous.catch(() => {});
   try {
-    const handle = locks ? await locks.acquire(stateDir, ".plugin-state.lock", 30) : null;
+    const handle = locks ? await locks.acquire(stateDir, ".bots.lock", 30) : null;
     try { return await body(); } finally { handle?.release(); }
-  } finally { release(); }
+  } finally {
+    release();
+    if (queues.get(key) === marker) queues.delete(key);
+  }
 }
 
 /** POST save. Replaces the same id and drops its offset. Jail runs before the lock. */
@@ -219,9 +232,26 @@ export async function saveChannel(stateDir: string, data: unknown, createRoots: 
   }
   await withConfigLock(stateDir, () => {
     const state = loadState(stateDir);
-    state.channels = state.channels.filter((item) => item.id !== row.id);
-    state.channels.push(row);
+    const remaining = state.channels.filter((item) => item.id !== row.id);
+    if (remaining.length >= 100) throw new PyValueError("too many bot channels");
+    remaining.push(row);
+    state.channels = remaining;
     writeState(stateDir, state);
   }, locks);
   return row;
+}
+
+/** DELETE channel by id. */
+export async function deleteChannel(stateDir: string, cid: string, locks?: FileLockProvider): Promise<{ deleted: boolean; id: string }> {
+  if (!fullMatch(ID, cid)) throw new PyValueError("invalid channel");
+  let deleted = false;
+  await withConfigLock(stateDir, () => {
+    const state = loadState(stateDir);
+    const before = state.channels.length;
+    state.channels = state.channels.filter((item) => item.id !== cid);
+    state.inbox = state.inbox.filter((item) => item.channel !== cid);
+    deleted = state.channels.length !== before;
+    if (deleted) writeState(stateDir, state);
+  }, locks);
+  return { deleted, id: cid };
 }

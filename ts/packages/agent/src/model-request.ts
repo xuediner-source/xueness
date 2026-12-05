@@ -1,7 +1,7 @@
 /** Physical model attempts, retry-safe stream prelude, recovery and status events. */
 import { admitAttempt, ProviderCancelled, reasoningOrigin, resolveModelStreamIdleTimeoutMs, type AttemptAdmission } from "@xueness/providers";
 import { ModelRetry } from "./model-retry.ts";
-import { attachModelAttemptFacts, attachReceivedStreamFacts, executionRetryBudgetOverride } from "./execution-selection.ts";
+import { attachFailedStreamSnapshot, attachModelAttemptFacts, attachReceivedStreamFacts, executionRetryBudgetOverride } from "./execution-selection.ts";
 import { RequestStream } from "./stream.ts";
 import { isModelContextExceededError } from "./compact/index.ts";
 import { EmptyModelCompletionError, isSuspiciousEmptyCompletion, isZeroOutputCompletion } from "./empty-completion.ts";
@@ -11,7 +11,8 @@ import { ProviderRequestError } from "@xueness/providers";
 import type { AgentContext, AgentRunnerOptions, ModelRequest, RebuildRequest, Row } from "./types.ts";
 
 export async function performModelRequest(context: AgentContext, runner: AgentRunnerOptions, initial: ModelRequest,
-  rebuild: RebuildRequest, now: () => number, stopped: () => boolean): Promise<{ response: Row; stream: RequestStream | null; request: ModelRequest }> {
+  rebuild: RebuildRequest, now: () => number, stopped: () => boolean,
+  onDiscardStream?: (stream: RequestStream, cause: "model_interrupt" | "cancelled") => void): Promise<{ response: Row; stream: RequestStream | null; request: ModelRequest }> {
   const extensions = runner.hooks.extensions ?? [], active = () => effectiveExtensions(context, extensions);
   const propagate = context.enabled("sessions") && runner.hooks.propagateCancellation?.(context) === true;
   const finiteDeadline = Number.isFinite(context.deadline);
@@ -75,7 +76,7 @@ export async function performModelRequest(context: AgentContext, runner: AgentRu
         if (empty && retry.canRetryEmpty) {
           recorded = true;
           if (await retry.next(context, new EmptyModelCompletionError(), signal, stopped, active(), { empty: true, beforeWait: release })) {
-            if (stream) { stream.discardPrelude(); await stream.finish(null, true); stream = null; }
+            if (stream) { onDiscardStream?.(stream, stopped() ? "cancelled" : "model_interrupt"); stream.discardPrelude(); await stream.finish(null, true); stream = null; }
             continue;
           }
           throw new EmptyModelCompletionError();
@@ -105,7 +106,7 @@ export async function performModelRequest(context: AgentContext, runner: AgentRu
           if (compacted || repaired) {
             recovered = true;
             await retry.failed(context, error, signal, active(), false);
-            if (stream) { stream.discardPrelude(); await stream.finish(null, true); stream = null; }
+            if (stream) { onDiscardStream?.(stream, stopped() ? "cancelled" : "model_interrupt"); stream.discardPrelude(); await stream.finish(null, true); stream = null; }
             request = repaired ?? await rebuild(context.session.messages as Row[]);
             continue;
           }
@@ -118,17 +119,17 @@ export async function performModelRequest(context: AgentContext, runner: AgentRu
         const dying = stream;
         const beforeWait = async (): Promise<void> => {
           await release();
-          if (dying?.committed && stream === dying) { await dying.finish(null, true); stream = null; }
+          if (dying?.committed && stream === dying) { onDiscardStream?.(dying, stopped() ? "cancelled" : "model_interrupt"); await dying.finish(null, true); stream = null; }
         };
         if (!await retry.next(context, error, signal, stopped, active(), { beforeWait })) throw error;
-        if (stream) { stream.discardPrelude(); await stream.finish(null, true); stream = null; }
+        if (stream) { onDiscardStream?.(stream, stopped() ? "cancelled" : "model_interrupt"); stream.discardPrelude(); await stream.finish(null, true); stream = null; }
       } finally { await release(); }
     }
   } catch (error) {
     // The escaping error carries the failed attempt's trace identity so the driver's
     // fallback route can correlate its record; classification never sees it.
     attachModelAttemptFacts(error, retry.attemptFacts(context));
-    if (stream) { attachReceivedStreamFacts(error, stream); stream.discardPrelude(); await stream.interrupt(); }
+    if (stream) { attachReceivedStreamFacts(error, stream); attachFailedStreamSnapshot(error, stream); stream.discardPrelude(); await stream.interrupt(); }
     throw error;
   } finally { context.provider.requestDeadline = oldDeadline ?? null; }
 }

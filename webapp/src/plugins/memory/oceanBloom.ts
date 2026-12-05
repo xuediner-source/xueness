@@ -43,4 +43,9 @@ export class OceanBloom {
     if (this.#filters) target.filter = "none";
     target.restore();
   }
+
+  dispose(): void {
+    this.#canvas.width = 0;
+    this.#canvas.height = 0;
+  }
 }

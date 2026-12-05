@@ -14,6 +14,7 @@ export interface BrowserTab {
 }
 
 const tabs = new Map<string, Map<string, BrowserTab>>();
+const agentTabSessions = new Map<string, Map<string, string>>();
 
 /** Same directory identity the worker registry uses for its lock. */
 export function browserStateKey(stateDir: string): string {
@@ -29,8 +30,27 @@ export function tabsFor(stateDir: string): Map<string, BrowserTab> {
   return table;
 }
 
+export function agentTabSessionsFor(stateDir: string): Map<string, string> {
+  const key = browserStateKey(stateDir);
+  let table = agentTabSessions.get(key);
+  if (!table) { table = new Map(); agentTabSessions.set(key, table); }
+  return table;
+}
+
+export function bindAgentTabSession(stateDir: string, tabId: string, sessionId: string): void {
+  if (!tabId || !sessionId) return;
+  const map = agentTabSessionsFor(stateDir);
+  map.set(tabId, sessionId);
+  if (map.size > 64) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+}
+
 /** `clear_state`: one directory, or every directory when `shutdown()` is global. */
 export function clearBrowserTabs(stateDir?: string): void {
-  if (stateDir === undefined) { tabs.clear(); return; }
-  tabs.delete(browserStateKey(stateDir));
+  if (stateDir === undefined) { tabs.clear(); agentTabSessions.clear(); return; }
+  const key = browserStateKey(stateDir);
+  tabs.delete(key);
+  agentTabSessions.delete(key);
 }

@@ -55,6 +55,7 @@ export const CodeContent = React.memo(function CodeContent({text,path,language,t
     return value;
   },[h,text,lang,theme,eligible]);
   const props={className:`xn-code-content${settings.showLineNumbers?' has-line-numbers':''}${settings.wrapLongLines?' wraps-lines':''}`,style:{fontSize:`${settings.fontSizePx}px`},'data-testid':'primitive-code','data-tone':tone,'data-language':lang,'data-highlight-timing':highlightTiming};
+  if (html) return <div ref={rootRef} {...props} dangerouslySetInnerHTML={{__html:html}}/>;
   const lines=text.split('\n');
-  return html?<div ref={rootRef} {...props} dangerouslySetInnerHTML={{__html:html}}/>:<div ref={rootRef} {...props}><pre><code>{lines.map((line,i)=><React.Fragment key={i}><span className="line">{line||'\u200b'}</span>{i<lines.length-1?'\n':''}</React.Fragment>)}</code></pre></div>;
+  return <div ref={rootRef} {...props}><pre><code>{lines.map((line,i)=><React.Fragment key={i}><span className="line">{line||'\u200b'}</span>{i<lines.length-1?'\n':''}</React.Fragment>)}</code></pre></div>;
 });

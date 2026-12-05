@@ -5,8 +5,8 @@
  * through the same HTTP dispatch the settings page uses, so type detection,
  * plugin switches and validation cannot drift between the two.
  */
-import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { MAX_IMPORT_FILE_BYTES, MAX_IMPORT_FOLDER_BYTES, MAX_IMPORT_FOLDER_FILES, MAX_IMPORT_MANIFEST_BYTES } from "./imports.ts";
 
 type Row = Record<string, any>;
@@ -35,14 +35,37 @@ function readText(file: string, limit: number): string | null {
   return stat.isFile() && stat.size <= limit ? readFileSync(file, "utf8") : null;
 }
 
+function noSymlinkSegments(base: string, target: string): boolean {
+  const rel = relative(base, target);
+  if (!rel || rel.startsWith("..") || isAbsolute(rel)) return false;
+  let current = base;
+  for (const segment of rel.split(/[\\/]/)) {
+    if (!segment || segment === ".") continue;
+    current = join(current, segment);
+    try { if (lstatSync(current).isSymbolicLink()) return false; } catch { return false; }
+  }
+  return true;
+}
+
+function insideRealBase(base: string, baseReal: string, target: string): boolean {
+  if (!noSymlinkSegments(base, target)) return false;
+  let targetReal: string;
+  try { targetReal = realpathSync(target); } catch { return false; }
+  const rel = relative(baseReal, targetReal);
+  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
 /** Package files the importer asked for by path, read from inside the package folder only. */
 function requested(base: string, paths: readonly unknown[]): { path: string; content: string }[] {
   const files: { path: string; content: string }[] = [];
+  let baseReal: string;
+  try { baseReal = realpathSync(base); } catch { return files; }
   for (const path of paths) {
     if (typeof path !== "string" || isAbsolute(path)) continue;
     const file = resolve(base, path);
     const inside = relative(base, file);
     if (!inside || inside.startsWith("..") || isAbsolute(inside) || !existsSync(file)) continue;
+    if (!insideRealBase(base, baseReal, file)) continue;
     const content = readText(file, MAX_IMPORT_FILE_BYTES);
     if (content !== null) files.push({ path, content });
   }
@@ -51,6 +74,8 @@ function requested(base: string, paths: readonly unknown[]): { path: string; con
 
 /** Files under the package folder matching the importer's patterns, as base64; null when they exceed the folder limits. */
 function matching(base: string, patterns: readonly string[], skip: string): { path: string; content: string; encoding: "base64" }[] | null {
+  let baseReal: string;
+  try { baseReal = realpathSync(base); } catch { return []; }
   const tests = patterns.map(wantedPattern);
   // Walk only from each pattern's literal folder prefix, so `.cursor/rules/*.mdc` never scans a whole project.
   const starts = [...new Set(patterns.map(pattern => { const parts = pattern.split("/"); const literal: string[] = []; for (const part of parts.slice(0, -1)) { if (part.includes("*")) break; literal.push(part); } return literal.join("/"); }))];
@@ -68,7 +93,11 @@ function matching(base: string, patterns: readonly string[], skip: string): { pa
       files.push({ path, content: readFileSync(full).toString("base64"), encoding: "base64" });
     }
   };
-  for (const start of starts) walk(start ? join(base, ...start.split("/")) : base, start, 0);
+  for (const start of starts) {
+    const startDir = start ? join(base, ...start.split("/")) : base;
+    if (start && !insideRealBase(base, baseReal, startDir)) continue;
+    walk(startDir, start, 0);
+  }
   return overflow ? null : files;
 }
 

@@ -82,10 +82,10 @@ export function SecondaryConversationPane({ sessionId, subscriberId, enabled, fi
   const invalid = projection?.key === bindingKey && projection.invalid;
   const runtimeSessionId = identity ? identity.sessionId : sessionId;
   const runtimeSubscriber = identity ? paneSubscriberId(identity) : subscriberId;
-  const accept = useCallback((raw: unknown) => {
+  const accept = useCallback((raw: unknown, preParsed?: ConversationSnapshot) => {
     if (!isCurrent()) return;
     try {
-      const snapshot = parseConversationSnapshot(sessionId, raw);
+      const snapshot = preParsed ?? parseConversationSnapshot(sessionId, raw);
       latestSnapshot.current = { key: bindingKey, snapshot };
       setProjection({ key: bindingKey, snapshot, invalid: false });
     } catch { setProjection({ key: bindingKey, snapshot: null, invalid: true }); }

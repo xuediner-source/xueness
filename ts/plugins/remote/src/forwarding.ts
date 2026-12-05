@@ -51,11 +51,12 @@ export interface ForwardHost {
 
 /** `ssh -N -L` argv for a validated spec; no remote command is ever attached. */
 export function forwardArgv(row: RemoteConnection, spec: ForwardSpec): string[] {
+  const bind = spec.bind.includes(':') ? `[${spec.bind}]` : spec.bind;
   return [
     'ssh', '-F', SSH_DEVNULL, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
     '-o', 'ExitOnForwardFailure=yes', '-o', 'ConnectTimeout=10',
     '-p', String(row.port), '-N',
-    '-L', `${spec.bind}:${spec.localPort}:${spec.remoteHost}:${spec.remotePort}`,
+    '-L', `${bind}:${spec.localPort}:${spec.remoteHost}:${spec.remotePort}`,
     `${row.user}@${row.host}`,
   ];
 }
@@ -130,13 +131,15 @@ export class PortForwardManager {
     const live: LiveForward = { view, child: null, untrack: null, settled: false };
     this.forwards.set(forwardId, live);
     const factory: Spawner = this.options.factory ?? ((file, args, spawnOptions) => spawn(file, [...args], spawnOptions));
+    const argv = forwardArgv(row, validated);
     let child: ChildProcess;
     try {
-      child = factory('ssh', forwardArgv(row, validated), {
+      child = factory(argv[0]!, argv.slice(1), {
         cwd: this.options.root ?? process.cwd(), env: sshEnv(),
         stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true, shell: false, detached: process.platform !== 'win32',
       });
     } catch {
+      this.forwards.delete(forwardId);
       view.state = 'failed';
       view.failure = { code: 'ssh_unavailable', message: 'ssh client unavailable', retryable: false };
       return view;
@@ -200,6 +203,7 @@ export class PortForwardManager {
   private finish(live: LiveForward, state: ForwardView['state'], exitCode: number | null, stderr: string): void {
     live.view.state = state;
     live.view.diagnostics = { exitCode, stderr: boundText(stderr) };
+    if (this.forwards.get(live.view.forwardId) === live) this.forwards.delete(live.view.forwardId);
   }
 
   private fail(live: LiveForward, exitCode: number | null, message: string, code: string, retryable: boolean, stderr: string): void {
@@ -211,5 +215,6 @@ export class PortForwardManager {
     live.view.state = 'failed';
     live.view.failure = { code, message, retryable };
     live.view.diagnostics = { exitCode, stderr: boundText(stderr) };
+    if (this.forwards.get(live.view.forwardId) === live) this.forwards.delete(live.view.forwardId);
   }
 }

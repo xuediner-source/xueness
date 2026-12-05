@@ -90,32 +90,41 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
     : (currentProvider !== null && !draftsEqual(draft, providerDraftFromSummary(currentProvider)));
 
   const mountedRef = React.useRef(true);
+  const refreshControllerRef = React.useRef<AbortController | null>(null);
+  const selectedKeyRef = React.useRef(selectedKey);
+  const draftChangedRef = React.useRef(currentDraftChanged);
+  selectedKeyRef.current = selectedKey;
+  draftChangedRef.current = currentDraftChanged;
   useEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; };
+    return () => { mountedRef.current = false; refreshControllerRef.current?.abort(); refreshControllerRef.current = null; };
   }, []);
 
   const refresh = async (quiet = false) => {
+    refreshControllerRef.current?.abort();
+    const controller = new AbortController();
+    refreshControllerRef.current = controller;
     if (!quiet) setLoading(true);
     setError('');
     try {
       await onRefreshExternal?.().catch(() => undefined);
-      const [result, savedDefault] = await Promise.all([listProviders(), getDefaultModelSelection().catch(() => null)]);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || controller.signal.aborted) return;
+      const [result, savedDefault] = await Promise.all([listProviders(controller.signal), getDefaultModelSelection(controller.signal).catch(() => null)]);
+      if (!mountedRef.current || controller.signal.aborted) return;
       setItems(result.providers.filter(provider => provider.source !== 'subscription'));
       setExternal(result.providers.filter(provider => provider.source === 'subscription'));
       setDefaultId(savedDefault?.providerId ?? null);
-      if (selectedKey !== ENVIRONMENT_KEY && selectedKey !== NEW_PROVIDER_KEY && !result.providers.some(provider => provider.id === selectedKey)) {
-        setSelectedKey(ENVIRONMENT_KEY);
-        setDraft(emptyProviderDraft());
-      } else if (selectedKey !== ENVIRONMENT_KEY && selectedKey !== NEW_PROVIDER_KEY && !currentDraftChanged) {
-        const provider = result.providers.find(item => item.id === selectedKey && item.source !== 'subscription');
+      const activeKey = selectedKeyRef.current;
+      if (activeKey !== ENVIRONMENT_KEY && activeKey !== NEW_PROVIDER_KEY && !result.providers.some(provider => provider.id === activeKey)) {
+        setSelectedKey(ENVIRONMENT_KEY); setDraft(emptyProviderDraft());
+      } else if (activeKey !== ENVIRONMENT_KEY && activeKey !== NEW_PROVIDER_KEY && !draftChangedRef.current) {
+        const provider = result.providers.find(item => item.id === activeKey && item.source !== 'subscription');
         if (provider) setDraft(providerDraftFromSummary(provider));
       }
     } catch (reason) {
-      if (mountedRef.current) setError(errorText(reason));
+      if (mountedRef.current && !controller.signal.aborted) setError(errorText(reason));
     } finally {
-      if (mountedRef.current && !quiet) setLoading(false);
+      if (mountedRef.current && !controller.signal.aborted && !quiet) setLoading(false);
     }
   };
 
@@ -132,21 +141,11 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
     }
     setSelectedKey(target.id);
     setDraft(saved ? providerDraftFromSummary(saved) : emptyProviderDraft());
-    setError('');
-    setNotice('');
-    setConfirmDelete(false);
-    setConnectionTest(null);
-    setDiscovery(null);
+    setError(''); setNotice(''); setConfirmDelete(false); setConnectionTest(null); setDiscovery(null);
   }, [focusProviderId, items, external, selectedKey, pendingSelection, currentDraftChanged]);
 
   const commitNavigationItem = (key: string) => {
-    setPendingSelection(null);
-    setSelectedKey(key);
-    setError('');
-    setNotice('');
-    setConfirmDelete(false);
-    setConnectionTest(null);
-    setDiscovery(null);
+    setPendingSelection(null); setSelectedKey(key); setError(''); setNotice(''); setConfirmDelete(false); setConnectionTest(null); setDiscovery(null);
     const provider = items.find(item => item.id === key);
     if (provider) {
       setDraft(providerDraftFromSummary(provider));
@@ -221,6 +220,7 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
     setError('');
     try {
       const result = await testProviderCompatibility(id, mode, compatibilityCandidate);
+      if (!mountedRef.current) return;
       setCompatibilityChecks(previous => {
         const next = new Map(previous);
         next.set(checkKey, { compatibilityKey: candidateKey, result });
@@ -230,13 +230,14 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
         ? { ...provider, compatibilityDiagnostics: result.providerCompatibilityDiagnostics }
         : provider));
     } catch (reason) {
+      if (!mountedRef.current) return;
       setCompatibilityChecks(previous => {
         const next = new Map(previous);
         next.set(checkKey, { compatibilityKey: candidateKey, error: errorText(reason) });
         return next;
       });
     } finally {
-      setCompatibilityTestingMode('');
+      if (mountedRef.current) setCompatibilityTestingMode('');
     }
   };
 
@@ -248,15 +249,16 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
     setNotice('');
     try {
       const result = await adoptProviderCompatibility(currentProvider.id, currentCompatibilityGroup.optionsHash);
+      if (!mountedRef.current) return;
       setItems(previous => [...previous.filter(provider => provider.id !== result.provider.id), result.provider]
         .sort((left, right) => left.id.localeCompare(right.id)));
       setSelectedKey(result.provider.id);
       setDraft(providerDraftFromSummary(result.provider));
       setNotice(tr('已采用通过全部兼容诊断的参数；当前运行模型选择未更改。'));
     } catch (reason) {
-      setError(errorText(reason));
+      if (mountedRef.current) setError(errorText(reason));
     } finally {
-      setAdoptingCompatibility(false);
+      if (mountedRef.current) setAdoptingCompatibility(false);
     }
   };
 
@@ -269,10 +271,10 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
     setError('');
     try {
       const result = await discoverProviderModels(id);
-      if (discoveryRequest.current === requestId) setDiscovery({ id, models: result.models });
+      if (mountedRef.current && discoveryRequest.current === requestId) setDiscovery({ id, models: result.models });
     } catch (reason) {
       const message = errorText(reason);
-      if (discoveryRequest.current === requestId) setDiscovery({ id, models: [], error: message.includes('real model requests are disabled')
+      if (mountedRef.current && discoveryRequest.current === requestId) setDiscovery({ id, models: [], error: message.includes('real model requests are disabled')
         ? tr('服务端已关闭模型请求。')
         : message.includes('not supported for Anthropic')
           ? tr('模型发现暂不支持 Anthropic 配置。')
@@ -280,7 +282,7 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
             ? tr('发现模型失败，请检查 API 地址、密钥和服务商响应。')
             : message });
     } finally {
-      if (discoveryRequest.current === requestId) setDiscoveringProviderId('');
+      if (mountedRef.current && discoveryRequest.current === requestId) setDiscoveringProviderId('');
     }
   };
 
@@ -293,6 +295,7 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
     setNotice('');
     try {
       const result = await saveProvider(providerSavePayload(draft));
+      if (!mountedRef.current) return;
       const provider = result.provider;
       setItems(previous => [...previous.filter(item => item.id !== provider.id), provider].sort((a, b) => a.id.localeCompare(b.id)));
       setSelectedKey(provider.id);
@@ -307,9 +310,9 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
       });
       setNotice(tr('配置已保存'));
     } catch (reason) {
-      setError(errorText(reason));
+      if (mountedRef.current) setError(errorText(reason));
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
@@ -320,6 +323,7 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
     setError('');
     try {
       await deleteProvider(currentProvider.id);
+      if (!mountedRef.current) return;
       setItems(previous => previous.filter(provider => provider.id !== currentProvider.id));
       setSelectedKey(ENVIRONMENT_KEY);
       setDraft(emptyProviderDraft());
@@ -328,9 +332,9 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
       setDiscovery(null);
       setNotice(tr('模型配置已删除'));
     } catch (reason) {
-      setError(errorText(reason));
+      if (mountedRef.current) setError(errorText(reason));
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   };
 
@@ -362,7 +366,7 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
         </> : currentExternal ? <ExternalProviderDetail provider={currentExternal}
           isDefault={defaultId === currentExternal.id}
           onSelect={() => chooseForRun(currentExternal.id, currentExternal.name)}
-          onSetDefault={() => void saveDefaultModelSelection({ providerId: currentExternal.id, model: currentExternal.model, reasoningEffort: null }).then(saved => { if (saved) { setDefaultId(saved.providerId ?? null); setNotice(tf('已将 {0} 设为默认模型', [currentExternal.name.replace(/^Magpie · /, '')])); } }).catch(r => setError(errorText(r)))}
+          onSetDefault={() => void saveDefaultModelSelection({ providerId: currentExternal.id, model: currentExternal.model, reasoningEffort: null }).then(saved => { if (mountedRef.current && saved) { setDefaultId(saved.providerId ?? null); setNotice(tf('已将 {0} 设为默认模型', [currentExternal.name.replace(/^Magpie · /, '')])); } }).catch(r => { if (mountedRef.current) setError(errorText(r)); })}
           onManage={onManageSource && currentExternal.subscriptionId ? () => onManageSource(currentExternal.subscriptionId!) : undefined} />
         : <ProviderEditor
           key={selectedKey}

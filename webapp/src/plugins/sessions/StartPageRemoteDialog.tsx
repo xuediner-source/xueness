@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Cloud, Search, X } from "lucide-react";
-import { t as tr } from "../../i18n";
+import { t as tr, tf } from "../../i18n";
 import { get } from "../../xuenessApi";
 import "./StartPageRemoteDialog.css";
 import { connectRemote, type RemoteSessionAdapter } from "../remote/remoteSessionAdapter";
-import { shouldDismissModalOnEscape } from "../shared";
+import { shouldDismissModalOnEscape, useModalFocusScope } from "../shared";
 
 export type RemoteConnectionInfo = {
   id: string;
@@ -58,7 +58,7 @@ export function StartPageRemoteDialog({
   const close = () => { pendingRef.current?.abort(); onClose(); };
   const connect = async (item: RemoteConnectionInfo) => {
     if (pendingRef.current) return;
-    if (!item.digest) { setError('Connection configuration must be refreshed before connecting.'); return; }
+    if (!item.digest) { setError(tr("连接前需要刷新连接配置。")); return; }
     const controller = new AbortController(); pendingRef.current = controller;
     setPending(item.id); setError('');
     try {
@@ -69,14 +69,17 @@ export function StartPageRemoteDialog({
   };
   const [query, setQuery] = useState("");
   const [fetchedItems, setFetchedItems] = useState<RemoteConnectionInfo[] | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const isOpen = open && allowRemote;
+  useModalFocusScope({ open: isOpen, dialogRef, initialFocusRef: searchInputRef });
 
   useEffect(() => {
-    if (!open || !allowRemote) return;
-    let cancelled = false;
-    void get<unknown>("/api/remote")
+    if (!isOpen) return;
+    const controller = new AbortController();
+    void get<unknown>("/api/remote", controller.signal)
       .then((payload) => {
-        if (cancelled || !payload || typeof payload !== "object") return;
+        if (controller.signal.aborted || !payload || typeof payload !== "object") return;
         const rows = (payload as Record<string, unknown>).connections;
         if (!Array.isArray(rows)) return;
         const parsed: RemoteConnectionInfo[] = rows.map((raw) => {
@@ -92,13 +95,16 @@ export function StartPageRemoteDialog({
         }).filter((item) => item.id.length > 0);
         setFetchedItems(parsed);
       })
-      .catch(() => {
-        // Fall back to initial connections prop on error.
+      .catch((cause) => {
+        if (controller.signal.aborted) return;
+        if (!connections || connections.length === 0) {
+          setError(cause instanceof Error ? cause.message : String(cause));
+        }
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [open, allowRemote]);
+  }, [isOpen, connections]);
 
   const items = useMemo<RemoteConnectionInfo[]>(() => {
     const map = new Map<string, RemoteConnectionInfo>();
@@ -137,6 +143,8 @@ export function StartPageRemoteDialog({
       data-testid="start-page-remote-backdrop"
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="xn-dialog xn-remote-dialog"
         role="dialog"
         aria-modal="true"
@@ -161,7 +169,7 @@ export function StartPageRemoteDialog({
           </button>
         </div>
 
-        {pending && <p role="status" data-testid="remote-connect-progress">Connecting {pending}…</p>}
+        {pending && <p role="status" data-testid="remote-connect-progress">{tf("正在连接 {0}…", [pending])}</p>}
         {error && <p role="alert" data-testid="remote-connect-error">{error}</p>}
         <div className="xn-remote-dialog__search">
           <Search size={14} aria-hidden="true" />
@@ -179,7 +187,7 @@ export function StartPageRemoteDialog({
 
         <div
           className="xn-remote-dialog__list"
-          role="listbox"
+          role="list"
           aria-label={tr("已保存的远程连接")}
         >
           {visible.map((item) => {
@@ -190,8 +198,8 @@ export function StartPageRemoteDialog({
                 key={item.id}
                 className="xn-remote-dialog__item"
                 data-testid={`remote-connection-item-${item.id}`}
-                role="option"
-                aria-selected={isCurrent}
+                role="listitem"
+                aria-current={isCurrent ? "true" : undefined}
               >
                 <div className="xn-remote-dialog__item-info">
                   <div className="xn-remote-dialog__item-title">

@@ -73,6 +73,10 @@ export interface DeliveryCheckOptions {
   /** Additional host-authorized output directories (such as session visualizations). */
   hostRoots?: readonly string[];
 }
+const activeDeliveryOptions = new WeakMap<Row, () => DeliveryCheckOptions>();
+export function bindSessionDeliveryOptions(session: Row, provider: () => DeliveryCheckOptions): void { activeDeliveryOptions.set(session, provider); }
+export function unbindSessionDeliveryOptions(session: Row): void { activeDeliveryOptions.delete(session); }
+export function sessionDeliveryOptions(session: Row): DeliveryCheckOptions | null { return activeDeliveryOptions.get(session)?.() ?? null; }
 export async function checkDelivery(root: string, session: Row, summary: string, options: DeliveryCheckOptions): Promise<Row> {
   const raw = session.delivery_requirements;
   if (!pyTruthy(raw)) return { status: "not_assessed", items: [], reason: "未登记交付清单，尚未检查任务内容是否齐全。" };

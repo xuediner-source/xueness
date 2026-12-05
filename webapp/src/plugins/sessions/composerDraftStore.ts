@@ -115,11 +115,85 @@ function readStoredDraft(value: unknown, includeRecovery = true): PersistedCompo
       .map(item => readStoredDraft(item, false)).filter((item): item is PersistedComposerDraft => item !== null) } : {}) };
 }
 
+export type PersistableComposerDraft =
+  Pick<ComposerDraftState, "text" | "goal" | "selectedCapabilities" | "selectedContext" | "recoverableDrafts">
+  & Partial<Pick<ComposerDraftState, 'attachments' | 'pendingSubmission' | 'deliveryUnconfirmed' | 'hadAttachments' | 'editorState' | 'draftId' | 'attachmentOwner'>>;
+
+type PendingDraftWrite = {
+  workspaceKey: string;
+  scope: string;
+  draft: PersistableComposerDraft;
+  storage: StorageLike | null;
+  timer: ReturnType<typeof setTimeout>;
+};
+
+const pendingDraftWrites = new Map<string, PendingDraftWrite>();
+let unloadListenerBound = false;
+
+function pendingWriteKey(workspaceKey: string, scope: string): string {
+  return `${workspaceKey}\u0000${scope}`;
+}
+
+function cancelPendingDraftWrite(workspaceKey: string, scope: string): void {
+  const key = pendingWriteKey(workspaceKey, scope);
+  const existing = pendingDraftWrites.get(key);
+  if (existing) {
+    clearTimeout(existing.timer);
+    pendingDraftWrites.delete(key);
+  }
+}
+
+export function flushPersistedDrafts(workspaceKey?: string, scope?: string): void {
+  if (workspaceKey !== undefined && scope !== undefined) {
+    const key = pendingWriteKey(workspaceKey, scope);
+    const entry = pendingDraftWrites.get(key);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    pendingDraftWrites.delete(key);
+    persistDraft(entry.workspaceKey, entry.scope, entry.draft, entry.storage);
+    return;
+  }
+  const entries = Array.from(pendingDraftWrites.values());
+  pendingDraftWrites.clear();
+  for (const entry of entries) {
+    clearTimeout(entry.timer);
+    persistDraft(entry.workspaceKey, entry.scope, entry.draft, entry.storage);
+  }
+}
+
+/** Debounce draft persistence so typing does not run synchronous read/parse/stringify/write on every keystroke. */
+export function schedulePersistDraft(
+  workspaceKey: string,
+  scope: string,
+  draft: PersistableComposerDraft,
+  delayMs = 250,
+  storage: StorageLike | null = getBrowserStorage(),
+): void {
+  if (!storage) return;
+  if (!unloadListenerBound && typeof window !== "undefined") {
+    unloadListenerBound = true;
+    const flush = () => flushPersistedDrafts();
+    window.addEventListener("beforeunload", flush);
+    window.addEventListener("pagehide", flush);
+  }
+  const key = pendingWriteKey(workspaceKey, scope);
+  const existing = pendingDraftWrites.get(key);
+  if (existing) clearTimeout(existing.timer);
+  const timer = setTimeout(() => {
+    const current = pendingDraftWrites.get(key);
+    if (!current || current.timer !== timer) return;
+    pendingDraftWrites.delete(key);
+    persistDraft(current.workspaceKey, current.scope, current.draft, current.storage);
+  }, delayMs);
+  pendingDraftWrites.set(key, { workspaceKey, scope, draft, storage, timer });
+}
+
 export function readPersistedDraft(
   workspaceKey: string,
   scope: string,
   storage: StorageLike | null = getBrowserStorage(),
 ): PersistedComposerDraft | null {
+  flushPersistedDrafts(workspaceKey, scope);
   if (!storage) return null;
   try {
     const raw = storage.getItem(`${COMPOSER_DRAFT_STORAGE_KEY_PREFIX}${encodeURIComponent(workspaceKey)}`);
@@ -136,9 +210,10 @@ export function readPersistedDraft(
 export function persistDraft(
   workspaceKey: string,
   scope: string,
-  draft: Pick<ComposerDraftState, "text" | "goal" | "selectedCapabilities" | "selectedContext" | "recoverableDrafts"> & Partial<Pick<ComposerDraftState, 'attachments' | 'pendingSubmission' | 'deliveryUnconfirmed' | 'hadAttachments' | 'editorState' | 'draftId' | 'attachmentOwner'>>,
+  draft: PersistableComposerDraft,
   storage: StorageLike | null = getBrowserStorage(),
 ): void {
+  cancelPendingDraftWrite(workspaceKey, scope);
   if (!storage) return;
   try {
     const storageKey = `${COMPOSER_DRAFT_STORAGE_KEY_PREFIX}${encodeURIComponent(workspaceKey)}`;

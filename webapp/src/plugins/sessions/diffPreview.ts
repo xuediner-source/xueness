@@ -31,11 +31,32 @@ export type DiffPreviewSummary = {
 };
 
 
+const MAX_TOOL_DIFF_BYTES = 64 * 1024;
+const MAX_TOOL_DIFF_LINES = 1200;
+
+function cappedLinesFromText(text: string): { lines: string[]; totalLines: number } {
+  const bounded = text.length > MAX_TOOL_DIFF_BYTES ? text.slice(0, MAX_TOOL_DIFF_BYTES) : text;
+  const lines: string[] = [];
+  let start = 0;
+  let total = 0;
+  for (let i = 0; i <= bounded.length; i += 1) {
+    if (i === bounded.length || bounded.charCodeAt(i) === 10) {
+      total += 1;
+      if (lines.length < MAX_TOOL_DIFF_LINES) {
+        const end = i > start && bounded.charCodeAt(i - 1) === 13 ? i - 1 : i;
+        lines.push(bounded.slice(start, end));
+      }
+      start = i + 1;
+    }
+  }
+  return { lines, totalLines: total };
+}
+
 export function parseDiffPreview(text: string): DiffPreviewSummary {
   if (!text || typeof text !== "string") {
     return { isDiff: false, added: 0, removed: 0, lines: [] };
   }
-  const rawLines = text.split(/\r?\n/);
+  const { lines: rawLines } = cappedLinesFromText(text);
   const hasHunk = rawLines.some(l => /^@@ -\d+.* \+\d+.* @@/.test(l));
   const hasDiffHeader = rawLines.some(l => /^(?:diff --git|---\s+\S|\+\+\+\s+\S)/.test(l));
   const addLines = rawLines.filter(l => l.startsWith("+") && !l.startsWith("+++"));
@@ -92,8 +113,8 @@ function findFirstStringField(obj: Record<string, unknown>, keys: readonly strin
 
 
 function computeLineDiff(before: string, after: string): DiffPreviewSummary {
-  const beforeLines = before ? before.split(/\r?\n/) : [];
-  const afterLines = after ? after.split(/\r?\n/) : [];
+  const beforeLines = before ? cappedLinesFromText(before).lines : [];
+  const afterLines = after ? cappedLinesFromText(after).lines : [];
 
   let prefixCount = 0;
   while (
@@ -261,13 +282,15 @@ export function extractToolDiff(row: {
     }
 
     if (after !== undefined && (/(write|create|save|patch|edit|replace)/i.test(name) || input.TargetFile || input.file_path || input.path)) {
-      const lines = after.split(/\r?\n/).map(text => ({ kind: "add" as const, text }));
-      return { isDiff: true, added: lines.length, removed: 0, lines };
+      const { lines: rawLines, totalLines } = cappedLinesFromText(after);
+      const lines = rawLines.map(text => ({ kind: "add" as const, text }));
+      return { isDiff: true, added: totalLines, removed: 0, lines };
     }
 
     if (before !== undefined && (/(delete|remove|patch|edit|replace)/i.test(name) || input.TargetFile || input.file_path || input.path)) {
-      const lines = before.split(/\r?\n/).map(text => ({ kind: "remove" as const, text }));
-      return { isDiff: true, added: 0, removed: lines.length, lines };
+      const { lines: rawLines, totalLines } = cappedLinesFromText(before);
+      const lines = rawLines.map(text => ({ kind: "remove" as const, text }));
+      return { isDiff: true, added: 0, removed: totalLines, lines };
     }
   }
 

@@ -14,5 +14,7 @@
     {"id": "commands.file_commands", "name": "目录型 Markdown 命令发现与位置参数展开", "nameEn": "File-shaped Markdown commands with positional argument expansion"},
     {"id": "commands.cli", "name": "commands list/inspect 命令与聊天 /commands", "nameEn": "commands list/inspect commands and in-chat /commands"}
   ],
-  "panels": ["capabilities"]
+  "panels": ["capabilities"],
+  "commands": ["commands"],
+  "httpFamilies": ["resources/commands", "resources/commands/files"]
 }

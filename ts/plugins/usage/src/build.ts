@@ -7,6 +7,14 @@ import { aggregateToolOutcomes } from "./tool-outcomes.ts";
 
 const SID = /^[A-Za-z0-9._-]{1,128}$/;
 const RANGE_SECONDS: Record<string, number> = { "7d": 7 * 86400, "30d": 30 * 86400 };
+const MAX_CACHE_ENTRIES = 2000;
+
+interface CachedSession {
+  mtimeMs: number;
+  size: number;
+  summary: Record<string, unknown>;
+}
+const SESSION_CACHE = new Map<string, CachedSession>();
 
 export interface UsageStore {
   directory?: unknown;
@@ -23,6 +31,8 @@ interface Bucket {
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;
+  cachedTokens: number;
+  reasoningTokens: number;
   requestCount: number;
   unknownRequests: number;
   costs: Record<string, number>;
@@ -32,7 +42,7 @@ interface Bucket {
   models?: Map<string, Bucket>;
 }
 
-const blank = (): Bucket => ({ inputTokens: 0, outputTokens: 0, totalTokens: 0, requestCount: 0, unknownRequests: 0, costs: {} });
+const blank = (): Bucket => ({ inputTokens: 0, outputTokens: 0, totalTokens: 0, cachedTokens: 0, reasoningTokens: 0, requestCount: 0, unknownRequests: 0, costs: {} });
 
 function entryId(entry: unknown): string | null {
   const sid = entry !== null && typeof entry === "object" ? (entry as { id?: unknown }).id : undefined;
@@ -49,10 +59,11 @@ function entryMtime(entry: unknown): number | null {
   return null;
 }
 
-function fileMtime(directory: unknown, sid: string): number | null {
+function fileStat(directory: unknown, sid: string): { mtimeMs: number; size: number; mtime: number | null } | null {
   if (typeof directory !== "string" || !SID.test(sid)) return null;
   try {
-    return coerceMtime(statSync(join(directory, `${sid}.json`)).mtimeMs / 1000);
+    const info = statSync(join(directory, `${sid}.json`));
+    return { mtimeMs: info.mtimeMs, size: info.size, mtime: coerceMtime(info.mtimeMs / 1000) };
   } catch {
     return null;
   }
@@ -66,6 +77,15 @@ function sessionMtime(session: Record<string, unknown>): number | null {
   return null;
 }
 
+function cacheSet(key: string, entry: CachedSession): void {
+  if (SESSION_CACHE.has(key)) SESSION_CACHE.delete(key);
+  else if (SESSION_CACHE.size >= MAX_CACHE_ENTRIES) {
+    const oldest = SESSION_CACHE.keys().next().value;
+    if (oldest !== undefined) SESSION_CACHE.delete(oldest);
+  }
+  SESSION_CACHE.set(key, entry);
+}
+
 export async function collectSessions(store: UsageStore | null | undefined): Promise<Record<string, unknown>[]> {
   if (store == null) return [];
   let entries: unknown;
@@ -75,12 +95,28 @@ export async function collectSessions(store: UsageStore | null | undefined): Pro
   for (const entry of entries) {
     const sid = entryId(entry);
     if (sid === null) continue;
+    const stat = fileStat(store.directory, sid);
+    const cacheKey = stat && typeof store.directory === "string" ? `${store.directory}\0${sid}` : null;
+    if (cacheKey && stat) {
+      const cached = SESSION_CACHE.get(cacheKey);
+      if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+        cacheSet(cacheKey, cached);
+        sessions.push(cached.summary);
+        continue;
+      }
+    }
     let session: unknown;
     try { session = await store.load(sid); } catch { continue; }
     if (session === null || typeof session !== "object" || Array.isArray(session)) continue;
     const row = session as Record<string, unknown>;
-    const mtime = fileMtime(store.directory, sid) ?? sessionMtime(row) ?? entryMtime(entry) ?? Date.now() / 1000;
-    sessions.push({ id: sid, status: row.status, steps: row.steps ?? 0, mtime, provider_usage: row.provider_usage ?? [], tool_outcomes: row.tool_outcomes ?? null });
+    const mtime = stat?.mtime ?? sessionMtime(row) ?? entryMtime(entry) ?? Date.now() / 1000;
+    const summary: Record<string, unknown> = {
+      id: sid, status: row.status, steps: row.steps ?? 0, mtime,
+      provider_usage: Array.isArray(row.provider_usage) ? row.provider_usage : [],
+      tool_outcomes: row.tool_outcomes ?? null,
+    };
+    if (cacheKey && stat) cacheSet(cacheKey, { mtimeMs: stat.mtimeMs, size: stat.size, summary });
+    sessions.push(summary);
   }
   return sessions;
 }
@@ -122,12 +158,35 @@ function shiftDay(date: string, days: number): string {
   return localDay(cursor.getTime() / 1000);
 }
 
-function applyTokens(bucket: Bucket, incoming: number | null, outgoing: number | null, total: number | null, usage: Record<string, unknown>, cost: unknown): void {
+function detailCounter(usage: Record<string, unknown>, directKeys: readonly string[], detailField: string, detailKey: string): number {
+  for (const key of directKeys) {
+    const value = Object.hasOwn(usage, key) ? usage[key] : undefined;
+    if (isPyIntValue(value) && typeof value === "number" && value >= 0) return value;
+  }
+  const details = Object.hasOwn(usage, detailField) ? usage[detailField] : undefined;
+  if (details !== null && typeof details === "object" && !Array.isArray(details)) {
+    const nested = (details as Record<string, unknown>)[detailKey];
+    if (isPyIntValue(nested) && typeof nested === "number" && nested >= 0) return nested;
+  }
+  return 0;
+}
+
+function applyTokens(
+  bucket: Bucket,
+  incoming: number | null,
+  outgoing: number | null,
+  total: number | null,
+  cached: number,
+  reasoning: number,
+  cost: unknown,
+): void {
   bucket.requestCount += 1;
   if (incoming !== null) bucket.inputTokens += incoming;
   if (outgoing !== null) bucket.outputTokens += outgoing;
   if (total !== null) bucket.totalTokens += total;
-  if ((incoming === null || outgoing === null) && Object.keys(usage).length) bucket.unknownRequests += 1;
+  bucket.cachedTokens += cached;
+  bucket.reasoningTokens += reasoning;
+  if (incoming === null || outgoing === null) bucket.unknownRequests += 1;
   addCost(bucket.costs, cost);
 }
 
@@ -138,13 +197,14 @@ export async function buildUsage(ctx: UsageSources, rangeKey?: unknown, now?: un
   const reference = coerceNow(now);
   const key = normalizeRange(rangeKey);
   const cutoff = key === "all" ? null : reference - (RANGE_SECONDS[key] ?? 0);
-  const tokens = { input: 0, output: 0, total: 0, reportedRequests: 0, unknownRequests: 0 };
+  const tokens = { input: 0, output: 0, total: 0, cached: 0, reasoning: 0, reportedRequests: 0, unknownRequests: 0 };
   const costs: Record<string, number> = {};
   const daily = new Map<string, Bucket>();
   const models = new Map<string, Bucket>();
   let saw = false;
   for (const session of sessions) {
-    for (const record of session.provider_usage as unknown[]) {
+    if (!Array.isArray(session.provider_usage)) continue;
+    for (const record of session.provider_usage) {
       if (record === null || typeof record !== "object" || Array.isArray(record)) continue;
       saw = true;
       const row = record as Record<string, unknown>;
@@ -153,14 +213,18 @@ export async function buildUsage(ctx: UsageSources, rangeKey?: unknown, now?: un
       const usage = row.usage !== null && typeof row.usage === "object" && !Array.isArray(row.usage) ? row.usage as Record<string, unknown> : {};
       const incoming = counter(usage, "prompt_tokens", "input_tokens");
       const outgoing = counter(usage, "completion_tokens", "output_tokens");
+      const cached = detailCounter(usage, ["cached_tokens", "cache_read_input_tokens"], "prompt_tokens_details", "cached_tokens");
+      const reasoning = detailCounter(usage, ["reasoning_tokens"], "completion_tokens_details", "reasoning_tokens");
       let total = isPyIntValue(usage.total_tokens) && typeof usage.total_tokens === "number" && usage.total_tokens >= 0 ? usage.total_tokens : null;
       if (total === null && incoming !== null && outgoing !== null) total = incoming + outgoing;
       if (incoming !== null) tokens.input += incoming;
       if (outgoing !== null) tokens.output += outgoing;
       if (total !== null) tokens.total += total;
+      tokens.cached += cached;
+      tokens.reasoning += reasoning;
       const complete = incoming !== null && outgoing !== null;
       if (complete) tokens.reportedRequests += 1;
-      else if (Object.keys(usage).length) tokens.unknownRequests += 1;
+      else tokens.unknownRequests += 1;
       const modelText = typeof row.model === "string" ? pyStrip(row.model) : "";
       const model = modelText ? pySlice(modelText, 160) : null;
       const protocol = row.protocol === "openai" || row.protocol === "anthropic" ? row.protocol : null;
@@ -168,18 +232,21 @@ export async function buildUsage(ctx: UsageSources, rangeKey?: unknown, now?: un
       const modelBucket = bucketFor(models, modelKey, model, protocol);
       if (!Object.hasOwn(modelBucket, "model")) modelBucket.model = model;
       if (!Object.hasOwn(modelBucket, "protocol")) modelBucket.protocol = protocol;
-      applyTokens(modelBucket, incoming, outgoing, total, usage, row.cost);
+      applyTokens(modelBucket, incoming, outgoing, total, cached, reasoning, row.cost);
       if (stamp !== null) {
-        const date = localDay(stamp);
-        const dayBucket = bucketFor(daily, date, null, null);
-        dayBucket.date = date;
-        applyTokens(dayBucket, incoming, outgoing, total, usage, row.cost);
-        const dayModels = dayBucket.models ?? new Map<string, Bucket>();
-        dayBucket.models = dayModels;
-        const dailyModel = bucketFor(dayModels, modelKey, model, protocol);
-        if (!Object.hasOwn(dailyModel, "model")) dailyModel.model = model;
-        if (!Object.hasOwn(dailyModel, "protocol")) dailyModel.protocol = protocol;
-        applyTokens(dailyModel, incoming, outgoing, total, usage, row.cost);
+        let date: string | null = null;
+        try { date = localDay(stamp); } catch { date = null; }
+        if (date !== null) {
+          const dayBucket = bucketFor(daily, date, null, null);
+          dayBucket.date = date;
+          applyTokens(dayBucket, incoming, outgoing, total, cached, reasoning, row.cost);
+          const dayModels = dayBucket.models ?? new Map<string, Bucket>();
+          dayBucket.models = dayModels;
+          const dailyModel = bucketFor(dayModels, modelKey, model, protocol);
+          if (!Object.hasOwn(dailyModel, "model")) dailyModel.model = model;
+          if (!Object.hasOwn(dailyModel, "protocol")) dailyModel.protocol = protocol;
+          applyTokens(dailyModel, incoming, outgoing, total, cached, reasoning, row.cost);
+        }
       }
       addCost(costs, row.cost);
     }
@@ -227,6 +294,7 @@ function publicBucket(bucket: Bucket): Record<string, unknown> {
     ...(Object.hasOwn(bucket, "model") ? { model: bucket.model ?? null } : {}),
     ...(Object.hasOwn(bucket, "protocol") ? { protocol: bucket.protocol ?? null } : {}),
     inputTokens: bucket.inputTokens, outputTokens: bucket.outputTokens, totalTokens: bucket.totalTokens,
+    cachedTokens: bucket.cachedTokens, reasoningTokens: bucket.reasoningTokens,
     requestCount: bucket.requestCount, unknownRequests: bucket.unknownRequests, costs: bucket.costs,
   };
 }

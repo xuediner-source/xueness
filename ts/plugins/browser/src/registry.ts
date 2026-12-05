@@ -9,10 +9,12 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, openSync, closeSync, readlinkSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { BrowserWorker, managedProfile, type WorkerSpawn } from "./worker.ts";
+import { BrowserWorker, managedProfile, type BrowserDriver, type WorkerSpawn } from "./worker.ts";
+import { iabConfigFromEnv } from "./iab-client.ts";
+import { IabBrowserWorker } from "./iab-worker.ts";
 import { browserStateKey, browserTabKeys, clearBrowserTabs } from "./tabs-state.ts";
 
-interface Entry { worker: BrowserWorker | null; lock: Promise<unknown> }
+interface Entry { worker: BrowserDriver | null; lock: Promise<unknown> }
 const entries = new Map<string, Entry>();
 /** Re-entrant like Python's `RLock`: a tab action holds it across `workerFor`. */
 const holders = new AsyncLocalStorage<Set<Entry>>();
@@ -42,19 +44,55 @@ export function withBrowserLock<T>(stateDir: string, body: () => Promise<T>): Pr
 
 export interface StartOptions { env?: NodeJS.ProcessEnv; bridge?: string; startTimeoutMs?: number; callTimeoutMs?: number }
 
-/** `_broker`: the running worker, or a fresh one after the old one stopped. */
-export function workerFor(stateDir: string, root: string, spawn: WorkerSpawn, options: StartOptions = {}): Promise<BrowserWorker> {
+/** `_broker`: the running worker (Electron IAB if available, else Playwright), or a fresh one. */
+export function workerFor(stateDir: string, root: string, spawn: WorkerSpawn, options: StartOptions = {}): Promise<BrowserDriver> {
   const entry = entryOf(stateDir);
   return locked(entry, async () => {
-    if (entry.worker?.running) return entry.worker;
+    const iabCfg = options.bridge ? null : iabConfigFromEnv(options.env ?? process.env);
+    if (entry.worker?.running) {
+      if (entry.worker instanceof IabBrowserWorker) {
+        if (iabCfg && entry.worker.config.baseUrl === iabCfg.baseUrl && entry.worker.config.token === iabCfg.token) {
+          return entry.worker;
+        }
+      } else {
+        return entry.worker;
+      }
+    }
     if (entry.worker) { const old = entry.worker; entry.worker = null; await old.close(); }
+    if (iabCfg) {
+      const iab = await IabBrowserWorker.connect(stateDir, iabCfg);
+      if (iab) { entry.worker = iab; return iab; }
+    }
     entry.worker = await BrowserWorker.start(stateDir, root, spawn, options);
     return entry.worker;
   });
 }
 
+/** The live worker without cold-starting Playwright (returns cached worker or attaches healthy Electron IAB). */
+export async function liveWorker(stateDir: string, env?: NodeJS.ProcessEnv): Promise<BrowserDriver | null> {
+  const existing = currentWorker(stateDir);
+  const iabCfg = iabConfigFromEnv(env ?? process.env);
+  if (existing) {
+    if (!(existing instanceof IabBrowserWorker) || (iabCfg && existing.config.baseUrl === iabCfg.baseUrl && existing.config.token === iabCfg.token)) {
+      return existing;
+    }
+  }
+  if (!iabCfg) return null;
+  const entry = entryOf(stateDir);
+  return locked(entry, async () => {
+    if (entry.worker?.running && (!(entry.worker instanceof IabBrowserWorker) || (entry.worker.config.baseUrl === iabCfg.baseUrl && entry.worker.config.token === iabCfg.token))) {
+      return entry.worker;
+    }
+    const iab = await IabBrowserWorker.connect(stateDir, iabCfg);
+    if (!iab) return null;
+    if (entry.worker) { const old = entry.worker; entry.worker = null; await old.close(); }
+    entry.worker = iab;
+    return iab;
+  });
+}
+
 /** The live worker without starting one (closing a page must never launch a browser). */
-export function currentWorker(stateDir: string): BrowserWorker | null {
+export function currentWorker(stateDir: string): BrowserDriver | null {
   const worker = entries.get(browserStateKey(stateDir))?.worker ?? null;
   return worker?.running ? worker : null;
 }

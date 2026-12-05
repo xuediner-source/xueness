@@ -1,5 +1,5 @@
 /** Typed, bounded attachment reads. Content never grants execution authority. */
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { extname } from "node:path";
 import { pyCasefold, pyDecodeUtf8, pyLen, pySlice } from "@xueness/contracts";
 import { b64decodeStrict, validMediaSignature } from "@xueness/providers";
@@ -17,7 +17,26 @@ export function decodeAttachment(encoded: unknown, limit = MEDIA_BYTES): Buffer 
   if (encoded.length > 4 * Math.ceil(limit / 3)) throw new AttachmentError("attachment exceeds its size limit");
   try { return b64decodeStrict(encoded, "3.11"); } catch { throw new AttachmentError("invalid attachment data"); }
 }
-export function validateContent(raw: Buffer, mime: string, name: string, durable = false): string {
+function probeVideoFrames(raw: Buffer): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      "ffmpeg",
+      ["-v", "error", "-i", "pipe:0", "-vf", "fps=1/10,scale=768:768:force_original_aspect_ratio=decrease", "-frames:v", "6", "-fs", "12582912", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"],
+      { timeout: 8000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, encoding: "buffer" },
+      (error, stdout) => {
+        if (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          reject(new AttachmentError(code === "ENOENT" ? "video attachments require ffmpeg; extract up to 6 frames and attach those images" : code ? "video could not be decoded within the local preview limit" : "video could not be decoded"));
+          return;
+        }
+        resolve(Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout));
+      },
+    );
+    child.stdin?.on("error", () => { /* Ignore EPIPE if ffmpeg exits early. */ });
+    child.stdin?.end(raw);
+  });
+}
+export async function validateContent(raw: Buffer, mime: string, name: string, durable = false): Promise<string> {
   const expected = MEDIA_TYPES[extname(name).toLowerCase()];
   if (textMime(mime)) {
     if (expected || raw.length > 65536) throw new AttachmentError("text attachment exceeds its size limit");
@@ -28,15 +47,13 @@ export function validateContent(raw: Buffer, mime: string, name: string, durable
   if (expected !== mime || !validMediaSignature(raw, mime)) throw new AttachmentError("attachment type does not match its contents");
   if (raw.length > (durable && mime.startsWith("image/") ? IMAGE_BYTES : MEDIA_BYTES)) throw new AttachmentError("attachment exceeds its size limit");
   if (mime.startsWith("video/")) {
-    let frames: Buffer;
-    try { frames = execFileSync("ffmpeg", ["-v", "error", "-i", "pipe:0", "-vf", "fps=1/10,scale=768:768:force_original_aspect_ratio=decrease", "-frames:v", "6", "-fs", "12582912", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"], { input: raw, timeout: 8000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] }); }
-    catch (e) { const code = (e as NodeJS.ErrnoException).code; throw new AttachmentError(code === "ENOENT" ? "video attachments require ffmpeg; extract up to 6 frames and attach those images" : code ? "video could not be decoded within the local preview limit" : "video could not be decoded"); }
+    const frames = await probeVideoFrames(raw);
     const start = frames.indexOf(Buffer.from([0xff, 0xd8, 0xff]));
     if (start < 0 || frames.indexOf(Buffer.from([0xff, 0xd9]), start + 3) < 0) throw new AttachmentError("video contains no decodable frames");
   }
   return "";
 }
-export function workspaceBytes(files: AttachmentFiles, root: string, path: unknown, expectedMime?: string): { raw: Buffer; mime: string; text: string; path: string } {
+export async function workspaceBytes(files: AttachmentFiles, root: string, path: unknown, expectedMime?: string): Promise<{ raw: Buffer; mime: string; text: string; path: string }> {
   if (!files.options.enabled("files")) throw new AttachmentError("plugin disabled or dependency unavailable: files", 403);
   if ([realish(files.options.webRuns), realish("/tmp")].includes(root)) throw new AttachmentError("isolated workspaces cannot reference shared files or sessions");
   const name = boundedAttachmentPath(path);
@@ -44,12 +61,12 @@ export function workspaceBytes(files: AttachmentFiles, root: string, path: unkno
   const mime = MEDIA_TYPES[extname(name).toLowerCase()] ?? "text/plain", max = byteLimit(name, mime);
   const result = readRegularBeneath(root, name, Math.min(max, MEDIA_BYTES) + 1);
   if (!result || result.size > Math.min(max, MEDIA_BYTES) || expectedMime && mime !== expectedMime) throw new AttachmentError("workspace file unavailable");
-  try { return { raw: result.raw, mime, text: validateContent(result.raw, mime, name), path: name }; }
+  try { return { raw: result.raw, mime, text: await validateContent(result.raw, mime, name), path: name }; }
   catch { throw new AttachmentError("workspace file unavailable"); }
 }
 export async function authorizedAttachment(files: AttachmentFiles, root: string, directory: string, record: AttachmentRow): Promise<Buffer> {
-  if (record.artifact) return new MediaArtifactStore(files.options.stateDir).resolve(files.draftOwner(record), record.artifact.id);
-  const raw = record.source === "workspace" ? workspaceBytes(files, root, record.path, record.mimeType || "").raw : files.readBytes(files.path(directory, record.id, ".bin"));
+  if (record.artifact) return new MediaArtifactStore(files.options.stateDir, files.options.store.locks).resolve(files.draftOwner(record), record.artifact.id);
+  const raw = record.source === "workspace" ? (await workspaceBytes(files, root, record.path, record.mimeType || "")).raw : files.readBytes(files.path(directory, record.id, ".bin"));
   if ((record.source !== "workspace" || record.restored) && (raw.length !== record.size || digest(raw) !== record.sha256)) throw new AttachmentError(record.source === "workspace" ? "workspace file unavailable" : "invalid attachment");
   return raw;
 }

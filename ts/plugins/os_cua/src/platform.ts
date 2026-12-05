@@ -7,6 +7,9 @@
  */
 
 export interface OsBounds { x: number; y: number; w: number; h: number }
+export interface OsPoint { x: number; y: number }
+export interface OsRegion { x: number; y: number; width: number; height: number }
+export interface OsDisplay { id: string; bounds: OsBounds; scaleFactor: number; primary: boolean; name?: string }
 
 /** A toplevel window as the adapter sees it; bounds are in virtual-screen units. */
 export interface OsWindow {
@@ -15,18 +18,80 @@ export interface OsWindow {
   app: string;
   bounds: OsBounds;
   focused: boolean;
+  minimized?: boolean;
 }
 
 /** One bounded interaction per call; there is no free-form script surface. */
 export const KEY_MODIFIERS = ["cmd", "ctrl", "alt", "shift"] as const;
 export type KeyModifier = typeof KEY_MODIFIERS[number];
 
+/** Pointer coordinates are window points, or pixels of a captured window frame (`image` + optional `frameId`). */
+type Coords = { coords?: "window" | "image"; frameId?: string };
+/** `auto` acts on a ref through UI Automation where the element offers it, `a11y` only that way, `event` only with real input. */
+export type InputStrategy = "auto" | "a11y" | "event";
+export type PasteFormat = "text" | "md" | "html";
+export type SelectionType = "text" | "cursor_before" | "cursor_after";
+export type ScrollDirection = "up" | "down" | "left" | "right";
+type Common = { windowId?: string; element?: string; strategy?: InputStrategy };
 export type OsInputAction =
-  | { type: "click"; x: number; y: number; button?: "left" | "right" | "middle"; windowId?: string }
-  | { type: "double_click"; x: number; y: number; windowId?: string }
-  | { type: "scroll"; x: number; y: number; deltaY: number; windowId?: string }
-  | { type: "key"; key: string; modifiers?: KeyModifier[]; windowId?: string }
-  | { type: "text"; text: string; windowId?: string };
+  | ({ type: "click"; x?: number; y?: number; ref?: string; button?: "left" | "right" | "middle"; modifiers?: KeyModifier[]; count?: number } & Common & Coords)
+  | ({ type: "double_click"; x?: number; y?: number; ref?: string } & Common & Coords)
+  | ({ type: "scroll"; x?: number; y?: number; ref?: string; deltaY?: number; deltaX?: number; direction?: ScrollDirection; pages?: number } & Common & Coords)
+  | ({ type: "drag"; x?: number; y?: number; ref?: string; toX?: number; toY?: number; toRef?: string; modifiers?: KeyModifier[] } & Common & Coords)
+  | ({ type: "key"; key: string; modifiers?: KeyModifier[]; repeat?: number; holdSeconds?: number; ref?: string } & Common)
+  | ({ type: "text"; text: string; ref?: string } & Common)
+  | ({ type: "set_value"; ref: string; text: string } & Common)
+  | ({ type: "select"; ref: string; option: string } & Common)
+  | ({ type: "paste"; text: string; format?: PasteFormat; ref?: string } & Common)
+  | ({ type: "select_text"; ref: string; text: string; prefix?: string; suffix?: string; selectionType?: SelectionType } & Common)
+  | ({ type: "perform_action"; ref: string; action: string } & Common)
+  | ({ type: "mouse_move"; x?: number; y?: number; ref?: string } & Common & Coords)
+  | ({ type: "mouse_down"; x?: number; y?: number; ref?: string; button?: "left" | "right" | "middle"; modifiers?: KeyModifier[] } & Common & Coords)
+  | ({ type: "mouse_up"; x?: number; y?: number; ref?: string; button?: "left" | "right" | "middle"; modifiers?: KeyModifier[] } & Common & Coords)
+  | ({ type: "wait"; seconds?: number } & Common);
+
+/**
+ * What an adapter receives: refs resolved by the plugin. An adapter with `elementActions` gets the element's
+ * runtime id (`rid`) and finds the element again itself; others get the snapshot's point as `x`, `y`.
+ * `expect` is the window's bounds when the points were taken from a screenshot: a moved or resized window
+ * makes them stale, and the adapter refuses before sending anything.
+ */
+type AdapterCommon = { windowId?: string; strategy?: InputStrategy; expect?: OsBounds };
+export type AdapterInputAction =
+  | ({ type: "click"; x: number; y: number; rid?: string; button?: "left" | "right" | "middle"; modifiers?: KeyModifier[]; count?: number } & AdapterCommon)
+  | ({ type: "double_click"; x: number; y: number; rid?: string } & AdapterCommon)
+  | ({ type: "scroll"; x: number; y: number; rid?: string; deltaY: number; deltaX?: number; direction?: ScrollDirection; pages?: number } & AdapterCommon)
+  | ({ type: "drag"; x: number; y: number; rid?: string; toX: number; toY: number; toRid?: string; modifiers?: KeyModifier[] } & AdapterCommon)
+  | ({ type: "key"; key: string; modifiers?: KeyModifier[]; repeat?: number; holdSeconds?: number; rid?: string } & AdapterCommon)
+  | ({ type: "text"; text: string; rid?: string } & AdapterCommon)
+  | ({ type: "set_value"; rid: string; text: string } & AdapterCommon)
+  | ({ type: "select"; rid: string; option: string } & AdapterCommon)
+  | ({ type: "paste"; text: string; format?: PasteFormat; rid?: string } & AdapterCommon)
+  | ({ type: "select_text"; rid: string; text: string; prefix?: string; suffix?: string; selectionType?: SelectionType } & AdapterCommon)
+  | ({ type: "perform_action"; rid: string; action: string } & AdapterCommon)
+  | ({ type: "mouse_move"; x: number; y: number } & AdapterCommon)
+  | ({ type: "mouse_down"; x?: number; y?: number; button?: "left" | "right" | "middle"; modifiers?: KeyModifier[] } & AdapterCommon)
+  | ({ type: "mouse_up"; x?: number; y?: number; button?: "left" | "right" | "middle"; modifiers?: KeyModifier[] } & AdapterCommon)
+  | ({ type: "wait"; seconds?: number } & AdapterCommon);
+
+/** One element as the adapter reports it after input (labels and states, never a password value). */
+export interface OsElementBrief { role: string; label?: string; value?: string; toggle?: string; selected?: boolean; expanded?: boolean; password?: boolean; otherApp?: boolean }
+/**
+ * How far an action got (ZCode's receipt): `accepted` the app took it, `possibly_sent` it may have reached the
+ * app but the outcome is unknown (never repeat it without observing first), `not_sent` nothing was sent.
+ */
+export type DispatchStatus = "accepted" | "possibly_sent" | "not_sent";
+export interface OsInputOutcome {
+  applied: boolean;
+  /** `ui_automation` when a pattern of the element did the work, `input` for real pointer or keyboard input. */
+  path?: "ui_automation" | "input";
+  /** Set when the UI Automation call was still running at its deadline (a modal dialog it opened, say). */
+  pending?: boolean;
+  /** For set_value: whether the field reads back the requested value. */
+  confirmed?: boolean;
+  /** Read back after the input settled. */
+  after?: { targetInFront?: boolean; frontWindow?: string; focused?: OsElementBrief; target?: OsElementBrief; targetGone?: boolean; dialog?: OsWindow };
+}
 
 export interface ScreenCapture {
   pngBase64: string;
@@ -34,23 +99,63 @@ export interface ScreenCapture {
   height: number;
   /** Screen-space bounds before scaling, including Retina downsampling. */
   bounds?: OsBounds;
+  /** True when the captured interior frame has zero pixel variance (e.g. non-interactive desktop or occluded GPU surface). */
+  blankFrame?: boolean;
 }
 
+export interface OsSnapshotNode {
+  depth: number; role: string; label?: string; enabled?: boolean; point?: { x: number; y: number };
+  /** Element ref (`w7`), stable across views of the window where the adapter gives runtime ids (`rid`). */
+  ref?: string; rid?: string;
+  focused?: boolean; actions?: string[];
+  value?: string; toggle?: string; selected?: boolean; expanded?: boolean; password?: boolean;
+}
 export interface OsSnapshot {
   window: OsWindow;
-  nodes: { depth: number; role: string; label?: string; enabled?: boolean; point?: { x: number; y: number } }[];
+  nodes: OsSnapshotNode[];
   truncated: boolean;
+  /** A dialog the window owns that takes input instead of it (a modal message box, a file dialog). */
+  dialog?: OsWindow;
 }
+/** An installed application as the Start menu lists it, and what opening one did. */
+export interface OsApp { name: string }
+export interface OsRunningApp { pid: number; name: string; active: boolean; windowCount: number }
+export interface OsOpenedApp { name: string; windows: OsWindow[] }
+export interface OsAccessStatus {
+  ready: boolean;
+  platform: string;
+  backend?: string;
+  accessibility: "granted" | "denied" | "unknown";
+  screenRecording: "granted" | "denied" | "unknown";
+  interactiveDesktop?: boolean;
+  elevated?: boolean;
+  displays?: OsDisplay[];
+  cursor?: OsPoint;
+  message?: string;
+}
+export type SnapshotFilter = "all" | "interactive";
 
 /** What a platform adapter implements; `windowId` on input maps window-relative coordinates. */
 export interface OsAdapterPort {
   platform: string;
   available: boolean;
   unavailableReason?: string;
-  listWindows(signal?: AbortSignal): Promise<OsWindow[]>;
-  captureScreen(options: { windowId?: string }, signal?: AbortSignal): Promise<ScreenCapture>;
-  inspectWindow?(windowId: string, signal?: AbortSignal): Promise<OsSnapshot>;
-  performInput(action: OsInputAction, signal?: AbortSignal): Promise<{ applied: boolean }>;
+  /** The adapter finds snapshot elements again by `rid` and supports `set_value`, `select`, `select_text`, `perform_action`. */
+  elementActions?: boolean;
+  listWindows(signal?: AbortSignal, options?: { app?: string; includeMinimized?: boolean }): Promise<OsWindow[]>;
+  captureScreen(options: { windowId?: string; displayId?: string; region?: OsRegion }, signal?: AbortSignal): Promise<ScreenCapture>;
+  inspectWindow?(windowId: string, signal?: AbortSignal, options?: { filter?: SnapshotFilter }): Promise<OsSnapshot>;
+  performInput(action: AdapterInputAction, signal?: AbortSignal): Promise<OsInputOutcome>;
+  /** Installed applications by Start-menu name, running GUI processes, and opening one by its exact name. */
+  listApps?(signal?: AbortSignal): Promise<OsApp[]>;
+  listRunningApps?(signal?: AbortSignal): Promise<OsRunningApp[]>;
+  openApp?(name: string, signal?: AbortSignal): Promise<OsOpenedApp>;
+  listDisplays?(signal?: AbortSignal): Promise<OsDisplay[]>;
+  cursorPosition?(signal?: AbortSignal): Promise<OsPoint>;
+  readClipboard?(signal?: AbortSignal): Promise<{ text: string }>;
+  writeClipboard?(text: string, signal?: AbortSignal): Promise<{ ok: boolean; characters: number }>;
+  checkAccess?(signal?: AbortSignal): Promise<OsAccessStatus>;
+  stop?(): void;
 }
 
 export interface AdapterAvailability {

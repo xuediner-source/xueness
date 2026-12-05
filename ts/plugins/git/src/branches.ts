@@ -6,23 +6,52 @@
 import { spawn } from "node:child_process";
 import { pyStrip } from "@xueness/contracts";
 import { pyCodeCompare } from "@xueness/sessions";
-import { GitError } from "./actions.ts";
+import { GIT_NULL_PATH, GitError, killGitTree } from "./actions.ts";
 
-interface Completed { code: number | null; stdout: string }
+const DEFAULT_MAX_STDOUT_BYTES = 8 * 1024 * 1024;
+interface Completed { code: number | null; stdout: string; truncated?: boolean }
 type Outcome = Completed | { failure: "missing" | "timeout" | "error" };
 
-function run(root: string, argv: readonly string[], timeoutMs: number, env: NodeJS.ProcessEnv = process.env): Promise<Outcome> {
+function decodeOutput(chunks: Buffer[], truncated: boolean): string {
+  const buf = Buffer.concat(chunks);
+  if (!truncated) return buf.toString("utf8");
+  return new TextDecoder("utf-8", { fatal: false, ignoreBOM: true }).decode(buf, { stream: true });
+}
+
+function run(
+  root: string,
+  argv: readonly string[],
+  timeoutMs: number,
+  env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+  maxStdoutBytes = DEFAULT_MAX_STDOUT_BYTES,
+  stopOnCap = false,
+): Promise<Outcome> {
   return new Promise((resolve) => {
     let child: ReturnType<typeof spawn>;
-    try { child = spawn("git", [...argv], { cwd: root, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }); }
+    try { child = spawn("git", [...argv], { cwd: root, env: { ...env, GIT_TERMINAL_PROMPT: "0" }, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }); }
     catch { resolve({ failure: "error" }); return; }
-    const chunks: Buffer[] = []; let done = false;
+    const chunks: Buffer[] = []; let totalBytes = 0, truncated = false, done = false;
     const finish = (value: Outcome): void => { if (done) return; done = true; clearTimeout(timer); resolve(value); };
-    const timer = setTimeout(() => { child.kill("SIGKILL"); finish({ failure: "timeout" }); }, timeoutMs);
+    const timer = setTimeout(() => { killGitTree(child); finish({ failure: "timeout" }); }, timeoutMs);
     child.on("error", (error: NodeJS.ErrnoException) => finish({ failure: error.code === "ENOENT" ? "missing" : "error" }));
-    child.stdout!.on("data", (part: Buffer) => chunks.push(part));
+    child.stdout!.on("data", (part: Buffer) => {
+      if (truncated) return;
+      const remaining = maxStdoutBytes - totalBytes;
+      if (part.length <= remaining) {
+        chunks.push(part);
+        totalBytes += part.length;
+      } else {
+        if (remaining > 0) chunks.push(part.subarray(0, remaining));
+        totalBytes = maxStdoutBytes;
+        truncated = true;
+        if (stopOnCap) {
+          killGitTree(child);
+          finish({ code: 0, stdout: decodeOutput(chunks, true), truncated: true });
+        }
+      }
+    });
     child.stderr!.resume();
-    child.once("close", (code) => finish({ code, stdout: Buffer.concat(chunks).toString("utf8") }));
+    child.once("close", (code) => finish({ code, stdout: decodeOutput(chunks, truncated), ...(truncated ? { truncated: true } : {}) }));
   });
 }
 
@@ -35,9 +64,13 @@ async function workTree(root: string, timeoutMs: number): Promise<boolean | null
 }
 
 /** `_run_git`: a missing binary is 501, a foreign directory 404, anything else 400. */
-export async function runGit(root: string, argv: readonly string[], options: { timeoutMs?: number; allowed?: readonly number[] } = {}): Promise<Completed> {
+export async function runGit(
+  root: string,
+  argv: readonly string[],
+  options: { timeoutMs?: number; allowed?: readonly number[]; maxStdoutBytes?: number; stopOnCap?: boolean } = {},
+): Promise<Completed> {
   const timeoutMs = options.timeoutMs ?? 10_000;
-  const result = await run(root, argv, timeoutMs);
+  const result = await run(root, argv, timeoutMs, undefined, options.maxStdoutBytes ?? DEFAULT_MAX_STDOUT_BYTES, options.stopOnCap === true);
   if ("failure" in result) throw new GitError(result.failure === "missing" ? 501 : 400, result.failure === "missing" ? "git 不可用：运行环境未安装 git" : "git 命令失败");
   if (!(options.allowed ?? [0]).includes(result.code ?? -1)) {
     if (await workTree(root, timeoutMs) === false) throw new GitError(404, "该工作区不是 git 仓库");
@@ -47,7 +80,7 @@ export async function runGit(root: string, argv: readonly string[], options: { t
 }
 
 /** Python `os.devnull`. Node's `\\.\nul` makes Git for Windows fail the switch. */
-const gitNull = process.platform === "win32" ? "nul" : "/dev/null";
+const gitNull = GIT_NULL_PATH;
 const lines = (text: string): string[] => text.split(/\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/u).filter((line, index, all) => index < all.length - 1 || line !== "");
 
 /** `_parse_branch`: the `## ` line of `status --porcelain=v1 -b`. */

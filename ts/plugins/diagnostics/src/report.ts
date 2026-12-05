@@ -7,7 +7,7 @@ import { isLink } from "@xueness/sessions";
 const SYSTEM: Record<string, string> = { win32: "Windows", linux: "Linux", darwin: "Darwin" };
 const GROUPS = ["sessions", "workflows", "resources", "mcp-oauth"] as const;
 
-export interface CatalogRow { id: string; effective: boolean; version?: string | null }
+export interface CatalogRow { id: string; effective: boolean; version?: string | null; enabled?: boolean; blockedBy?: readonly string[] }
 
 function contained(root: string, path: string): boolean {
   const rel = relative(root, path);
@@ -66,7 +66,7 @@ export async function diagnosticReport(options: {
   return {
     schema: "xueness.diagnostics.v1",
     createdAt: (options.now ?? (() => Date.now() / 1000))(),
-    runtime: { python: process.version, system: SYSTEM[platform()] ?? platform(), machine: arch() },
+    runtime: { node: process.version, python: process.version, system: SYSTEM[platform()] ?? platform(), machine: arch() },
     plugins: (options.catalog?.() ?? []).map((item) => ({ id: item.id, effective: item.effective, version: item.version ?? null })),
     sessions,
     storage,

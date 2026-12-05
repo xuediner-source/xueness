@@ -31,6 +31,8 @@ let sharedHighlighterPromise: Promise<PreviewHighlighter> | null = null;
 let sharedHighlighter: PreviewHighlighter | null = null;
 const loadedThemesSet = new Set<string>();
 const loadedLangsSet = new Set<string>();
+const pendingThemeLoads = new Map<CodePreviewTheme, Promise<void>>();
+const pendingLangLoads = new Map<CodeLanguage, Promise<void>>();
 
 const LANGUAGE_LOADERS = {
   typescript: () => import("shiki/dist/langs/typescript.mjs"),
@@ -59,6 +61,30 @@ export function getLoadedHighlighter(theme: CodePreviewTheme, language: CodeLang
   return sharedHighlighter;
 }
 
+function ensureThemeLoaded(hl: PreviewHighlighter, theme: CodePreviewTheme): Promise<void> {
+  if (loadedThemesSet.has(theme)) return Promise.resolve();
+  const inFlight = pendingThemeLoads.get(theme);
+  if (inFlight) return inFlight;
+  const task = THEME_LOADERS[theme]()
+    .then((mod) => hl.loadTheme((mod as { default: any }).default))
+    .then(() => { loadedThemesSet.add(theme); })
+    .finally(() => { pendingThemeLoads.delete(theme); });
+  pendingThemeLoads.set(theme, task);
+  return task;
+}
+
+function ensureLanguageLoaded(hl: PreviewHighlighter, language: CodeLanguage): Promise<void> {
+  if (loadedLangsSet.has(language)) return Promise.resolve();
+  const inFlight = pendingLangLoads.get(language);
+  if (inFlight) return inFlight;
+  const task = LANGUAGE_LOADERS[language]()
+    .then((mod) => hl.loadLanguage((mod as { default: any }).default))
+    .then(() => { loadedLangsSet.add(language); })
+    .finally(() => { pendingLangLoads.delete(language); });
+  pendingLangLoads.set(language, task);
+  return task;
+}
+
 export function loadHighlighter(themes: readonly CodePreviewTheme[], language: CodeLanguage = "typescript"): Promise<PreviewHighlighter> {
   const themeNames = [...new Set(themes)].sort();
   if (!sharedHighlighterPromise) {
@@ -84,23 +110,9 @@ export function loadHighlighter(themes: readonly CodePreviewTheme[], language: C
   }
 
   return sharedHighlighterPromise.then(async (hl) => {
-    const missingThemes = themeNames.filter((t) => !loadedThemesSet.has(t));
-    const missingLang = !loadedLangsSet.has(language) ? language : null;
-
-    if (missingThemes.length > 0) {
-      const loaded = await Promise.all(missingThemes.map((t) => THEME_LOADERS[t]()));
-      for (let i = 0; i < missingThemes.length; i++) {
-        await hl.loadTheme((loaded[i] as { default: any }).default);
-        loadedThemesSet.add(missingThemes[i]);
-      }
-    }
-
-    if (missingLang) {
-      const langMod = await LANGUAGE_LOADERS[missingLang]();
-      await hl.loadLanguage((langMod as { default: any }).default);
-      loadedLangsSet.add(missingLang);
-    }
-
+    const tasks: Promise<void>[] = themeNames.map((t) => ensureThemeLoaded(hl, t));
+    tasks.push(ensureLanguageLoaded(hl, language));
+    await Promise.all(tasks);
     return hl;
   });
 }

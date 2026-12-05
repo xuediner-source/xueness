@@ -8,6 +8,7 @@
  * *what* to run stays here: the plan-mode ceiling, the dependency context, the
  * provider bucket, the slot wait and the status mapping.
  */
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import { isDict, numericValue, pyJsonDumps, pySlice, pyTruthy, PyValueError, uuid4Hex } from "@xueness/contracts";
 import { ProviderGovernor } from "./governor.ts";
@@ -46,8 +47,43 @@ const MODES: ReadonlySet<string> = new Set(["plan", "build"]);
 /** `plan_mode.PERMISSION_MODES`: the session's own permission vocabulary. */
 const PERMISSION_MODES: ReadonlySet<string> = new Set(["build", "edit", "yolo", "plan"]);
 const SLOT_POLL_MS = 50;
+const CANCEL_POLL_MS = 250;
 const DEPENDENCY_CHARS = 12_000;
 const DEPENDENCY_OUTPUT_CHARS = 3_000;
+
+/**
+ * Cache `store.load(wid).control === "cancel"` by file metadata signature so
+ * high-frequency `shouldStop()` probes (called on every streamed delta) avoid
+ * synchronous flock + JSON parsing when the workflow file has not changed.
+ */
+function makeCancelChecker(store: WorkflowStore, wid: string): () => boolean {
+  let cancelled = false;
+  let lastSig: string | null = null;
+  let lastCheckedAt = -Infinity;
+  let recordPath: string | null = null;
+  try { recordPath = store.path(wid); } catch { recordPath = null; }
+  return () => {
+    if (cancelled) return true;
+    const now = performance.now();
+    if (recordPath !== null) {
+      try {
+        const info = statSync(recordPath);
+        const sig = `${info.mtimeMs}:${info.size}:${info.ino}`;
+        if (sig === lastSig) return false;
+        lastSig = sig;
+        lastCheckedAt = now;
+        cancelled = store.load(wid).control === "cancel";
+        return cancelled;
+      } catch {
+        // Fall through to time-throttled check when the record file cannot be stat'd.
+      }
+    }
+    if (now - lastCheckedAt < CANCEL_POLL_MS) return false;
+    lastCheckedAt = now;
+    cancelled = store.load(wid).control === "cancel";
+    return cancelled;
+  };
+}
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 const isPermissionMode = (value: unknown): value is string => typeof value === "string" && PERMISSION_MODES.has(value);
@@ -141,13 +177,13 @@ function startingSteps(store: WorkflowStore, wid: string, sid: string): number {
  */
 async function acquireSlot(
   store: WorkflowStore, wid: string, control: RunControl, host: AgentNodeHost,
-  bucketKey: string, ticket: string, timeout: number,
+  bucketKey: string, ticket: string, timeout: number, isCancelled: () => boolean,
 ): Promise<Row | null> {
   const governor = new ProviderGovernor(store.state);
   governor.enqueue(bucketKey, wid, ticket);
   const waitStart = nowSeconds();
   while (!governor.tryAcquire(bucketKey, ticket)) {
-    if (store.load(wid).control === "cancel" || control.ownerGone()) {
+    if (isCancelled() || control.ownerGone()) {
       governor.cancel(bucketKey, ticket);
       return { status: "cancelled" };
     }
@@ -215,7 +251,8 @@ export async function executeAgentNode(
   const ticket = uuid4Hex();
   const startStep = startingSteps(store, wid, sessionId);
 
-  const abandoned = await acquireSlot(store, wid, control, host, bucketKey, ticket, timeout);
+  const isCancelled = makeCancelChecker(store, wid);
+  const abandoned = await acquireSlot(store, wid, control, host, bucketKey, ticket, timeout, isCancelled);
   if (abandoned !== null) return { ...abandoned, session_id: sessionId };
 
   const governor = new ProviderGovernor(store.state);
@@ -224,7 +261,7 @@ export async function executeAgentNode(
     result = await host.run({
       prompt, root, sessionId, writable, providerId, model, context, timeoutSeconds: timeout, sessions,
       runId: wid,
-      shouldStop: () => control.ownerGone() || store.load(wid).control === "cancel" || !host.enabled("workflows"),
+      shouldStop: () => control.ownerGone() || isCancelled() || !host.enabled("workflows") || !host.enabled("providers"),
     });
   } catch (error) {
     const { congestion, retryAfter } = congestionOf(error);

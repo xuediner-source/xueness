@@ -10,6 +10,8 @@ export const MASK_KEEP_RECENT_UNITS = 4;
 export const MASK_THRESHOLD = 400;
 export const MASK_HEAD = 200;
 export const OFFLOAD_HEAD = 400;
+export const MAX_ARCHIVED_MESSAGES = 200;
+export const MAX_ARCHIVED_CHARS = 200_000;
 
 /** Calls and all their results are indivisible, even when interleaved. */
 export function partitionUnits(rest: Row[]): MessageUnit[] {
@@ -53,6 +55,24 @@ const list = (session: Session, key: string): unknown[] => {
   if (!Array.isArray(session[key])) session[key] = [];
   return session[key] as unknown[];
 };
+function appendArchived(session: Session, items: readonly Row[]): void {
+  if (!items.length) return;
+  const archived = list(session, "archived_messages") as Row[];
+  for (const item of items) {
+    const copy: Row = { ...item };
+    if (typeof copy.content === "string" && copy.content.length > 16_000) {
+      copy.content = copy.content.slice(0, 16_000) + " [archived content truncated]";
+    }
+    archived.push(copy);
+  }
+  if (archived.length > MAX_ARCHIVED_MESSAGES) archived.splice(0, archived.length - MAX_ARCHIVED_MESSAGES);
+  let total = 0;
+  for (const entry of archived) total += typeof entry.content === "string" ? entry.content.length : 128;
+  while (archived.length > 1 && total > MAX_ARCHIVED_CHARS) {
+    const removed = archived.shift()!;
+    total -= typeof removed.content === "string" ? removed.content.length : 128;
+  }
+}
 
 /** Preserve every human turn and call/result pairing; archive all shortened text. */
 export function compact(session: Session, maxChars: number, maxTokens?: number | null, instructions?: string | null): void {
@@ -64,7 +84,7 @@ export function compact(session: Session, maxChars: number, maxTokens?: number |
     for (const message of (session.messages as Row[]).slice(3)) {
       const content = message.content;
       if (message.role === "user" || typeof content !== "string" || pyLen(content) <= limit) continue;
-      list(session, "archived_messages").push({ ...message });
+      appendArchived(session, [{ ...message }]);
       const pointer = offload(session, message, content);
       message.content = pointer ? outputWindow(content, limit, pointer) : pySlice(content, limit) + " [truncated in context]";
     }
@@ -82,7 +102,7 @@ export function compact(session: Session, maxChars: number, maxTokens?: number |
   for (const unit of units.slice(0, Math.max(0, units.length - MASK_KEEP_RECENT_UNITS))) {
     for (const [, message] of unit.msgs) {
       if (message.role !== "tool" || typeof message.content !== "string" || pyLen(message.content) <= MASK_THRESHOLD) continue;
-      list(session, "archived_messages").push({ ...message });
+      appendArchived(session, [{ ...message }]);
       message.content = pySlice(message.content, MASK_HEAD) + " [old output masked; full text kept in the journal archive]";
       masked += 1;
     }
@@ -108,7 +128,7 @@ export function compact(session: Session, maxChars: number, maxTokens?: number |
   const note = typeof instructions === "string" && instructions.trim() ? " operator note: " + pySlice(instructions.trim().split(/\s+/u).join(" "), 400) : "";
   const summary: Row = { role: "system", content: "Older history compacted" + note + "; consult durable journal for details: " + pySlice(digest, tailBudget) };
   const tail = units.flatMap((unit, index) => kept[index] ? unit.msgs : []).sort((a, b) => a[0] - b[0]).map(([, message]) => message);
-  list(session, "archived_messages").push(...dropped);
+  appendArchived(session, dropped);
   session.messages = [head[0], summary, head[1], ...tail];
   const positions = new Map((session.messages as Row[]).map((message, index) => [message, index]));
   if (isDict(session.message_annotations)) {
