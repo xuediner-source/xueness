@@ -1,99 +1,56 @@
 /**
  * One conversation on the phone: the live transcript (the desktop's own snapshot stream), approvals and
- * questions the run waits on, and the composer. A new conversation starts in the desktop's default workspace.
+ * questions the run waits on, and the composer. Tavern stories lazy-load MobileStage with full desktop
+ * roleplay parity (ZCodeConversation + ChatStage) while work chats stay lightweight.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft } from "lucide-react";
-import { t as tr, tf, useLocale } from "../../../i18n";
-import { parseConversationSnapshot, withAssistantStream, type ConversationSnapshot, type TimelineRow } from "../../../xuenessWorkbench";
+import { t as tr, useLocale } from "../../../i18n";
+import {
+  loadOlderConversationPage, mergeTimelineRowsByIdentity, parseConversationSnapshot, withAssistantStream,
+  type ConversationSnapshot, type TimelineRow,
+} from "../../../xuenessWorkbench";
 import { startConversationUpdates } from "../../sessions/LiveConversation";
-import { cachedMarkdownElements } from "../../sessions/markdownRenderer";
 import { projectSnapshotTimelineRows } from "../../sessions/paneConversation";
-import { completionPresentation, isDuplicateCompletionAnswer, shouldHideCompletionCard } from "../../sessions/completionPresentation";
 import { PendingQuestion, QuestionResume } from "../../sessions/PendingQuestion";
 import { SessionRequestError } from "../../sessions/sessionRequestErrors";
-import { approvePending, createSession, runSession, sendTurn, stopSession } from "../../sessions/sessionWriteApi";
-import type { PendingApproval } from "../../sessions/approvalTypes";
+import {
+  approvePending, createSession, rewindConversation, runSession, sendTurn, stopSession,
+  updateConversationMessage, updateReplyVersion,
+} from "../../sessions/sessionWriteApi";
+import type { ReplyAction } from "../../sessions/conversationTypes";
 import { isPermissionMode, type PermissionMode } from "../../sessions/permissionModes";
 import {
   createMobileQuestionTransport, detectPhoneAuthBlock, loadMobileSnapshot, localizeMobileError, preparePhotos, runChoices,
   type ComposerCatalog, type MobileChoices, type PhoneAuthBlock,
 } from "./mobileApi";
+import { MobileApprovalCard, MobileChatRow } from "./MobileChatRows";
 import { MobileComposer } from "./MobileComposer";
 import { MobileErrorBoundary } from "./MobileControls";
-import { MobileStage, type StagePresentation } from "./MobileStage";
+
+const MobileStage = lazy(() => import("./MobileStage").then(module => ({ default: module.MobileStage })));
 
 type Props = {
+  space: "work" | "tavern";
   sessionId: string | null; catalog: ComposerCatalog | null; choices: MobileChoices | null; yoloConfirmed: boolean;
-  modelLabel: string | null; tavernEffective: boolean; filesEffective: boolean;
-  onBack(): void; onCreated(id: string): void; onControls(): void; onTavern(): void;
+  modelLabel: string | null; effectivePluginIds: ReadonlySet<string>;
+  onBack(): void; onCreated(id: string): void; onControls(): void;
+  onOpenTavernSession(id: string, modelId?: string | null): void;
+  onTavernLibrary(): void; onExitTavern(): void;
   onSessionPermission(id: string, mode: PermissionMode): void; onAuthBlock(block: PhoneAuthBlock): void;
 };
 
-const TOOL_STATUS: Record<string, string> = {
-  queued: "…", running: "…", pending: "…", completed: "✓", ok: "✓",
-  failed: "✗", error: "✗", denied: "⊘", rejected: "⊘", cancelled: "⊘", stopped: "■",
-};
-const APPROVAL_LABELS: Record<string, string> = { exec: "执行命令", write: "写入文件", edit: "修改文件" };
-
-function Row({ row, pendingToolIds, turnAnswer }: { row: TimelineRow; pendingToolIds: ReadonlySet<string>; turnAnswer: string }): React.JSX.Element | null {
-  if (row.kind === "user") return <div className="xn-m-msg xn-m-msg--user">{row.displayText ?? row.text}</div>;
-  if (row.kind === "assistant") {
-    const content = row.displayText ?? row.text;
-    if (!content.trim() && !row.reasoning) return null;
-    return <div className="xn-m-msg xn-m-msg--assistant">
-      {row.reasoning && <details className="xn-m-reasoning"><summary>{tr("思考过程")}</summary><div>{row.reasoning}</div></details>}
-      {content.trim() && <div className="xn-md xn-markdown">{cachedMarkdownElements(content, !row.streaming, !!row.streaming)}</div>}
-      {row.interrupted && <p className="xn-m-note">{tr("这次回复已中断，收到的内容已保留。")}</p>}
-    </div>;
-  }
-  if (row.kind === "tool") {
-    const waitingApproval = pendingToolIds.has(row.toolCallId);
-    const displayStatus = waitingApproval ? "pending" : row.status;
-    return <div className="xn-m-tool" data-status={displayStatus}>
-      <span>{TOOL_STATUS[displayStatus] ?? "·"}</span><strong>{row.name}</strong><span className="xn-m-tool__subject">{row.subject}</span>
-      {waitingApproval ? <span className="xn-m-tool__waiting">{tr("等待批准")}</span> : row.error && <em>{row.error}</em>}
-    </div>;
-  }
-  if (row.kind === "subagent") {
-    return <div className="xn-m-tool"><span>⧉</span><strong>{row.agent || tr("子代理")}</strong><span className="xn-m-tool__subject">{row.label}</span></div>;
-  }
-  if (row.kind === "completion") {
-    const hasAssistant = Boolean(turnAnswer.trim());
-    if (hasAssistant && (shouldHideCompletionCard(row, turnAnswer, false) || isDuplicateCompletionAnswer(row.summary, turnAnswer, false))) return null;
-    const view = completionPresentation(row, false);
-    if (hasAssistant) {
-      return row.status === "incomplete" || row.deliveryStatus === "failed" || row.toolExecutionStatus === "failed"
-        ? <p className="xn-m-note">{view.title}</p>
-        : null;
-    }
-    return view.summary ? <p className="xn-m-note">{view.summary}</p> : null;
-  }
-  return null;
-}
-
-function ApprovalCard({ item, busy, onAnswer }: {
-  item: PendingApproval; busy: boolean; onAnswer(decision: "approve" | "reject", scope?: "session"): void;
-}): React.JSX.Element {
-  const canAllowSession = Boolean(item.waiting && !item.oneShot);
-  const label = APPROVAL_LABELS[item.name] ? tr(APPROVAL_LABELS[item.name]) : item.name;
-  return <section className="xn-m-card xn-m-card--approval" aria-label={tr("需要你批准")}>
-    <strong>{tf("需要批准：{0}", [label])}</strong>
-    <pre>{item.preview || item.subject}</pre>
-    <div className="xn-m-card__actions">
-      <button type="button" className="xn-m-primary" disabled={busy} onClick={() => onAnswer("approve")}>{tr("允许这一次")}</button>
-      {canAllowSession && <button type="button" disabled={busy} onClick={() => onAnswer("approve", "session")}>{tr("本会话都允许")}</button>}
-      <button type="button" disabled={busy} onClick={() => onAnswer("reject")}>{tr("拒绝")}</button>
-    </div>
-  </section>;
-}
-
 export function MobileChat({
-  sessionId, catalog, choices, yoloConfirmed, modelLabel, tavernEffective, filesEffective,
-  onBack, onCreated, onControls, onTavern, onSessionPermission, onAuthBlock,
+  space, sessionId, catalog, choices, yoloConfirmed, modelLabel, effectivePluginIds,
+  onBack, onCreated, onControls, onOpenTavernSession, onTavernLibrary, onExitTavern, onSessionPermission, onAuthBlock,
 }: Props): React.JSX.Element {
   useLocale();
+  const tavernEffective = effectivePluginIds.has("tavern");
+  const filesEffective = effectivePluginIds.has("files");
   const [snapshot, setSnapshot] = useState<ConversationSnapshot | null>(null);
+  const [olderPrefix, setOlderPrefix] = useState<{ sessionId: string; rows: TimelineRow[]; before: number; hasOlder: boolean } | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderError, setOlderError] = useState("");
   const [live, setLive] = useState(false);
   const [sseEpoch, setSseEpoch] = useState(0);
   const [pollStopped, setPollStopped] = useState(false);
@@ -103,12 +60,19 @@ export function MobileChat({
   const scroller = useRef<HTMLDivElement>(null);
   const busyRef = useRef(false);
   const uploadAbortRef = useRef<AbortController | null>(null);
+  const olderAbortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; uploadAbortRef.current?.abort(); uploadAbortRef.current = null; };
+    return () => {
+      mountedRef.current = false;
+      uploadAbortRef.current?.abort(); uploadAbortRef.current = null;
+      olderAbortRef.current?.abort(); olderAbortRef.current = null;
+    };
   }, []);
+
+  useEffect(() => { setOlderPrefix(null); setOlderError(""); setLoadingOlder(false); }, [sessionId]);
 
   const applySnapshot = useCallback((next: ConversationSnapshot) => {
     if (!mountedRef.current) return;
@@ -139,7 +103,6 @@ export function MobileChat({
     }
   }, [applySnapshot, onAuthBlock]);
 
-  // Subscribe to SSE updates (validating every snapshot) + fetch initial snapshot on open/reconnect.
   useEffect(() => {
     setLive(false);
     if (!sessionId) { setSnapshot(null); setPollStopped(false); return undefined; }
@@ -155,7 +118,6 @@ export function MobileChat({
     return () => { controller.abort(); stopSse?.(); };
   }, [sessionId, sseEpoch, fetchSnapshot, applySnapshot]);
 
-  // Polling fallback when SSE is disconnected & visible; reconnect SSE on visibility/online.
   useEffect(() => {
     if (!sessionId || pollStopped) return undefined;
     const onResume = () => {
@@ -165,9 +127,7 @@ export function MobileChat({
     };
     window.addEventListener("online", onResume);
     document.addEventListener("visibilitychange", onResume);
-    if (live) {
-      return () => { window.removeEventListener("online", onResume); document.removeEventListener("visibilitychange", onResume); };
-    }
+    if (live) return () => { window.removeEventListener("online", onResume); document.removeEventListener("visibilitychange", onResume); };
     const controller = new AbortController();
     let inFlight = false;
     const timer = setInterval(() => {
@@ -176,14 +136,18 @@ export function MobileChat({
       void fetchSnapshot(sessionId, controller.signal).finally(() => { inFlight = false; });
     }, 2500);
     return () => {
-      clearInterval(timer);
-      controller.abort();
-      window.removeEventListener("online", onResume);
-      document.removeEventListener("visibilitychange", onResume);
+      clearInterval(timer); controller.abort();
+      window.removeEventListener("online", onResume); document.removeEventListener("visibilitychange", onResume);
     };
   }, [sessionId, live, pollStopped, fetchSnapshot]);
 
-  const rows = useMemo(() => (snapshot ? withAssistantStream(projectSnapshotTimelineRows(snapshot, filesEffective), snapshot.session.streaming) : []), [snapshot, filesEffective]);
+  const rows = useMemo(() => {
+    if (!snapshot) return [];
+    const base = projectSnapshotTimelineRows(snapshot, filesEffective);
+    const merged = olderPrefix?.sessionId === snapshot.session.id ? mergeTimelineRowsByIdentity(olderPrefix.rows, base) : base;
+    return withAssistantStream(merged, snapshot.session.streaming);
+  }, [snapshot, filesEffective, olderPrefix]);
+
   const session = snapshot?.session;
   const running = session?.status === "running" || session?.status === "pending" || session?.streaming?.status === "streaming";
   useEffect(() => { if (!running) setStopping(false); }, [running]);
@@ -239,8 +203,13 @@ export function MobileChat({
   const activePermission: PermissionMode = choices?.permission
     ?? (isPermissionMode(session?.permission_mode) ? session.permission_mode : "build");
   const effectiveChoicesForRun = useMemo(() => (choices ? { ...choices, permission: activePermission } : null), [choices, activePermission]);
+  const tavernRunChoices = useMemo(() => {
+    if (!effectiveChoicesForRun) return null;
+    const safe: MobileChoices = effectiveChoicesForRun.permission === "yolo" ? { ...effectiveChoicesForRun, permission: "build" } : effectiveChoicesForRun;
+    return runChoices(safe, false);
+  }, [effectiveChoicesForRun]);
 
-  const send = async (text: string, photos: File[]): Promise<boolean> => {
+  const send = async (text: string, photos: File[], isTavern = false): Promise<boolean> => {
     if (!effectiveChoicesForRun) { setError(tr("电脑上还没有可用的模型，请先在电脑上配置模型。")); return false; }
     const root = session?.root ?? catalog?.root ?? undefined;
     if (!root) { setError(tr("电脑上还没有选择工作区。")); return false; }
@@ -251,7 +220,7 @@ export function MobileChat({
       try {
         const prepared = await preparePhotos(text, photos, { root, ...(sessionId ? { sessionId } : {}) }, effectiveChoicesForRun, controller.signal);
         controller.signal.throwIfAborted();
-        const opts = runChoices(effectiveChoicesForRun, yoloConfirmed);
+        const opts = isTavern && tavernRunChoices ? tavernRunChoices : runChoices(effectiveChoicesForRun, yoloConfirmed);
         const result = sessionId
           ? await sendTurn(sessionId, prepared.text, opts, prepared.token)
           : await createSession(prepared.text, opts, { root, ...(prepared.token ? { prepared_token: prepared.token } : {}) }, onCreated);
@@ -266,7 +235,8 @@ export function MobileChat({
 
   const retryRun = async () => {
     if (!sessionId || !effectiveChoicesForRun) return;
-    await act(() => runSession(sessionId, runChoices(effectiveChoicesForRun, yoloConfirmed)));
+    const opts = isTavernView && tavernRunChoices ? tavernRunChoices : runChoices(effectiveChoicesForRun, yoloConfirmed);
+    await act(() => runSession(sessionId, opts));
   };
   const handleStop = () => {
     if (!sessionId || stopping) return;
@@ -279,15 +249,86 @@ export function MobileChat({
   const handleBack = () => { uploadAbortRef.current?.abort(); uploadAbortRef.current = null; onBack(); };
   const questionTransport = useMemo(() => createMobileQuestionTransport(onAuthBlock), [onAuthBlock]);
 
+  const handleLoadOlder = useCallback(async () => {
+    const win = snapshot?.window;
+    if (!sessionId || !win || loadingOlder) return;
+    const before = olderPrefix?.sessionId === sessionId ? olderPrefix.before : win.start;
+    if (before <= 0) return;
+    olderAbortRef.current?.abort();
+    const controller = new AbortController();
+    olderAbortRef.current = controller;
+    setLoadingOlder(true); setOlderError("");
+    try {
+      const result = await loadOlderConversationPage(sessionId, before, win.messageRevision, controller.signal);
+      if (controller.signal.aborted || !mountedRef.current) return;
+      if (!result.ok || !result.value.window) {
+        setOlderError(result.ok ? tr("无法读取更早的会话记录，请刷新后重试。") : localizeMobileError(result.error));
+        return;
+      }
+      const pageRows = projectSnapshotTimelineRows(result.value, filesEffective);
+      setOlderPrefix(prev => ({
+        sessionId,
+        rows: mergeTimelineRowsByIdentity(pageRows, prev?.sessionId === sessionId ? prev.rows : []),
+        before: result.value.window!.start,
+        hasOlder: result.value.window!.hasOlder,
+      }));
+    } catch (cause) {
+      if (!controller.signal.aborted && mountedRef.current) setOlderError(localizeMobileError(cause));
+    } finally {
+      if (mountedRef.current) setLoadingOlder(false);
+    }
+  }, [snapshot?.window, sessionId, loadingOlder, olderPrefix, filesEffective]);
+
+  const handleReplyAction = useCallback(async (action: ReplyAction, row: Extract<TimelineRow, { kind: "assistant" }>): Promise<boolean> => {
+    if (!sessionId) return false;
+    const res = await act(async () => {
+      if (action.kind !== "regenerate") {
+        const updated = await updateReplyVersion(sessionId, row, action.kind === "select" ? { action: "select_version", version: action.version } : { action: "edit_reply", text: action.text });
+        await fetchSnapshot(sessionId);
+        return updated;
+      }
+      const updated = await updateReplyVersion(sessionId, row, { action: "regenerate" });
+      if (!updated.ok) return updated;
+      await fetchSnapshot(sessionId);
+      if (!tavernRunChoices) return updated;
+      return runSession(sessionId, tavernRunChoices);
+    });
+    return Boolean(res?.ok);
+  }, [sessionId, act, fetchSnapshot, tavernRunChoices]);
+
+  const handleEditMessage = useCallback(async (row: Extract<TimelineRow, { kind: "user" }>, text: string, onAccepted: () => void): Promise<boolean> => {
+    if (!sessionId) return false;
+    let accepted = false;
+    const res = await act(async () => {
+      const updated = await updateConversationMessage(sessionId, row, { action: "edit", text });
+      if (!updated.ok) return updated;
+      accepted = true; onAccepted();
+      await fetchSnapshot(sessionId);
+      if (!tavernRunChoices) return updated;
+      return runSession(sessionId, tavernRunChoices);
+    });
+    return Boolean(res?.ok || accepted);
+  }, [sessionId, act, fetchSnapshot, tavernRunChoices]);
+
+  const handleRewindMessage = useCallback(async (row: Extract<TimelineRow, { kind: "user" }>): Promise<boolean> => {
+    if (!sessionId) return false;
+    const res = await act(async () => {
+      const rewound = await rewindConversation(sessionId, row);
+      await fetchSnapshot(sessionId);
+      return rewound;
+    });
+    return Boolean(res?.ok);
+  }, [sessionId, act, fetchSnapshot]);
+
   const yoloActive = activePermission === "yolo";
   const showFailureBanner = Boolean(sessionId && !running && !pending.length && !session?.pending_question
     && (session?.pause_reason || session?.status === "failed" || session?.status === "provider_error"));
 
-  const timeline = <>{rows.map(row => <Row key={`${row.kind}-${row.seq}`} row={row} pendingToolIds={pendingToolIds}
+  const timeline = <>{rows.map(row => <MobileChatRow key={`${row.kind}-${row.seq}`} row={row} pendingToolIds={pendingToolIds}
     turnAnswer={row.kind === "completion" ? (row.turnId ? turnAnswers.map.get(row.turnId) ?? "" : turnAnswers.lastAssistantText) : ""} />)}</>;
 
   const notices = <>
-    {pending.map(item => <ApprovalCard key={item.tool_call_id} item={item} busy={busy}
+    {pending.map(item => <MobileApprovalCard key={item.tool_call_id} item={item} busy={busy}
       onAnswer={(decision, scope) => void act(async () => {
         const result = await approvePending(sessionId!, item, undefined, decision, scope ? { scope } : {});
         if (!result.ok) return result;
@@ -313,14 +354,34 @@ export function MobileChat({
     </section>}
   </>;
 
-  const presentation = (session as { presentation?: StagePresentation | null } | undefined)?.presentation;
-  if (sessionId && tavernEffective && presentation?.plugin === "tavern") {
-    return <MobileErrorBoundary resetKey={sessionId} onBack={handleBack}>
-      <MobileStage sessionId={sessionId} title={session?.title || session?.task || ""} presentation={presentation}
-        timeline={timeline} notices={notices} running={running} stopping={stopping} disabled={busy}
-        sendDisabled={!effectiveChoicesForRun} modelLabel={modelLabel} error={error} send={text => send(text, [])}
-        stop={handleStop} openSession={id => onCreated(id)} openLibrary={onTavern} exit={handleBack}
-        fallback={<p className="xn-m-muted" role="status">{tr("正在加载酒馆…")}</p>} />
+  const presentation = session?.presentation ?? null;
+  const isTavernView = Boolean(sessionId && tavernEffective && (presentation?.plugin === "tavern" || (space === "tavern" && !session)));
+  const hasOlder = olderPrefix?.sessionId === sessionId ? olderPrefix.hasOlder : Boolean(snapshot?.window?.hasOlder);
+
+  if (isTavernView) {
+    if (!session || !presentation || presentation.plugin !== "tavern") {
+      return <div className="xn-m-tavern xn-m-tavern-space" data-testid="mobile-tavern-loading">
+        <header className="xn-m-bar xn-m-tavern-bar">
+          <button type="button" className="xn-m-icon" onClick={handleBack} aria-label={tr("返回")}><ChevronLeft size={22} aria-hidden="true" /></button>
+          <strong className="xn-m-bar__title">{tr("酒馆")}</strong>
+        </header>
+        {error ? <p className="xn-m-error" role="alert">{error}</p> : <p className="xn-m-muted" role="status">{tr("正在加载酒馆故事…")}</p>}
+      </div>;
+    }
+    return <MobileErrorBoundary resetKey={sessionId!} onBack={handleBack}>
+      <Suspense fallback={<div className="xn-m-tavern xn-m-tavern-space"><p className="xn-m-muted" role="status">{tr("正在加载酒馆…")}</p></div>}>
+        <MobileStage
+          session={session} rows={rows} presentation={presentation} notices={notices}
+          effectivePluginIds={effectivePluginIds} pendingToolIds={pendingToolIds}
+          running={running} stopping={stopping} disabled={busy} sendDisabled={!effectiveChoicesForRun}
+          modelLabel={modelLabel} modelId={choices?.providerId ?? null} error={error}
+          hasOlder={hasOlder} loadingOlder={loadingOlder} olderError={olderError}
+          onLoadOlder={() => void handleLoadOlder()} send={text => send(text, [], true)} stop={handleStop}
+          onReplyAction={handleReplyAction} onEdit={handleEditMessage} onRewind={handleRewindMessage}
+          openSession={onOpenTavernSession} openLibrary={onTavernLibrary} exit={onExitTavern}
+          fallback={<p className="xn-m-muted" role="status">{tr("正在加载酒馆…")}</p>}
+        />
+      </Suspense>
     </MobileErrorBoundary>;
   }
 
@@ -338,10 +399,15 @@ export function MobileChat({
     </header>
     <div className="xn-m-scroll" ref={scroller}>
       {!sessionId && <p className="xn-m-muted">{tr("说说你想让电脑上的 Xueness 做什么。可以附上照片。")}</p>}
+      {hasOlder && <div className="xn-m-stage__older">
+        <button type="button" className="xn-m-chip" disabled={loadingOlder} onClick={() => void handleLoadOlder()}>
+          {tr(loadingOlder ? "正在加载更早的消息…" : "加载更早的消息")}
+        </button>
+      </div>}
       {timeline}
       {notices}
     </div>
     {error && <p className="xn-m-error" role="alert">{error}</p>}
-    <MobileComposer running={running} stopping={stopping} busy={busy} onSend={send} onStop={handleStop} />
+    <MobileComposer running={running} stopping={stopping} busy={busy} onSend={(text, photos) => send(text, photos, false)} onStop={handleStop} />
   </div>;
 }

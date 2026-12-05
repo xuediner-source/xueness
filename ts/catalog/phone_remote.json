@@ -41,8 +41,8 @@
     },
     {
       "id": "phone_remote.mobile_ui",
-      "name": "手机界面：会话、对话、审批、停止、模型切换、拍照发图与酒馆",
-      "nameEn": "Phone UI: sessions, chat, approvals, stop, model switching, photo attachments and the Tavern"
+      "name": "手机界面：工作会话与独立酒馆空间分离、对话、审批、停止、模型切换、拍照发图及角色卡/世界书/预设导入导出",
+      "nameEn": "Phone UI: separated Work and Tavern spaces, chat, approvals, stop, model switching, photo attachments, and character/worldbook/preset import and export"
     },
     {
       "id": "phone_remote.lockout",
@@ -56,10 +56,14 @@
     "plugins/phone_remote/mobile/main.tsx",
     "plugins/phone_remote/mobile/MobileApp.tsx",
     "plugins/phone_remote/mobile/MobileChat.tsx",
+    "plugins/phone_remote/mobile/MobileChatRows.tsx",
     "plugins/phone_remote/mobile/MobileComposer.tsx",
     "plugins/phone_remote/mobile/MobileControls.tsx",
     "plugins/phone_remote/mobile/MobileStage.tsx",
     "plugins/phone_remote/mobile/MobileTavern.tsx",
-    "plugins/phone_remote/mobile/mobileApi.ts"
+    "plugins/phone_remote/mobile/MobileTavernTransfer.tsx",
+    "plugins/phone_remote/mobile/mobileApi.ts",
+    "plugins/phone_remote/mobile/mobileDownload.ts",
+    "plugins/phone_remote/mobile/mobileTavernApi.ts"
   ]
 }

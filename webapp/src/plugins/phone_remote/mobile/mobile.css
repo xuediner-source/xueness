@@ -126,17 +126,109 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); o
 .xn-m-modal { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px max(16px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
 .xn-m-modal__card { position: relative; z-index: 1; width: 100%; max-width: 380px; max-height: calc(100dvh - 32px); overflow-y: auto; margin: 0; box-shadow: var(--shadow-lg); }
 
-.xn-m-tavern__body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: env(safe-area-inset-bottom); -webkit-overflow-scrolling: touch; }
+/* Bottom space switcher (Work vs Tavern): strictly shown when Tavern plugin is effective. */
+.xn-m-app--with-nav .xn-m-list, .xn-m-app--with-nav .xn-m-tavern__body { padding-bottom: 16px; }
+.xn-m-space-nav { position: sticky; bottom: 0; z-index: 6; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: color-mix(in srgb, var(--bg) 95%, transparent); backdrop-filter: blur(14px); }
+.xn-m-space-nav > button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 46px; padding: 6px 12px; border: 1px solid transparent; border-radius: var(--radius-lg, 14px); background: transparent; color: var(--fg-muted); font-size: 14px; font-weight: 600; cursor: pointer; transition: background .15s ease, color .15s ease, border-color .15s ease; }
+.xn-m-space-nav > button small { min-width: 20px; padding: 1px 6px; border-radius: var(--radius-full, 999px); background: var(--bg-subtle, var(--bg-hover)); color: var(--fg-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.xn-m-space-nav > button[aria-current="page"] { border-color: var(--border-strong); background: var(--bg-card); color: var(--fg); box-shadow: var(--shadow-sm); }
+.xn-m-space-nav > button[aria-current="page"] small { background: var(--fg); color: var(--bg); }
+.xn-m-space-nav__tavern[aria-current="page"] { border-color: color-mix(in srgb, var(--xn-m-tv-accent, #9a3412) 45%, var(--border-strong)); background: color-mix(in srgb, var(--xn-m-tv-accent, #9a3412) 10%, var(--bg-card)); color: var(--xn-m-tv-accent, #9a3412); }
+.dark .xn-m-space-nav__tavern[aria-current="page"] { --xn-m-tv-accent: #f59e0b; border-color: color-mix(in srgb, #f59e0b 45%, var(--border-strong)); background: color-mix(in srgb, #f59e0b 14%, var(--bg-card)); color: #fbbf24; }
+.xn-m-space-nav__tavern[aria-current="page"] small { background: #9a3412; color: #fff; }
+.dark .xn-m-space-nav__tavern[aria-current="page"] small { background: #f59e0b; color: #18120c; }
+
+/* Standalone Tavern Space: distinct warm editorial palette apart from Work sessions. */
+.xn-m-tavern-space { --xn-m-tv-accent: #9a3412; --xn-m-tv-soft: color-mix(in srgb, #9a3412 8%, var(--bg)); flex: 1; min-height: 0; background: linear-gradient(180deg, var(--xn-m-tv-soft) 0%, var(--bg) 180px); }
+.dark .xn-m-tavern-space { --xn-m-tv-accent: #f59e0b; --xn-m-tv-soft: color-mix(in srgb, #b45309 16%, var(--bg)); }
+.xn-m-tavern-bar { border-bottom-color: color-mix(in srgb, var(--xn-m-tv-accent) 22%, var(--border)); background: color-mix(in srgb, var(--xn-m-tv-soft) 92%, transparent); }
+.xn-m-tavern-bar__brand { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.xn-m-tavern-bar__emblem { display: inline-grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 11px; background: var(--xn-m-tv-accent); color: #fff; }
+.dark .xn-m-tavern-bar__emblem { color: #18120c; }
+
+.xn-m-tavern-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--bg) 86%, transparent); }
+.xn-m-tavern-tabs > button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 40px; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-md, 10px); background: var(--bg-card); color: var(--fg-muted); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.xn-m-tavern-tabs > button small { min-width: 18px; padding: 0 5px; border-radius: var(--radius-full, 999px); background: var(--bg-subtle, var(--bg-hover)); color: var(--fg-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.xn-m-tavern-tabs > button[aria-selected="true"] { border-color: var(--xn-m-tv-accent); background: var(--xn-m-tv-accent); color: #fff; }
+.dark .xn-m-tavern-tabs > button[aria-selected="true"] { color: #18120c; }
+.xn-m-tavern-tabs > button[aria-selected="true"] small { background: rgb(255 255 255 / .22); color: inherit; }
+.dark .xn-m-tavern-tabs > button[aria-selected="true"] small { background: rgb(0 0 0 / .2); color: inherit; }
+
+.xn-m-tavern__body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-bottom: env(safe-area-inset-bottom); -webkit-overflow-scrolling: touch; }
+
+/* Tavern Stories tab */
+.xn-m-stories { display: grid; gap: 12px; padding: 12px; }
+.xn-m-stories__quick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.xn-m-stories__cta { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--xn-m-tv-accent); border-radius: var(--radius-lg, 12px); background: var(--xn-m-tv-accent); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; text-align: center; }
+.dark .xn-m-stories__cta { color: #18120c; }
+.xn-m-stories__cta--ghost { border-color: var(--border-strong); background: var(--bg-card); color: var(--fg); }
+.dark .xn-m-stories__cta--ghost { color: var(--fg); }
+.xn-m-stories__list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.xn-m-story-card { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-lg, 14px); background: var(--bg-card); color: var(--fg); text-align: left; cursor: pointer; }
+.xn-m-story-card__avatar { display: inline-grid; place-items: center; flex: none; width: 44px; height: 44px; overflow: hidden; border-radius: 50%; background: var(--bg-subtle, var(--bg-hover)); color: var(--fg-muted); box-shadow: 0 0 0 1px var(--border); }
+.xn-m-story-card__avatar img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+.xn-m-story-card__text { display: grid; flex: 1; min-width: 0; gap: 3px; }
+.xn-m-story-card__text strong { overflow: hidden; font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.xn-m-story-card__text small { display: flex; flex-wrap: wrap; gap: 8px; color: var(--fg-muted); font-size: 12px; }
+.xn-m-story-card__text [data-status="running"] { color: var(--xn-m-tv-accent); font-weight: 600; }
+.xn-m-story-card__play { flex: none; color: var(--fg-muted); }
+.xn-m-stories__empty { display: grid; justify-items: center; gap: 8px; padding: 36px 20px; border: 1px dashed var(--border-strong); border-radius: var(--radius-lg, 14px); background: var(--bg-card); text-align: center; }
+.xn-m-stories__empty-icon { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--xn-m-tv-soft); color: var(--xn-m-tv-accent); }
+.xn-m-stories__empty strong { font-size: 15px; }
+.xn-m-stories__empty p { margin: 0; color: var(--fg-muted); font-size: 13px; line-height: 1.6; }
+
+/* Tavern Import/Export Hub */
+.xn-m-transfer { display: grid; gap: 14px; padding: 12px; }
+.xn-m-transfer__notice { margin: 0; padding: 8px 12px; border: 1px solid var(--ok-border, var(--border-strong)); border-radius: var(--radius-md, 8px); background: var(--ok-bg, var(--bg-card)); color: var(--ok-fg, var(--fg)); font-size: 13px; line-height: 1.5; }
+.xn-m-transfer__section { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-lg, 14px); background: var(--bg-card); }
+.xn-m-transfer__heading { margin: 0; font-size: 15px; font-weight: 600; }
+.xn-m-transfer__hint { margin: 0; color: var(--fg-muted); font-size: 12.5px; line-height: 1.5; }
+.xn-m-transfer__import-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.xn-m-transfer__import-btn { display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 82px; padding: 10px 6px; border: 1px dashed var(--border-strong); border-radius: var(--radius-md, 12px); background: var(--bg); color: var(--fg); text-align: center; cursor: pointer; }
+.xn-m-transfer__import-btn strong { font-size: 12.5px; font-weight: 600; }
+.xn-m-transfer__import-btn small { color: var(--fg-muted); font-size: 11px; }
+.xn-m-transfer__import-btn:disabled { opacity: .4; cursor: not-allowed; }
+.xn-m-transfer__pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.xn-m-transfer__pills > button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 40px; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius-full, 999px); background: var(--bg); color: var(--fg-muted); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.xn-m-transfer__pills > button[aria-selected="true"] { border-color: var(--fg); background: var(--fg); color: var(--bg); }
+.xn-m-transfer__list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.xn-m-transfer__row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md, 12px); background: var(--bg); }
+.xn-m-transfer__avatar { display: inline-grid; place-items: center; flex: none; width: 38px; height: 38px; overflow: hidden; border-radius: 50%; background: var(--bg-subtle, var(--bg-hover)); color: var(--fg-muted); }
+.xn-m-transfer__avatar img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+.xn-m-transfer__meta { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.xn-m-transfer__meta strong, .xn-m-transfer__meta small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xn-m-transfer__meta strong { font-size: 13.5px; }
+.xn-m-transfer__meta small { color: var(--fg-muted); font-size: 11.5px; }
+.xn-m-transfer__actions { display: flex; flex: none; gap: 6px; }
+.xn-m-transfer__actions button { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 4px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-full, 999px); background: var(--bg-card); color: var(--fg); font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.xn-m-transfer__actions button:disabled { opacity: .4; cursor: not-allowed; }
+
+/* Mobile overrides for the full desktop TavernPanel inside the Lobby tab */
+.xn-m-tavern__body .xn-tavern { padding: 12px 12px 24px; gap: 12px; max-width: 100%; }
+.xn-m-tavern__body .xn-tavern-exit { display: none; }
+.xn-m-tavern__body .xn-tavern-head { gap: 10px; }
+.xn-m-tavern__body .xn-tavern-head__text h2 { font-size: 18px; }
+.xn-m-tavern__body .xn-tavern-head__actions { width: 100%; justify-content: flex-start; }
+.xn-m-tavern__body .xn-tavern-button { min-height: 38px; padding: 0 12px; }
+.xn-m-tavern__body .xn-tavern-tabs { width: 100%; }
+.xn-m-tavern__body .xn-tavern-tab { flex: 1; justify-content: center; min-height: 36px; padding: 0 8px; }
+.xn-m-tavern__body .xn-tavern-menu__list { left: auto; right: 0; max-width: calc(100vw - 32px); }
+.xn-m-tavern__body .xn-tavern :is(input[type="text"], input[type="search"], input[type="number"], select, textarea) { font-size: 16px; min-height: 40px; }
+
+/* Mobile Tavern Roleplay Stage (full ZCodeConversation + ChatStage parity) */
 .xn-m-stage { height: 100%; height: 100dvh; min-height: 0; padding-top: env(safe-area-inset-top); }
 .xn-m-stage > * { height: 100%; }
-/* The Tavern stage on a phone: its side panels slide over the story (above the composer) and dim the rest. */
+.xn-m-stage__older { display: grid; justify-items: center; gap: 6px; padding: 8px 0 4px; }
 .xn-m-stage .xn-tv-stories, .xn-m-stage .xn-tv-memory { z-index: 8; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .28); }
 .xn-m-stage .xn-tv-memory { width: 100%; }
 .xn-m-stage .xn-tv-head { gap: 6px; padding: 8px 10px; }
 .xn-m-stage .xn-tv-dock { width: calc(100% - 16px); padding-bottom: max(10px, env(safe-area-inset-bottom)); }
 .xn-m-stage .xn-tv-stage-bar { padding: 0; }
 .xn-m-stage .xn-tv-stage-fallback { flex-wrap: nowrap; width: 100%; }
-.xn-m-stage .xn-tv-stage-fallback > select { flex: 1 1 0; min-width: 0; max-width: none; }
+.xn-m-stage .xn-tv-stage-fallback > select { flex: 1 1 0; min-width: 0; max-width: none; min-height: 36px; font-size: 13px; }
 .xn-m-stage .xn-tavern .xn-tv-composer textarea { font-size: 16px; }
-.xn-m-stage .xn-tv-conversation { padding: 8px 14px; overflow-y: auto; }
+.xn-m-stage .xn-tv-conversation { padding: 8px 12px; overflow-y: auto; }
+.xn-m-stage .xn-zc-action { min-width: 36px; min-height: 36px; }
+.xn-m-stage .xn-rp-suggestion { min-height: 40px; padding: 8px 12px; font-size: 13.5px; }
+.xn-m-stage .xn-rp-editor textarea { font-size: 16px; }
 }

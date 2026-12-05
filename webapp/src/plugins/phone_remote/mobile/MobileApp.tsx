@@ -1,32 +1,25 @@
 /**
- * The phone page: the desktop's conversations as a list, one conversation at a time, a sheet for the model,
- * thinking effort and permission mode, and the Tavern when that plugin is installed. Every action is the
- * desktop's own API, so the phone sees exactly what the desktop sees.
+ * The phone page: cleanly separates Work conversations and the Tavern space into two distinct
+ * top-level areas (when the Tavern plugin is enabled). Every action uses the desktop's own API.
  */
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { t as tr, tf, useLocale } from "../../../i18n";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Briefcase, Sparkles } from "lucide-react";
+import { t as tr, useLocale } from "../../../i18n";
 import type { SessionSummary } from "../../sessions/workbenchTypes";
 import {
-  detectPhoneAuthBlock,
-  effectiveChoices,
-  loadCatalog,
-  loadDefaultModel,
-  loadMobilePlugins,
-  loadMobileSessions,
-  loadMobileSettings,
-  localizeMobileError,
-  readChoices,
-  saveChoices,
-  type ComposerCatalog,
-  type MobileChoices,
-  type PermissionMode,
-  type PhoneAuthBlock,
+  detectPhoneAuthBlock, effectiveChoices, formatMobileAgo, loadCatalog, loadDefaultModel, loadMobilePlugins,
+  loadMobileSessions, loadMobileSettings, localizeMobileError, readChoices, saveChoices,
+  type ComposerCatalog, type MobileChoices, type PermissionMode, type PhoneAuthBlock,
 } from "./mobileApi";
 import { MobileChat } from "./MobileChat";
 import { MobileControls, MobileErrorBoundary } from "./MobileControls";
-import { MobileTavern } from "./MobileTavern";
+import { MobileTavern, type TavernTab } from "./MobileTavern";
 
-type Route = { view: "list" } | { view: "chat"; id: string | null } | { view: "tavern" };
+type Route =
+  | { view: "list" }
+  | { view: "chat"; id: string | null }
+  | { view: "tavern"; tab: TavernTab }
+  | { view: "tavern-chat"; id: string };
 type NavState = { xnMobile: true; depth: number; route: Route; sheet: boolean; chatNonce: number };
 
 const STATUS: Record<string, string> = {
@@ -35,17 +28,6 @@ const STATUS: Record<string, string> = {
   waiting: "等待你", awaiting_user: "等待你", provider_error: "连接失败", needs_review: "需要复核",
   cancelled: "已取消", unknown: "未知",
 };
-
-function ago(iso?: string): string {
-  if (!iso) return "";
-  const parsed = Date.parse(iso);
-  if (Number.isNaN(parsed)) return "";
-  const seconds = Math.max(0, (Date.now() - parsed) / 1000);
-  if (seconds < 60) return tr("刚刚");
-  if (seconds < 3600) return tf("{0} 分钟前", [Math.floor(seconds / 60)]);
-  if (seconds < 86400) return tf("{0} 小时前", [Math.floor(seconds / 3600)]);
-  return new Date(parsed).toLocaleDateString();
-}
 
 export function MobileApp({
   onHydrateSettings,
@@ -78,6 +60,7 @@ export function MobileApp({
   routeRef.current = route;
   const chatNonceRef = useRef(chatNonce);
   chatNonceRef.current = chatNonce;
+  const lastTavernTabRef = useRef<TavernTab>("stories");
 
   const handleAuthBlock = useCallback((block: PhoneAuthBlock) => {
     authBlockedRef.current = true;
@@ -87,7 +70,6 @@ export function MobileApp({
     setSheet(false);
   }, []);
 
-  // Sync route and sheet with browser history so Android Back closes sheet first, then returns to list.
   useEffect(() => {
     const initial: NavState = { xnMobile: true, depth: 0, route: { view: "list" }, sheet: false, chatNonce: 0 };
     try { window.history.replaceState(initial, ""); } catch { /* ignore */ }
@@ -95,6 +77,7 @@ export function MobileApp({
       const state = event.state as Partial<NavState> | null;
       if (state && state.xnMobile && state.route) {
         depthRef.current = typeof state.depth === "number" ? state.depth : 0;
+        if (state.route.view === "tavern") lastTavernTabRef.current = state.route.tab ?? "stories";
         setRoute(state.route);
         setSheet(Boolean(state.sheet));
         if (typeof state.chatNonce === "number") setChatNonce(state.chatNonce);
@@ -111,6 +94,7 @@ export function MobileApp({
   const pushNav = useCallback((nextRoute: Route, nextSheet: boolean, nextNonce = chatNonceRef.current) => {
     const nextDepth = depthRef.current + 1;
     depthRef.current = nextDepth;
+    if (nextRoute.view === "tavern") lastTavernTabRef.current = nextRoute.tab;
     setRoute(nextRoute);
     setSheet(nextSheet);
     setChatNonce(nextNonce);
@@ -119,38 +103,64 @@ export function MobileApp({
     } catch { /* ignore */ }
   }, []);
 
-  const popNav = useCallback((fallback: () => void) => {
-    if (depthRef.current > 0) {
-      window.history.back();
-    } else {
-      fallback();
-    }
+  const replaceNav = useCallback((nextRoute: Route, nextSheet = false, nextNonce = chatNonceRef.current) => {
+    if (nextRoute.view === "tavern") lastTavernTabRef.current = nextRoute.tab;
+    setRoute(nextRoute);
+    setSheet(nextSheet);
+    setChatNonce(nextNonce);
+    try {
+      window.history.replaceState({ xnMobile: true, depth: depthRef.current, route: nextRoute, sheet: nextSheet, chatNonce: nextNonce } satisfies NavState, "");
+    } catch { /* ignore */ }
   }, []);
 
-  const openChat = useCallback((id: string | null) => {
+  const popNav = useCallback((fallback: () => void) => {
+    if (depthRef.current > 0) window.history.back();
+    else fallback();
+  }, []);
+
+  const openWorkChat = useCallback((id: string | null) => {
     const nextNonce = chatNonceRef.current + 1;
     pushNav({ view: "chat", id }, false, nextNonce);
   }, [pushNav]);
 
-  const openTavern = useCallback(() => pushNav({ view: "tavern" }, false), [pushNav]);
-  const goBackFromSubscreen = useCallback(() => {
+  const openTavernSpace = useCallback((tab: TavernTab = lastTavernTabRef.current) => {
+    const current = routeRef.current;
+    if (current.view === "list" || current.view === "tavern") replaceNav({ view: "tavern", tab }, false);
+    else pushNav({ view: "tavern", tab }, false);
+  }, [pushNav, replaceNav]);
+
+  const switchToWorkSpace = useCallback(() => {
+    const current = routeRef.current;
+    if (current.view === "tavern" || current.view === "list") replaceNav({ view: "list" }, false);
+    else pushNav({ view: "list" }, false);
+  }, [pushNav, replaceNav]);
+
+  const openTavernChat = useCallback((id: string, modelId?: string | null) => {
+    if (modelId && catalog) {
+      const picked = catalog.models.find(item => item.configured && item.id === modelId);
+      if (picked) {
+        setChoicesState(current => current ? { ...current, providerId: picked.id, model: picked.model } : current);
+      }
+    }
+    const nextNonce = chatNonceRef.current + 1;
+    if (routeRef.current.view === "tavern-chat") replaceNav({ view: "tavern-chat", id }, false, nextNonce);
+    else pushNav({ view: "tavern-chat", id }, false, nextNonce);
+  }, [catalog, pushNav, replaceNav]);
+
+  const goBackFromWorkChat = useCallback(() => {
     if (routeRef.current.view === "chat" && routeRef.current.id === null) {
       setConfirmedYolo(current => { if (!current.has("new")) return current; const next = new Set(current); next.delete("new"); return next; });
     }
-    popNav(() => { setSheet(false); setRoute({ view: "list" }); });
-  }, [popNav]);
+    popNav(() => replaceNav({ view: "list" }));
+  }, [popNav, replaceNav]);
 
-  const openSheet = useCallback(() => {
-    if (sheet) return;
-    pushNav(routeRef.current, true);
-  }, [pushNav, sheet]);
+  const goBackFromTavernChat = useCallback(() => {
+    popNav(() => replaceNav({ view: "tavern", tab: lastTavernTabRef.current }));
+  }, [popNav, replaceNav]);
 
-  const closeSheet = useCallback(() => {
-    if (!sheet) return;
-    popNav(() => setSheet(false));
-  }, [popNav, sheet]);
+  const openSheet = useCallback(() => { if (!sheet) pushNav(routeRef.current, true); }, [pushNav, sheet]);
+  const closeSheet = useCallback(() => { if (sheet) popNav(() => setSheet(false)); }, [popNav, sheet]);
 
-  // Transitioning a new chat to its server-assigned ID keeps the same MobileChat instance mounted.
   const handleCreated = useCallback((id: string) => {
     setConfirmedYolo(current => {
       if (!current.has("new")) return current;
@@ -160,12 +170,8 @@ export function MobileApp({
       setSessionPerms(perms => ({ ...perms, [id]: "yolo" }));
       return next;
     });
-    const nextRoute: Route = { view: "chat", id };
-    setRoute(nextRoute);
-    try {
-      window.history.replaceState({ xnMobile: true, depth: depthRef.current, route: nextRoute, sheet: false, chatNonce: chatNonceRef.current } satisfies NavState, "");
-    } catch { /* ignore */ }
-  }, []);
+    replaceNav({ view: "chat", id }, false, chatNonceRef.current);
+  }, [replaceNav]);
 
   const loadMeta = useCallback(async () => {
     if (authBlockedRef.current) return;
@@ -230,8 +236,9 @@ export function MobileApp({
     return () => { metaAbortRef.current?.abort(); listAbortRef.current?.abort(); };
   }, [loadMeta]);
 
+  const onTopList = route.view === "list" || route.view === "tavern";
   useEffect(() => {
-    if (authBlock || route.view !== "list") return undefined;
+    if (authBlock || !onTopList) return undefined;
     void refreshSessions();
     const timer = setInterval(() => {
       if (!authBlockedRef.current && document.visibilityState === "visible") void refreshSessions();
@@ -249,13 +256,29 @@ export function MobileApp({
       document.removeEventListener("visibilitychange", onResume);
       listAbortRef.current?.abort();
     };
-  }, [authBlock, route.view, refreshSessions, catalog, catalogError, loadMeta]);
+  }, [authBlock, onTopList, refreshSessions, catalog, catalogError, loadMeta]);
 
   useEffect(() => {
     if (sheet && (!catalog || catalogError) && !authBlockedRef.current) void loadMeta();
   }, [sheet, catalog, catalogError, loadMeta]);
 
-  const activeSessionId = route.view === "chat" ? route.id : null;
+  const tavernEffective = plugins.has("tavern");
+  useEffect(() => {
+    if (!tavernEffective && (route.view === "tavern" || route.view === "tavern-chat")) {
+      replaceNav({ view: "list" }, false);
+    }
+  }, [tavernEffective, route.view, replaceNav]);
+
+  const workSessions = useMemo(
+    () => (tavernEffective ? sessions.filter(item => item.plugin !== "tavern") : sessions),
+    [sessions, tavernEffective],
+  );
+  const tavernSessions = useMemo(
+    () => (tavernEffective ? sessions.filter(item => item.plugin === "tavern") : []),
+    [sessions, tavernEffective],
+  );
+
+  const activeSessionId = route.view === "chat" ? route.id : route.view === "tavern-chat" ? route.id : null;
   const activeScopeKey = activeSessionId ?? "new";
   const activeSessionPerm = activeSessionId ? sessionPerms[activeSessionId] : undefined;
   const scopedPermission: PermissionMode = activeSessionId
@@ -287,17 +310,12 @@ export function MobileApp({
   }, []);
 
   if (authBlock) {
-    const heading = authBlock.kind === "revoked"
-      ? tr("手机连接已失效")
-      : authBlock.kind === "paused"
-        ? tr("连接已暂时暂停")
-        : tr("手机遥控已关闭");
+    const heading = authBlock.kind === "revoked" ? tr("手机连接已失效") : authBlock.kind === "paused" ? tr("连接已暂时暂停") : tr("手机遥控已关闭");
     const description = authBlock.kind === "revoked"
       ? tr("这台手机尚未配对或已在电脑端被移除。请点击下方按钮重新配对。")
       : authBlock.kind === "paused"
         ? tr("尝试失败次数过多，电脑端已暂停此来源 10 分钟。请稍候再重新连接。")
         : tr("电脑端已关闭手机遥控或会话功能。请在电脑的「设置 → 插件」重新启用后再试。");
-    const actionLabel = authBlock.kind === "revoked" ? tr("重新配对") : tr("重新连接");
     return <div className="xn-m-app">
       <header className="xn-m-bar"><strong className="xn-m-bar__title">Xueness</strong></header>
       <main className="xn-m-recovery">
@@ -305,7 +323,9 @@ export function MobileApp({
           <strong>{heading}</strong>
           <p className="xn-m-note">{description}</p>
           <div className="xn-m-card__actions">
-            <button type="button" className="xn-m-primary" onClick={() => window.location.reload()}>{actionLabel}</button>
+            <button type="button" className="xn-m-primary" onClick={() => window.location.reload()}>
+              {authBlock.kind === "revoked" ? tr("重新配对") : tr("重新连接")}
+            </button>
           </div>
         </section>
       </main>
@@ -317,61 +337,66 @@ export function MobileApp({
     {model ? model.name : tr("选择模型")}{scopedPermission === "yolo" ? ` · ${tr("完全访问")}` : ""}
   </button>;
 
-  return <div className="xn-m-app">
+  return <div className={`xn-m-app${tavernEffective && onTopList ? " xn-m-app--with-nav" : ""}`}>
     {route.view === "list" && <>
       <header className="xn-m-bar">
-        <strong className="xn-m-bar__title">Xueness</strong>
-        <div className="xn-m-bar__actions">
-          {modelButton}
-          {plugins.has("tavern") && <button type="button" className="xn-m-chip" onClick={openTavern}>{tr("酒馆")}</button>}
-        </div>
+        <strong className="xn-m-bar__title">{tr("工作会话")}</strong>
+        <div className="xn-m-bar__actions">{modelButton}</div>
       </header>
       {listError && <p className="xn-m-error" role="alert">{listError}</p>}
       {catalogError && !listError && <p className="xn-m-error" role="alert">{catalogError}</p>}
-      <main className="xn-m-list" aria-label={tr("会话")}>
-        <button type="button" className="xn-m-new" onClick={() => openChat(null)}>＋ {tr("新对话")}</button>
-        {sessionsLoaded && !listError && sessions.length === 0 && <p className="xn-m-muted">{tr("电脑上还没有会话。")}</p>}
+      <main className="xn-m-list" aria-label={tr("工作会话")} data-testid="mobile-work-list">
+        <button type="button" className="xn-m-new" onClick={() => openWorkChat(null)}>＋ {tr("新工作对话")}</button>
+        {sessionsLoaded && !listError && workSessions.length === 0 && <p className="xn-m-muted">{tr("电脑上还没有工作会话。")}</p>}
         <ul>
-          {sessions.map(item => <li key={item.id}>
-            <button type="button" onClick={() => openChat(item.id)}>
+          {workSessions.map(item => <li key={item.id}>
+            <button type="button" onClick={() => openWorkChat(item.id)}>
               <span className="xn-m-list__title">{item.title || item.task || tr("未命名会话")}</span>
               <span className="xn-m-list__meta">
-                {item.plugin === "tavern" && <span className="xn-m-tag">{tr("酒馆")}</span>}
                 <span data-status={item.status}>{tr(STATUS[item.status] ?? item.status)}</span>
-                <span>{ago(item.updatedAt)}</span>
+                <span>{formatMobileAgo(item.updatedAt)}</span>
               </span>
             </button>
           </li>)}
         </ul>
       </main>
     </>}
-    {route.view === "chat" && <MobileErrorBoundary resetKey={`chat-${chatNonce}`} onBack={goBackFromSubscreen}>
-      <MobileChat
-        key={chatNonce}
-        sessionId={route.id}
-        catalog={catalog}
-        choices={scopedChoices}
-        yoloConfirmed={confirmedYolo.has(activeScopeKey)}
-        modelLabel={model?.name ?? null}
-        tavernEffective={plugins.has("tavern")}
-        filesEffective={plugins.has("files")}
-        onBack={goBackFromSubscreen}
-        onCreated={handleCreated}
-        onControls={openSheet}
-        onTavern={openTavern}
-        onSessionPermission={syncSessionPermission}
-        onAuthBlock={handleAuthBlock}
-      />
+
+    {route.view === "chat" && <MobileErrorBoundary resetKey={`chat-${chatNonce}`} onBack={goBackFromWorkChat}>
+      <MobileChat key={chatNonce} space="work" sessionId={route.id} catalog={catalog} choices={scopedChoices}
+        yoloConfirmed={confirmedYolo.has(activeScopeKey)} modelLabel={model?.name ?? null} effectivePluginIds={plugins}
+        onBack={goBackFromWorkChat} onCreated={handleCreated} onControls={openSheet} onOpenTavernSession={openTavernChat}
+        onTavernLibrary={() => openTavernSpace("lobby")} onExitTavern={switchToWorkSpace}
+        onSessionPermission={syncSessionPermission} onAuthBlock={handleAuthBlock} />
     </MobileErrorBoundary>}
-    {route.view === "tavern" && <MobileErrorBoundary resetKey="tavern-view" onBack={goBackFromSubscreen}>
-      <MobileTavern
-        catalog={catalog}
-        choices={scopedChoices}
-        onBack={goBackFromSubscreen}
-        onOpenSession={id => openChat(id)}
-        onAuthBlock={handleAuthBlock}
-      />
+
+    {route.view === "tavern" && tavernEffective && <MobileErrorBoundary resetKey="tavern-space" onBack={switchToWorkSpace}>
+      <MobileTavern tab={route.tab} onTabChange={nextTab => replaceNav({ view: "tavern", tab: nextTab }, false)}
+        sessions={tavernSessions} sessionsLoaded={sessionsLoaded} catalog={catalog} choices={scopedChoices}
+        onExitWork={switchToWorkSpace} onOpenSession={openTavernChat} onAuthBlock={handleAuthBlock} />
     </MobileErrorBoundary>}
+
+    {route.view === "tavern-chat" && tavernEffective && <MobileErrorBoundary resetKey={`tavern-chat-${chatNonce}`} onBack={goBackFromTavernChat}>
+      <MobileChat key={chatNonce} space="tavern" sessionId={route.id} catalog={catalog} choices={scopedChoices}
+        yoloConfirmed={false} modelLabel={model?.name ?? null} effectivePluginIds={plugins}
+        onBack={goBackFromTavernChat} onCreated={id => openTavernChat(id)} onControls={openSheet}
+        onOpenTavernSession={openTavernChat} onTavernLibrary={() => replaceNav({ view: "tavern", tab: "lobby" }, false)}
+        onExitTavern={switchToWorkSpace} onSessionPermission={syncSessionPermission} onAuthBlock={handleAuthBlock} />
+    </MobileErrorBoundary>}
+
+    {tavernEffective && onTopList && <nav className="xn-m-space-nav" aria-label={tr("空间切换")} data-testid="mobile-space-nav">
+      <button type="button" aria-current={route.view === "list" ? "page" : undefined} onClick={switchToWorkSpace}>
+        <Briefcase size={18} aria-hidden="true" />
+        <span>{tr("工作")}</span>
+        {workSessions.length > 0 && <small>{workSessions.length}</small>}
+      </button>
+      <button type="button" className="xn-m-space-nav__tavern" aria-current={route.view === "tavern" ? "page" : undefined} onClick={() => openTavernSpace()}>
+        <Sparkles size={18} aria-hidden="true" />
+        <span>{tr("酒馆")}</span>
+        {tavernSessions.length > 0 && <small>{tavernSessions.length}</small>}
+      </button>
+    </nav>}
+
     {sheet && <MobileControls
       catalog={catalog}
       choices={scopedChoices}

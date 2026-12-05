@@ -2,7 +2,7 @@
  * The phone page's calls. Everything goes to the desktop's own API (same routes, same CSRF flow as the
  * workbench); this file only picks the pieces a phone needs and keeps the phone's non-yolo model choice.
  */
-import { getLocale, t as tr } from "../../../i18n";
+import { getLocale, t as tr, tf } from "../../../i18n";
 import type { ComposerCatalog, ComposerModel } from "../../../xuenessComposer";
 import type { RunChoices } from "../../../xuenessBridge";
 import type { DefaultModelSelection } from "../../providers/providerApi";
@@ -247,6 +247,17 @@ export const setSessionModel = (sessionId: string, choices: MobileChoices) =>
 export const setSessionPermission = (sessionId: string, mode: PermissionMode, acknowledgeYolo = false) =>
   requestPost(`/api/sessions/${encodeURIComponent(sessionId)}/permission`,
     { permission_mode: mode, ...(mode === "yolo" && acknowledgeYolo ? { acknowledge_yolo: true } : {}) });
+
+export function formatMobileAgo(iso?: string): string {
+  if (!iso) return "";
+  const parsed = Date.parse(iso);
+  if (Number.isNaN(parsed)) return "";
+  const seconds = Math.max(0, (Date.now() - parsed) / 1000);
+  if (seconds < 60) return tr("刚刚");
+  if (seconds < 3600) return tf("{0} 分钟前", [Math.floor(seconds / 60)]);
+  if (seconds < 86400) return tf("{0} 小时前", [Math.floor(seconds / 3600)]);
+  return new Date(parsed).toLocaleDateString();
+}
 
 /** Structured question transport for PendingQuestion that propagates phone auth blocks cleanly. */
 export function createMobileQuestionTransport(onAuthBlock: (block: PhoneAuthBlock) => void): QuestionTransport {
