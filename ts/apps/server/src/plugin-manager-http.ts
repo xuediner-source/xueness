@@ -31,7 +31,7 @@ export interface PluginManagerOptions {
   /** The visualize skill directory; defaults to the bundled one. */
   visualizeSkill?: string;
   /** Called after a plugin state mutation (`POST /api/plugins/:id`) succeeds; `remote` is true when triggered over the phone door. */
-  onChanged?(remote: boolean): void | Promise<void>;
+  onChanged?(remote: boolean, pluginId?: string): void | Promise<void>;
 }
 
 const SESSION_ID = /^[0-9a-f]{32}$/;
@@ -98,7 +98,7 @@ export function createPluginManager(options: PluginManagerOptions) {
       if (ownsPluginCatalog(catalog, parts)) {
         const reply = await dispatchPluginCatalog(catalog, method, parts, data);
         if (method.toUpperCase() === "POST" && reply && reply[0] >= 200 && reply[0] < 300) {
-          await options.onChanged?.(Boolean(request?.device));
+          await options.onChanged?.(Boolean(request?.device), parts[2]);
         }
         return reply;
       }

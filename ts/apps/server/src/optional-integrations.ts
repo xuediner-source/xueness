@@ -1,5 +1,5 @@
 /** Wiring for the host's reviewed optional ports. No implementation is shipped here. */
-import { loadOptionalModule, optionalInstalled, optionalInstalledArtifact } from "@xueness/kernel";
+import { createOptionalHttpPort, createOptionalSlot, loadOptionalModule, optionalInstalled, type HttpReply, type OptionalHttpPort, type PluginSwitchBus } from "@xueness/kernel";
 import type { AgentExtension, AgentProvider, ModelRequest } from "@xueness/agent";
 import type { ChatProvider } from "@xueness/providers";
 import type { ExternalProfiles } from "@xueness/plugin-providers";
@@ -28,44 +28,14 @@ type TavernModule = {
 /** A bounded, tool-free text request with a finished run's own model (`requestAuxiliaryText`); null on failure. */
 export type BackgroundText = (provider: AgentProvider, prompt: Record<string, unknown>[], signal: AbortSignal, maxOutputTokens: number) => Promise<string | null>;
 
-type Context = { stateDir: string; enabled(id: string): boolean; env: NodeJS.ProcessEnv };
-type Reply = [number, unknown] | null;
-type HttpPort = { routes: readonly string[]; owns(method: string, parts: readonly string[]): boolean; dispatch(method: string, parts: readonly string[], query: Record<string, string[]>, data: Record<string, unknown>): Reply | Promise<Reply> };
+type Context = OptionalContext & { switchBus?: PluginSwitchBus };
+type HttpPort = { routes: readonly string[]; owns(method: string, parts: readonly string[]): boolean; dispatch(method: string, parts: readonly string[], query: Record<string, string[]>, data: Record<string, unknown>): HttpReply | Promise<HttpReply>; close?(): void | Promise<void> };
 
-/** The installed package in use for a plugin (its SHA-256), or null while it is off or not installed. */
-const installedSha = (o: Context, id: string): string | null => o.enabled(id) ? optionalInstalledArtifact(o.stateDir, id)?.sha256 ?? null : null;
-
-/** One instance per installed package: an update (another SHA-256) closes the old instance and starts the new code. */
-function slot<T extends { close?(): void | Promise<void> }>(o: Context, id: string, create: () => T) {
-  let instance: T | null = null, sha: string | null = null;
-  const drop = async (): Promise<void> => { const previous = instance; instance = null; sha = null; await previous?.close?.(); };
-  return {
-    get(): T | null {
-      const current = installedSha(o, id);
-      if (current !== sha && instance) void drop();
-      if (!current) return null;
-      if (!instance) { instance = create(); sha = current; }
-      return instance;
-    },
-    async sync() { if (installedSha(o, id) !== sha) await drop(); },
-    drop,
-  };
-}
-
-function httpPort(o: Context, id: string, routes: readonly string[], get: () => { http: HttpPort } | null): HttpPort {
-  return {
-    routes,
-    owns: (_method, parts) => parts[0] === "api" && parts[1] === id,
-    dispatch(method, parts, query, data) {
-      const implementation = get();
-      return implementation ? implementation.http.dispatch(method, parts, query, data)
-        : [403, { error: `plugin disabled or dependency unavailable: ${id}`, plugin: id }];
-    },
-  };
-}
+const optionalContext = (o: Context): OptionalContext => ({ stateDir: o.stateDir, enabled: o.enabled, env: o.env });
+const slotOptions = (o: Context) => ({ ...(o.switchBus ? { switchBus: o.switchBus } : {}), onError: () => undefined });
 
 /** Routes the magpie package answers; documented here for the route catalog. */
-const MAGPIE_ROUTES = [
+export const MAGPIE_ROUTES = [
   "GET /api/magpie/status", "POST /api/magpie/start", "POST /api/magpie/stop", "POST /api/magpie/restart", "POST /api/magpie/settings",
   "GET /api/magpie/console", "GET /api/magpie/overview", "GET /api/magpie/providers", "GET /api/magpie/presets", "POST /api/magpie/providers",
   "POST /api/magpie/providers/:id/:action", "POST /api/magpie/providers/:id/keys", "DELETE /api/magpie/providers/:id/keys/:keyId",
@@ -75,16 +45,28 @@ const MAGPIE_ROUTES = [
   "GET /api/magpie/models", "GET /api/magpie/usage",
 ] as const;
 
+const MONITOR_ROUTES = ["GET /api/model_monitor", "POST /api/model_monitor/clear"] as const;
+// The Tavern package owns everything under /api/tavern; the list documents its families for the route catalog.
+const TAVERN_ROUTES = ["GET /api/tavern", "POST /api/tavern/:kind", "POST /api/tavern/:kind/:id", "POST /api/tavern/:kind/:id/:action", "DELETE /api/tavern/:kind/:id"] as const;
+
 /**
  * Account-backed models come from the downloadable magpie gateway (it replaced the Subscription Center and the
  * WorkBuddy pool, owner decision 2026-11-22). The slot drops the adapter, which stops the magpie process, as
  * soon as the plugin is disabled or removed.
  */
 export function createOptionalAccounts(o: Context) {
-  const magpie = slot(o, "magpie", () => (loadOptionalModule(o.stateDir, "magpie") as MagpieModule).createMagpie({
-    stateDir: o.stateDir, enabled: () => o.enabled("magpie"), installed: () => optionalInstalled(o.stateDir, "magpie"), env: o.env,
-  }));
-  const handlers = [httpPort(o, "magpie", MAGPIE_ROUTES, magpie.get)];
+  const magpie = createOptionalSlot<MagpieModule, AccountPlugin>(
+    o,
+    "magpie",
+    (mod) => mod.createMagpie({
+      stateDir: o.stateDir,
+      enabled: () => o.enabled("magpie"),
+      installed: () => optionalInstalled(o.stateDir, "magpie"),
+      env: o.env,
+    }),
+    slotOptions(o),
+  );
+  const handlers = [createOptionalHttpPort("magpie", MAGPIE_ROUTES, () => magpie.get())];
   const profiles: ExternalProfiles = {
     list: () => magpie.get()?.profiles.list() ?? [],
     record: id => magpie.get()?.profiles.record(id) ?? null,
@@ -95,35 +77,34 @@ export function createOptionalAccounts(o: Context) {
     },
     supplier: record => magpie.get()?.profiles.supplier(record) ?? null,
   };
-  const watcher = setInterval(() => { void magpie.sync().catch(() => undefined); }, 1000); watcher.unref();
+  const watcher = o.switchBus ? null : setInterval(() => { void magpie.sync().catch(() => undefined); }, 1000);
+  watcher?.unref();
   return {
     handlers, profiles, sync: magpie.sync,
     /** magpie identifies sessions itself; nothing to bind. */
     bindSession(_provider: ChatProvider, _sid: string) {},
-    async close(): Promise<void> { clearInterval(watcher); await magpie.drop(); },
+    async close(): Promise<void> { if (watcher) clearInterval(watcher); await magpie.close(); },
   };
 }
 
-export function createOptionalMonitor(o: Context): HttpPort {
-  let implementation: HttpPort | null = null, sha: string | null = null;
-  return httpPort(o, "model_monitor", ["GET /api/model_monitor", "POST /api/model_monitor/clear"], () => {
-    const current = installedSha(o, "model_monitor");
-    if (!current) { implementation = null; return null; }
-    if (!implementation || sha !== current) { implementation = (loadOptionalModule(o.stateDir, "model_monitor") as MonitorModule).createModelMonitorHttp(o); sha = current; }
-    return { http: implementation };
-  });
+export function createOptionalMonitor(o: Context): OptionalHttpPort {
+  const monitor = createOptionalSlot<MonitorModule, HttpPort>(
+    o,
+    "model_monitor",
+    (mod) => mod.createModelMonitorHttp(optionalContext(o)),
+    slotOptions(o),
+  );
+  return createOptionalHttpPort("model_monitor", MONITOR_ROUTES, () => monitor.get(), { close: () => monitor.close() });
 }
 
-export function createOptionalTavern(o: Context): HttpPort {
-  let implementation: HttpPort | null = null, sha: string | null = null;
-  // The Tavern package owns everything under /api/tavern; the list documents its families for the route catalog.
-  return httpPort(o, "tavern", ["GET /api/tavern", "POST /api/tavern/:kind", "POST /api/tavern/:kind/:id", "POST /api/tavern/:kind/:id/:action", "DELETE /api/tavern/:kind/:id"], () => {
-    const current = installedSha(o, "tavern");
-    if (!current) { implementation = null; return null; }
-    // After an update the new package's code answers from the next request on.
-    if (!implementation || sha !== current) { implementation = (loadOptionalModule(o.stateDir, "tavern") as TavernModule).createTavernHttp(o); sha = current; }
-    return { http: implementation };
-  });
+export function createOptionalTavern(o: Context): OptionalHttpPort {
+  const tavern = createOptionalSlot<TavernModule, HttpPort>(
+    o,
+    "tavern",
+    (mod) => mod.createTavernHttp(optionalContext(o)),
+    slotOptions(o),
+  );
+  return createOptionalHttpPort("tavern", TAVERN_ROUTES, () => tavern.get(), { close: () => tavern.close() });
 }
 
 /**

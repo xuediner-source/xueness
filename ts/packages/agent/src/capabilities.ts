@@ -1,5 +1,6 @@
 import { isDict } from "@xueness/contracts";
 import type { Session } from "@xueness/sessions";
+import { collectExtensionCapabilities } from "./extensions.ts";
 import type { AgentRunnerOptions } from "./types.ts";
 
 export class UnsupportedAgentConfiguration extends Error {
@@ -10,12 +11,11 @@ export class UnsupportedAgentConfiguration extends Error {
 }
 /** Explicit routing seam: configured product features cannot silently disappear. */
 export function agentSupport(session: Session, options: AgentRunnerOptions): { supported: boolean; missingCapabilities: string[] } {
-  const supported = new Set(["agent.standard", "sessions.compaction", "sessions.completion", "sessions.streaming"]);
-  if (options.bindPrompt) supported.add("providers.media");
-  for (const extension of options.hooks.extensions ?? []) {
-    let enabled = false; try { enabled = options.hooks.enabled(extension.id) === true; } catch { /* fail closed */ }
-    if (enabled) for (const capability of extension.capabilities ?? []) supported.add(capability);
-  }
+  const supported = collectExtensionCapabilities(
+    options.hooks.extensions ?? [],
+    options.hooks.enabled,
+    ["agent.standard", "sessions.compaction", "sessions.completion", "sessions.streaming", ...(options.bindPrompt ? ["providers.media"] : [])],
+  );
   const required = new Set(options.hooks.requiredCapabilities?.(session) ?? []);
   if ((session.runtime_profile ?? options.provider.runtimeProfile) === "lightweight") required.add("providers.lightweight");
   if ((session.tool_calling ?? options.provider.toolCalling) === "json") required.add("providers.lightweight");

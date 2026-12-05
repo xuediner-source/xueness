@@ -4,6 +4,7 @@ export * from "./accepted-call-ledger.ts";
 export * from "./command-priority.ts";
 export * from "./completion.ts";
 export * from "./execution-selection.ts";
+export * from "./extensions.ts";
 export * from "./messages.ts";
 export * from "./model-retry.ts";
 export * from "./kernel-hooks.ts";

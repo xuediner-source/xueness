@@ -148,6 +148,35 @@ export const workbenchPanelLabels = (): Record<WorkbenchPanel, string> => ({
   plugins: tr("插件管理"),
 });
 
+type WorkbenchPanelNavigationInput = {
+  pluginCatalog: XuenessPlugin[];
+  pluginCatalogReady: boolean;
+  isPluginEffective: (id: string) => boolean;
+  panel: WorkbenchPanel;
+  setPanel: (panel: WorkbenchPanel) => void;
+};
+
+/** Coordinate effective plugin panels and fail-closed panel fallback for the workbench shell. */
+export function useWorkbenchPanelNavigation({
+  pluginCatalog,
+  pluginCatalogReady,
+  isPluginEffective,
+  panel,
+  setPanel,
+}: WorkbenchPanelNavigationInput) {
+  const pluginAvailability = derivePluginAvailability(pluginCatalog, pluginCatalogReady);
+  const allowedPanels: WorkbenchPanel[] = ["plugins", ...pluginAvailability.panels];
+  const canShowPanel = (target: WorkbenchPanel) => target === "plugins" || allowedPanels.includes(target);
+  const panelLabels = workbenchPanelLabels();
+  useEffect(() => {
+    if (!pluginCatalogReady || canShowPanel(panel)) return;
+    setPanel(isPluginEffective("sessions") ? "chat" : "plugins");
+  }, [panel, pluginCatalogReady, pluginCatalog, isPluginEffective]);
+  const panelOptions = (lightweightLayout: boolean) =>
+    allowedPanels.filter(id => !lightweightLayout || id !== "subagents").map(id => ({ id, label: panelLabels[id] }));
+  return { pluginAvailability, allowedPanels, canShowPanel, panelLabels, panelOptions };
+}
+
 type CapSlot = {
   items: CapabilityItem[];
   loading: boolean;

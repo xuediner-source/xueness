@@ -42,3 +42,11 @@ OS Computer Use（`os_cua`）按平台选择适配器：macOS 使用原生辅助
 planning 的独立交付验收由 `delivery_verify` 工具、请求扩展及独立 Node 探针提供。实际执行仍通过工具桥的 exec Gate、插件租约、运行取消和既有子进程基础设施。探针从真实 `.mjs` 消费者导入明确要求可导入的交付模块，检查导入返回与用户要求的静默行为；文件/JSON检查与导入检查分别报告，不代表完整行为正确。
 
 共享驱动的本轮调整仅补齐既有 `afterModelResponse` 接缝的通用记账：有效插件追加的新工具调用ID，也必须在执行前进入持久 intent/settlement ledger。模型流未接纳的片段仍不接纳；工具注册、schema、Gate、批准与生命周期检查均复用原分派。这是日志一致性的共享基础设施修正，验收触发条件和所有领域判断仍归 planning 插件。
+
+## 内核薄接缝与宿主机边界
+
+为避免在宿主机或前端容器中重复拼装开关轮询、路由链、可选插件热切换与扩展排序，共享内核只提供薄基础设施接缝，不承载领域业务：
+
+- **内核与 Agent 接缝**：`@xueness/kernel` 提供 `PluginSwitchBus`（插件开关与可选包变更的响应式通知总线及可释放的 1s `unref` 兜底轮询，统一驱动浏览器 worker、终端、可选插件槽位与 Agent 宿主即时同步）、`HttpRouter`（按注册顺序聚合插件 HTTP 挂载点的 `routes`/`owns`/`lossless`/`dispatch`/`close`，空返回透传给后续挂载点）和 `OptionalSlot` / `createOptionalHttpPort`（统一经 `optionalInstalledArtifact` 与 `loadOptionalModule` 做 SHA-256 校验、更新热切换、停用回收并在关闭时等待在途回收完成，未启用时返回标准 403）。`@xueness/agent` 提供 `AgentExtension` 声明式阶段排序（`stage`: `runtime` / `context` / `view` / `post-view` / `finalize` 与 `order`，`orderExtensions` 稳定排序、`withExtensionStage` 标记阶段）及 fail-closed 能力聚合（`collectExtensionCapabilities`），由服务端 `supports()` 与 `createRunner()` 共享同一能力真相源。
+- **`agent/src/script/*` 归属说明**：`ts/packages/agent/src/script/*`（1,749 有效行）仅由 `workflows` 插件消费，但其 7 个实现模块运行时直接依赖第三方 `typescript` AST 编译器；为保持 `plugin-gate.ts`「插件不引入第三方 npm 包」与 `build.ts` 仅随核心工作区包打包 `typescript` 生产依赖的边界不弱化，继续保留在 `@xueness/agent` 中并仅经 `workflows` 门面暴露。
+- **前端多语言接缝与工作台容器边界**：`webapp/src/i18n.ts` 提供 `registerTranslations`（增量叠加词条并在启用英文时通知 `useLocale()` 刷新）与 `registerLocaleLoader`（去重且可重试的懒加载分片注册，保持 `i18n.en.ts` 为独立懒加载 chunk 且不进入主启动包），后续插件可按需注册自己的 `plugins/<id>/i18n.en.ts` 而不再向单文件词典追加。主工作台容器 `XuenessWorkbenchContainer.tsx` 仅协调布局、焦点与面板导航（`useWorkbenchPanelNavigation`）；会话核心状态、主舞台与侧边栏插槽（`useSessionCoreHooks`、`WorkbenchPrimaryStage`、`useWorkbenchSidebarSlots`）归属 `sessions` 插件，桌面桥接与标题栏（`DesktopWorkbenchHost`）归属 `desktop` 插件，不扩大 `SHARED_FRONTEND`。

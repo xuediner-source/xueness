@@ -2,6 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { createHttpRouter, createPluginSwitchBus, type HttpRequestContext } from "@xueness/kernel";
 import { createSettingsApi, createRuntimeConfigApi, declaredWorkspaceRoots, loadSettings as loadUserSettings, nativePickerCapability, PickerFailed } from "@xueness/plugin-settings";
 import { auxiliaryModelAdmission, configurationError, createProvidersApi, declaredReasoningLevels, loadSettings, requestAuxiliaryText } from "@xueness/plugin-providers";
 import { appendAcceptedQueuedTurn, createAttachmentsApi, createSessionRuntimeApi, createSessionsApi, createSessionsStore, createSessionRuntimeEventLog, createSessionStorageApi, recoverInterruptedSessions, validateSessionWorkspace, messageRevision, MediaArtifactStore, type ApprovalBuckets, type LifecycleOptions } from "@xueness/plugin-sessions";
@@ -86,6 +87,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const bridge = { csrfToken: randomBytes(32).toString("hex") };
   mkdirSync(options.stateDir, { recursive: true }); mkdirSync(options.webRuns, { recursive: true });
   const enabled = effectivePlugins(options.projectRoot, options.stateDir);
+  const switchBus = createPluginSwitchBus();
   const env = options.env ?? process.env;
   const settingsApi = createSettingsApi({ stateDir: options.stateDir, projectDir: options.projectDir ?? options.projectRoot, webRuns: options.webRuns, enabled, listLevel,
     declaredRoots: declaredWorkspaceRoots(options.workspaceRoots ?? [], env.XUENESS_WORKSPACE_ROOTS ?? "", options.cwd ?? process.cwd()),
@@ -102,7 +104,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const running = new Set<string>(), activeContext = new Map<string, Record<string, unknown>>();
   const projectDir = options.projectDir ?? options.projectRoot, defaultRoot = (): string => workspaces.defaultRoot(allowedRoots());
   const browseRoots = [...workspaces.options.declaredRoots, projectDir, options.webRuns];
-  const integrations = createIntegrations({ stateDir: options.stateDir, projectDir, enabled, store, locks, providers: providers.store, createRoots: () => browseRoots, env });
+  const integrations = createIntegrations({ stateDir: options.stateDir, projectDir, enabled, store, locks, providers: providers.store, createRoots: () => browseRoots, env, switchBus });
   const { commands, composer } = createComposerFeatures({ projectRoot: options.projectRoot, projectDir, stateDir: options.stateDir, webRuns: options.webRuns, store, providers: providers.store,
     running, enabled, allowedRoots, defaultRoot, allowReal: options.allowReal === true, env, remote: integrations.composerRemote });
   const consumePrepared = (token: string, root: string): Promise<Record<string, unknown>> => composer.consumePrepared(token, root);
@@ -149,7 +151,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   // The Tavern's story memory asks the chat's own model in the background, only where real model calls are allowed.
   const tavernRoleplay = createOptionalTavernRoleplay({ stateDir: options.stateDir, enabled, env: process.env, ...options.allowReal === true ? {
     text: (provider, prompt, signal, maxOutputTokens) => requestAuxiliaryText(provider, prompt, signal, { admission: auxiliaryModelAdmission(options.stateDir), maxOutputTokens, timeoutMs: 180_000, maxChars: 40_000 }) } : {} });
-  const agent = createAgentService({ ...options.agent, extensions: () => [tavernRoleplay.afterViews], viewExtensions: () => [tavernRoleplay.beforeViews], afterRun: (session, provider) => tavernRoleplay.afterRun(session as Record<string, unknown>, provider), store, stateDir: options.stateDir, configEnv: env, enabled, approvals, mediaStore: media, desktopComputerUse: !!options.desktopToken && !!options.desktopBridge, allowModelRequests: options.allowReal, taskRegistry, workflowLauncher: workflowsAutomation.launcher, dynamicWorkflows, swarms, swarmModels: listSwarmModels,
+  const agent = createAgentService({ ...options.agent, switchBus, extensions: () => [tavernRoleplay.afterViews], viewExtensions: () => [tavernRoleplay.beforeViews], afterRun: (session, provider) => tavernRoleplay.afterRun(session as Record<string, unknown>, provider), store, stateDir: options.stateDir, configEnv: env, enabled, approvals, mediaStore: media, desktopComputerUse: !!options.desktopToken && !!options.desktopBridge, allowModelRequests: options.allowReal, taskRegistry, workflowLauncher: workflowsAutomation.launcher, dynamicWorkflows, swarms, swarmModels: listSwarmModels,
     preparedRemote: integrations.preparedRemote,
     appendQueued: (session, item) => appendAcceptedQueuedTurn({ store, stateDir: options.stateDir, webRuns: options.webRuns, enabled, applyGoal, expandCommands }, session, item),
     resolveProvider(selection, sid) {
@@ -252,67 +254,54 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const swarmSettingsHttp = createSwarmSettingsHttp({ stateDir: options.stateDir, enabled });
   const toolJudgeHttp = toolJudgeHttpFor(store, enabled);
   const catalogNet = nodeNet();
-  const extensionsHttp = createExtensionsHttp({ stateDir: options.stateDir, projectRoot: options.projectRoot, enabled, env, importers: [skillPackageImporter({ stateDir: options.stateDir }), rulePackImporter({ store: textPackageStore(options.stateDir, "cursor-rules") }), mcpPackageImporter({ stateDir: options.stateDir }), harnessImporter({ stateDir: options.stateDir })], writeResource: (kind, data) => (kind === "skills" ? skillsHttp : kind === "hooks" ? hooksHttp : commands).dispatch("POST", ["api", "resources", kind], {}, data), optionalChanged: () => integrations.syncOptional(), downloadIndex, fetchUrl: async (url) => {
+  const extensionsHttp = createExtensionsHttp({ stateDir: options.stateDir, projectRoot: options.projectRoot, enabled, env, importers: [skillPackageImporter({ stateDir: options.stateDir }), rulePackImporter({ store: textPackageStore(options.stateDir, "cursor-rules") }), mcpPackageImporter({ stateDir: options.stateDir }), harnessImporter({ stateDir: options.stateDir })], writeResource: (kind, data) => (kind === "skills" ? skillsHttp : kind === "hooks" ? hooksHttp : commands).dispatch("POST", ["api", "resources", kind], {}, data), optionalChanged: async () => { await switchBus.emit({ reason: "optional" }); await integrations.syncOptional(); }, downloadIndex, fetchUrl: async (url) => {
     const page = await fetchPage(catalogNet, url);
     return { output: typeof page.output === "string" ? page.output : "", truncated: page.truncated === true };
   } });
-  const hostServices = createHostServices({ stateDir: options.stateDir, enabled, store, allowedRoots, resolveAllowed: (value) => workspaces.resolveAllowed(value), taskRegistry, sessionsRunning: () => running.size > 0, ...(options.desktopBridge ? { desktopBridge: options.desktopBridge } : {}), ...(options.desktopToken ? { desktopToken: options.desktopToken } : {}), ...(options.webappDir ? { webappDir: options.webappDir } : {}) });
+  const hostServices = createHostServices({ stateDir: options.stateDir, enabled, store, allowedRoots, resolveAllowed: (value) => workspaces.resolveAllowed(value), taskRegistry, sessionsRunning: () => running.size > 0, switchBus, ...(options.desktopBridge ? { desktopBridge: options.desktopBridge } : {}), ...(options.desktopToken ? { desktopToken: options.desktopToken } : {}), ...(options.webappDir ? { webappDir: options.webappDir } : {}) });
   const phoneRemote = createPhoneRemote({ stateDir: options.stateDir, enabled, ...(options.phoneDoor ? { door: options.phoneDoor } : {}) });
   const pluginManager = createPluginManager({
     projectRoot: options.projectRoot, stateDir: options.stateDir, locks, enabled,
-    onChanged: async (remote) => {
+    onChanged: async (remote, pluginId) => {
+      await switchBus.emit({ reason: "toggle", remote, ...(pluginId ? { pluginId } : {}) });
       if (remote) { const t = setTimeout(() => { void phoneRemote.sync(); }, 20); t.unref(); }
       else await phoneRemote.sync();
     },
   });
-  // A plugin switch has no hook: the side-panel browser worker and the terminals stop once their plugin is off.
-  const sweeper = setInterval(() => {
+  // React immediately to switch/optional events, and keep a 1s unref fallback poller for out-of-process state writes.
+  switchBus.subscribe(() => {
     try {
       if (!enabled("browser") && currentWorker(options.stateDir)) void shutdownBrowser(options.stateDir).catch(() => {});
       hostServices.sweep();
     } catch { /* plugin state unreadable: the next tick retries */ }
-  }, 1000);
-  sweeper.unref();
-  const migratedOwns = (method: string, parts: readonly string[]): boolean => pluginManager.owns(method, parts) || hooksHttp.owns(method, parts) || skillsHttp.owns(method, parts) || mcpResources.owns(method, parts) || mcpOps.owns(method, parts) || elicitationHttp.owns(method, parts) || appsHttp.owns(method, parts) || subagentResources.owns(method, parts) || subagentTasks.owns(method, parts) || runtimeConfigApi.owns(method, parts) || shellHttp.owns(method, parts) || networkHttp.owns(method, parts) || swarmSettingsHttp.owns(method, parts) || toolJudgeHttp.owns(method, parts) || memoryHttp.owns(method, parts) || filesHttp.owns(method, parts) || extensionsHttp.owns(method, parts) || hostServices.owns(method, parts) || integrations.owns(method, parts) || workflowsAutomation.owns(method, parts);
+  });
+  switchBus.startPolling({ intervalMs: 1000, unref: true });
+
+  const router = createHttpRouter<HttpRequestContext>([
+    {
+      id: "settings", routes: settingsApi.routes, owns: settingsApi.owns, lossless: settingsApi.lossless,
+      dispatch: (method, parts, query, data, request) =>
+        settingsApi.dispatch(method, parts, query, data, { loopback: isLoopbackAddress((request?.remoteAddress ?? "").split("%")[0]!) }),
+    },
+    phoneRemote, memoryDreamApi, oceanDreamApi, pluginManager,
+    { id: "browserHandoff", owns: browserHandoff.owns, dispatch: (method, parts, _query, data) => browserHandoff.dispatch(method, parts, data) },
+    commands, composer, hooksHttp, skillsHttp, mcpResources, mcpOps, elicitationHttp, appsHttp, subagentResources, subagentTasks,
+    {
+      id: "runtimeConfig", routes: runtimeConfigApi.routes, owns: runtimeConfigApi.owns,
+      dispatch: (method, parts, query, data) => (enabled("settings") ? runtimeConfigApiForRequest() : runtimeConfigApi).dispatch(method, parts, query, data),
+    },
+    shellHttp, networkHttp, swarmSettingsHttp, toolJudgeHttp, memoryHttp, filesHttp, extensionsHttp, hostServices, integrations, workflowsAutomation,
+    providers, sessions,
+  ]);
   return {
     agent, store, enabled, dynamicWorkflows, memoryDreams, swarms,
     syncPhoneRemote: () => phoneRemote.sync(),
     asset: extensionsHttp.asset,
-    csrfToken: bridge.csrfToken, routes: [...phoneRemote.routes, ...memoryDreamApi.routes, ...oceanDreamApi.routes,...settingsApi.routes, ...providers.routes, ...sessions.routes, ...commands.routes, ...composer.routes, ...hooksHttp.routes, ...skillsHttp.routes, ...mcpResources.routes, ...mcpOps.routes, ...elicitationHttp.routes, ...appsHttp.routes, ...subagentResources.routes, ...subagentTasks.routes, ...runtimeConfigApi.routes, ...shellHttp.routes, ...networkHttp.routes, ...swarmSettingsHttp.routes, ...toolJudgeHttp.routes, ...memoryHttp.routes, ...filesHttp.routes, ...extensionsHttp.routes, ...hostServices.routes, ...integrations.routes, ...workflowsAutomation.routes, ...pluginManager.routes],
-    owns: (method, parts) => phoneRemote.owns(method, parts) || memoryDreamApi.owns(method, parts) || oceanDreamApi.owns(method, parts) ||settingsApi.owns(method, parts) || providers.owns(method, parts) || sessions.owns(method, parts) || browserHandoff.owns(method, parts) || commands.owns(method, parts) || composer.owns(method, parts) || migratedOwns(method, parts),
-    lossless: (method, parts) => settingsApi.lossless(method, parts) || commands.lossless(method, parts) || hooksHttp.lossless(method, parts) || skillsHttp.lossless(method, parts) || mcpResources.lossless(method, parts) || subagentResources.lossless(method, parts) || extensionsHttp.lossless(method, parts) || workflowsAutomation.lossless(method, parts),
-    async dispatch(method, parts, query, data, request) {
-      if (settingsApi.owns(method, parts)) return settingsApi.dispatch(method, parts, query, data, { loopback: isLoopbackAddress((request?.remoteAddress ?? "").split("%")[0]!) });
-      if (phoneRemote.owns(method, parts)) return phoneRemote.dispatch(method, parts, query, data, request);
-      if (memoryDreamApi.owns(method, parts)) return memoryDreamApi.dispatch(method, parts, query, data);
-      if (oceanDreamApi.owns(method, parts)) return oceanDreamApi.dispatch(method, parts, query, data);
-      if (pluginManager.owns(method, parts)) return pluginManager.dispatch(method, parts, query, data, request);
-      if (browserHandoff.owns(method, parts)) return browserHandoff.dispatch(method, parts, data);
-      if (commands.owns(method, parts)) return commands.dispatch(method, parts, query, data);
-      if (composer.owns(method, parts)) return composer.dispatch(method, parts, query, data);
-      if (hooksHttp.owns(method, parts)) return hooksHttp.dispatch(method, parts, query, data);
-      if (skillsHttp.owns(method, parts)) return skillsHttp.dispatch(method, parts, query, data);
-      if (mcpResources.owns(method, parts)) return mcpResources.dispatch(method, parts, query, data);
-      if (mcpOps.owns(method, parts)) return mcpOps.dispatch(method, parts, query, data);
-      if (elicitationHttp.owns(method, parts)) return elicitationHttp.dispatch(method, parts, query, data);
-      if (appsHttp.owns(method, parts)) return appsHttp.dispatch(method, parts, query, data);
-      if (subagentResources.owns(method, parts)) return subagentResources.dispatch(method, parts, query, data);
-      if (subagentTasks.owns(method, parts)) return subagentTasks.dispatch(method, parts, query, data);
-      if (runtimeConfigApi.owns(method, parts)) return (enabled("settings") ? runtimeConfigApiForRequest() : runtimeConfigApi).dispatch(method, parts, query, data);
-      if (shellHttp.owns(method, parts)) return shellHttp.dispatch(method, parts, query, data);
-      if (networkHttp.owns(method, parts)) return networkHttp.dispatch(method, parts, query, data);
-      if (swarmSettingsHttp.owns(method, parts)) return swarmSettingsHttp.dispatch(method, parts, query, data);
-      if (toolJudgeHttp.owns(method, parts)) return toolJudgeHttp.dispatch(method, parts, query, data);
-      if (memoryHttp.owns(method, parts)) return memoryHttp.dispatch(method, parts, query, data);
-      if (filesHttp.owns(method, parts)) return filesHttp.dispatch(method, parts, query, data);
-      if (extensionsHttp.owns(method, parts)) return extensionsHttp.dispatch(method, parts, query, data);
-      if (hostServices.owns(method, parts)) return hostServices.dispatch(method, parts, query, data, request);
-      if (integrations.owns(method, parts)) return integrations.dispatch(method, parts, query, data);
-      if (workflowsAutomation.owns(method, parts)) return workflowsAutomation.dispatch(method, parts, query, data);
-      const providerResult = await providers.dispatch(method, parts, query, data);
-      if (providerResult !== null) return providerResult;
-      return sessions.dispatch(method, parts, query, data, request);
-    },
-    async close() { clearInterval(sweeper); await phoneRemote.close(); tavernRoleplay.close(); await swarms.close(); hostServices.close(); await shutdownBrowser(options.stateDir).catch(() => {}); await integrations.close(); await memoryDreams.close(); oceanDreams.close(); await dynamicWorkflows.close(); await agent.dispose(); await workflowsAutomation.close(); await locks.close(); },
+    csrfToken: bridge.csrfToken,
+    routes: router.routes,
+    owns: (method, parts) => router.owns(method, parts),
+    lossless: (method, parts) => router.lossless(method, parts),
+    dispatch: (method, parts, query, data, request) => router.dispatch(method, parts, query, data, request),
+    async close() { switchBus.dispose(); await phoneRemote.close(); tavernRoleplay.close(); await swarms.close(); await hostServices.close(); await shutdownBrowser(options.stateDir).catch(() => {}); await integrations.close(); await memoryDreams.close(); oceanDreams.close(); await dynamicWorkflows.close(); await agent.dispose(); await workflowsAutomation.close(); await locks.close(); },
   };
 }

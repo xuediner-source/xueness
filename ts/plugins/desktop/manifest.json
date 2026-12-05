@@ -29,6 +29,7 @@
     "plugins/desktop/tray-main.tsx",
     "plugins/desktop/DesktopNotificationsBridge.tsx",
     "plugins/desktop/DesktopNotificationSettings.tsx",
+    "plugins/desktop/DesktopWorkbenchHost.tsx",
     "plugins/desktop/desktopStorage.ts",
     "plugins/desktop/projectExplorer.ts"
   ],

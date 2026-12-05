@@ -1,56 +1,32 @@
 /** State-bound production assembly for the shared agent, plugins and web lifecycle. */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { isAbsolute, join, normalize, resolve } from "node:path";
-import { isDict, pyJsonDumps, PyValueError } from "@xueness/contracts";
-import type { ToolSearchProviderView } from "@xueness/providers";
-import { AgentRunner, UnsupportedAgentConfiguration, kernelAgentHooks, modelInputOf, promptContextExtension, toolContractExtension, toolMediaExtension, type AgentEvent, type AgentExtension, type AgentProvider, type Row, type RunOptions } from "@xueness/agent";
-import { Context, PluginHost } from "@xueness/kernel";
-import { createToolEnv, type ToolDefinition, type ToolEnv } from "@xueness/engine-tools";
-import { planModePort } from "./plan-mode-port.ts";
+import { isDict, pyJsonDumps } from "@xueness/contracts";
+import { AgentRunner, UnsupportedAgentConfiguration, kernelAgentHooks, modelInputOf, type AgentEvent, type AgentExtension, type AgentProvider, type Row, type RunOptions } from "@xueness/agent";
+import type { PluginSwitchBus } from "@xueness/kernel";
 import { PermissionSession } from "@xueness/permissions";
-import { files, filesReadStateExtension, filesHistoryExtension, workspaceInstructionsExtension } from "@xueness/plugin-files";
-import { shell, createShell, shellBackgroundExtension, type ShellRuntimeBinding } from "@xueness/plugin-shell";
-import { createProviderResultTools, providerToolResultBudgetExtension, providers } from "@xueness/plugin-providers";
-import { sessionsTurnRuntimeExtension, sessionsSteeringExtension, sessionsRuntimeEventsExtension, sessionsStableBoundariesExtension, sessionsCompactPersistenceExtension, sessionsWorkActivityExtension } from "@xueness/plugin-sessions";
-import { createPlanning, guardedPermission, planning, type PlanModePort, planningDeliveryExtension, planningGoalExtension } from "@xueness/plugin-planning";
-import { createGitCheckpoints } from "@xueness/plugin-git";
-import { createMcp, resetAppsState, resetElicitationState, mcpRuntimeExtension, type McpRuntimeBinding, type McpRun } from "@xueness/plugin-mcp";
-import { BUNDLED_SKILLS_DIR, createSkills, skills, skillsExtension, visualizationDirectory } from "@xueness/plugin-skills";
-import { createNativeOps, createNativeOpsBinding, nativeOps, nativeOpsExtension, type NativeOpsBinding } from "@xueness/plugin-native_ops";
-import { contextLens, contextLensExtension } from "@xueness/plugin-context_lens";
-import { batchCallsExtension } from "@xueness/plugin-batch_calls";
-import { createOffice, deliveryContentText, office } from "@xueness/plugin-office";
-import { desktop } from "@xueness/plugin-desktop";
-import { createOsCua, osCua, OS_CUA_TOOL_NAMES } from "@xueness/plugin-os_cua";
-import { browser, createBrowser } from "@xueness/plugin-browser";
-import { createNetwork, network, networkActivityExtension, type Net } from "@xueness/plugin-network";
-import { createHooks, hooksBinding, hooksExtension, type HooksBinding } from "@xueness/plugin-hooks";
-import { createSubagents, subagents, subagentsBinding, subagentsExtension, TaskCoordinator, type SubagentsBinding, type TaskRegistry } from "@xueness/plugin-subagents";
-import { createMemory, memory, memoryExtension, memoryRootFromEnv } from "@xueness/plugin-memory";
-import { createRemote, remote, remoteLocalTools, remoteSessionExtension } from "@xueness/plugin-remote";
-import { backgroundChildRunner, childRunner } from "./agent-subagents.ts";
-import { automation, createAutomationTools } from "@xueness/plugin-automation";
-import { createTools } from "@xueness/plugin-tools";
-import { createWorkflows, dynamicWorkflowParentExtension, workflows, WorkflowStore, type WorkerLauncher, type DynamicWorkflowService } from "@xueness/plugin-workflows";
-import { answerWorkflowActor } from "./workflow-actors.ts";
-import { createSwarm, swarm, swarmParentExtension, type SwarmModelOption, type SwarmService } from "@xueness/plugin-swarm";
-import { judgeToolRegistry, toolJudgeFor } from "./tool-judge-host.ts";
-import { commandRuleIssue } from "./swarm-members.ts";
-import { loadMcpServers, pluginGrants } from "./mcp-servers.ts";
-import { auxiliaryModelAdmission, handoffModelJson, lightweightRuntimeExtension, loadSettings, ProfileStore, providerActivityExtension, providerModelExecutionExtension, providerRequestShapingExtension, requestConversationTitle, resolveSavedProvider, titleProviderSupported, zcodeCompactionExtension } from "@xueness/plugin-providers";
-import { bindMediaPrompt, createSessions, subSessionsExtension, createAutoTitleWorker, recordApproval, normalizeQuestions, QUESTION_SCHEMA, sessionsCompletionExtension, sessionsToolActivityExtension, switchableProvider, loadProjectPermissionRules, type ApprovalBuckets, type MediaArtifactStore, type RunPolicy, type RuntimeSelection, type SwitchableAgentProvider } from "@xueness/plugin-sessions";
-import { captureShutdownApprovals, restoreShutdownApprovals, type PermissionControl } from "@xueness/plugin-sessions";
+import { resetAppsState, resetElicitationState, type McpRun } from "@xueness/plugin-mcp";
+import type { Net } from "@xueness/plugin-network";
+import { OS_CUA_TOOL_NAMES } from "@xueness/plugin-os_cua";
+import { guardedPermission } from "@xueness/plugin-planning";
+import { auxiliaryModelAdmission, loadSettings, ProfileStore, requestConversationTitle, resolveSavedProvider, titleProviderSupported } from "@xueness/plugin-providers";
+import { remoteLocalTools } from "@xueness/plugin-remote";
+import { bindMediaPrompt, captureShutdownApprovals, createAutoTitleWorker, loadProjectPermissionRules, recordApproval, restoreShutdownApprovals, switchableProvider, type ApprovalBuckets, type MediaArtifactStore, type PermissionControl, type RunPolicy, type RuntimeSelection, type SwitchableAgentProvider } from "@xueness/plugin-sessions";
+import type { RuntimeConfigPatch } from "@xueness/plugin-settings";
+import { visualizationDirectory } from "@xueness/plugin-skills";
+import { TaskCoordinator, type TaskRegistry } from "@xueness/plugin-subagents";
+import type { SwarmModelOption, SwarmService } from "@xueness/plugin-swarm";
+import type { DynamicWorkflowService, WorkerLauncher } from "@xueness/plugin-workflows";
 import { foldHostPath, isLink, type Session, type SessionStore } from "@xueness/sessions";
 import { ApprovalWaits, ToolBridge, type Approver } from "@xueness/tool-bridge";
-import { approvalReplayExtension } from "./agent-approvals.ts";
 import { manualModelCompact } from "./agent-compact.ts";
-import { loadAgentRuntimeConfig } from "./runtime-configuration.ts";
-import type { RuntimeConfigPatch } from "@xueness/plugin-settings";
+import { createAgentEnvironment, knownAgentTools, type AgentEnvironment } from "./agent-environment.ts";
 import { configuredAgentFeatures } from "./agent-features.ts";
-
-import { queueRunExtension } from "../../../plugins/sessions/src/queue-run.ts";
-import { pendingDenials } from "../../../plugins/sessions/src/public-session.ts";
+import { buildRunExtensions, pluginEffectiveForRun, RECONCILED_AGENT_PLUGINS, supportedAgentCapabilities } from "./agent-pipeline.ts";
+import { backgroundChildRunner, childRunner } from "./agent-subagents.ts";
+import { loadMcpServers, pluginGrants } from "./mcp-servers.ts";
+import { planModePort } from "./plan-mode-port.ts";
+import { loadAgentRuntimeConfig } from "./runtime-configuration.ts";
 
 export interface AgentServiceOptions {
   store: SessionStore;
@@ -90,11 +66,11 @@ export interface AgentServiceOptions {
   /** The process's swarm runtime; absent, swarm tools answer that it is unavailable. */
   swarms?: SwarmService | null;
   swarmModels?: () => readonly SwarmModelOption[];
+  /** Host-owned reactive switch bus; when omitted (standalone CLI/tests), falls back to a 1s unref timer. */
+  switchBus?: PluginSwitchBus;
 }
-interface Environment { kernel: Context; host: PluginHost; env: ToolEnv; artifacts: string; root: string; configs: string; reconcile: Promise<void>; current: { session: Session | null; planMode: PlanModePort | null; mcp: McpRun | null; provider: ToolSearchProviderView | null }; hooks: HooksBinding; subagents: SubagentsBinding; shell: ShellRuntimeBinding; shellConfig: string; runtimeConfig: RuntimeConfigPatch; runtimeFingerprint: string; mcpRuntime: McpRuntimeBinding; nativeOps: NativeOpsBinding }
-
 export function createAgentService(options: AgentServiceOptions) {
-  const environments = new Map<string, Promise<Environment>>();
+  const environments = new Map<string, Promise<AgentEnvironment>>();
   const active = new Map<string, AgentRunner>();
   const switchers = new Map<string, SwitchableAgentProvider>();
   const permissionControls = new Map<string, PermissionControl>();
@@ -116,7 +92,7 @@ export function createAgentService(options: AgentServiceOptions) {
   /** Settings → 记忆 can switch memory off without disabling the plugin; its tools follow that switch too. */
   const memoryAllowed = (): boolean => { const general = settings().general; return !isDict(general) || general.memoryEnabled !== false; };
   const configurationFor = (root: string) => loadAgentRuntimeConfig({ stateDir: options.stateDir, root, enabled, env: options.configEnv, pluginConfig: options.pluginConfig?.() });
-  const reconcile = async (environment: Environment): Promise<void> => {
+  const reconcile = async (environment: AgentEnvironment): Promise<void> => {
     environment.reconcile = environment.reconcile.catch(() => {}).then(async () => {
       const runtimeConfig = configurationFor(environment.root).config;
       const configs = runtimeConfig.plugins ?? {};
@@ -125,9 +101,10 @@ export function createAgentService(options: AgentServiceOptions) {
       const runtimeFingerprint = pyJsonDumps(runtimeConfig, { sortKeys: true });
       if (runtimeFingerprint !== environment.runtimeFingerprint && environment.current.session) active.get(String(environment.current.session.id))?.cancel(String(environment.current.session.id));
       if (environment.current.session?.permission_mode === 'guarded' && !enabled('planning')) active.get(String(environment.current.session.id))?.cancel(String(environment.current.session.id));
-      for (const id of ["providers", "files", "shell", "sessions", "context_lens", "workflows", "automation", "planning", "git", "skills", "hooks", "subagents", "office", "browser", "network", "remote", "native_ops", "desktop", "os_cua", "memory", "swarm", "tools"]) {
+      const gates = { enabled, desktopCuaEnabled, memoryAllowed, remoteConnection: !!environment.current.session?.remote_connection };
+      for (const id of RECONCILED_AGENT_PLUGINS) {
         const current = environment.host.status(id);
-        const effective = id === "os_cua" ? desktopCuaEnabled() && !environment.current.session?.remote_connection : id === "memory" ? enabled(id) && memoryAllowed() : enabled(id);
+        const effective = pluginEffectiveForRun(id, gates);
         if (effective && !current.enabled) await environment.host.enable(id);
         if (!effective && current.enabled) await environment.host.disable(id);
         if (serialized !== environment.configs && configs[id]) await environment.host.configure(id, configs[id]!);
@@ -136,34 +113,15 @@ export function createAgentService(options: AgentServiceOptions) {
     });
     await environment.reconcile;
   };
-  const environmentFor = (session: Session): Promise<Environment> => {
+  const environmentFor = (session: Session): Promise<AgentEnvironment> => {
     const sid = String(session.id); const existing = environments.get(sid);
     if (existing) return existing;
-    const created = (async () => {
-      const artifacts = mkdtempSync(join(tmpdir(), "xueness-tools-"));
-      const kernel = Context.create({ roots: { workspace: [String(session.root)], state: options.stateDir, temp: artifacts } });
-      const runtimeConfig = configurationFor(String(session.root)).config;
-      const configs = runtimeConfig.plugins ?? {};
-      const nativeOpsBinding = createNativeOpsBinding();
-      const current = { session: session as Session | null, planMode: null as PlanModePort | null, mcp: null as McpRun | null, provider: null as ToolSearchProviderView | null };
-      const hookBinding = hooksBinding(); const subagentBinding = subagentsBinding(); const shellBinding: ShellRuntimeBinding = {}; const mcpRuntime: McpRuntimeBinding = {};
-      const workflowTools = createWorkflows({ stateDir: options.stateDir, enabled, dynamic: options.dynamicWorkflows, session: () => current.session, allowReal: () => options.allowModelRequests === true, allowRealHost: () => options.allowModelRequests === true,
-        answerActor: (wid, nodeId, answer) => answerWorkflowActor(new WorkflowStore(options.stateDir), wid, nodeId, answer), ...(options.workflowLauncher ? { launcher: options.workflowLauncher } : {}) });
-      const desktopCua = createOsCua({ stateDir: options.stateDir, desktop: { enabled: desktopCuaEnabled, session: () => current.session } });
-      const host = new PluginHost(kernel, [files, desktop, desktopCua, createShell(shellBinding, { stateDir: options.stateDir }), createProviderResultTools(() => current.session, {
-        // F02.02: the search sees the live kernel catalog projected to identity and
-        // exposure metadata (registered = enabled plugins), and the run's provider
-        // resolves the local/native ToolSearch mode.
-        catalog: () => kernel.tools.list<ToolDefinition>().map(({ name, description, alwaysLoad, shouldDefer }) => ({ name, description, alwaysLoad, shouldDefer })),
-        provider: () => current.provider,
-      }), createSessions({ store: options.store, stateDir: options.stateDir }), contextLens, workflowTools, createAutomationTools({ stateDir: options.stateDir }), createPlanning({ session: () => current.session, enabled, planMode: () => current.planMode, questionsSchema: QUESTION_SCHEMA, normalizeQuestions(value) { if (!enabled("sessions")) throw new PyValueError("structured questions require the planning and sessions plugins"); return normalizeQuestions(value); } }), createGitCheckpoints({ store: options.store, stateDir: options.stateDir, enabled, session: () => current.session }), createMcp({ run: () => current.mcp, binding: mcpRuntime }), createSkills({ stateDir: options.stateDir, root: () => current.session ? String(current.session.root) : null, bundled: BUNDLED_SKILLS_DIR }), createHooks(hookBinding), createSubagents(subagentBinding), createNativeOps(nativeOpsBinding), createOffice({ session: () => current.session }), createBrowser({ stateDir: options.stateDir }), createNetwork({ stateDir: options.stateDir, net: options.networkNet }), createRemote({ stateDir: options.stateDir }), createMemory({ stateDir: options.stateDir }),
-        createSwarm({ service: () => options.swarms ?? null, commandIssue: commandRuleIssue, foldCase: process.platform === "win32", listModels: options.swarmModels ?? (() => new ProfileStore(options.stateDir).list().map((p) => ({ providerId: String(p.id), model: typeof p.model === "string" && p.model ? p.model : null, name: typeof p.name === "string" ? p.name : String(p.id) }))), local: () => { const base = (current.provider as { base?: unknown } | null)?.base; return typeof base === "string" && /^https?:\/\/(127\.\d+\.\d+\.\d+|localhost|\[::1\])(:|\/|$)/i.test(base); } }),
-        createTools({ stateDir: options.stateDir, session: () => current.session })], { enabled: { tools: enabled("tools"), swarm: enabled("swarm"), memory: enabled("memory") && memoryAllowed(), providers: enabled("providers"), files: enabled("files"), shell: enabled("shell"), sessions: enabled("sessions"), workflows: enabled("workflows"), automation: enabled("automation"), planning: enabled("planning"), git: enabled("git"), mcp: false, skills: enabled("skills"), hooks: enabled("hooks"), subagents: enabled("subagents"), office: enabled("office"), browser: enabled("browser"), network: enabled("network"), remote: enabled("remote"), native_ops: enabled("native_ops"), context_lens: enabled("context_lens"), desktop: enabled("desktop"), os_cua: desktopCuaEnabled() && !session.remote_connection }, config: configs });
-      try {
-        await host.start();
-        return { kernel, host, env: createToolEnv({ cwd: String(session.root), artifactsDir: artifacts, owner: sid }), artifacts, root: String(session.root), configs: pyJsonDumps(configs, { sortKeys: true }), reconcile: Promise.resolve(), current, hooks: hookBinding, subagents: subagentBinding, shell: shellBinding, shellConfig: pyJsonDumps(configs.shell ?? {}, { sortKeys: true }), runtimeConfig, runtimeFingerprint: pyJsonDumps(runtimeConfig, { sortKeys: true }), mcpRuntime, nativeOps: nativeOpsBinding };
-      } catch (error) { await host.dispose(); await kernel.dispose(); rmSync(artifacts, { recursive: true, force: true }); throw error; }
-    })();
+    const created = createAgentEnvironment({
+      session, stateDir: options.stateDir, store: options.store, enabled, desktopCuaEnabled, memoryAllowed,
+      configurationFor, allowModelRequests: options.allowModelRequests, networkNet: options.networkNet,
+      workflowLauncher: options.workflowLauncher, dynamicWorkflows: options.dynamicWorkflows,
+      swarms: options.swarms, swarmModels: options.swarmModels,
+    });
     environments.set(sid, created);
     created.catch(() => { if (environments.get(sid) === created) environments.delete(sid); });
     return created;
@@ -189,30 +147,21 @@ export function createAgentService(options: AgentServiceOptions) {
     approvals,
     liveApprovals,
     resolveProvider,
-    knownTools(): string[] { return [files, shell, providers, planning, skills, subagents, office, browser, network, remote, workflows, automation, nativeOps, osCua, memory, swarm].flatMap((entry) => isDict(entry.manifest) && Array.isArray(entry.manifest.tools) ? entry.manifest.tools.filter(isDict).map((tool) => String(tool.name)) : []); },
+    knownTools: knownAgentTools,
     async mcpSnapshot(sid: string) { const pending = environments.get(sid); if (!pending) return null; const environment = await pending; return environment.mcpRuntime.current ? { active: true, ...environment.mcpRuntime.current.snapshot() } : null; },
     activeProvider(sid: string): SwitchableAgentProvider | null { return switchers.get(sid) ?? null; },
     permissionControl(sid: string): PermissionControl | null { return permissionControls.get(sid) ?? null; },
     /** Read-only routing decision before the lifecycle mutates model selection. */
     supports(session: Session, request: Row): boolean {
-      const builtin = new Set(["sessions.completion_policy", "sessions.approvals", "sessions.steering", "sessions.queue", "sessions.live_tool_activity", "providers.lightweight", "providers.semantic_compaction", "providers.activity", "files.workspace_instructions", "planning.delivery", "planning.goal_driver", "remote.execution"]);
-      if (options.mediaStore) builtin.add("providers.media");
-      for (const feature of ["sessions.turn_runtime", "sessions.history_hydration", "files.read_state_restore", "shell.background_notifications", "providers.tool_result_budget", 'sessions.runtime_events', 'sessions.stable_boundaries', 'sessions.compact_persistence', 'files.rewind_snapshots', 'network.fetch_runtime']) builtin.add(feature);
-      for (const feature of ["providers.request_shaping", "providers.model_admission", "providers.model_debug"]) builtin.add(feature);
-      if (enabled("mcp")) for (const feature of ["mcp.connections", "mcp.runtime_connections", "mcp.resource_subscriptions"]) builtin.add(feature);
-      if (enabled("settings")) builtin.add("settings.runtime_config");
-      if (enabled("skills")) builtin.add("skills.context");
-      if (enabled("hooks")) for (const feature of ["hooks.commands", "hooks.runtime_admission", "hooks.output_control"]) builtin.add(feature);
-      if (enabled("subagents")) builtin.add("subagents.tasks");
-      if (enabled("memory")) builtin.add("memory.context");
-      if (enabled("office")) builtin.add("office.delivery");
-      if (enabled("batch_calls")) for (const feature of ["batch_calls.policy", "batch_calls.compaction"]) builtin.add(feature);
-      if (enabled("native_ops")) for (const feature of ["native_ops.files", "native_ops.discovery", "native_ops.documents"]) builtin.add(feature);
-      if (enabled("planning")) builtin.add("planning.guarded");
       const policy: RunPolicy = { mode: request.mode === "plan" ? "plan" : "build", permissionMode: "build", disallowed: [], selection: {}, request };
-      for (const extension of options.extensions?.(session, policy) ?? []) if (enabled(extension.id)) for (const capability of extension.capabilities ?? []) builtin.add(capability);
+      const supported = supportedAgentCapabilities({
+        enabled,
+        mediaStore: !!options.mediaStore,
+        subagentCoordination: !session.remote_connection,
+        extensions: options.extensions?.(session, policy),
+      });
       if (!options.mediaStore && (Array.isArray(session.messages) ? session.messages : []).some((row) => isDict(row) && row._media_refs)) return false;
-      return required(session, request).every((capability) => builtin.has(capability));
+      return required(session, request).every((capability) => supported.has(capability));
     },
     createRunner(session: Session, provider: AgentProvider, policy: RunPolicy): Pick<AgentRunner, "run" | "cancel"> {
       let pendingCancel = false;
@@ -266,22 +215,6 @@ export function createAgentService(options: AgentServiceOptions) {
           environment.current.provider = runtimeProvider;
           Object.defineProperty(environment.env, "modelInput", { configurable: true, enumerable: true, get: () => modelInputOf(runtimeProvider) });
           const productExtensions = options.extensions?.(value, policy) ?? [];
-          const supportedCapabilities = new Set(["sessions.completion_policy", "sessions.approvals", "sessions.steering", "sessions.queue", "sessions.live_tool_activity", "providers.lightweight", "providers.semantic_compaction", "providers.activity", "files.workspace_instructions", "planning.delivery", "planning.goal_driver", "sessions.prompt_context", "remote.execution", ...productExtensions.flatMap((extension) => enabled(extension.id) ? [...extension.capabilities ?? []] : [])]);
-          if (options.mediaStore) supportedCapabilities.add("providers.media");
-          for (const feature of ["sessions.turn_runtime", "sessions.history_hydration", "files.read_state_restore", "shell.background_notifications", "providers.tool_result_budget", 'sessions.runtime_events', 'sessions.stable_boundaries', 'sessions.compact_persistence', 'files.rewind_snapshots', 'network.fetch_runtime']) supportedCapabilities.add(feature);
-          supportedCapabilities.add("providers.request_shaping");
-          supportedCapabilities.add("providers.model_admission");
-          supportedCapabilities.add("providers.model_debug");
-          if (enabled("mcp")) for (const feature of ["mcp.connections", "mcp.runtime_connections", "mcp.resource_subscriptions"]) supportedCapabilities.add(feature);
-          if (enabled("settings")) supportedCapabilities.add("settings.runtime_config");
-          if (enabled("skills")) supportedCapabilities.add("skills.context");
-          if (enabled("hooks")) for (const feature of ["hooks.commands", "hooks.runtime_admission", "hooks.output_control"]) supportedCapabilities.add(feature);
-          if (enabled("subagents")) supportedCapabilities.add("subagents.tasks");
-          if (enabled("memory")) supportedCapabilities.add("memory.context");
-          if (enabled("office")) supportedCapabilities.add("office.delivery");
-          if (enabled("batch_calls")) for (const feature of ["batch_calls.policy", "batch_calls.compaction"]) supportedCapabilities.add(feature);
-          if (enabled("native_ops")) for (const feature of ["native_ops.files", "native_ops.discovery", "native_ops.documents"]) supportedCapabilities.add(feature);
-          if (enabled("planning")) supportedCapabilities.add("planning.guarded");
           const delegation = enabled("subagents") && !!(policy.request.allow_subagents || policy.request.allowSubagents) && !value.remote_connection;
           // Background delegation: the coordinator owns task ids, the turn records and
           // completion, and only a bound one lets the run advertise `subagents.coordination`.
@@ -289,70 +222,29 @@ export function createAgentService(options: AgentServiceOptions) {
           // uncollected rows must be able to collect them even without a new dispatch.
           const coordinator = enabled("subagents") && !value.remote_connection ? new TaskCoordinator(value as unknown as Row, options.taskRegistry) : null;
           coordinator?.configure({ shouldStop: () => pendingCancel || !!runOptions.shouldStop?.() || closed, enabled: () => enabled("subagents") });
-          if (coordinator) supportedCapabilities.add("subagents.coordination");
+          const supportedCapabilities = supportedAgentCapabilities({
+            enabled,
+            mediaStore: !!options.mediaStore,
+            subagentCoordination: coordinator !== null,
+            extensions: productExtensions,
+          });
           const requiredFeatures = (): string[] => required(value, policy.request, runtimeProvider);
-          const extensions: AgentExtension[] = [
-            sessionsRuntimeEventsExtension(), sessionsTurnRuntimeExtension(), sessionsWorkActivityExtension(), sessionsStableBoundariesExtension(), sessionsCompactPersistenceExtension(), mcpRuntimeExtension(environment.mcpRuntime),
-            filesReadStateExtension(environment.env.tracker), filesHistoryExtension(), shellBackgroundExtension(environment.shell), networkActivityExtension(environment.env), sessionsSteeringExtension(),
-            sessionsCompletionExtension(),
-            remoteSessionExtension(),
-            planningDeliveryExtension((context) => ({ enabled: context.enabled, canRead: (path) => permissions.preview({ tool: "read", kind: "read", subject: path, subjectKind: "path" }).behavior === "allow", officeText: deliveryContentText, hostRoots: visualizations ? [visualizations] : [] })),
-            planningGoalExtension((provider, messages, config) => handoffModelJson(provider, messages, { ...config, admission: auxAdmission() })),
-            { id: 'planning', capabilities: ['planning.guarded'] },
-            // The Office plugin's extractor backs Office delivery checks above; declaring it keeps them on TS.
-            { id: "office", capabilities: ["office.delivery"] },
-            sessionsToolActivityExtension((name) => environment.kernel.tools.ownerOf(name)),
-            queueRunExtension({ request: policy.request, stateDir: options.stateDir, pendingApprovals: (s) => pendingDenials(s), appendQueued: options.appendQueued, preparedRemote: options.preparedRemote }),
-            workspaceInstructionsExtension((_context, path) => permissions.preview({ tool: "read", kind: "read", subject: path, subjectKind: "path" }).behavior === "allow"),
-            // Python's injected order (guidance, memory, skills); both must precede the lightweight view, which consumes `injected`.
-            memoryExtension({ stateDir: options.stateDir, memoryRoot: () => memoryRootFromEnv(options.configEnv ?? process.env), allowed: memoryAllowed }),
-            skillsExtension({ stateDir: options.stateDir, bundled: BUNDLED_SKILLS_DIR, visualizations: () => visualizations }), subSessionsExtension({ stateDir: options.stateDir, allowed: enabled("sessions") && !!(policy.request.allow_sub_sessions || policy.request.allowSubSessions) && !value.remote_connection }),
-            ...remoteBound ? [] : [hooksExtension({ stateDir: options.stateDir, binding: environment.hooks, legacy: !!(policy.request.allow_hooks || policy.request.allowHooks) })],
-            ...options.viewExtensions?.(value, policy) ?? [],
-            lightweightRuntimeExtension({ discoveredCatalog: () => environment.kernel.tools.list().map((tool) => tool.name), toolPolicy: () => {
-              // F02.01 exposure policy: the registry's declared alwaysLoad/shouldDefer tools
-              // shape the lightweight selected view; a disabled plugin's tools never reach
-              // this list (kernel.tools only holds registered plugins).
-              const tools = environment.kernel.tools.list();
-              return { disallow: policy.permissionMode === "yolo" ? [] : policy.disallowed,
-                alwaysLoad: tools.filter((tool) => tool.alwaysLoad === true).map((tool) => tool.name),
-                deferred: tools.filter((tool) => tool.shouldDefer === true).map((tool) => tool.name),
-                readonlyDenied: tools.filter((tool) => tool.mutating || ["write", "edit", "exec", "mcp"].includes(tool.gate)).map((tool) => tool.name) };
-            } }),
-            subagentsExtension({ stateDir: options.stateDir, allowed: delegation, binding: environment.subagents }),
-            promptContextExtension(),
-            toolContractExtension({ shell: environment.shell.dialect === "posix" ? "posix" : "powershell" }),
-            nativeOpsExtension(environment.nativeOps), batchCallsExtension,
-            zcodeCompactionExtension(),
-            providerRequestShapingExtension(),
-            // The main task never queues behind workflow traffic (observer semantics).
-            providerModelExecutionExtension({ admissionScope: { foreground: true } }),
-            providerActivityExtension(),
-            { id: "mcp", capabilities: ["mcp.connections"] },
-            approvalReplayExtension(bridge, approvals, enabled, (name) => environment.kernel.tools.ownerOf(name)),
-            // After lightweight decoding and planning's own calls, so the judge sees the step's final calls.
-            toolJudgeFor({
-              stateDir: options.stateDir,
-              ...judgeToolRegistry(environment.kernel),
-              scope: { foreground: true },
-              shell,
-              root: String(value.root),
-              tracker: environment.env.tracker,
-              shellInitConfigured,
-            }),
-            swarmParentExtension(() => options.swarms ?? null),
-            dynamicWorkflowParentExtension(() => options.dynamicWorkflows),
-
-            ...productExtensions,
-            providerToolResultBudgetExtension(), contextLensExtension(() => (JSON.parse(environment.configs).context_lens ?? {})),
-            { id: "sessions", async beforeModelRequest() {
+          const extensions = buildRunExtensions({
+            stateDir: options.stateDir, session: value, policy, enabled, kernel: environment.kernel, env: environment.env,
+            mcpRuntime: environment.mcpRuntime, shellBinding: environment.shell, shell, shellInitConfigured,
+            hooksBinding: environment.hooks, subagentsBinding: environment.subagents, coordinator, nativeOpsBinding: environment.nativeOps,
+            permissions, bridge, approvals, visualizations, remoteBound, delegation, configEnv: options.configEnv ?? process.env,
+            memoryAllowed, auxAdmission, appendQueued: options.appendQueued, preparedRemote: options.preparedRemote,
+            swarms: options.swarms, dynamicWorkflows: options.dynamicWorkflows,
+            viewExtensions: options.viewExtensions?.(value, policy) ?? [], productExtensions,
+            contextLensConfig: () => (JSON.parse(environment.configs).context_lens ?? {}),
+            async beforeModelRequest() {
               await reconcile(environment);
-              if (policy.permissionMode === 'guarded' && !enabled('planning')) throw new UnsupportedAgentConfiguration(['planning.guarded']);
+              if (policy.permissionMode === "guarded" && !enabled("planning")) throw new UnsupportedAgentConfiguration(["planning.guarded"]);
               const missing = requiredFeatures().filter((feature) => !supportedCapabilities.has(feature));
               if (missing.length) throw new UnsupportedAgentConfiguration(missing);
-            } },
-            toolMediaExtension(),
-          ];
+            },
+          });
           const hooks = kernelAgentHooks(environment.kernel, { enabled, extensions,
             requiredCapabilities: requiredFeatures,
             showReasoning: () => { const general = settings().general; return !isDict(general) || (general.messageStreamShowReasoning ?? true) === true; },
@@ -414,7 +306,10 @@ export function createAgentService(options: AgentServiceOptions) {
     },
     async refresh(): Promise<void> { for (const environment of environments.values()) await reconcile(await environment); },
     async dispose(): Promise<void> {
-      closed = true; clearInterval(watcher);
+      closed = true;
+      unsubscribeSwitch?.();
+      unsubscribeSwitch = null;
+      if (fallbackWatcher) { clearInterval(fallbackWatcher); fallbackWatcher = null; }
       const deferred = captureShutdownApprovals(liveApprovals.waiting(), liveSessions);
       liveApprovals.defer();
       shutdown.abort(); await titles.close();
@@ -428,8 +323,23 @@ export function createAgentService(options: AgentServiceOptions) {
     },
   };
   // The host owns this observer; unloading a plugin aborts its borrowed tools.
-  const watcher = setInterval(() => { if (!closed && !enabled("sessions")) liveApprovals.defer(); if (!closed) service.refresh().catch(() => { for (const [sid, runner] of active) runner.cancel(sid); }); }, 250);
-  watcher.unref();
+  const syncRuntime = async (): Promise<void> => {
+    if (closed) return;
+    if (!enabled("sessions")) liveApprovals.defer();
+    try {
+      await service.refresh();
+    } catch {
+      for (const [sid, runner] of active) runner.cancel(sid);
+    }
+  };
+  let unsubscribeSwitch: (() => void) | null = null;
+  let fallbackWatcher: ReturnType<typeof setInterval> | null = null;
+  if (options.switchBus) {
+    unsubscribeSwitch = options.switchBus.subscribe(() => syncRuntime());
+  } else {
+    fallbackWatcher = setInterval(() => { void syncRuntime(); }, 1000);
+    fallbackWatcher.unref();
+  }
   return service;
 }
 

@@ -3,6 +3,7 @@ import type { ToolDefinition } from "@xueness/engine-tools";
 import type { Session, SessionStore } from "@xueness/sessions";
 import type { ToolBridge, ToolCall } from "@xueness/tool-bridge";
 import type { ExecutionModelScope } from "./execution-selection.ts";
+import type { AgentExtensionStage } from "./extensions.ts";
 import type { ModelRetryInfo, ModelRetrySettings } from "./model-retry.ts";
 
 export type Row = Record<string, unknown>;
@@ -65,6 +66,10 @@ export interface RunDecision { action: "continue" | "stop"; prompt?: string; own
 export interface AgentExtension {
   readonly id: string;
   readonly capabilities?: readonly string[];
+  /** Declarative pipeline stage; omitted defaults to `"post-view"` (stable-sorted). */
+  readonly stage?: AgentExtensionStage;
+  /** Intra-stage ordering (lower runs first, default `0`; ties preserve registration order). */
+  readonly order?: number;
   /** The plugin builds a bounded prompt view without rewriting the journal. */
   readonly preserveJournal?: boolean | ((context: AgentContext) => boolean);
   beforeRun?(context: AgentContext): Awaitable<RunLifecycle | void>;
