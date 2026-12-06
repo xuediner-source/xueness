@@ -4,12 +4,13 @@
  * roleplay parity (ZCodeConversation + ChatStage) while work chats stay lightweight.
  */
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft } from "lucide-react";
+import { Check, ChevronLeft, Copy } from "lucide-react";
 import { t as tr, useLocale } from "../../../i18n";
 import {
   loadOlderConversationPage, mergeTimelineRowsByIdentity, parseConversationSnapshot, withAssistantStream,
   type ConversationSnapshot, type TimelineRow,
 } from "../../../xuenessWorkbench";
+import type { SessionSummary } from "../../sessions/workbenchTypes";
 import { startConversationUpdates } from "../../sessions/LiveConversation";
 import { projectSnapshotTimelineRows } from "../../sessions/paneConversation";
 import { PendingQuestion, QuestionResume } from "../../sessions/PendingQuestion";
@@ -33,16 +34,19 @@ const MobileStage = lazy(() => import("./MobileStage").then(module => ({ default
 type Props = {
   space: "work" | "tavern";
   sessionId: string | null; catalog: ComposerCatalog | null; choices: MobileChoices | null; yoloConfirmed: boolean;
-  modelLabel: string | null; effectivePluginIds: ReadonlySet<string>;
+  modelLabel: string | null; effectivePluginIds: ReadonlySet<string>; stories?: SessionSummary[];
   onBack(): void; onCreated(id: string): void; onControls(): void;
   onOpenTavernSession(id: string, modelId?: string | null): void;
   onTavernLibrary(): void; onExitTavern(): void;
-  onSessionPermission(id: string, mode: PermissionMode): void; onAuthBlock(block: PhoneAuthBlock): void;
+  onSessionPermission(id: string, mode: PermissionMode): void;
+  onUpdateChoices?(next: MobileChoices): void; onRefreshSessions?(): void;
+  onAuthBlock(block: PhoneAuthBlock): void;
 };
 
 export function MobileChat({
-  space, sessionId, catalog, choices, yoloConfirmed, modelLabel, effectivePluginIds,
-  onBack, onCreated, onControls, onOpenTavernSession, onTavernLibrary, onExitTavern, onSessionPermission, onAuthBlock,
+  space, sessionId, catalog, choices, yoloConfirmed, modelLabel, effectivePluginIds, stories,
+  onBack, onCreated, onControls, onOpenTavernSession, onTavernLibrary, onExitTavern,
+  onSessionPermission, onUpdateChoices, onRefreshSessions, onAuthBlock,
 }: Props): React.JSX.Element {
   useLocale();
   const tavernEffective = effectivePluginIds.has("tavern");
@@ -57,6 +61,7 @@ export function MobileChat({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [copiedSeq, setCopiedSeq] = useState<number | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const busyRef = useRef(false);
   const uploadAbortRef = useRef<AbortController | null>(null);
@@ -65,19 +70,14 @@ export function MobileChat({
 
   useEffect(() => {
     mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      uploadAbortRef.current?.abort(); uploadAbortRef.current = null;
-      olderAbortRef.current?.abort(); olderAbortRef.current = null;
-    };
+    return () => { mountedRef.current = false; uploadAbortRef.current?.abort(); uploadAbortRef.current = null; olderAbortRef.current?.abort(); olderAbortRef.current = null; };
   }, []);
 
   useEffect(() => { setOlderPrefix(null); setOlderError(""); setLoadingOlder(false); }, [sessionId]);
 
   const applySnapshot = useCallback((next: ConversationSnapshot) => {
     if (!mountedRef.current) return;
-    setSnapshot(next);
-    setPollStopped(false);
+    setSnapshot(next); setPollStopped(false);
     const mode = next.session.permission_mode;
     if (isPermissionMode(mode)) onSessionPermission(next.session.id, mode);
   }, [onSessionPermission]);
@@ -85,20 +85,13 @@ export function MobileChat({
   const fetchSnapshot = useCallback(async (sid: string, signal?: AbortSignal) => {
     try {
       const parsed = await loadMobileSnapshot(sid, signal);
-      if (signal?.aborted || !mountedRef.current) return;
-      applySnapshot(parsed);
+      if (!signal?.aborted && mountedRef.current) applySnapshot(parsed);
     } catch (cause) {
       if (signal?.aborted || !mountedRef.current) return;
       const block = detectPhoneAuthBlock(cause);
       if (block) { onAuthBlock(block); return; }
-      if (cause instanceof SessionRequestError && cause.status === 404) {
-        setPollStopped(true);
-        setError(tr("找不到这个会话，可能已被删除。"));
-        return;
-      }
-      if (cause instanceof SessionRequestError && (cause.status === 401 || cause.status === 403 || cause.status === 429)) {
-        setPollStopped(true);
-      }
+      if (cause instanceof SessionRequestError && cause.status === 404) { setPollStopped(true); setError(tr("找不到这个会话，可能已被删除。")); return; }
+      if (cause instanceof SessionRequestError && (cause.status === 401 || cause.status === 403 || cause.status === 429)) setPollStopped(true);
       setError(localizeMobileError(cause));
     }
   }, [applySnapshot, onAuthBlock]);
@@ -108,13 +101,9 @@ export function MobileChat({
     if (!sessionId) { setSnapshot(null); setPollStopped(false); return undefined; }
     const controller = new AbortController();
     void fetchSnapshot(sessionId, controller.signal);
-    const stopSse = typeof EventSource === "undefined"
-      ? undefined
-      : startConversationUpdates(
-          sessionId,
-          value => applySnapshot(parseConversationSnapshot(sessionId, value)),
-          connected => { if (mountedRef.current) setLive(connected); },
-        );
+    const stopSse = typeof EventSource === "undefined" ? undefined : startConversationUpdates(
+      sessionId, value => applySnapshot(parseConversationSnapshot(sessionId, value)), connected => { if (mountedRef.current) setLive(connected); },
+    );
     return () => { controller.abort(); stopSse?.(); };
   }, [sessionId, sseEpoch, fetchSnapshot, applySnapshot]);
 
@@ -122,23 +111,17 @@ export function MobileChat({
     if (!sessionId || pollStopped) return undefined;
     const onResume = () => {
       if (document.visibilityState !== "visible") return;
-      if (!live) setSseEpoch(current => current + 1);
-      else void fetchSnapshot(sessionId);
+      if (!live) setSseEpoch(current => current + 1); else void fetchSnapshot(sessionId);
     };
-    window.addEventListener("online", onResume);
-    document.addEventListener("visibilitychange", onResume);
+    window.addEventListener("online", onResume); document.addEventListener("visibilitychange", onResume);
     if (live) return () => { window.removeEventListener("online", onResume); document.removeEventListener("visibilitychange", onResume); };
     const controller = new AbortController();
     let inFlight = false;
     const timer = setInterval(() => {
       if (inFlight || document.visibilityState !== "visible") return;
-      inFlight = true;
-      void fetchSnapshot(sessionId, controller.signal).finally(() => { inFlight = false; });
+      inFlight = true; void fetchSnapshot(sessionId, controller.signal).finally(() => { inFlight = false; });
     }, 2500);
-    return () => {
-      clearInterval(timer); controller.abort();
-      window.removeEventListener("online", onResume); document.removeEventListener("visibilitychange", onResume);
-    };
+    return () => { clearInterval(timer); controller.abort(); window.removeEventListener("online", onResume); document.removeEventListener("visibilitychange", onResume); };
   }, [sessionId, live, pollStopped, fetchSnapshot]);
 
   const rows = useMemo(() => {
@@ -177,9 +160,7 @@ export function MobileChat({
 
   const act = useCallback(async <T extends { ok: boolean; error?: string } | void>(work: () => Promise<T>): Promise<T | undefined> => {
     if (busyRef.current) return undefined;
-    busyRef.current = true;
-    setBusy(true);
-    setError("");
+    busyRef.current = true; setBusy(true); setError("");
     try {
       const result = await work();
       if (result && !result.ok) {
@@ -192,11 +173,9 @@ export function MobileChat({
       if (cause instanceof DOMException && cause.name === "AbortError") return undefined;
       const block = detectPhoneAuthBlock(cause);
       if (block) { onAuthBlock(block); return undefined; }
-      setError(localizeMobileError(cause));
-      return undefined;
+      setError(localizeMobileError(cause)); return undefined;
     } finally {
-      busyRef.current = false;
-      if (mountedRef.current) setBusy(false);
+      busyRef.current = false; if (mountedRef.current) setBusy(false);
     }
   }, [onAuthBlock]);
 
@@ -233,10 +212,24 @@ export function MobileChat({
     return cleared;
   };
 
-  const retryRun = async () => {
-    if (!sessionId || !effectiveChoicesForRun) return;
+  const retryRun = async (): Promise<boolean> => {
+    if (!sessionId || !effectiveChoicesForRun) return false;
     const opts = isTavernView && tavernRunChoices ? tavernRunChoices : runChoices(effectiveChoicesForRun, yoloConfirmed);
-    await act(() => runSession(sessionId, opts));
+    const res = await act(() => runSession(sessionId, opts));
+    return Boolean(res?.ok);
+  };
+  const handleContinue = async (): Promise<boolean> => {
+    const st = session?.status;
+    if (st === "pending" || st === "paused" || st === "interrupted" || st === "failed" || st === "provider_error") return retryRun();
+    return send(tr("（继续）"), [], true);
+  };
+  const copyAssistant = (seq: number, text: string) => {
+    if (!navigator.clipboard?.writeText) return;
+    void navigator.clipboard.writeText(text).then(() => {
+      if (!mountedRef.current) return;
+      setCopiedSeq(seq);
+      window.setTimeout(() => { if (mountedRef.current) setCopiedSeq(cur => (cur === seq ? null : cur)); }, 1600);
+    }).catch(() => undefined);
   };
   const handleStop = () => {
     if (!sessionId || stopping) return;
@@ -324,8 +317,19 @@ export function MobileChat({
   const showFailureBanner = Boolean(sessionId && !running && !pending.length && !session?.pending_question
     && (session?.pause_reason || session?.status === "failed" || session?.status === "provider_error"));
 
-  const timeline = <>{rows.map(row => <MobileChatRow key={`${row.kind}-${row.seq}`} row={row} pendingToolIds={pendingToolIds}
-    turnAnswer={row.kind === "completion" ? (row.turnId ? turnAnswers.map.get(row.turnId) ?? "" : turnAnswers.lastAssistantText) : ""} />)}</>;
+  const timeline = <>{rows.map(row => {
+    const copyText = row.kind === "assistant" && !row.streaming ? (row.displayText ?? row.text).trim() : "";
+    return <React.Fragment key={`${row.kind}-${row.seq}`}>
+      <MobileChatRow row={row} pendingToolIds={pendingToolIds}
+        turnAnswer={row.kind === "completion" ? (row.turnId ? turnAnswers.map.get(row.turnId) ?? "" : turnAnswers.lastAssistantText) : ""} />
+      {copyText && <div className="xn-m-msg__foot">
+        <button type="button" className="xn-m-copy-btn" onClick={() => copyAssistant(row.seq, copyText)}>
+          {copiedSeq === row.seq ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+          <span>{tr(copiedSeq === row.seq ? "已复制" : "复制")}</span>
+        </button>
+      </div>}
+    </React.Fragment>;
+  })}</>;
 
   const notices = <>
     {pending.map(item => <MobileApprovalCard key={item.tool_call_id} item={item} busy={busy}
@@ -375,11 +379,14 @@ export function MobileChat({
           effectivePluginIds={effectivePluginIds} pendingToolIds={pendingToolIds}
           running={running} stopping={stopping} disabled={busy} sendDisabled={!effectiveChoicesForRun}
           modelLabel={modelLabel} modelId={choices?.providerId ?? null} error={error}
+          stories={stories} catalog={catalog} choices={choices}
+          onUpdateChoices={onUpdateChoices} onRefreshSessions={onRefreshSessions}
+          onRefreshSnapshot={() => { if (sessionId) void fetchSnapshot(sessionId); }} onAuthBlock={onAuthBlock}
           hasOlder={hasOlder} loadingOlder={loadingOlder} olderError={olderError}
-          onLoadOlder={() => void handleLoadOlder()} send={text => send(text, [], true)} stop={handleStop}
+          onLoadOlder={() => void handleLoadOlder()} send={text => send(text, [], true)}
+          onContinue={handleContinue} stop={handleStop}
           onReplyAction={handleReplyAction} onEdit={handleEditMessage} onRewind={handleRewindMessage}
-          openSession={onOpenTavernSession} openLibrary={onTavernLibrary} exit={onExitTavern}
-          fallback={<p className="xn-m-muted" role="status">{tr("正在加载酒馆…")}</p>}
+          onBack={handleBack} onSwitchStory={onOpenTavernSession} onOpenLibrary={onTavernLibrary} onExitTavern={onExitTavern}
         />
       </Suspense>
     </MobileErrorBoundary>;

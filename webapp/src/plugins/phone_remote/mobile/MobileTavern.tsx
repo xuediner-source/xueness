@@ -19,6 +19,7 @@ import {
   type PhoneAuthBlock,
 } from "./mobileApi";
 import { MobileErrorBoundary } from "./MobileControls";
+import { useBackHandler } from "./mobileBackStack";
 import { loadTavernLibrary, type TavernLibrary } from "./mobileTavernApi";
 import { MobileTavernTransfer } from "./MobileTavernTransfer";
 
@@ -48,6 +49,7 @@ export function MobileTavern({
   choices,
   onExitWork,
   onOpenSession,
+  onRefreshSessions,
   onAuthBlock,
 }: {
   tab: TavernTab;
@@ -58,6 +60,7 @@ export function MobileTavern({
   choices: MobileChoices | null;
   onExitWork(): void;
   onOpenSession(id: string, modelId?: string | null): void;
+  onRefreshSessions?: () => void;
   onAuthBlock?: (block: PhoneAuthBlock) => void;
 }): React.JSX.Element {
   useLocale();
@@ -66,6 +69,8 @@ export function MobileTavern({
   const [panelVersion, setPanelVersion] = useState(0);
   const [error, setError] = useState("");
   const abortRef = useRef<AbortController | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const syncTimerRef = useRef<number | null>(null);
 
   const refreshLibrary = useCallback(async () => {
     abortRef.current?.abort();
@@ -86,8 +91,38 @@ export function MobileTavern({
 
   useEffect(() => {
     void refreshLibrary();
-    return () => { abortRef.current?.abort(); };
+    const onVisible = () => { if (document.visibilityState === "visible") void refreshLibrary(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      abortRef.current?.abort();
+      if (syncTimerRef.current !== null) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+    };
   }, [refreshLibrary, tab]);
+
+  const scheduleLobbySync = useCallback(() => {
+    if (tab !== "lobby") return;
+    if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = null;
+      void refreshLibrary();
+    }, 900);
+  }, [refreshLibrary, tab]);
+
+  useBackHandler(tab !== "stories", () => {
+    if (tab === "lobby" && bodyRef.current) {
+      const subBack = bodyRef.current.querySelector<HTMLButtonElement>(".xn-tavern-editor__head > .xn-tavern-icon, .xn-tavern-back");
+      if (subBack && !subBack.disabled) {
+        subBack.click();
+        return true;
+      }
+    }
+    onTabChange("stories");
+    return true;
+  });
 
   // Merge live Tavern sessions with Tavern playthrough metadata (character avatar, name, playthrough title).
   const storyItems = useMemo(() => {
@@ -146,6 +181,9 @@ export function MobileTavern({
         const block = detectPhoneAuthBlock(result.error);
         if (block && onAuthBlock) { onAuthBlock(block); return false; }
         setError(localizeMobileError(result.error));
+      } else {
+        void refreshLibrary();
+        onRefreshSessions?.();
       }
       return result.ok;
     } catch (cause) {
@@ -190,7 +228,16 @@ export function MobileTavern({
 
     {error && <p className="xn-m-error" role="alert">{error}</p>}
 
-    <div className="xn-m-tavern__body">
+    <div
+      ref={bodyRef}
+      className="xn-m-tavern__body"
+      onClickCapture={event => {
+        if (tab === "lobby" && (event.target as Element | null)?.closest(".xn-tavern-button, .xn-tavern-icon, .xn-tavern-tile__star")) {
+          scheduleLobbySync();
+        }
+      }}
+      onSubmitCapture={scheduleLobbySync}
+    >
       {tab === "stories" && <div className="xn-m-stories" data-testid="mobile-tavern-stories">
         <div className="xn-m-stories__quick">
           <button type="button" className="xn-m-stories__cta" onClick={() => onTabChange("lobby")}>
@@ -245,6 +292,7 @@ export function MobileTavern({
       {tab === "transfer" && <MobileErrorBoundary resetKey="tavern-transfer" onBack={() => onTabChange("stories")}>
         <MobileTavernTransfer
           library={library}
+          sessions={sessions}
           onLibraryChange={handleTransferLibraryChange}
           onAuthBlock={onAuthBlock}
         />

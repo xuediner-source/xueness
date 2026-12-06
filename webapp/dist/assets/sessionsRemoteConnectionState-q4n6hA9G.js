@@ -1,0 +1,1 @@
+import{j as t}from"./react-vendor-Cf5_sXED.js";import{t as e}from"./i18n-DpVPevbu.js";import"./_commonjsHelpers-Cpj98o6Y.js";const o={pending:"正在连接",reconnecting:"正在重连",connected:"已连接",disconnected:"已断开"};function m({state:n}){return t.jsx("span",{"data-connection-state":n,children:e(o[n])})}export{m as RemoteConnectionStateLabel};

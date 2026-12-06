@@ -8,14 +8,36 @@ type XuenessNativeBridge = {
   saveDownload?(filename: string, mimeType: string, base64Data: string): void;
 };
 
+const EXT_MIMES: readonly [RegExp, string][] = [
+  [/\.png$/i, "image/png"],
+  [/\.md$/i, "text/markdown"],
+  [/\.txt$/i, "text/plain"],
+  [/\.jsonl$/i, "application/x-ndjson"],
+  [/\.json$/i, "application/json"],
+];
+
 function nativeBridge(): XuenessNativeBridge | undefined {
   const win = typeof window !== "undefined" ? (window as unknown as { XuenessNative?: XuenessNativeBridge }) : undefined;
   return win?.XuenessNative;
 }
 
+/** True when running inside the Android WebView with the native SAF save bridge installed. */
+export function isNativeDownloadBridge(): boolean {
+  return Boolean(nativeBridge()?.saveDownload);
+}
+
 export function sanitizeDownloadName(name: string, fallback = "tavern-export.json"): string {
   const cleaned = name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").trim().slice(0, 120);
   return cleaned && cleaned !== "." && cleaned !== ".." ? cleaned : fallback;
+}
+
+function resolveMime(name: string, mimeType?: string): string {
+  const clean = mimeType?.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (clean && clean !== "application/octet-stream") return clean;
+  for (const [pattern, mime] of EXT_MIMES) {
+    if (pattern.test(name)) return mime;
+  }
+  return "application/json";
 }
 
 function blobToBase64(blob: Blob): Promise<string> {
@@ -32,14 +54,17 @@ function blobToBase64(blob: Blob): Promise<string> {
 }
 
 /** Save a generated file cleanly on both Android WebView (via ACTION_CREATE_DOCUMENT) and mobile browsers. */
-export async function saveMobileFile(name: string, content: Blob | string, mimeType = "application/json"): Promise<void> {
+export async function saveMobileFile(name: string, content: Blob | string, mimeType?: string): Promise<void> {
   const safeName = sanitizeDownloadName(name);
-  const blob = typeof content === "string" ? new Blob([content], { type: mimeType }) : content;
-  const resolvedMime = blob.type || mimeType;
+  const cleanMime = resolveMime(safeName, mimeType ?? (content instanceof Blob ? content.type : undefined));
+  const blobType = cleanMime.startsWith("text/") || cleanMime === "application/json" || cleanMime === "application/x-ndjson"
+    ? `${cleanMime};charset=utf-8`
+    : cleanMime;
+  const blob = typeof content === "string" ? new Blob([content], { type: blobType }) : content;
   const bridge = nativeBridge();
   if (bridge?.saveDownload) {
     const base64 = await blobToBase64(blob);
-    bridge.saveDownload(safeName, resolvedMime, base64);
+    bridge.saveDownload(safeName, cleanMime, base64);
     return;
   }
   const url = URL.createObjectURL(blob);
@@ -72,7 +97,7 @@ export function installNativeDownloadBridge(): void {
         .then(res => res.blob())
         .then(async blob => {
           const base64 = await blobToBase64(blob);
-          bridge.saveDownload?.(safeName, blob.type || (safeName.endsWith(".png") ? "image/png" : "application/json"), base64);
+          bridge.saveDownload?.(safeName, resolveMime(safeName, blob.type), base64);
         })
         .catch(() => {
           originalClick.call(this);

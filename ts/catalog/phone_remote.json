@@ -61,9 +61,15 @@
     "plugins/phone_remote/mobile/MobileControls.tsx",
     "plugins/phone_remote/mobile/MobileStage.tsx",
     "plugins/phone_remote/mobile/MobileTavern.tsx",
+    "plugins/phone_remote/mobile/MobileTavernBranches.tsx",
+    "plugins/phone_remote/mobile/MobileTavernMemory.tsx",
+    "plugins/phone_remote/mobile/MobileTavernSettings.tsx",
+    "plugins/phone_remote/mobile/MobileTavernStageSheets.tsx",
     "plugins/phone_remote/mobile/MobileTavernTransfer.tsx",
     "plugins/phone_remote/mobile/mobileApi.ts",
+    "plugins/phone_remote/mobile/mobileBackStack.ts",
     "plugins/phone_remote/mobile/mobileDownload.ts",
-    "plugins/phone_remote/mobile/mobileTavernApi.ts"
+    "plugins/phone_remote/mobile/mobileTavernApi.ts",
+    "plugins/phone_remote/mobile/mobileTavernExport.ts"
   ]
 }

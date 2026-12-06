@@ -16,6 +16,7 @@ import {
   type PermissionMode,
   type PhoneAuthBlock,
 } from "./mobileApi";
+import { useBackHandler } from "./mobileBackStack";
 
 const PERMISSIONS: [PermissionMode, string, string][] = [
   ["build", "变更前确认", "改文件、运行命令前先问你"],
@@ -80,6 +81,9 @@ export function MobileControls({
   useEffect(() => {
     if (confirmYolo) confirmRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [confirmYolo]);
+
+  useBackHandler(true, () => { onClose(); return true; });
+  useBackHandler(confirmYolo, () => { setConfirmYolo(false); return true; });
 
   const models = catalog?.models.filter(model => model.configured) ?? [];
   const current = models.find(model => model.id === choices?.providerId && model.model === choices?.model);

@@ -16,6 +16,7 @@ import "../../../styles/conversation.css";
 import "./mobile.css";
 import { MobileApp } from "./MobileApp";
 import { MobileErrorBoundary } from "./MobileControls";
+import { installMobileBackBridge } from "./mobileBackStack";
 import { installNativeDownloadBridge } from "./mobileDownload";
 
 function readInitialTheme(): ThemePreference {
@@ -70,6 +71,7 @@ function MobileRoot(): React.JSX.Element {
 
 async function mount(): Promise<void> {
   installNativeDownloadBridge();
+  installMobileBackBridge();
   if (getLocale() === "en") await loadEnglish();
   const rootElement = document.getElementById("root");
   if (!rootElement) return;

@@ -13,6 +13,7 @@ import {
 } from "./mobileApi";
 import { MobileChat } from "./MobileChat";
 import { MobileControls, MobileErrorBoundary } from "./MobileControls";
+import { installMobileBackBridge, useBackHandler } from "./mobileBackStack";
 import { MobileTavern, type TavernTab } from "./MobileTavern";
 
 type Route =
@@ -50,100 +51,116 @@ export function MobileApp({
   const [sessionPerms, setSessionPerms] = useState<Record<string, PermissionMode>>({});
 
   const authBlockedRef = useRef(false);
-  const sessionsRef = useRef<SessionSummary[]>([]);
-  sessionsRef.current = sessions;
+  const sessionsRef = useRef<SessionSummary[]>([]); sessionsRef.current = sessions;
   const listInFlightRef = useRef(false);
   const listAbortRef = useRef<AbortController | null>(null);
   const metaAbortRef = useRef<AbortController | null>(null);
   const depthRef = useRef(0);
-  const routeRef = useRef<Route>(route);
-  routeRef.current = route;
-  const chatNonceRef = useRef(chatNonce);
-  chatNonceRef.current = chatNonce;
+  const routeRef = useRef<Route>(route); routeRef.current = route;
+  const sheetRef = useRef(sheet); sheetRef.current = sheet;
+  const chatNonceRef = useRef(chatNonce); chatNonceRef.current = chatNonce;
   const lastTavernTabRef = useRef<TavernTab>("stories");
+  const popSeqRef = useRef(0);
+  const popTimerRef = useRef<number | null>(null);
+  const pendingResetRef = useRef<Route | null>(null);
+
+  const clearPopTimer = useCallback(() => {
+    if (popTimerRef.current !== null) { window.clearTimeout(popTimerRef.current); popTimerRef.current = null; }
+  }, []);
 
   const handleAuthBlock = useCallback((block: PhoneAuthBlock) => {
     authBlockedRef.current = true;
-    listAbortRef.current?.abort();
-    metaAbortRef.current?.abort();
-    setAuthBlock(block);
-    setSheet(false);
+    listAbortRef.current?.abort(); metaAbortRef.current?.abort();
+    setAuthBlock(block); setSheet(false);
   }, []);
 
+  const writeHistory = useCallback((mode: "push" | "replace", nextRoute: Route, nextSheet: boolean, nextNonce: number) => {
+    if (nextRoute.view === "tavern") lastTavernTabRef.current = nextRoute.tab;
+    setRoute(nextRoute); setSheet(nextSheet); setChatNonce(nextNonce);
+    const state: NavState = { xnMobile: true, depth: depthRef.current, route: nextRoute, sheet: nextSheet, chatNonce: nextNonce };
+    try { window.history[mode === "push" ? "pushState" : "replaceState"](state, ""); } catch { /* ignore */ }
+  }, []);
+
+  const replaceNav = useCallback((nextRoute: Route, nextSheet = false, nextNonce = chatNonceRef.current) => {
+    writeHistory("replace", nextRoute, nextSheet, nextNonce);
+  }, [writeHistory]);
+
   useEffect(() => {
-    const initial: NavState = { xnMobile: true, depth: 0, route: { view: "list" }, sheet: false, chatNonce: 0 };
-    try { window.history.replaceState(initial, ""); } catch { /* ignore */ }
+    installMobileBackBridge();
+    try { window.history.replaceState({ xnMobile: true, depth: 0, route: { view: "list" }, sheet: false, chatNonce: 0 } satisfies NavState, ""); } catch { /* ignore */ }
     const onPop = (event: PopStateEvent) => {
+      popSeqRef.current += 1;
+      clearPopTimer();
+      const pendingReset = pendingResetRef.current;
+      if (pendingReset) {
+        pendingResetRef.current = null; depthRef.current = 0; replaceNav(pendingReset, false);
+        return;
+      }
       const state = event.state as Partial<NavState> | null;
       if (state && state.xnMobile && state.route) {
         depthRef.current = typeof state.depth === "number" ? state.depth : 0;
         if (state.route.view === "tavern") lastTavernTabRef.current = state.route.tab ?? "stories";
-        setRoute(state.route);
-        setSheet(Boolean(state.sheet));
+        setRoute(state.route); setSheet(Boolean(state.sheet));
         if (typeof state.chatNonce === "number") setChatNonce(state.chatNonce);
       } else {
-        depthRef.current = 0;
-        setSheet(false);
-        setRoute({ view: "list" });
+        depthRef.current = 0; setSheet(false); setRoute({ view: "list" });
       }
     };
     window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
+    return () => { clearPopTimer(); window.removeEventListener("popstate", onPop); };
+  }, [clearPopTimer, replaceNav]);
 
   const pushNav = useCallback((nextRoute: Route, nextSheet: boolean, nextNonce = chatNonceRef.current) => {
-    const nextDepth = depthRef.current + 1;
-    depthRef.current = nextDepth;
-    if (nextRoute.view === "tavern") lastTavernTabRef.current = nextRoute.tab;
-    setRoute(nextRoute);
-    setSheet(nextSheet);
-    setChatNonce(nextNonce);
-    try {
-      window.history.pushState({ xnMobile: true, depth: nextDepth, route: nextRoute, sheet: nextSheet, chatNonce: nextNonce } satisfies NavState, "");
-    } catch { /* ignore */ }
-  }, []);
+    clearPopTimer(); pendingResetRef.current = null;
+    depthRef.current += 1;
+    writeHistory("push", nextRoute, nextSheet, nextNonce);
+  }, [clearPopTimer, writeHistory]);
 
-  const replaceNav = useCallback((nextRoute: Route, nextSheet = false, nextNonce = chatNonceRef.current) => {
+  const resetNavToRoot = useCallback((nextRoute: Route) => {
+    clearPopTimer();
     if (nextRoute.view === "tavern") lastTavernTabRef.current = nextRoute.tab;
-    setRoute(nextRoute);
-    setSheet(nextSheet);
-    setChatNonce(nextNonce);
-    try {
-      window.history.replaceState({ xnMobile: true, depth: depthRef.current, route: nextRoute, sheet: nextSheet, chatNonce: nextNonce } satisfies NavState, "");
-    } catch { /* ignore */ }
-  }, []);
+    const steps = depthRef.current;
+    depthRef.current = 0; setRoute(nextRoute); setSheet(false);
+    if (steps <= 0) { replaceNav(nextRoute, false); return; }
+    pendingResetRef.current = nextRoute;
+    popTimerRef.current = window.setTimeout(() => {
+      popTimerRef.current = null;
+      const target = pendingResetRef.current;
+      if (!target) return;
+      pendingResetRef.current = null; replaceNav(target, false);
+    }, 120);
+    try { window.history.go(-steps); } catch { clearPopTimer(); pendingResetRef.current = null; replaceNav(nextRoute, false); }
+  }, [clearPopTimer, replaceNav]);
 
   const popNav = useCallback((fallback: () => void) => {
-    if (depthRef.current > 0) window.history.back();
-    else fallback();
-  }, []);
+    clearPopTimer();
+    if (depthRef.current <= 0) { fallback(); return; }
+    const seq = popSeqRef.current;
+    popTimerRef.current = window.setTimeout(() => {
+      popTimerRef.current = null;
+      if (popSeqRef.current !== seq) return;
+      depthRef.current = 0; fallback();
+    }, 120);
+    try { window.history.back(); } catch { clearPopTimer(); depthRef.current = 0; fallback(); }
+  }, [clearPopTimer]);
 
-  const openWorkChat = useCallback((id: string | null) => {
-    const nextNonce = chatNonceRef.current + 1;
-    pushNav({ view: "chat", id }, false, nextNonce);
-  }, [pushNav]);
-
+  const openWorkChat = useCallback((id: string | null) => pushNav({ view: "chat", id }, false, chatNonceRef.current + 1), [pushNav]);
   const openTavernSpace = useCallback((tab: TavernTab = lastTavernTabRef.current) => {
     const current = routeRef.current;
     if (current.view === "list" || current.view === "tavern") replaceNav({ view: "tavern", tab }, false);
-    else pushNav({ view: "tavern", tab }, false);
-  }, [pushNav, replaceNav]);
-
-  const switchToWorkSpace = useCallback(() => {
-    const current = routeRef.current;
-    if (current.view === "tavern" || current.view === "list") replaceNav({ view: "list" }, false);
-    else pushNav({ view: "list" }, false);
-  }, [pushNav, replaceNav]);
+    else resetNavToRoot({ view: "tavern", tab });
+  }, [replaceNav, resetNavToRoot]);
+  const switchToWorkSpace = useCallback(() => resetNavToRoot({ view: "list" }), [resetNavToRoot]);
 
   const openTavernChat = useCallback((id: string, modelId?: string | null) => {
     if (modelId && catalog) {
       const picked = catalog.models.find(item => item.configured && item.id === modelId);
-      if (picked) {
-        setChoicesState(current => current ? { ...current, providerId: picked.id, model: picked.model } : current);
-      }
+      if (picked) setChoicesState(current => current ? { ...current, providerId: picked.id, model: picked.model } : current);
     }
+    const current = routeRef.current;
+    if (current.view === "tavern-chat" && current.id === id) return;
     const nextNonce = chatNonceRef.current + 1;
-    if (routeRef.current.view === "tavern-chat") replaceNav({ view: "tavern-chat", id }, false, nextNonce);
+    if (current.view === "tavern-chat") replaceNav({ view: "tavern-chat", id }, false, nextNonce);
     else pushNav({ view: "tavern-chat", id }, false, nextNonce);
   }, [catalog, pushNav, replaceNav]);
 
@@ -153,13 +170,18 @@ export function MobileApp({
     }
     popNav(() => replaceNav({ view: "list" }));
   }, [popNav, replaceNav]);
+  const goBackFromTavernChat = useCallback(() => popNav(() => replaceNav({ view: "tavern", tab: lastTavernTabRef.current })), [popNav, replaceNav]);
+  const openSheet = useCallback(() => { if (!sheetRef.current) pushNav(routeRef.current, true); }, [pushNav]);
+  const closeSheet = useCallback(() => { if (sheetRef.current) popNav(() => setSheet(false)); }, [popNav]);
 
-  const goBackFromTavernChat = useCallback(() => {
-    popNav(() => replaceNav({ view: "tavern", tab: lastTavernTabRef.current }));
-  }, [popNav, replaceNav]);
-
-  const openSheet = useCallback(() => { if (!sheet) pushNav(routeRef.current, true); }, [pushNav, sheet]);
-  const closeSheet = useCallback(() => { if (sheet) popNav(() => setSheet(false)); }, [popNav, sheet]);
+  useBackHandler(true, () => {
+    if (sheetRef.current) { closeSheet(); return true; }
+    const current = routeRef.current;
+    if (current.view === "tavern-chat") { goBackFromTavernChat(); return true; }
+    if (current.view === "chat") { goBackFromWorkChat(); return true; }
+    if (current.view === "tavern") { switchToWorkSpace(); return true; }
+    return false;
+  });
 
   const handleCreated = useCallback((id: string) => {
     setConfirmedYolo(current => {
@@ -269,14 +291,8 @@ export function MobileApp({
     }
   }, [tavernEffective, route.view, replaceNav]);
 
-  const workSessions = useMemo(
-    () => (tavernEffective ? sessions.filter(item => item.plugin !== "tavern") : sessions),
-    [sessions, tavernEffective],
-  );
-  const tavernSessions = useMemo(
-    () => (tavernEffective ? sessions.filter(item => item.plugin === "tavern") : []),
-    [sessions, tavernEffective],
-  );
+  const workSessions = useMemo(() => (tavernEffective ? sessions.filter(item => item.plugin !== "tavern") : sessions), [sessions, tavernEffective]);
+  const tavernSessions = useMemo(() => (tavernEffective ? sessions.filter(item => item.plugin === "tavern") : []), [sessions, tavernEffective]);
 
   const activeSessionId = route.view === "chat" ? route.id : route.view === "tavern-chat" ? route.id : null;
   const activeScopeKey = activeSessionId ?? "new";
@@ -362,51 +378,39 @@ export function MobileApp({
       </main>
     </>}
 
-    {route.view === "chat" && <MobileErrorBoundary resetKey={`chat-${chatNonce}`} onBack={goBackFromWorkChat}>
-      <MobileChat key={chatNonce} space="work" sessionId={route.id} catalog={catalog} choices={scopedChoices}
-        yoloConfirmed={confirmedYolo.has(activeScopeKey)} modelLabel={model?.name ?? null} effectivePluginIds={plugins}
-        onBack={goBackFromWorkChat} onCreated={handleCreated} onControls={openSheet} onOpenTavernSession={openTavernChat}
+    {(route.view === "chat" || (route.view === "tavern-chat" && tavernEffective)) && <MobileErrorBoundary
+      resetKey={`${route.view}-${chatNonce}`} onBack={route.view === "tavern-chat" ? goBackFromTavernChat : goBackFromWorkChat}>
+      <MobileChat key={chatNonce} space={route.view === "tavern-chat" ? "tavern" : "work"} sessionId={route.id}
+        catalog={catalog} choices={scopedChoices} yoloConfirmed={route.view === "chat" && confirmedYolo.has(activeScopeKey)}
+        modelLabel={model?.name ?? null} effectivePluginIds={plugins} stories={tavernSessions}
+        onBack={route.view === "tavern-chat" ? goBackFromTavernChat : goBackFromWorkChat}
+        onCreated={route.view === "tavern-chat" ? id => openTavernChat(id) : handleCreated}
+        onControls={openSheet} onOpenTavernSession={openTavernChat}
         onTavernLibrary={() => openTavernSpace("lobby")} onExitTavern={switchToWorkSpace}
-        onSessionPermission={syncSessionPermission} onAuthBlock={handleAuthBlock} />
+        onSessionPermission={syncSessionPermission} onUpdateChoices={updateChoices}
+        onRefreshSessions={() => void refreshSessions()} onAuthBlock={handleAuthBlock} />
     </MobileErrorBoundary>}
 
     {route.view === "tavern" && tavernEffective && <MobileErrorBoundary resetKey="tavern-space" onBack={switchToWorkSpace}>
       <MobileTavern tab={route.tab} onTabChange={nextTab => replaceNav({ view: "tavern", tab: nextTab }, false)}
         sessions={tavernSessions} sessionsLoaded={sessionsLoaded} catalog={catalog} choices={scopedChoices}
-        onExitWork={switchToWorkSpace} onOpenSession={openTavernChat} onAuthBlock={handleAuthBlock} />
-    </MobileErrorBoundary>}
-
-    {route.view === "tavern-chat" && tavernEffective && <MobileErrorBoundary resetKey={`tavern-chat-${chatNonce}`} onBack={goBackFromTavernChat}>
-      <MobileChat key={chatNonce} space="tavern" sessionId={route.id} catalog={catalog} choices={scopedChoices}
-        yoloConfirmed={false} modelLabel={model?.name ?? null} effectivePluginIds={plugins}
-        onBack={goBackFromTavernChat} onCreated={id => openTavernChat(id)} onControls={openSheet}
-        onOpenTavernSession={openTavernChat} onTavernLibrary={() => replaceNav({ view: "tavern", tab: "lobby" }, false)}
-        onExitTavern={switchToWorkSpace} onSessionPermission={syncSessionPermission} onAuthBlock={handleAuthBlock} />
+        onExitWork={switchToWorkSpace} onOpenSession={openTavernChat} onRefreshSessions={() => void refreshSessions()}
+        onAuthBlock={handleAuthBlock} />
     </MobileErrorBoundary>}
 
     {tavernEffective && onTopList && <nav className="xn-m-space-nav" aria-label={tr("空间切换")} data-testid="mobile-space-nav">
       <button type="button" aria-current={route.view === "list" ? "page" : undefined} onClick={switchToWorkSpace}>
-        <Briefcase size={18} aria-hidden="true" />
-        <span>{tr("工作")}</span>
+        <Briefcase size={18} aria-hidden="true" /><span>{tr("工作")}</span>
         {workSessions.length > 0 && <small>{workSessions.length}</small>}
       </button>
       <button type="button" className="xn-m-space-nav__tavern" aria-current={route.view === "tavern" ? "page" : undefined} onClick={() => openTavernSpace()}>
-        <Sparkles size={18} aria-hidden="true" />
-        <span>{tr("酒馆")}</span>
+        <Sparkles size={18} aria-hidden="true" /><span>{tr("酒馆")}</span>
         {tavernSessions.length > 0 && <small>{tavernSessions.length}</small>}
       </button>
     </nav>}
 
-    {sheet && <MobileControls
-      catalog={catalog}
-      choices={scopedChoices}
-      sessionId={activeSessionId}
-      sessionPermission={activeSessionPerm ?? null}
-      catalogError={catalogError}
-      onRetryCatalog={() => void loadMeta()}
-      onChange={updateChoices}
-      onAuthBlock={handleAuthBlock}
-      onClose={closeSheet}
-    />}
+    {sheet && <MobileControls catalog={catalog} choices={scopedChoices} sessionId={activeSessionId}
+      sessionPermission={activeSessionPerm ?? null} catalogError={catalogError} onRetryCatalog={() => void loadMeta()}
+      onChange={updateChoices} onAuthBlock={handleAuthBlock} onClose={closeSheet} />}
   </div>;
 }
