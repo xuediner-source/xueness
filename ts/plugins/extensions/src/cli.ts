@@ -55,12 +55,27 @@ function dependencyCycles(documents: Row[]): string[] {
   const byId = new Map<unknown, Row>();
   for (const row of documents) if (isDict(row.document)) byId.set(row.document.id, row.document);
   const cycles: string[] = [];
-  const visit = (rid: unknown, chain: unknown[]): void => {
-    if (chain.includes(rid)) { cycles.push([...chain, rid].map(String).join(" -> ")); return; }
+  const state = new Map<unknown, 1 | 2>();
+  const stack: unknown[] = [];
+  const stackIndex = new Map<unknown, number>();
+  const visit = (rid: unknown): void => {
+    const color = state.get(rid);
+    if (color === 2) return;
+    if (color === 1) {
+      const start = stackIndex.get(rid) ?? 0;
+      cycles.push([...stack.slice(start), rid].map(String).join(" -> "));
+      return;
+    }
+    state.set(rid, 1);
+    stackIndex.set(rid, stack.length);
+    stack.push(rid);
     const deps = byId.get(rid)?.dependencies;
-    for (const dependency of Array.isArray(deps) ? deps : []) if (byId.has(dependency)) visit(dependency, [...chain, rid]);
+    for (const dependency of Array.isArray(deps) ? deps : []) if (byId.has(dependency)) visit(dependency);
+    stack.pop();
+    stackIndex.delete(rid);
+    state.set(rid, 2);
   };
-  for (const rid of byId.keys()) visit(rid, []);
+  for (const rid of byId.keys()) if (!state.has(rid)) visit(rid);
   return cycles;
 }
 

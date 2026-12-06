@@ -236,11 +236,12 @@ export class ProviderAdmissionController implements ModelRequestAdmission {
     bucket.cancelCooldownWake = undefined;
     if (this.#waiterCount(bucket) === 0) return;
     const until = bucket.controller.snapshot().cooldownUntil;
-    if (until === undefined) return;
+    const now = this.#now();
+    if (until === undefined || until <= now) return;
     bucket.cancelCooldownWake = this.#schedule(() => {
       bucket.cancelCooldownWake = undefined;
       this.#drain(bucket);
-    }, Math.max(0, until - this.#now()));
+    }, until - now);
   }
 
   #cancelWaiter(bucket: Bucket, run: string, waiter: Waiter): void {
@@ -290,7 +291,7 @@ export class ProviderAdmissionController implements ModelRequestAdmission {
   #deleteIfIdle(bucket: Bucket): void {
     if (this.#buckets.get(bucket.key) !== bucket) return;
     const state = bucket.controller.snapshot();
-    const learned = state.epoch !== 0 || state.cap !== state.initial || state.cooldownUntil !== undefined
+    const learned = state.cap !== state.initial || state.cooldownUntil !== undefined
       || state.lastGood !== undefined || state.lastBad !== undefined;
     if (learned || state.inFlight !== 0 || this.#waiterCount(bucket) !== 0) return;
     bucket.cancelCooldownWake?.();

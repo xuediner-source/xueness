@@ -13,12 +13,14 @@
  * The actor-answer pair and `update` that `resume`/`stop`/`refresh` need are
  * not part of the bridge, so those use `WorkflowStore` directly, as Python does.
  */
+import { existsSync, mkdirSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import {
   isDict, numericValue, pyLen, pySlice, pyStr, pyStrip, pyTruthy, PyKeyError, PyValueError, uuid4Hex,
 } from "@xueness/contracts";
 import { isPyValueError, PyOSError, SessionStore } from "@xueness/sessions";
 import { isDirectory, isInside, resolvePath, type Row } from "./plan.ts";
+import { lockPath } from "./state-file.ts";
 import { WorkflowStore } from "./store.ts";
 import {
   ACTIVE_EXPERT, ERROR_MAX, ExpertStore, expertPlan, get, newRecord, phaseLine, PHASE_IDS, projectPhases,
@@ -184,12 +186,35 @@ export function resolveTarget(stateDir: string, options: { sessionId?: string | 
 }
 
 /**
+ * Append the operator's answer to the waiting actor's session transcript and
+ * clear `pending_question` synchronously under the journal file lock, matching
+ * `answerSession` / `answerWorkflowActor` so relaunching the actor proceeds
+ * instead of re-entering `awaiting_user`.
+ */
+function answerActorSession(store: WorkflowStore, workflowId: string, sessionId: string, answer: string): void {
+  const dir = join(store.directory, workflowId + "-sessions");
+  if (!existsSync(dir)) return;
+  const sessions = new SessionStore(dir);
+  const file = sessions.pathFor(sessionId);
+  if (!existsSync(file) && !existsSync(file + ".bak")) return;
+  mkdirSync(sessions.lockDirectory, { recursive: true });
+  const held = lockPath(join(sessions.lockDirectory, sessionId + ".journal.lock"));
+  try {
+    const session = sessions.readJournal(sessionId);
+    if (session.status !== "awaiting_user" && !session.pending_question) return;
+    session.pending_question = null;
+    delete session.completion_reference_repair;
+    if (!Array.isArray(session.messages)) session.messages = [];
+    (session.messages as unknown[]).push({ role: "user", content: "Operator answer: " + answer.trim() });
+    session.status = "paused";
+    sessions.saveLocked(session);
+  } finally {
+    held.release();
+  }
+}
+
+/**
  * Continue a run: answer a waiting actor, then relaunch the DAG.
- *
- * `WorkflowStore` splits Python's `answer_actor` in two: `actorAwaiting`
- * validates, `actorAnswered` rewrites the record. Appending the answer to the
- * actor transcript belongs to the host (`answerActor`, §3.7), which owns the
- * session journal; `resume` is synchronous and cannot await that save.
  */
 export function resume(stateDir: string, runId: string, options: { answer?: unknown; allowReal?: boolean } = {}): Row {
   requireEnabled(stateDir);
@@ -210,7 +235,8 @@ export function resume(stateDir: string, runId: string, options: { answer?: unkn
     const nodes = isDict(workflow.nodes) ? (workflow.nodes as Record<string, Row>) : {};
     const node = PHASE_IDS.find((pid) => isDict(nodes[pid]) && (nodes[pid] as Row).status === "awaiting_user");
     if (node === undefined) throw new PyValueError("workflow actor is not awaiting an answer");
-    store.actorAwaiting(workflowId, node, answer);
+    const { sessionId } = store.actorAwaiting(workflowId, node, answer);
+    answerActorSession(store, workflowId, sessionId, answer as string);
     store.actorAnswered(workflowId, node, answer as string);
   }
   const allowReal = options.allowReal === true;

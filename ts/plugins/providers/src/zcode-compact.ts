@@ -6,12 +6,12 @@
  * The journal becomes `[system, summary, ...kept rounds]`; the summary row is a system row
  * marked `_compact_summary` that the request view turns into ZCode's user summary message.
  */
-import { isDict, pyDeepCopy, pySlice, uuid4Hex } from "@xueness/contracts";
+import { isDict, pySlice, uuid4Hex } from "@xueness/contracts";
 import {
   buildCompactPrompt, buildCompactSummaryMessage, buildPostCompactReminders, capCompactSummaryMaxOutputTokens, COMPACT_EMPTY_SUMMARY_MESSAGE,
   COMPACT_PROMPT_TOO_LONG_USER_MESSAGE, COMPACT_TOOL_USE_DENIAL_MESSAGE, COMPACT_UP_TO_DATE_MESSAGE, CompactionError, countPrefixMessages,
   estimateMessageTokens, formatCompactSummary, getMessagesToSummarize, getUsageTotalTokens, hasEnoughMessagesToCompact, isModelContextExceededError,
-  selectCompactEntries, selectCompactEntriesAfterPromptTooLong, selectCompactEntriesForInitialPromptTooLong, truncateForCompactRetry,
+  MAX_ARCHIVED_MESSAGES, selectCompactEntries, selectCompactEntriesAfterPromptTooLong, selectCompactEntriesForInitialPromptTooLong, truncateForCompactRetry,
   type AgentProvider, type CompactSelection, type CompactTrigger, type RebuildRequest, type Row,
 } from "@xueness/agent";
 import { finishReason, incompleteReason, isStreamStop, ProviderCancelled, reportedUsage, type ModelRequestAdmission } from "@xueness/providers";
@@ -22,6 +22,7 @@ import { beginCompactTimeline, finishCompactTimeline } from '@xueness/sessions';
 
 const AUTO_COMPACT_MAX_ATTEMPTS = 3;
 const COMPACT_TOOL_KEEP_MAX_COUNT = 100;
+const MAX_CONTEXT_CHECKPOINTS = 64;
 
 export interface CompactConversationOptions {
   provider: AgentProvider;
@@ -83,9 +84,10 @@ async function requestSummary(options: CompactConversationOptions, forSummary: R
   const request = await options.rebuild(forSummary);
   const messages = [...request.messages, { role: "user", content: buildCompactPrompt(options.customInstructions) }];
   const tools = request.tools.length > COMPACT_TOOL_KEEP_MAX_COUNT ? [] : request.tools;
-  const client = cloneHandoffProvider(options.provider, capCompactSummaryMaxOutputTokens(options.provider.maxOutputTokens));
+  const client = cloneHandoffProvider(options.provider, Math.max(128, capCompactSummaryMaxOutputTokens(options.provider.maxOutputTokens)));
   // Streamed when the adapter streams (as ZCode does), so a long summary is not cut by idle timeouts.
-  const response = await runWithModelAdmission(options.admission, options.provider, options.signal, async () => client.stream ? await client.stream(messages, tools, {}, { signal: options.signal ?? null }) : await client.complete(messages, tools, { signal: options.signal ?? null }));
+  const callOptions = { signal: options.signal ?? null, ...(tools.length === 0 ? { omitEmptyTools: true } : {}) };
+  const response = await runWithModelAdmission(options.admission, options.provider, options.signal, async () => client.stream ? await client.stream(messages, tools, {}, callOptions) : await client.complete(messages, tools, callOptions));
   usages.push(reportedUsage(response._usage));
   // A summary that stops on the context limit is the same failure as a thrown overflow.
   if (incompleteReason(finishReason(response._finish_reason), response._usage, options.provider) === "context_limit") throw Object.assign(new Error("compact summary hit the context limit"), { code: "context_exceeded" });
@@ -141,27 +143,35 @@ export async function compactConversation(session: Row, options: CompactConversa
       const newMessages = [...journal.slice(0, prefixCount), summaryRow, ...preserved];
       const truePostCompactTokens = estimateMessageTokens((await options.rebuild(newMessages)).messages);
       const postCompactTokens = getUsageTotalTokens(usages.at(-1));
-      const archived = summarized.filter((row) => !isSummaryRow(row)).map((row) => {
-        const copy = pyDeepCopy(row) as Row;
-        if (!Object.hasOwn(copy, "_message_id")) copy._message_id = semanticIdentity(row, journal.indexOf(row), session.id ?? "");
-        return copy;
-      });
+      const archived: Row[] = [];
+      for (let i = prefixCount; i < cut; i += 1) {
+        const row = journal[i]!;
+        if (isSummaryRow(row)) continue;
+        const copy: Row = { ...row };
+        if (!Object.hasOwn(copy, "_message_id")) copy._message_id = semanticIdentity(row, i, session.id ?? "");
+        archived.push(copy);
+      }
       const at = stamp();
       const record: Row = { kind: "zcode", ...operation, operationId: timeline.id, checkpointId, removed: cut - prefixCount, kept: preserved.length, summarizedMessageCount: getMessagesToSummarize(forSummary.slice(prefixCount)).length,
         preCompactTokens, postCompactTokens, truePostCompactTokens, ...options.customInstructions?.trim() ? { customInstructions: pySlice(options.customInstructions.trim(), 2000) } : {},
         ...options.autoCompactThreshold !== undefined ? { willRetriggerNextTurn: truePostCompactTokens >= options.autoCompactThreshold } : {}, at };
       // Flat scalar record (the webapp drops records with nested values); usage lives on the checkpoint.
       const usageTotals = sumHandoffUsage(usages);
-      const staged = pyDeepCopy(session) as Row;
+      const staged: Row = { ...session };
+      if (Array.isArray(session.compact_timeline)) {
+        staged.compact_timeline = (session.compact_timeline as unknown[]).map((row) => (isDict(row) ? { ...row } : row));
+      }
       remap(staged, journal.length, prefixCount, cut);
-      if (!Array.isArray(staged.context_checkpoints)) staged.context_checkpoints = [];
-      (staged.context_checkpoints as Row[]).push({ id: checkpointId, operationId: timeline.id, kind: "zcode", at, trigger, sourceMessageIds: archived.map((row) => row._message_id),
-        sourceTurnIds: [...new Set(archived.map((row) => row._turn_id).filter(Boolean))], messages: archived, summary, reportedUsage: usageTotals });
-      if (!Array.isArray(staged.archived_messages)) staged.archived_messages = [];
-      (staged.archived_messages as Row[]).push(...pyDeepCopy(archived) as Row[]);
-      staged.messages = pyDeepCopy(newMessages);
-      if (!Array.isArray(staged.compactions)) staged.compactions = [];
-      (staged.compactions as Row[]).push(record);
+      const priorCheckpoints = Array.isArray(session.context_checkpoints) ? (session.context_checkpoints as Row[]) : [];
+      const checkpoint: Row = { id: checkpointId, operationId: timeline.id, kind: "zcode", at, trigger, sourceMessageIds: archived.map((row) => row._message_id),
+        sourceTurnIds: [...new Set(archived.map((row) => row._turn_id).filter(Boolean))], summary, reportedUsage: usageTotals };
+      staged.context_checkpoints = [...priorCheckpoints, checkpoint].slice(-MAX_CONTEXT_CHECKPOINTS);
+      const priorArchived = Array.isArray(session.archived_messages) ? (session.archived_messages as Row[]) : [];
+      const nextArchived = [...priorArchived, ...archived];
+      staged.archived_messages = nextArchived.length > MAX_ARCHIVED_MESSAGES ? nextArchived.slice(-MAX_ARCHIVED_MESSAGES) : nextArchived;
+      staged.messages = newMessages;
+      const priorCompactions = Array.isArray(session.compactions) ? (session.compactions as Row[]) : [];
+      staged.compactions = [...priorCompactions, record];
       // C-TOOL-05: the discovery reminder rides the summary row's staged batch; a failed
       // compaction discards the ledger together with the summary, so the set re-announces then.
       if (reminders.some((reminder) => isDict(reminder) && reminder.source === "tool_discovery") && Array.isArray(session.discovered_tools)) {

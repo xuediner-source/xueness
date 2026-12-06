@@ -3,6 +3,7 @@
  * accounts. Besides their HTTP families this module hands the composer,
  * sessions and providers the readers they take from these plugins.
  */
+import type { HttpReply, PluginSwitchBus } from "@xueness/kernel";
 import { createBotsHttp } from "@xueness/plugin-bots";
 import type { ComposerRemotePort } from "@xueness/plugin-sessions";
 import type { ProfileStore } from "@xueness/plugin-providers";
@@ -11,7 +12,6 @@ import type { FileLockProvider, Session, SessionStore } from "@xueness/sessions"
 import { createOptionalAccounts } from "./optional-integrations.ts";
 
 type Row = Record<string, unknown>;
-type Reply = [number, unknown, string?] | null;
 
 export interface IntegrationsOptions {
   stateDir: string;
@@ -23,6 +23,7 @@ export interface IntegrationsOptions {
   providers: ProfileStore;
   createRoots(): readonly string[];
   env: NodeJS.ProcessEnv;
+  switchBus?: PluginSwitchBus;
 }
 
 export function createIntegrations(o: IntegrationsOptions) {
@@ -36,7 +37,7 @@ export function createIntegrations(o: IntegrationsOptions) {
   return {
     routes: handlers.flatMap((handler) => handler.routes),
     owns: (method: string, parts: readonly string[]): boolean => handlers.some((handler) => handler.owns(method, parts)),
-    async dispatch(method: string, parts: readonly string[], query: Record<string, string[]>, data: Record<string, unknown>): Promise<Reply> {
+    async dispatch(method: string, parts: readonly string[], query: Record<string, string[]>, data: Record<string, unknown>): Promise<HttpReply> {
       for (const handler of handlers) if (handler.owns(method, parts)) return handler.dispatch(method, parts, query, data);
       return null;
     },

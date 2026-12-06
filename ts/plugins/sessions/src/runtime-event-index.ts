@@ -1,12 +1,15 @@
 /** Persistent byte-offset index over the runtime event JSONL: page reads seek instead of rescanning. */
-import { closeSync, constants, openSync, readSync, writeSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, fsyncSync, openSync, readSync, unlinkSync, writeSync } from "node:fs";
+import { dirname } from "node:path";
 import { XUENESS_SESSION_RUNTIME_SCHEMA, emptyRuntimeProjection, isSessionRuntimeEvent, reduceSessionRuntimeEvents, type SessionRuntimeEvent, type SessionRuntimeProjection } from "@xueness/contracts";
+import { fsyncDirectory, isLink, mkstemp, protectPrivateFile, replaceFile } from "@xueness/sessions";
 
 export const RUNTIME_INDEX_SCHEMA = 1;
 export const RUNTIME_INDEX_CHECKPOINT_INTERVAL = 512;
 export const RUNTIME_INDEX_MAX_CHECKPOINTS = 8;
 export const RUNTIME_INDEX_MAX_BYTES = 8 * 1024 * 1024;
 const EPOCH = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 
 export interface RuntimeEventIndexCheckpoint { sequenceNumber: number; projection: SessionRuntimeProjection }
 export interface RuntimeEventIndex { schema: typeof RUNTIME_INDEX_SCHEMA; epoch: string; signature: string; headerEnd: number; offsets: number[]; checkpoints: RuntimeEventIndexCheckpoint[] }
@@ -19,6 +22,7 @@ function fsyncWrite(fd: number, bytes: Buffer): void {
     if (count <= 0) throw new Error("runtime event index write made no progress");
     offset += count;
   }
+  fsyncSync(fd);
 }
 
 /** Build an index from one full scan: event line ends, plus sparse recovery checkpoints. */
@@ -37,24 +41,47 @@ export function buildEventIndex(ledger: IndexedLedger, signature: string): Runti
 }
 
 export function persistEventIndex(path: string, index: RuntimeEventIndex): void {
+  if (isLink(path)) throw new Error("runtime event index is a symbolic link");
   let encoded = JSON.stringify(index);
   while (Buffer.byteLength(encoded) > RUNTIME_INDEX_MAX_BYTES && index.checkpoints.length) {
     index = { ...index, checkpoints: index.checkpoints.slice(0, -1) };
     encoded = JSON.stringify(index);
   }
-  const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0), 0o600);
-  try { fsyncWrite(fd, Buffer.from(encoded, "utf8")); } finally { closeSync(fd); }
+  const parent = dirname(path);
+  const temp = mkstemp(parent, ".idx-");
+  let fd: number | null = temp.fd;
+  try {
+    protectPrivateFile(fd);
+    fsyncWrite(fd, Buffer.from(encoded, "utf8"));
+    closeSync(fd);
+    fd = null;
+    replaceFile(temp.path, path);
+    fsyncDirectory(parent);
+  } finally {
+    if (fd !== null) {
+      try { closeSync(fd); } catch { /* ignore */ }
+    }
+    try { if (existsSync(temp.path)) unlinkSync(temp.path); } catch { /* Do not mask primary write error. */ }
+  }
 }
 
 /** Load a persisted index only when it still matches the ledger byte-for-byte; otherwise null. */
 export function loadEventIndex(path: string, sessionId: string, signature: string, fileSize: number): RuntimeEventIndex | null {
   let raw: string;
   try {
-    const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    if (!NOFOLLOW && isLink(path)) return null;
+    const fd = openSync(path, constants.O_RDONLY | NOFOLLOW);
     try {
-      const buffer = Buffer.allocUnsafe(Math.min(fileSize, RUNTIME_INDEX_MAX_BYTES));
-      const count = readSync(fd, buffer, 0, buffer.length, 0);
-      raw = buffer.toString("utf8", 0, count);
+      const stat = fstatSync(fd);
+      if (!stat.isFile() || stat.size <= 0 || stat.size > RUNTIME_INDEX_MAX_BYTES) return null;
+      const buffer = Buffer.allocUnsafe(stat.size);
+      let offset = 0;
+      while (offset < buffer.length) {
+        const count = readSync(fd, buffer, offset, buffer.length - offset, offset);
+        if (count <= 0) break;
+        offset += count;
+      }
+      raw = buffer.toString("utf8", 0, offset);
     } finally { closeSync(fd); }
   } catch { return null; }
   let value: unknown;

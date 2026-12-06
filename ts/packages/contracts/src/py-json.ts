@@ -76,6 +76,7 @@ function codePoints(text: string, index: number): number {
 const WS = " \t\n\r";
 const NUMBER = /-?(?:0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?/y;
 const ESCAPES: Record<string, string> = { '"': '"', "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+const MAX_NESTING_DEPTH = 256;
 
 class StopIteration {
   readonly index: number;
@@ -87,6 +88,7 @@ class StopIteration {
 class Scanner {
   readonly #s: string;
   readonly #options: PyJsonLoadOptions;
+  #depth = 0;
   constructor(s: string, options: PyJsonLoadOptions) {
     this.#s = s;
     this.#options = options;
@@ -197,48 +199,53 @@ class Scanner {
   }
 
   #object(end: number): [Record<string, unknown>, number] {
-    const s = this.#s;
-    // Like `object_pairs_hook`, duplicates are judged once the object closes,
-    // so a later syntax error in the same object wins.
-    const pairs: [string, unknown][] = [];
-    const add = (key: string, value: unknown): void => {
-      pairs.push([key, value]);
-    };
-    let next = s[end] ?? "";
-    if (next !== '"') {
-      if (this.#isWs(end)) {
+    if (++this.#depth > MAX_NESTING_DEPTH) throw new PyJsonDecodeError("Maximum JSON nesting depth exceeded", this.#s, end - 1);
+    try {
+      const s = this.#s;
+      // Like `object_pairs_hook`, duplicates are judged once the object closes,
+      // so a later syntax error in the same object wins.
+      const pairs: [string, unknown][] = [];
+      const add = (key: string, value: unknown): void => {
+        pairs.push([key, value]);
+      };
+      let next = s[end] ?? "";
+      if (next !== '"') {
+        if (this.#isWs(end)) {
+          end = this.skip(end);
+          next = s[end] ?? "";
+        }
+        if (next === "}") return [this.#build(pairs), end + 1];
+        if (next !== '"') throw new PyJsonDecodeError("Expecting property name enclosed in double quotes", s, end);
+      }
+      end += 1;
+      for (;;) {
+        const [key, afterKey] = this.#string(end);
+        end = afterKey;
+        if (s[end] !== ":") {
+          end = this.skip(end);
+          if (s[end] !== ":") throw new PyJsonDecodeError("Expecting ':' delimiter", s, end);
+        }
+        end = this.skip(end + 1);
+        const [value, afterValue] = this.#value(end);
+        add(key, value);
+        end = this.skip(afterValue);
+        next = s[end] ?? "";
+        end += 1;
+        if (next === "}") break;
+        if (next !== ",") throw new PyJsonDecodeError("Expecting ',' delimiter", s, end - 1);
+        const comma = end - 1;
         end = this.skip(end);
         next = s[end] ?? "";
+        end += 1;
+        if (next !== '"') {
+          if (next === "}" && this.#options.errorDialect !== "3.11") throw new PyJsonDecodeError("Illegal trailing comma before end of object", s, comma);
+          throw new PyJsonDecodeError("Expecting property name enclosed in double quotes", s, end - 1);
+        }
       }
-      if (next === "}") return [this.#build(pairs), end + 1];
-      if (next !== '"') throw new PyJsonDecodeError("Expecting property name enclosed in double quotes", s, end);
+      return [this.#build(pairs), end];
+    } finally {
+      this.#depth -= 1;
     }
-    end += 1;
-    for (;;) {
-      const [key, afterKey] = this.#string(end);
-      end = afterKey;
-      if (s[end] !== ":") {
-        end = this.skip(end);
-        if (s[end] !== ":") throw new PyJsonDecodeError("Expecting ':' delimiter", s, end);
-      }
-      end = this.skip(end + 1);
-      const [value, afterValue] = this.#value(end);
-      add(key, value);
-      end = this.skip(afterValue);
-      next = s[end] ?? "";
-      end += 1;
-      if (next === "}") break;
-      if (next !== ",") throw new PyJsonDecodeError("Expecting ',' delimiter", s, end - 1);
-      const comma = end - 1;
-      end = this.skip(end);
-      next = s[end] ?? "";
-      end += 1;
-      if (next !== '"') {
-        if (next === "}" && this.#options.errorDialect !== "3.11") throw new PyJsonDecodeError("Illegal trailing comma before end of object", s, comma);
-        throw new PyJsonDecodeError("Expecting property name enclosed in double quotes", s, end - 1);
-      }
-    }
-    return [this.#build(pairs), end];
   }
 
   #build(pairs: [string, unknown][]): Record<string, unknown> {
@@ -255,23 +262,28 @@ class Scanner {
   }
 
   #array(end: number): [unknown[], number] {
-    const s = this.#s;
-    const values: unknown[] = [];
-    end = this.skip(end);
-    if (s[end] === "]") return [values, end + 1];
-    for (;;) {
-      const [value, afterValue] = this.#value(end);
-      values.push(value);
-      end = this.skip(afterValue);
-      const next = s[end] ?? "";
-      end += 1;
-      if (next === "]") break;
-      if (next !== ",") throw new PyJsonDecodeError("Expecting ',' delimiter", s, end - 1);
-      const comma = end - 1;
+    if (++this.#depth > MAX_NESTING_DEPTH) throw new PyJsonDecodeError("Maximum JSON nesting depth exceeded", this.#s, end - 1);
+    try {
+      const s = this.#s;
+      const values: unknown[] = [];
       end = this.skip(end);
-      if (s[end] === "]" && this.#options.errorDialect !== "3.11") throw new PyJsonDecodeError("Illegal trailing comma before end of array", s, comma);
+      if (s[end] === "]") return [values, end + 1];
+      for (;;) {
+        const [value, afterValue] = this.#value(end);
+        values.push(value);
+        end = this.skip(afterValue);
+        const next = s[end] ?? "";
+        end += 1;
+        if (next === "]") break;
+        if (next !== ",") throw new PyJsonDecodeError("Expecting ',' delimiter", s, end - 1);
+        const comma = end - 1;
+        end = this.skip(end);
+        if (s[end] === "]" && this.#options.errorDialect !== "3.11") throw new PyJsonDecodeError("Illegal trailing comma before end of array", s, comma);
+      }
+      return [values, end];
+    } finally {
+      this.#depth -= 1;
     }
-    return [values, end];
   }
 }
 
@@ -281,7 +293,40 @@ export function pyJsonLoads(text: string, options: PyJsonLoadOptions = {}): unkn
   return decodeDocument(text, options);
 }
 
+function exceedsDepth(root: unknown, limit: number): boolean {
+  if (typeof root !== "object" || root === null) return false;
+  const stack: Array<[unknown, number]> = [[root, 1]];
+  while (stack.length) {
+    const [current, depth] = stack.pop()!;
+    if (depth > limit) return true;
+    if (Array.isArray(current)) {
+      for (let i = 0; i < current.length; i += 1) {
+        const child = current[i];
+        if (typeof child === "object" && child !== null) stack.push([child, depth + 1]);
+      }
+    } else {
+      for (const value of Object.values(current as Record<string, unknown>)) {
+        if (typeof value === "object" && value !== null) stack.push([value, depth + 1]);
+      }
+    }
+  }
+  return false;
+}
+
 function decodeDocument(text: string, options: PyJsonLoadOptions): unknown {
+  if (!options.lossless && !options.rejectDuplicates && !text.includes("-0")) {
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (exceedsDepth(parsed, MAX_NESTING_DEPTH)) {
+        throw new PyJsonDecodeError("Maximum JSON nesting depth exceeded", text, 0);
+      }
+      return parsed;
+    } catch (error) {
+      if (error instanceof PyJsonDecodeError) throw error;
+      if (error instanceof RangeError) throw new PyJsonDecodeError("Maximum JSON nesting depth exceeded", text, 0);
+      // SyntaxError: fall through to Scanner for NaN/Infinity or exact Python error locations.
+    }
+  }
   const scanner = new Scanner(text, options);
   const start = scanner.skip(0);
   let value: unknown;

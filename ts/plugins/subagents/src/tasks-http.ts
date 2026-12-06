@@ -8,8 +8,9 @@ import { deriveEvents, headSeq, isDict, isPyIntValue, pyLen, pyStrip, pyTruthy, 
 import { isPyKeyError, isPyOSError, isPyValueError, pyExceptionName, realish } from "@xueness/sessions";
 import { ChildJournal, projectChild } from "./child-journal.ts";
 import { TaskCoordinator } from "./coordinator.ts";
+import { TERMINATION_REASONS, terminateTask } from "./lifecycle.ts";
 import { validParent } from "./records.ts";
-import { compareTasks, TaskRegistry } from "./task-registry.ts";
+import { compareTasks, RUNNING, TaskRegistry } from "./task-registry.ts";
 
 export interface SubagentTasksHttpOptions {
   stateDir: string | null;
@@ -200,7 +201,14 @@ export function createSubagentTasksHttp(o: SubagentTasksHttpOptions) {
     if (typeof task.root !== "string") return [403, { error: "subtask workspace does not match session" }];
     try { if (realish(task.root) !== root) return [403, { error: "subtask workspace does not match session" }]; }
     catch { return [403, { error: "subtask workspace does not match session" }]; }
-    if (!registry.cancel(taskId)) return [409, { error: "subtask is not running" }];
+    if (task.status !== RUNNING) return [409, { error: "subtask is not running" }];
+    const parent = registry.parentFor(session.id);
+    if (parent instanceof TaskCoordinator && parent.session.id === session.id) {
+      const outcome = parent.cancelTask(taskId, "cancelled by user");
+      if (outcome.ok !== true || outcome.already_terminal === true) return [409, { error: "subtask is not running" }];
+    } else {
+      terminateTask(registry, null, taskId, { cancelled: true, reason: TERMINATION_REASONS.task_cancel, detail: "cancelled by user" });
+    }
     return [200, { cancelled: true, taskId }];
   };
   // Pause keeps the child resumable: it stops at its next safe boundary with its progress kept.

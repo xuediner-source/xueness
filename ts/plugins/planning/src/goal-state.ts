@@ -13,8 +13,8 @@ export function goalStateReminder(session: Row, invocationElapsedSeconds?: numbe
   const budget = isDict(goal.budget) ? goal.budget : {}, runtime = isDict(goal.runtime) ? goal.runtime : {};
   const usageProbe: Row = { ...runtime }, [newTokens] = newGoalReportedTokens(session, usageProbe);
   const reportedTokens = goalInt(runtime.reportedTokens) + newTokens;
-  const elapsedSeconds = invocationElapsedSeconds == null ? goalNumber(runtime.elapsedSeconds)
-    : goalNumber(runtime.invocationElapsedBase, goalNumber(runtime.elapsedSeconds)) + Math.max(0, invocationElapsedSeconds);
+  const elapsedSeconds = Math.round(invocationElapsedSeconds == null ? goalNumber(runtime.elapsedSeconds)
+    : goalNumber(runtime.invocationElapsedBase, goalNumber(runtime.elapsedSeconds)) + Math.max(0, invocationElapsedSeconds));
   const objective = JSON.stringify(goal.text).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
   const title = JSON.stringify(goal.summaryTitle).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
   if (lightweight) {

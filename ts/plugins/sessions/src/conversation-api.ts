@@ -59,6 +59,7 @@ export function createConversationApi(options: SessionsApiOptions, project: (s: 
     async dispatch(method: string, p: string[], query: Row): Promise<SessionReply | null> {
       if (!ownsConversationRoute(method, p)) return null;
       if (!options.enabled("sessions")) return [403, { error: "plugin disabled or dependency unavailable: sessions", plugin: "sessions" }];
+      if (!/^[0-9a-f]{32}$/.test(p[2]!)) return [400, { error: "invalid session id" }];
       if (await externalRun(options, p[2]!)) return sessionBusy();
       try {
         const source = options.store.pathFor(p[2]!), request = windowRequest(query), acknowledge = request === null || request.tail, observed = acknowledge ? statSync(source, { bigint: true }).mtimeNs : null;

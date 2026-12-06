@@ -30,20 +30,26 @@ export interface PluginManagerOptions {
   enabled?(id: string): boolean;
   /** The visualize skill directory; defaults to the bundled one. */
   visualizeSkill?: string;
+  /** Called after a plugin state mutation (`POST /api/plugins/:id`) succeeds; `remote` is true when triggered over the phone door. */
+  onChanged?(remote: boolean, pluginId?: string): void | Promise<void>;
 }
 
 const SESSION_ID = /^[0-9a-f]{32}$/;
-export const VISUALIZATION_HEADERS: Readonly<Record<string, string>> = Object.freeze({ "Content-Security-Policy": "sandbox allow-scripts; frame-ancestors 'self'", "Referrer-Policy": "no-referrer" });
+export const VISUALIZATION_HEADERS: Readonly<Record<string, string>> = Object.freeze({ "Content-Security-Policy": "sandbox allow-scripts; frame-ancestors 'self'", "X-Frame-Options": "SAMEORIGIN", "Referrer-Policy": "no-referrer" });
 
 /** `GET /api/visualizations`: 400 without an absolute path, 404 outside a session's visualization directory, 422 for a refused fragment. */
 export function visualizationReply(stateDir: string, skillDir: string, query: Record<string, string[]>): Reply {
   const path = query.path?.[0];
   if (typeof path !== "string" || !path || !isAbsolute(path) || path.includes("\0")) return [400, { error: "path must be an absolute visualization file path" }];
-  let segments: string[];
-  try { segments = relative(realpathSync(join(stateDir, "visualizations")), realpathSync(path)).split(sep); } catch { return [404, { error: "visualization not found" }]; }
+  let real: string, segments: string[];
+  try {
+    const base = realpathSync(join(stateDir, "visualizations"));
+    real = realpathSync(path);
+    segments = relative(base, real).split(sep);
+  } catch { return [404, { error: "visualization not found" }]; }
   if (segments.length !== 2 || !SESSION_ID.test(segments[0]!) || !segments[1]!.endsWith(".html")) return [404, { error: "visualization not found" }];
   try {
-    return [200, Buffer.from(renderVisualizationFile(skillDir, path, query.title?.[0] ?? null), "utf8"), "text/html; charset=utf-8", { ...VISUALIZATION_HEADERS }];
+    return [200, Buffer.from(renderVisualizationFile(skillDir, real, query.title?.[0] ?? null), "utf8"), "text/html; charset=utf-8", { ...VISUALIZATION_HEADERS }];
   } catch (error) {
     if (error instanceof VisualizationSourceError) return [422, { error: error.message }];
     throw error;
@@ -92,8 +98,14 @@ export function createPluginManager(options: PluginManagerOptions) {
   return {
     routes: ["GET /api/plugins", "POST /api/plugins/:id", "GET /api/visualizations"],
     owns,
-    async dispatch(method: string, parts: readonly string[], query: Record<string, string[]>, data: Record<string, unknown>): Promise<Reply> {
-      if (ownsPluginCatalog(catalog, parts)) return dispatchPluginCatalog(catalog, method, parts, data);
+    async dispatch(method: string, parts: readonly string[], query: Record<string, string[]>, data: Record<string, unknown>, request?: { device?: string }): Promise<Reply> {
+      if (ownsPluginCatalog(catalog, parts)) {
+        const reply = await dispatchPluginCatalog(catalog, method, parts, data);
+        if (method.toUpperCase() === "POST" && reply && reply[0] >= 200 && reply[0] < 300) {
+          await options.onChanged?.(Boolean(request?.device), parts[2]);
+        }
+        return reply;
+      }
       if (visualizations(parts)) {
         if (method.toUpperCase() !== "GET") return [405, { error: "method not allowed" }];
         if (options.enabled && !options.enabled("skills")) return [403, { error: "plugin disabled or dependency unavailable: skills", plugin: "skills" }];

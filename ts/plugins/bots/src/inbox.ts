@@ -6,7 +6,7 @@
  */
 import { isDict, isPyIntValue, pyLen, PyValueError, pyStr } from "@xueness/contracts";
 import type { FileLockProvider, SessionStore } from "@xueness/sessions";
-import { loadState, withConfigLock, writeState } from "./store.ts";
+import { isDirectory, loadState, withConfigLock, writeState } from "./store.ts";
 import { botRequest, type BotTransport } from "./telegram.ts";
 
 type Row = Record<string, unknown>;
@@ -30,22 +30,48 @@ function channelOf(state: { channels: Row[] }, cid: string): Row {
   return channel;
 }
 
-async function sessionFor(store: SessionStore, key: string): Promise<Row | null> {
-  for (const item of await store.list()) {
-    const row = await store.load(String(item.id)) as Row;
-    if (row.bot_source === key) return row;
+async function buildBotSourceIndex(store: SessionStore): Promise<Map<string, Row>> {
+  const index = new Map<string, Row>();
+  let items: Awaited<ReturnType<SessionStore["list"]>>;
+  try { items = await store.list(); } catch { return index; }
+  for (const item of items) {
+    try {
+      const row = await store.load(String(item.id)) as Row;
+      if (typeof row.bot_source === "string" && !index.has(row.bot_source)) index.set(row.bot_source, row);
+    } catch { /* ignore unreadable or concurrently deleted session */ }
   }
-  return null;
+  return index;
 }
 
 export async function poll(o: InboxOptions, cid: string): Promise<Row> {
+  const snapshot = await withConfigLock(o.stateDir, () => {
+    const state = loadState(o.stateDir);
+    const channel = channelOf(state, cid);
+    const offset = big(Object.hasOwn(channel, "offset") ? channel.offset as number | bigint : 0);
+    return { channel: { ...channel }, offset };
+  }, o.locks);
+  if (!isDirectory(String(snapshot.channel.root))) throw new PyValueError("channel workspace required");
+  const rows = await botRequest(snapshot.channel, "getUpdates", { offset: plain(snapshot.offset), limit: 20, timeout: 0, allowed_updates: ["message"] }, o.env, o.transport);
+  if (!Array.isArray(rows)) throw new PyValueError("invalid bot updates");
   return withConfigLock(o.stateDir, async () => {
     const state = loadState(o.stateDir);
     const channel = channelOf(state, cid);
+    if (!isDirectory(String(channel.root))) throw new PyValueError("channel workspace required");
     const offsetOf = (): bigint => big(Object.hasOwn(channel, "offset") ? channel.offset as number | bigint : 0);
-    const rows = await botRequest(channel, "getUpdates", { offset: plain(offsetOf()), limit: 20, timeout: 0, allowed_updates: ["message"] }, o.env, o.transport);
-    if (!Array.isArray(rows)) throw new PyValueError("invalid bot updates");
     const allowed = Array.isArray(channel.allowedChats) ? channel.allowedChats : [];
+    const inboxByKey = new Map<string, Row>();
+    for (const item of state.inbox) {
+      if (typeof item.key === "string") inboxByKey.set(item.key, item);
+    }
+    const cache: { sessions: Map<string, Row> | null } = { sessions: null };
+    const findExisting = async (key: string): Promise<Row | null> => {
+      const recorded = inboxByKey.get(key);
+      if (recorded && typeof recorded.sessionId === "string") {
+        try { return await o.store.load(recorded.sessionId) as Row; } catch { /* fall through to scan */ }
+      }
+      cache.sessions ??= await buildBotSourceIndex(o.store);
+      return cache.sessions.get(key) ?? null;
+    };
     for (const update of rows) {
       if (!isDict(update) || !isPyIntValue(update.update_id)) continue;
       const uid = big(update.update_id);
@@ -56,10 +82,15 @@ export async function poll(o: InboxOptions, cid: string): Promise<Row> {
       if (uid < offsetOf()) continue;
       if (allowed.includes(chat) && typeof text === "string" && pyLen(text) > 0 && pyLen(text) <= 4500) {
         const key = `${cid}:${uid}`;
-        const session = await sessionFor(o.store, key) ?? await o.store.new("Channel message (untrusted external content):\n" + text, String(channel.root)) as Row;
+        const session = await findExisting(key) ?? await o.store.new("Channel message (untrusted external content):\n" + text, String(channel.root)) as Row;
         session.bot_source = key;
         await o.store.save(session as never);
-        if (!state.inbox.some((item) => item.key === key)) state.inbox.push({ key, channel: cid, chatId: chat, sessionId: session.id });
+        if (cache.sessions) cache.sessions.set(key, session);
+        if (!inboxByKey.has(key)) {
+          const entry = { key, channel: cid, chatId: chat, sessionId: session.id };
+          state.inbox.push(entry);
+          inboxByKey.set(key, entry);
+        }
       }
       channel.offset = plain(uid + 1n > offsetOf() ? uid + 1n : offsetOf());
     }

@@ -7,10 +7,11 @@ import { spawn } from "node:child_process";
 import { statSync } from "node:fs";
 import { pyLen, pyStrip, pySubstring } from "@xueness/contracts";
 import { isPyKeyError, isPyOSError, isPyValueError, type SessionStore } from "@xueness/sessions";
-import { GitError } from "./actions.ts";
+import { GitError, killGitTree, type Row } from "./actions.ts";
 import { gitStatus, runGit } from "./branches.ts";
 
 export const MAX_PATCH_CHARS = 200_000;
+const MAX_READONLY_STDOUT_BYTES = 4 * 1024 * 1024;
 const VERBS = new Set(["status", "diff", "log"]);
 const SID = /^[0-9a-f]{32}$/;
 
@@ -25,16 +26,30 @@ function universal(text: string): string {
 function spawnGit(root: string, argv: readonly string[], timeoutMs: number): Promise<Outcome> {
   return new Promise((resolve) => {
     let child: ReturnType<typeof spawn>;
-    try { child = spawn("git", [...argv], { cwd: root, env: process.env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }); }
+    try { child = spawn("git", [...argv], { cwd: root, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }); }
     catch { resolve({ failure: "error" }); return; }
     const out: Buffer[] = [], err: Buffer[] = [];
-    let errBytes = 0, done = false;
+    let outBytes = 0, outCapped = false, errBytes = 0, done = false;
     const finish = (value: Outcome): void => { if (done) return; done = true; clearTimeout(timer); resolve(value); };
-    const timer = setTimeout(() => { child.kill("SIGKILL"); finish({ failure: "timeout" }); }, timeoutMs);
+    const timer = setTimeout(() => { killGitTree(child); finish({ failure: "timeout" }); }, timeoutMs);
     child.on("error", (error: NodeJS.ErrnoException) => finish({ failure: error.code === "ENOENT" ? "missing" : "error" }));
-    child.stdout!.on("data", (part: Buffer) => out.push(part));
+    child.stdout!.on("data", (part: Buffer) => {
+      if (outCapped) return;
+      const remaining = MAX_READONLY_STDOUT_BYTES - outBytes;
+      if (part.length <= remaining) { out.push(part); outBytes += part.length; }
+      else {
+        if (remaining > 0) out.push(part.subarray(0, remaining));
+        outBytes = MAX_READONLY_STDOUT_BYTES;
+        outCapped = true;
+      }
+    });
     child.stderr!.on("data", (part: Buffer) => { if (errBytes < 4096) { err.push(part); errBytes += part.length; } });
-    child.once("close", (code) => finish({ code, stdout: universal(Buffer.concat(out).toString("utf8")), stderr: Buffer.concat(err).toString("utf8") }));
+    child.once("close", (code) => {
+      const text = outCapped
+        ? new TextDecoder("utf-8", { fatal: false, ignoreBOM: true }).decode(Buffer.concat(out), { stream: true })
+        : Buffer.concat(out).toString("utf8");
+      finish({ code, stdout: universal(text), stderr: Buffer.concat(err).toString("utf8") });
+    });
   });
 }
 
@@ -69,10 +84,11 @@ async function runReadOnly(root: string, argv: readonly string[], options: { tim
 }
 
 export async function gitDiff(root: string, maxPatchChars = MAX_PATCH_CHARS): Promise<{ stat: string; patch: string; truncated: boolean }> {
-  const stat = universal((await runGit(root, ["--no-optional-locks", "diff", "--stat"])).stdout);
-  const full = universal((await runGit(root, ["--no-optional-locks", "diff", "-U3"])).stdout);
-  const truncated = pyLen(full) > maxPatchChars;
-  return { stat, patch: truncated ? pySubstring(full, 0, maxPatchChars) : full, truncated };
+  const stat = universal((await runGit(root, ["--no-optional-locks", "diff", "--stat"], { maxStdoutBytes: 1024 * 1024, stopOnCap: true })).stdout);
+  const diffProc = await runGit(root, ["--no-optional-locks", "diff", "-U3"], { maxStdoutBytes: Math.max(4096, maxPatchChars * 4 + 64), stopOnCap: true });
+  const full = universal(diffProc.stdout);
+  const truncated = diffProc.truncated === true || pyLen(full) > maxPatchChars;
+  return { stat, patch: pyLen(full) > maxPatchChars ? pySubstring(full, 0, maxPatchChars) : full, truncated };
 }
 
 function stripNewlines(text: string): string {
@@ -104,7 +120,12 @@ function isDir(root: unknown): root is string {
   try { return statSync(root).isDirectory(); } catch { return false; }
 }
 
-export async function dispatchSessionGit(store: SessionStore, method: string, parts: readonly string[]): Promise<[number, unknown]> {
+export async function dispatchSessionGit(
+  store: SessionStore,
+  method: string,
+  parts: readonly string[],
+  checkSession?: (session: Row, mutating: boolean) => Promise<[number, unknown] | null>,
+): Promise<[number, unknown]> {
   if (method !== "GET") return [405, { error: "method not allowed" }];
   const sid = parts[2]!;
   let session: Record<string, unknown>;
@@ -113,6 +134,8 @@ export async function dispatchSessionGit(store: SessionStore, method: string, pa
     if (isPyOSError(error) || isPyValueError(error) || isPyKeyError(error)) return [404, { error: "session not found" }];
     throw error;
   }
+  const blocked = await checkSession?.(session, false);
+  if (blocked) return blocked;
   const root = session.root;
   if (!isDir(root)) return [404, { error: "该工作区不是 git 仓库" }];
   try {

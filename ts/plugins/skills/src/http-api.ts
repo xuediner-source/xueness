@@ -35,7 +35,7 @@ export function fencedRoot(value: string, o: { webRuns: string; projectDir: stri
   if (value.includes("\0")) throw new Error("embedded null byte");
   const target = realish(isAbsolute(value) ? value : join(realish(o.webRuns), value));
   const roots = [o.webRuns, o.projectDir, ...o.allowedRoots()].map((root) => realish(root));
-  if (!roots.some((root) => { const rel = relative(root, target); return rel === "" || !rel.startsWith("..") && !isAbsolute(rel); })) throw new Error("workspace root not permitted");
+  if (!roots.some((root) => { const rel = relative(root, target); return rel === "" || rel !== ".." && !rel.startsWith("../") && !rel.startsWith("..\\") && !isAbsolute(rel); })) throw new Error("workspace root not permitted");
   return target;
 }
 
@@ -73,10 +73,15 @@ export function createSkillsHttp(o: SkillsHttpOptions) {
       if (o.stateDir == null) return [400, { error: "state_dir missing from context" }];
       if (p.length === 5 && p[3] === "files" && p[4] === "state") {
         if (verb(method) !== "POST") return [405, { error: "method not allowed" }];
-        if (!isDict(data) || Object.keys(data).sort().join(",") !== "enabled,id" || typeof data.id !== "string" || typeof data.enabled !== "boolean") return [400, { error: "invalid skill switch" }];
+        if (!isDict(data) || typeof data.id !== "string" || typeof data.enabled !== "boolean") return [400, { error: "invalid skill switch" }];
+        if (Object.keys(data).filter((key) => key !== "root").sort().join(",") !== "enabled,id") return [400, { error: "invalid skill switch" }];
+        if (Object.hasOwn(data, "root") && data.root !== null && typeof data.root !== "string") return [400, { error: "invalid skill switch" }];
+        const rawRoot = typeof data.root === "string" && data.root ? data.root : queryValue(query, "root");
+        let root: string | null = null;
+        if (rawRoot) { try { root = fencedRoot(rawRoot, o); } catch { return [400, { error: "workspace root not permitted" }]; } }
         const state = realish(o.stateDir);
         try {
-          const skill = listAll(state, null, true, o.bundled === undefined ? BUNDLED_SKILLS_DIR : o.bundled).skills.find(row => row.id === data.id && row.source !== "resource");
+          const skill = listAll(state, root, true, o.bundled === undefined ? BUNDLED_SKILLS_DIR : o.bundled).skills.find(row => row.id === data.id && row.source !== "resource");
           if (!skill) return [404, { error: "skill not found" }];
           setFileSkillEnabled(state, skill.id, data.enabled);
           return [200, { id: skill.id, enabled: data.enabled }];

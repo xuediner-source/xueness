@@ -12,10 +12,13 @@ import http from "node:http";
 import https from "node:https";
 import type { Socket } from "node:net";
 import { performance } from "node:perf_hooks";
+import type { Readable } from "node:stream";
 import tls from "node:tls";
+import zlib from "node:zlib";
 import { ProviderCancelled, ProviderProtocolError, ProviderTransportError, type TransportHint } from "./errors.ts";
 import { isTlsCode } from "./failure-codes.ts";
 import { isIpLiteral, type SplitUrl } from "./endpoint.ts";
+import { ByteQueue, originAgent } from "./http-buffer.ts";
 import { IdleTimer } from "./idle.ts";
 import { httpsProxyFor, pyUnquote, type ProxyTarget } from "./proxy.ts";
 import { trustedSecureContext } from "./trust.ts";
@@ -30,9 +33,13 @@ export interface HttpRequestSpec {
   signal?: AbortSignal | null;
   /** Null for loopback literals, which never use a proxy. */
   proxy?: ProxyTarget | null;
+  /** True for SSE/streaming responses (disables gzip negotiation). */
+  streaming?: boolean;
 }
 
 const CONNECT_PHASE = new Set(["connect"]);
+const HIGH_WATER_BYTES = 1 << 20;
+
 const TRANSPORT_CODES: Record<string, ["timeout" | "service_unready" | "connection_failed", string]> = {
   ECONNREFUSED: ["service_unready", "ConnectionRefusedError"],
   ETIMEDOUT: ["timeout", "TimeoutError"],
@@ -41,13 +48,16 @@ const TRANSPORT_CODES: Record<string, ["timeout" | "service_unready" | "connecti
   ECONNABORTED: ["connection_failed", "ConnectionAbortedError"],
 };
 
-/** Response with a bounded, failure-typed body reader. */
+/** Response with a bounded, O(n)-queued, failure-typed body reader. */
 export class HttpResponse {
   readonly status: number;
   readonly #exchange: Exchange;
   readonly #res: http.IncomingMessage;
-  #buf: Buffer = Buffer.alloc(0);
+  readonly #stream: Readable;
+  readonly #decoder: zlib.Gunzip | zlib.Inflate | null;
+  readonly #queue = new ByteQueue();
   #ended = false;
+  #decodeError: Error | null = null;
   #wake: (() => void) | null = null;
 
   constructor(exchange: Exchange, res: http.IncomingMessage) {
@@ -55,18 +65,45 @@ export class HttpResponse {
     this.#exchange = exchange;
     this.#res = res;
     exchange.blocked(false);
-    res.on("data", (chunk: Buffer) => {
-      this.#buf = this.#buf.length ? Buffer.concat([this.#buf, chunk]) : chunk;
-      if (this.#buf.length > 1 << 20) res.pause();
+    const enc = (res.headers["content-encoding"] ?? "").trim().toLowerCase();
+    const isSse = (res.headers["content-type"] ?? "").toLowerCase().includes("text/event-stream");
+    const decoder = !isSse && (enc === "gzip" || enc === "x-gzip")
+      ? zlib.createGunzip()
+      : !isSse && enc === "deflate"
+        ? zlib.createInflate()
+        : null;
+    this.#decoder = decoder;
+    this.#stream = decoder ? res.pipe(decoder) : res;
+    this.#stream.on("data", (chunk: Buffer) => {
+      this.#queue.push(chunk);
+      if (this.#queue.length > HIGH_WATER_BYTES) this.#stream.pause();
       this.#notify();
     });
     res.on("end", () => {
-      this.#ended = true;
       exchange.finished();
+      if (!decoder) {
+        this.#ended = true;
+        this.#notify();
+      }
+    });
+    if (decoder) {
+      decoder.on("end", () => {
+        this.#ended = true;
+        this.#notify();
+      });
+      decoder.on("error", () => {
+        this.#decodeError ??= new ProviderProtocolError("ContentDecodeError", "invalid compressed HTTP body");
+        this.#notify();
+      });
+    }
+    res.on("error", () => {
+      decoder?.destroy();
       this.#notify();
     });
-    res.on("error", () => this.#notify());
-    res.on("close", () => this.#notify());
+    res.on("close", () => {
+      if (!res.complete) decoder?.destroy();
+      this.#notify();
+    });
   }
 
   /** First value of a header, case-insensitive (Python's `Message.get`). */
@@ -80,56 +117,40 @@ export class HttpResponse {
   }
 
   /** Change the idle timeout (diagnostic error bodies use 0.25 s). */
-  setIdleTimeout(ms: number): void {
-    this.#exchange.setIdleTimeout(ms);
-  }
+  setIdleTimeout(ms: number): void { this.#exchange.setIdleTimeout(ms); }
 
-  #notify(): void {
-    const wake = this.#wake;
-    this.#wake = null;
-    wake?.();
-  }
+  #notify(): void { const wake = this.#wake; this.#wake = null; wake?.(); }
 
   #take(count: number): Buffer {
-    const out = this.#buf.subarray(0, count);
-    this.#buf = this.#buf.subarray(count);
-    if (this.#buf.length < 1 << 20 && this.#res.isPaused()) this.#res.resume();
+    const out = this.#queue.take(count);
+    if (this.#queue.length < HIGH_WATER_BYTES && this.#stream.isPaused()) this.#stream.resume();
     return out;
   }
 
   async #more(): Promise<void> {
+    if (this.#decodeError) throw this.#decodeError;
     const failure = this.#exchange.bodyFailure(this.#res);
-    if (failure === "eof") {
-      this.#ended = true;
-      return;
-    }
+    if (failure === "eof") { this.#ended = true; return; }
     if (failure) throw failure;
     this.#exchange.blocked(true);
     try {
-      await new Promise<void>((resolve) => {
-        this.#wake = resolve;
-        if (this.#res.isPaused()) this.#res.resume();
-      });
-    } finally {
-      this.#exchange.blocked(false);
-    }
+      await new Promise<void>((resolve) => { this.#wake = resolve; if (this.#stream.isPaused()) this.#stream.resume(); });
+    } finally { this.#exchange.blocked(false); }
   }
 
   /** The rest of the buffer at the end of the body, or the reset that ended it. */
   #rest(): Buffer {
-    if (!this.#buf.length) {
-      const failure = this.#exchange.abruptEnd(this.#res);
-      if (failure) throw failure;
-    }
-    return this.#take(this.#buf.length);
+    if (this.#decodeError) throw this.#decodeError;
+    if (!this.#queue.length) { const failure = this.#exchange.abruptEnd(this.#res); if (failure) throw failure; }
+    return this.#take(this.#queue.length);
   }
 
   /** `readline(limit)`: up to `limit` bytes, through the first newline. */
   async readline(limit: number): Promise<Buffer> {
     for (;;) {
-      const newline = this.#buf.indexOf(0x0a);
-      if (newline >= 0 && newline < limit) return this.#take(newline + 1);
-      if (this.#buf.length >= limit) return this.#take(limit);
+      const newline = this.#queue.indexOfByte(0x0a, limit);
+      if (newline >= 0) return this.#take(newline + 1);
+      if (this.#queue.length >= limit) return this.#take(limit);
       if (this.#ended) return this.#rest();
       await this.#more();
     }
@@ -138,15 +159,13 @@ export class HttpResponse {
   /** `read(limit)`: until `limit` bytes or the end of the body. */
   async read(limit: number): Promise<Buffer> {
     for (;;) {
-      if (this.#buf.length >= limit) return this.#take(limit);
+      if (this.#queue.length >= limit) return this.#take(limit);
       if (this.#ended) return this.#rest();
       await this.#more();
     }
   }
 
-  close(): void {
-    this.#exchange.close();
-  }
+  close(): void { this.#decoder?.destroy(); this.#exchange.close(); }
 }
 
 class Exchange {
@@ -155,6 +174,9 @@ class Exchange {
   socketError: string | null = null;
   req: http.ClientRequest | null = null;
   socket: Socket | null = null;
+  #done = false;
+  #pooled = false;
+  #cleanups: (() => void)[] = [];
   #timers: NodeJS.Timeout[] = [];
   #onAbort: (() => void) | null = null;
   readonly #spec: HttpRequestSpec;
@@ -165,54 +187,42 @@ class Exchange {
     this.#idle = new IdleTimer(spec.timeoutMs, () => this.kill(this.timeoutError()));
   }
 
+  setPooled(pooled: boolean): void { this.#pooled = pooled; }
+
   /** Bound `socket` by the idle timeout (Python's socket timeout); returns the untrack hook. */
   track(socket: Socket): () => void {
-    return this.#idle.watch(socket);
+    const untrack = this.#idle.watch(socket);
+    this.#cleanups.push(untrack);
+    return untrack;
   }
 
-  /** Activity that restarts the idle period: connected, handshake done, tunnel opened. */
-  touch(): void {
-    this.#idle.touch();
+  addCleanup(fn: () => void): void { this.#cleanups.push(fn); }
+
+  #detachSocket(): void {
+    const list = this.#cleanups;
+    this.#cleanups = [];
+    for (const fn of list) fn();
   }
 
-  /** A request is going out (one `sendall` period) or has gone out. */
-  sending(on: boolean): void {
-    this.#idle.sending(on);
-  }
-
-  /** Python's timeout only runs while a call waits (here: for data). */
-  blocked(on: boolean): void {
-    this.#idle.block(on);
-  }
-
-  /** The body is complete: like Python, no further read can time out. */
-  finished(): void {
-    this.#idle.stop();
-  }
-
-  /** Destroy the exchange, recording why so pending reads report it. */
+  touch(): void { this.#idle.touch(); }
+  sending(on: boolean): void { this.#idle.sending(on); }
+  blocked(on: boolean): void { this.#idle.block(on); }
+  finished(): void { this.#done = true; this.#idle.stop(); this.#detachSocket(); }
   kill(reason: Error): void {
     this.reason ??= reason;
     this.#idle.stop();
+    this.#detachSocket();
     this.req?.destroy();
     this.socket?.destroy();
   }
-
   timeoutError(): ProviderTransportError {
-    // urllib wraps connect-phase failures in URLError; later reads raise bare TimeoutError.
     return new ProviderTransportError("timeout", CONNECT_PHASE.has(this.phase) ? "URLError" : "TimeoutError", "timed out");
   }
-
-  setIdleTimeout(ms: number): void {
-    this.#idle.set(ms);
-  }
+  setIdleTimeout(ms: number): void { this.#idle.set(ms); }
 
   watch(): void {
     const { deadlineMs, signal } = this.#spec;
     if (deadlineMs !== undefined && deadlineMs !== null) {
-      // Timers run on the event loop's cached millisecond clock and may fire
-      // just before `performance.now()` reaches the deadline; re-arm until it
-      // has, so the caller's own deadline check agrees (like `_SocketDeadlineGuard`).
       const arm = (): void => {
         const left = deadlineMs - performance.now();
         if (left <= 0) {
@@ -233,10 +243,6 @@ class Exchange {
     }
   }
 
-  /**
-   * An EOF-delimited body cut by a reset: Node's parser completes such a
-   * message, while http.client's `recv` raises `ConnectionResetError`.
-   */
   abruptEnd(res: http.IncomingMessage): Error | null {
     if (this.reason) return this.reason;
     const code = this.socketError;
@@ -246,13 +252,6 @@ class Exchange {
     return new ProviderTransportError(category, name);
   }
 
-  /**
-   * Why a body read cannot continue, or null while it can. Like
-   * http.client, a peer that closes a Content-Length body early yields a
-   * short read ("eof"); broken chunked framing is `IncompleteRead`, typed as
-   * a transport failure: a peer that cuts a stream mid-body is transient, not
-   * a malformed response, so the model retry may replay it.
-   */
   bodyFailure(res: http.IncomingMessage): Error | "eof" | null {
     if (this.reason) return this.reason;
     if (!res.destroyed && !res.readableAborted && !res.errored) return null;
@@ -264,11 +263,10 @@ class Exchange {
     return new ProviderTransportError("connection_failed", "IncompleteRead", "incomplete read");
   }
 
-  /** Map a request-level error before the response, like urllib's `do_open`. */
   requestFailure(error: NodeJS.ErrnoException, hint: TransportHint | null = null): Error {
     if (this.reason) return this.reason;
     const code = error.code ?? "";
-    if (isTlsCode(code)) hint = "tls"; // CERT_* / ERR_TLS_*: Python's URLError, never retried by ZCode
+    if (isTlsCode(code)) hint = "tls";
     if (code.startsWith("HPE_")) return new ProviderProtocolError("BadStatusLine", "invalid HTTP response");
     if (code === "ERR_UNESCAPED_CHARACTERS" || code === "ERR_INVALID_CHAR") return new ProviderProtocolError("InvalidURL", "invalid URL");
     if (this.phase === "connect") {
@@ -284,41 +282,60 @@ class Exchange {
 
   close(): void {
     this.#idle.stop();
+    this.#detachSocket();
     for (const timer of this.#timers) clearTimeout(timer);
     this.#timers = [];
     if (this.#onAbort) this.#spec.signal?.removeEventListener("abort", this.#onAbort);
     this.#onAbort = null;
-    this.req?.destroy();
-    this.socket?.destroy();
+    // Preserve clean pooled keep-alive sockets after complete responses; destroy otherwise.
+    if (!(this.#pooled && this.#done && !this.reason)) {
+      this.req?.destroy();
+      this.socket?.destroy();
+    }
   }
 }
 
 /** `CONNECT host:port` through an HTTP proxy; resolves with the raw tunnel socket. */
 function openTunnel(exchange: Exchange, spec: HttpRequestSpec, proxy: ProxyTarget, target: string): Promise<Socket> {
   return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (fn: () => void): void => { if (!settled) { settled = true; fn(); } };
     const headers: Record<string, string> = { Host: target };
     if (proxy.authorization) headers["Proxy-Authorization"] = proxy.authorization;
     const req = http.request({ host: proxy.host, port: proxy.port, method: "CONNECT", path: target, headers, agent: false });
     exchange.req = req;
     let untrack = (): void => undefined;
     req.on("socket", (socket: Socket) => {
+      exchange.socket = socket;
       untrack = exchange.track(socket);
       socket.once("connect", () => exchange.touch());
     });
     req.on("finish", () => exchange.sending(false));
-    req.on("error", (error: NodeJS.ErrnoException) => reject(exchange.requestFailure(error, "proxy")));
-    req.on("connect", (res, socket) => {
+    req.on("error", (error: NodeJS.ErrnoException) => finish(() => reject(exchange.requestFailure(error, "proxy"))));
+    req.on("close", () => finish(() => reject(exchange.reason ?? new ProviderTransportError("connection_failed", "URLError", "Tunnel connection closed", "proxy"))));
+    req.on("connect", (res, socket, head) => {
       untrack();
       exchange.touch();
       if (res.statusCode !== 200) {
         socket.destroy();
-        reject(new ProviderTransportError("connection_failed", "URLError", "Tunnel connection failed", "proxy"));
+        finish(() => reject(new ProviderTransportError("connection_failed", "URLError", "Tunnel connection failed", "proxy")));
         return;
       }
-      resolve(socket);
+      if (exchange.reason || spec.signal?.aborted) {
+        socket.destroy();
+        finish(() => reject(exchange.reason ?? new ProviderCancelled()));
+        return;
+      }
+      if (head && head.length > 0) socket.unshift(head);
+      exchange.socket = socket;
+      finish(() => resolve(socket));
     });
     req.end();
   });
+}
+
+function hasHeader(headers: Record<string, string>, lowerName: string): boolean {
+  return Object.keys(headers).some((key) => key.toLowerCase() === lowerName);
 }
 
 /** Send one request and resolve once the status line and headers arrive. */
@@ -330,21 +347,28 @@ export async function openHttp(spec: HttpRequestSpec): Promise<HttpResponse> {
   const host = spec.url.hostname ?? "";
   const port = spec.url.port ? Number(spec.url.port) : secure ? 443 : 80;
   const path = `${spec.url.path || "/"}${spec.url.query ? `?${spec.url.query}` : ""}`;
-  // urllib's Host is the URL's netloc as written (Node would add `:443` without an agent).
   const netloc = pyUnquote(spec.url.netloc);
+  const proxy = secure ? (spec.proxy === undefined ? httpsProxyFor(spec.url.netloc) : spec.proxy) : null;
   const headers: Record<string, string> = {
-    ...spec.headers, Host: netloc.slice(netloc.lastIndexOf("@") + 1), Connection: "close", "Accept-Encoding": "identity", "User-Agent": "Xueness-TS",
+    ...spec.headers, Host: netloc.slice(netloc.lastIndexOf("@") + 1), "User-Agent": "Xueness-TS",
   };
+  if (!hasHeader(headers, "accept-encoding")) headers["Accept-Encoding"] = spec.streaming ? "identity" : "gzip";
+  if (proxy && !hasHeader(headers, "connection")) headers["Connection"] = "close";
   if (spec.body) headers["Content-Length"] = String(spec.body.length);
   try {
-    const proxy = secure ? (spec.proxy === undefined ? httpsProxyFor(spec.url.netloc) : spec.proxy) : null;
     const tunnel = proxy ? await openTunnel(exchange, spec, proxy, `${host.includes(":") ? `[${host}]` : host}:${port}`) : null;
+    if (exchange.reason || spec.signal?.aborted) {
+      tunnel?.destroy();
+      throw exchange.reason ?? new ProviderCancelled();
+    }
+    const pooled = !tunnel;
+    exchange.setPooled(pooled);
     return await new Promise<HttpResponse>((resolve, reject) => {
       const tlsOptions = secure ? { secureContext: trustedSecureContext(), ...(isIpLiteral(host) ? {} : { servername: host }) } : {};
-      // Node ignores `createConnection` under an agent, and `agent: false` makes one.
-      const viaTunnel = tunnel ? { createConnection: () => tls.connect({ socket: tunnel, ...tlsOptions }) } : null;
+      const viaTunnel = tunnel ? { createConnection: () => tls.connect({ socket: tunnel, ...tlsOptions }), agent: false as const } : null;
       const options: https.RequestOptions = {
-        host, port, path, method: spec.method, headers, ...tlsOptions, ...(viaTunnel ?? { agent: false }),
+        host, port, path, method: spec.method, headers, ...tlsOptions,
+        ...(viaTunnel ?? { agent: originAgent(secure, host, port) }),
       };
       const req = (secure ? https : http).request(options);
       exchange.req = req;
@@ -358,31 +382,28 @@ export async function openHttp(spec: HttpRequestSpec): Promise<HttpResponse> {
       req.on("socket", (socket) => {
         exchange.socket = socket;
         exchange.track(socket);
-        socket.on("error", (error: NodeJS.ErrnoException) => {
-          exchange.socketError ??= error.code ?? "EIO";
+        const onErr = (error: NodeJS.ErrnoException): void => { exchange.socketError ??= error.code ?? "EIO"; };
+        const onConnect = (): void => exchange.touch();
+        const onSecure = (): void => exchange.touch();
+        socket.on("error", onErr);
+        socket.once("connect", onConnect);
+        if (secure) socket.once("secureConnect", onSecure);
+        exchange.addCleanup(() => {
+          socket.off("error", onErr);
+          socket.off("connect", onConnect);
+          if (secure) socket.off("secureConnect", onSecure);
         });
-        // Like Python's connect and TLS handshake, each gets the full timeout.
-        socket.once("connect", () => exchange.touch());
-        if (secure) socket.once("secureConnect", () => exchange.touch());
       });
       req.on("finish", () => {
-        // Node reports a failed last write as finished too; its error follows.
         if (req.socket?.errored) return;
         sent = true;
         exchange.sending(false);
-        // urllib wraps failures in URLError until the request is sent (`h.request`).
         if (exchange.phase === "connect") exchange.phase = "response";
         if (early) respond(early);
       });
       req.on("error", (error: NodeJS.ErrnoException) => reject(exchange.requestFailure(error)));
-      // Destroyed with a held response, Node reports no error: the kill's reason is it.
       req.on("close", () => reject(exchange.reason ?? new ProviderTransportError("connection_failed", "URLError")));
-      // urllib reads a response only after `sendall` sent the whole request.
       req.on("response", (res) => (sent ? respond(res) : (early = res)));
-      // Submit bounded writes sequentially. A single huge Windows write can
-      // complete into the kernel's buffer before the peer consumes anything,
-      // incorrectly moving failures into the response phase. Keeping one
-      // bounded write in flight also bounds Node's pending writable queue.
       let offset = 0;
       const send = (): void => {
         if (req.destroyed) return;

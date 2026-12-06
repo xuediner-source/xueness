@@ -135,6 +135,7 @@ export function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
     let exit: { code: number | null; signal: NodeJS.Signals | null } | null = null;
     let spawnError: { code: string; message: string } | undefined;
     const timers: NodeJS.Timeout[] = [];
+    let deadlineTimer: NodeJS.Timeout | null = null;
     const child = spawn(options.file, [...options.args], {
       cwd: options.cwd,
       env: options.env,
@@ -161,11 +162,27 @@ export function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
       cancelled = true;
       stop();
     };
-    const onOut = (chunk: Buffer): void => { mark("firstByteMs"); stdout.push(chunk); };
-    const onErr = (chunk: Buffer): void => { mark("firstByteMs"); stderr.push(chunk); };
+    const onOut = (chunk: Buffer): void => {
+      mark("firstByteMs");
+      if (!stdout.push(chunk)) {
+        child.stdout?.pause();
+        stdout.onDrain(() => { if (!adopting && !settled) child.stdout?.resume(); });
+      }
+    };
+    const onErr = (chunk: Buffer): void => {
+      mark("firstByteMs");
+      if (!stderr.push(chunk)) {
+        child.stderr?.pause();
+        stderr.onDrain(() => { if (!adopting && !settled) child.stderr?.resume(); });
+      }
+    };
     const onExit = (code: number | null, signal: NodeJS.Signals | null): void => {
       mark("exitMs");
       exit = { code, signal };
+      if (deadlineTimer) {
+        clearTimeout(deadlineTimer);
+        deadlineTimer = null;
+      }
       timers.push(setTimeout(() => {
         detachedBackground = true;
         child.stdout?.destroy();
@@ -176,10 +193,14 @@ export function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
     const finish = async (): Promise<void> => {
       if (settled || adopting) return;
       settled = true;
+      if (deadlineTimer) {
+        clearTimeout(deadlineTimer);
+        deadlineTimer = null;
+      }
       for (const timer of timers) clearTimeout(timer);
       if (timedOut || cancelled) killTree(child, "SIGKILL");
       options.signal?.removeEventListener("abort", onAbort);
-      if (!detachedBackground) live.delete(child);
+      live.delete(child);
       const [out, err] = await Promise.all([stdout.finish(), stderr.finish()]);
       const finishMs = Math.round(performance.now() - started);
       resolve({
@@ -198,11 +219,13 @@ export function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
     child.on("close", () => { mark("closeMs"); void finish(); });
     if (options.signal?.aborted) onAbort();
     else options.signal?.addEventListener("abort", onAbort, { once: true });
-    timers.push(setTimeout(() => {
+    deadlineTimer = setTimeout(() => {
+      deadlineTimer = null;
       // Foreground deadline: an eligible command with a live adoption receiver
       // keeps running as a background task instead of being killed. Pause the
       // streams first so nothing is lost between the old and new listeners.
-      if (!options.onDeadline?.canAdopt() || cancelled || settled) {
+      if (exit !== null || cancelled || settled) return;
+      if (!options.onDeadline?.canAdopt()) {
         timedOut = true;
         stop();
         return;
@@ -221,20 +244,24 @@ export function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
         const outSnap = stdout.snapshot();
         const errSnap = stderr.snapshot();
         const [out, err] = await Promise.all([stdout.finish(), stderr.finish()]);
-        const taken = await receiver?.adopt({
-          child,
-          carried: {
-            stdout: { chunks: outSnap.chunks, totalBytes: outSnap.totalBytes, ...(outSnap.spillPath ? { spillPath: outSnap.spillPath } : {}) },
-            stderr: { chunks: errSnap.chunks, totalBytes: errSnap.totalBytes, ...(errSnap.spillPath ? { spillPath: errSnap.spillPath } : {}) },
-          },
-          startedAt: started,
-        });
+        let taken = false;
+        try {
+          taken = await receiver.adopt({
+            child,
+            carried: {
+              stdout: { chunks: outSnap.chunks, totalBytes: outSnap.totalBytes, ...(outSnap.spillPath ? { spillPath: outSnap.spillPath } : {}) },
+              stderr: { chunks: errSnap.chunks, totalBytes: errSnap.totalBytes, ...(errSnap.spillPath ? { spillPath: errSnap.spillPath } : {}) },
+            },
+            startedAt: started,
+          });
+        } catch {
+          taken = false;
+        }
         settled = true;
         if (!taken) {
-          // Refused at the last moment (capacity raced away): fall back to the
-          // plain timeout settlement, with the output captured so far. The
-          // child was never handed over, so this run still owns it and must
-          // end its tree; leaving it running would orphan an unowned process.
+          // Refused at the last moment (capacity raced away or adoption threw): fall back to
+          // plain timeout settlement, with the output captured so far. The child was never
+          // handed over, so this run still owns it and must end its tree.
           timedOut = true;
           killTree(child, "SIGKILL");
           live.delete(child);
@@ -251,6 +278,6 @@ export function runProcess(options: RunProcessOptions): Promise<ProcessResult> {
           detachedBackground: true, adopted: true, durationMs: Math.round(performance.now() - started),
         });
       })();
-    }, options.timeoutMs));
+    }, options.timeoutMs);
   });
 }

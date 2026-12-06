@@ -4,12 +4,24 @@
  * cancellation, the reply limit, the deadline and the "input outcome unknown" rule are the same on both.
  */
 import type { Context } from "@xueness/kernel";
-import type { OsInputAction } from "./platform.ts";
+import type { AdapterInputAction, OsRegion, SnapshotFilter } from "./platform.ts";
 import { MAX_PNG_BASE64 } from "./tools.ts";
 
 const MAX_REPLY = MAX_PNG_BASE64 + 4096;
 
-export type HelperRequest = { command: "windows" } | { command: "screenshot" | "snapshot"; windowId?: string } | { command: "input"; action: OsInputAction };
+export type HelperRequest =
+  | { command: "windows"; app?: string; includeMinimized?: boolean }
+  | { command: "screenshot"; windowId?: string; displayId?: string; region?: OsRegion }
+  | { command: "snapshot"; windowId?: string; filter?: SnapshotFilter }
+  | { command: "input"; action: AdapterInputAction }
+  | { command: "apps" }
+  | { command: "running_apps" }
+  | { command: "open_app"; name: string }
+  | { command: "displays" }
+  | { command: "cursor" }
+  | { command: "clipboard_read" }
+  | { command: "clipboard_write"; text: string }
+  | { command: "access" };
 type Reply<T> = { ok: true; value: T } | { ok: false; code: string; message: string };
 export interface HelperProcess {
   /** Executable and arguments of the bundled helper. */
@@ -20,21 +32,28 @@ export interface HelperProcess {
   /** Platform name used in messages, such as "macOS". */
   label: string;
   timeoutMs: number;
+  /** Extra arguments that start a long-lived helper answering one request per line (see served-helper.ts). */
+  serveArgs?: readonly string[];
+  /** Deadline for a long-lived helper to report ready. */
+  startTimeoutMs?: number;
 }
 
 let busy = false;
 export const helperError = (code: string, message: string): Error => Object.assign(new Error(message), { code });
+/** Shared single-flight lock across one-shot (`runHelper`) and long-lived (`runServedHelper`) desktop helpers. */
+export async function withHelperLock<T>(fn: () => Promise<T>): Promise<T> {
+  if (busy) throw helperError("os_cua_busy", "Another OS Computer Use action is running. Observe the window before retrying.");
+  busy = true;
+  try { return await fn(); } finally { busy = false; }
+}
 /** Once an input action may have reached the desktop, any failure means "unknown": never retry blindly. */
-const stopError = (request: HelperRequest, code: string, message: string): Error => request.command === "input"
+export const stopError =(request: HelperRequest, code: string, message: string): Error => request.command === "input"
   ? helperError("os_cua_input_unknown", message + " Observe the window again before retrying input.")
   : helperError(code, message);
 
 export async function runHelper<T>(ctx: Context, helper: HelperProcess, request: HelperRequest, enabled: () => boolean, signal?: AbortSignal): Promise<T> {
   if (signal?.aborted || ctx.signal.aborted || !enabled()) throw helperError("cancelled", "OS Computer Use is stopped.");
-  if (busy) throw helperError("os_cua_busy", "Another OS Computer Use action is running. Observe the window before retrying.");
-  busy = true;
-  try {
-    return await new Promise<T>((resolve, reject) => {
+  return withHelperLock(() => new Promise<T>((resolve, reject) => {
       const child = ctx.spawn(helper.command, [...helper.args], { env: helper.env, stdio: ["pipe", "pipe", "ignore"], killGraceMs: 100 });
       const chunks: Buffer[] = [];
       let bytes = 0;
@@ -88,8 +107,5 @@ export async function runHelper<T>(ctx: Context, helper: HelperProcess, request:
       });
       if (signal?.aborted || pluginSignal.aborted || !enabled()) cancel();
       else child.stdin?.end(JSON.stringify(request), "utf8");
-    });
-  } finally {
-    busy = false;
-  }
+    }));
 }

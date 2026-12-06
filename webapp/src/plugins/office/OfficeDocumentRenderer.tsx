@@ -58,7 +58,8 @@ function RichOfficeText({ block }: { block: OfficeBlock }) {
 
 function OfficeSpreadsheet({ block }: { block: OfficeBlock }) {
   const rows = block.table ?? [];
-  const colCount = Math.max(0, ...rows.map((row) => row.length));
+  let colCount = 0;
+  for (const row of rows) if (row.length > colCount) colCount = row.length;
   const { starts, covered } = officeCellSpans(block.mergedRanges);
   const widthFor = (column: number) => {
     const meta = block.columns?.find((item) => column + 1 >= item.min && column + 1 <= item.max);

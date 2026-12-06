@@ -31,9 +31,10 @@ function adaptedDescription(rawName: NativeOpsRawName): string {
     .replaceAll("DSH session cwd", "Xueness session workspace root");
 }
 
-function fileTool(ctx: Context, rawName: NativeOpsRawName): ToolDefinition<Record<string, unknown>> {
+function fileTool(ctx: Context, rawName: NativeOpsRawName, binding: NativeOpsBinding): ToolDefinition<Record<string, unknown>> {
   const name = `xops_${rawName}`;
   const mutating = ["replace", "write_file", "edit_file", "copy", "move", "remove"].includes(rawName);
+  const destructive = ["replace", "write_file", "move", "remove"].includes(rawName);
   const gate = rawName === "replace" || rawName === "edit_file" ? "edit" : mutating ? "write" : "read";
   return {
     name,
@@ -41,11 +42,12 @@ function fileTool(ctx: Context, rawName: NativeOpsRawName): ToolDefinition<Recor
     inputSchema: schemaData.tools[rawName].inputSchema as ToolDefinition["inputSchema"],
     gate,
     mutating,
+    destructive,
     concurrencySafe: !mutating,
     requires: mutating ? WRITES_WORKSPACE : READS_WORKSPACE,
     subjectKind: "path",
     subjectPaths: pathSubjects,
-    run: (input, env) => invokeNativeFileTool(ctx, rawName, input, env),
+    run: (input, env) => invokeNativeFileTool(ctx, rawName, input, env, binding),
   };
 }
 
@@ -91,7 +93,7 @@ function discoveryTool(binding: NativeOpsBinding): ToolDefinition<Record<string,
 }
 
 export function nativeOpsTools(ctx: Context, binding: NativeOpsBinding): ToolDefinition<Record<string, unknown>>[] {
-  return [...NATIVE_OPS_NAMES.map((name) => fileTool(ctx, name)), discoveryTool(binding)];
+  return [...NATIVE_OPS_NAMES.map((name) => fileTool(ctx, name, binding)), discoveryTool(binding)];
 }
 
 export function nativeOpsSchema(rawName: NativeOpsRawName): NativeOpsSchemas["tools"][NativeOpsRawName] {

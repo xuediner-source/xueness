@@ -1,12 +1,15 @@
-// Trusted browser worker. It evaluates no model-provided JavaScript and keeps
-// one Playwright page alive for the lifetime of this JSON-lines process.
+// Trusted browser worker. Launches persistent Chromium with policy-driven URL/network
+// enforcement, multi-tab management, popup capture, SoM screenshots, diagnostics, and live frames.
 import { createInterface } from 'node:readline';
+import { spawnSync } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
+import { createTabManager } from './bridge-tabs.mjs';
+import { createActor, failureReply } from './bridge-page.mjs';
 
 const driver = process.env.XUENESS_DESKTOP_PLAYWRIGHT
   ? pathToFileURL(process.env.XUENESS_DESKTOP_PLAYWRIGHT)
@@ -26,110 +29,97 @@ if (process.argv[2] === '--probe') {
   process.exit(0);
 }
 if (!available) { process.stdout.write(JSON.stringify({ ready: false, reason: 'browser_missing' }) + '\n'); process.exit(1); }
+
+const headed = process.env.XUENESS_BROWSER_HEADED === '1';
+const allowLocalhost = process.env.XUENESS_BROWSER_ALLOW_LOCALHOST === '1';
+const allowProxyFakeIp = process.env.XUENESS_BROWSER_ALLOW_FAKEIP === '1';
+const allowEvaluate = process.env.XUENESS_BROWSER_ALLOW_EVALUATE === '1';
+const vpMatch = /^(\d{3,4})x(\d{3,4})$/.exec(process.env.XUENESS_BROWSER_VIEWPORT || '');
+const viewport = vpMatch
+  ? { width: Math.min(3840, Math.max(320, Number(vpMatch[1]))), height: Math.min(2160, Math.max(320, Number(vpMatch[2]))) }
+  : { width: 1280, height: 800 };
+
+const blockedInternalOrigins = (() => {
+  const out = [];
+  const rawList = [
+    process.env.XUENESS_BACKEND_ORIGIN,
+    process.env.XUENESS_API_ORIGIN,
+    process.env.XUENESS_SERVER_ORIGIN,
+    ...(process.env.XUENESS_BLOCKED_ORIGINS || '').split(','),
+  ];
+  for (const raw of rawList) {
+    if (typeof raw !== 'string' || !raw.trim()) continue;
+    try {
+      const parsed = new URL(raw.trim());
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+      const host = parsed.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
+      const port = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
+      out.push({ host, port });
+    } catch {}
+  }
+  return out;
+})();
+
 const profile = resolve(process.argv[2]);
 await mkdir(profile, { recursive: true, mode: 0o700 });
 let context;
 try { context = await chromium.launchPersistentContext(profile, {
-  headless: true, viewport: { width: 1280, height: 800 }, executablePath,
+  headless: !headed, viewport, executablePath, acceptDownloads: true,
 }); }
 catch { process.stdout.write(JSON.stringify({ ready: false, reason: 'launch_failed' }) + '\n'); process.exit(1); }
 // Discard restored pages: restarting the broker must never navigate saved URLs.
 for (const restored of context.pages()) await restored.close();
-const pages = new Map();
-const MAX_PAGES = 8;
-context.on('page', opened => {
-  // Popups are not independently authorized tabs.
-  opened.on('popup', popup => { void popup.close(); });
-});
 
-// Numeric caps match snapshot.py. The worker only narrows the aria JSON; Python
-// applies the same node/depth/name caps again and the character budget.
-const SNAPSHOT_MAX_NODES = 200;
-const SNAPSHOT_MAX_DEPTH = 24;
-const SNAPSHOT_MAX_NAME = 120;
-const SNAPSHOT_SCAN = 5000;
-const SNAPSHOT_REF = /^(?:f\d+)?e\d+$/;
-const SNAPSHOT_ROLE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+const browserPid = (() => {
+  try {
+    const proc = context.browser?.()?.process?.();
+    return Number.isInteger(proc?.pid) && proc.pid > 0 ? proc.pid : 0;
+  } catch { return 0; }
+})();
 
-function snapshotClipName(value) {
-  if (typeof value !== 'string' || !value) return '';
-  const sliced = value.length > 2000 ? value.slice(0, 2000) : value;
-  const text = sliced.replace(/\s+/g, ' ').trim();
-  return text.length > SNAPSHOT_MAX_NAME ? text.slice(0, SNAPSHOT_MAX_NAME) : text;
+let shuttingDown = false;
+let watchdog = null;
+let tabs = null;
+
+function reapBrowserProcess() {
+  if (!browserPid) return;
+  try { process.kill(browserPid, 0); } catch (err) { if (err?.code === 'ESRCH') return; }
+  if (process.platform === 'win32') {
+    try { spawnSync('taskkill', ['/PID', String(browserPid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 3000 }); } catch {}
+  } else {
+    try { process.kill(browserPid, 'SIGKILL'); } catch {}
+  }
 }
 
-function limitAccessibilityTree(input) {
-  const nodes = [];
-  let nodeCount = 0;
-  let totalNodes = 0;
-  let walked = 0;
-  let truncated = false;
-  const stack = [];
-  if (!Array.isArray(input)) truncated = true;
-  else {
-    for (let index = input.length - 1; index >= 0; index -= 1) stack.push([input[index], 0, nodes]);
-  }
-  while (stack.length) {
-    if (walked >= SNAPSHOT_SCAN) {
-      truncated = true;
-      break;
+async function shutdownAndExit(code = 0) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  if (watchdog) { clearInterval(watchdog); watchdog = null; }
+  await Promise.race([
+    Promise.allSettled([tabs?.dispose?.(), context.close()]),
+    new Promise((done) => setTimeout(done, 2500)),
+  ]);
+  reapBrowserProcess();
+  process.exit(code);
+}
+
+const parentPid = Number.parseInt(process.env.XUENESS_BROWSER_PARENT_PID || '', 10);
+if (Number.isInteger(parentPid) && parentPid > 0 && parentPid !== process.pid) {
+  watchdog = setInterval(() => {
+    try { process.kill(parentPid, 0); } catch (err) {
+      if (err?.code === 'ESRCH') void shutdownAndExit(0);
     }
-    const [raw, depth, bucket] = stack.pop();
-    walked += 1;
-    let source = raw;
-    if (typeof raw === 'string') {
-      if (!raw.trim()) continue;
-      source = { role: 'text', name: raw };
-    }
-    if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
-    const role = typeof source.role === 'string' && SNAPSHOT_ROLE.test(source.role) ? source.role : '';
-    const name = snapshotClipName(source.name || (role === 'text' ? source.text : ''));
-    const children = Array.isArray(source.children) ? source.children : [];
-    if (!role || (role === 'text' && !name)) {
-      if (children.length && depth < SNAPSHOT_MAX_DEPTH) {
-        for (let index = children.length - 1; index >= 0; index -= 1) {
-          stack.push([children[index], depth, bucket]);
-        }
-      } else if (children.length) truncated = true;
-      continue;
-    }
-    totalNodes += 1;
-    const emit = bucket && depth <= SNAPSHOT_MAX_DEPTH && nodeCount < SNAPSHOT_MAX_NODES;
-    let childBucket = null;
-    if (!emit) truncated = true;
-    if (emit) {
-      const slim = { role };
-      if (name) slim.name = name;
-      if (typeof source.ref === 'string' && SNAPSHOT_REF.test(source.ref)) slim.ref = source.ref;
-      if (source.disabled === true) slim.disabled = true;
-      if (source.checked === true || source.checked === 'mixed') slim.checked = source.checked;
-      if (Number.isInteger(source.level) && source.level >= 1 && source.level <= 9) slim.level = source.level;
-      slim._children = [];
-      bucket.push(slim);
-      nodeCount += 1;
-      childBucket = slim._children;
-    }
-    if (depth >= SNAPSHOT_MAX_DEPTH) {
-      if (children.length) truncated = true;
-      continue;
-    }
-    const nextBucket = emit ? childBucket : null;
-    for (let index = children.length - 1; index >= 0; index -= 1) {
-      stack.push([children[index], depth + 1, nextBucket]);
-    }
-  }
-  function attach(list) {
-    for (const item of list) {
-      const kids = item._children;
-      delete item._children;
-      if (kids && kids.length) {
-        item.children = kids;
-        attach(kids);
-      }
-    }
-  }
-  attach(nodes);
-  return { nodes, nodeCount, totalNodes, truncated };
+  }, 2000);
+  watchdog.unref();
+}
+process.on('SIGTERM', () => { void shutdownAndExit(0); });
+process.on('SIGINT', () => { void shutdownAndExit(0); });
+process.on('SIGHUP', () => { void shutdownAndExit(0); });
+process.on('exit', () => { reapBrowserProcess(); });
+
+function stripZone(address) {
+  const idx = address.indexOf('%');
+  return (idx >= 0 ? address.slice(0, idx) : address).trim().toLowerCase();
 }
 
 function inCidr4(address, prefix) {
@@ -142,118 +132,168 @@ function inCidr4(address, prefix) {
   return (value & mask) === (base & mask);
 }
 
+function parseIPv6Words(raw) {
+  let text = stripZone(raw);
+  if (isIP(text) !== 6) return null;
+  if (text.includes('.')) {
+    const lastColon = text.lastIndexOf(':');
+    const v4Part = text.slice(lastColon + 1);
+    if (isIP(v4Part) !== 4) return null;
+    const octets = v4Part.split('.').map(Number);
+    const hi = ((octets[0] << 8) | octets[1]).toString(16);
+    const lo = ((octets[2] << 8) | octets[3]).toString(16);
+    text = `${text.slice(0, lastColon)}:${hi}:${lo}`;
+  }
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':').filter(Boolean) : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':').filter(Boolean) : [];
+  const missing = 8 - (left.length + right.length);
+  if (halves.length === 1 && missing !== 0) return null;
+  if (missing < 0) return null;
+  const parts = [...left, ...new Array(missing).fill('0'), ...right];
+  if (parts.length !== 8) return null;
+  const words = parts.map(p => Number.parseInt(p, 16));
+  if (words.some(w => !Number.isInteger(w) || w < 0 || w > 0xffff)) return null;
+  return words;
+}
+
+function wordsToIPv4(hi, lo) {
+  return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+}
+
+function isLoopbackAddress(address) {
+  const clean = stripZone(address);
+  if (isIP(clean) === 4) return inCidr4(clean, ['127.0.0.0', 8]);
+  const words = parseIPv6Words(clean);
+  if (!words) return false;
+  // ::1
+  if (words.slice(0, 7).every(w => w === 0) && words[7] === 1) return true;
+  // ::ffff:127.0.0.0/104
+  if (words.slice(0, 5).every(w => w === 0) && words[5] === 0xffff) {
+    return inCidr4(wordsToIPv4(words[6], words[7]), ['127.0.0.0', 8]);
+  }
+  return false;
+}
+
 function privateAddress(address) {
-  if (isIP(address) === 4) {
+  const clean = stripZone(address);
+  if (isIP(clean) === 4) {
     return [
       ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8],
       ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24],
       ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24],
       ['224.0.0.0', 4], ['240.0.0.0', 4],
-    ].some(prefix => inCidr4(address, prefix));
+    ].some(prefix => inCidr4(clean, prefix));
   }
-  const value = address.toLowerCase();
-  if (value.startsWith('::ffff:')) {
-    const v4 = value.slice(7);
-    return isIP(v4) !== 4 || privateAddress(v4);
+  const words = parseIPv6Words(clean);
+  if (!words) return true;
+  const [w0, w1, w2, w3, w4, w5, w6, w7] = words;
+  // ::/96 (unspecified, ::1, and deprecated IPv4-compatible ::127.0.0.1)
+  if (w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0) return true;
+  // ::ffff:0:0/96 (IPv4-mapped)
+  if (w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0xffff) {
+    return privateAddress(wordsToIPv4(w6, w7));
   }
-  // Conservative IPv6 deny list: unspecified, loopback, ULA, link-local,
-  // multicast and documentation ranges are not public web destinations.
-  return value === '::' || value === '::1' || value.startsWith('fc') || value.startsWith('fd') ||
-    /^fe[89ab]/.test(value) || value.startsWith('ff') || value.startsWith('2001:db8:');
+  // ::ffff:0:0:0/96 (IPv4-translated / SIIT)
+  if (w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0xffff && w5 === 0) return true;
+  // NAT64 64:ff9b::/96 and local-use 64:ff9b:1::/48
+  if (w0 === 0x0064 && w1 === 0xff9b && ((w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0) || w2 === 0x0001)) return true;
+  // 6to4 2002::/16 (block or reject embedded private IPv4 — treat entire transition prefix as private)
+  if (w0 === 0x2002) return true;
+  // Teredo 2001::/32
+  if (w0 === 0x2001 && w1 === 0x0000) return true;
+  // Discard 100::/64
+  if (w0 === 0x0100 && w1 === 0 && w2 === 0 && w3 === 0) return true;
+  // Documentation / Orchid / Benchmarking
+  if (w0 === 0x2001 && (w1 === 0x0db8 || w1 === 0x0002 || (w1 & 0xfff0) === 0x0010)) return true;
+  // Unique local fc00::/7, link-local fe80::/10, site-local fec0::/10, multicast ff00::/8
+  if ((w0 & 0xfe00) === 0xfc00 || (w0 & 0xffc0) === 0xfe80 || (w0 & 0xffc0) === 0xfec0 || (w0 & 0xff00) === 0xff00) return true;
+  return false;
 }
 
-async function publicHttps(urlValue) {
+function isLoopbackHostName(host) {
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+}
+
+function isBlockedInternalTarget(url, host) {
+  if (!blockedInternalOrigins.length) return false;
+  const defaultPort = (url.protocol === 'https:' || url.protocol === 'wss:') ? '443' : '80';
+  const port = url.port || defaultPort;
+  return blockedInternalOrigins.some(entry => {
+    if (entry.port !== port) return false;
+    if (entry.host === host) return true;
+    return isLoopbackHostName(entry.host) && isLoopbackHostName(host);
+  });
+}
+
+async function allowedUrl(urlValue, { allowWs = false } = {}) {
+  if (!allowWs && urlValue === 'about:blank') return true;
   const url = new URL(urlValue);
-  if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) return false;
-  const addresses = await lookup(url.hostname, { all: true });
-  // A proxy in FakeIP mode answers every name from 198.18.0.0/15. Still refused,
-  // but named, so the person learns why instead of seeing a generic failure.
-  if (addresses.length > 0 && addresses.every(({ address }) => isIP(address) === 4 && inCidr4(address, ['198.18.0.0', 15]))) throw new Error('fakeip DNS answer blocked');
-  return addresses.length > 0 && addresses.every(({ address }) => !privateAddress(address));
+  if (url.username || url.password) return false;
+  const isHttp = url.protocol === 'https:' || url.protocol === 'http:';
+  const isWs = allowWs && (url.protocol === 'wss:' || url.protocol === 'ws:');
+  if (!isHttp && !isWs) return false;
+  const secure = url.protocol === 'https:' || url.protocol === 'wss:';
+  const host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
+  if (!host) return false;
+  if (isBlockedInternalTarget(url, host)) return false;
+  if (isLoopbackHostName(host)) {
+    if (!allowLocalhost) return false;
+    if (host === '127.0.0.1' || host === '::1') return true;
+    const addrs = await lookup(host, { all: true }).catch(() => []);
+    return addrs.length > 0 && addrs.every(({ address }) => isLoopbackAddress(address));
+  }
+  if (!secure && !allowProxyFakeIp) return false;
+  if (url.port && ((secure && url.port !== '443') || (!secure && url.port !== '80'))) return false;
+  if (isIP(stripZone(host))) {
+    const cleanIp = stripZone(host);
+    if (allowProxyFakeIp && isIP(cleanIp) === 4 && inCidr4(cleanIp, ['198.18.0.0', 15])) return true;
+    return !privateAddress(cleanIp);
+  }
+  const addresses = await lookup(host, { all: true });
+  const allFakeIp = addresses.length > 0 && addresses.every(({ address }) => isIP(address) === 4 && inCidr4(address, ['198.18.0.0', 15]));
+  if (allFakeIp) {
+    if (allowProxyFakeIp) return true;
+    throw new Error('fakeip DNS answer blocked');
+  }
+  return addresses.length > 0 && addresses.every(({ address }) => {
+    if (allowProxyFakeIp && isIP(address) === 4 && inCidr4(address, ['198.18.0.0', 15])) return true;
+    return !privateAddress(address);
+  });
 }
 
-// This is best-effort application filtering, not an OS network sandbox. Every
-// top-level and subresource request is checked, but DNS rebinding remains a
-// platform/network boundary concern.
 await context.route('**/*', async route => {
   try {
-    if (await publicHttps(route.request().url())) return route.continue();
+    if (await allowedUrl(route.request().url())) return route.continue().catch(() => {});
   } catch {}
-  return route.abort();
+  return route.abort().catch(() => {});
 });
+
+if (typeof context.routeWebSocket === 'function') {
+  await context.routeWebSocket(/.*/, async ws => {
+    try {
+      if (await allowedUrl(ws.url(), { allowWs: true })) {
+        ws.connectToServer();
+        return;
+      }
+    } catch {}
+    try { ws.close({ code: 1008, reason: 'blocked' }); } catch {}
+  });
+}
 
 process.stdout.write(JSON.stringify({ ready: true }) + '\n');
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
 
-async function act(command) {
-  const actions = new Set(['navigate', 'refresh', 'inspect', 'snapshot', 'click', 'fill', 'screenshot', 'close']);
-  if (!command || !actions.has(command.action)) throw new Error('invalid action');
-  const pageId = command.pageId || 'legacy';
-  if (typeof pageId !== 'string' || !/^[A-Za-z0-9_-]{1,96}$/.test(pageId)) throw new Error('invalid page id');
-  if (command.action === 'close') {
-    const existing = pages.get(pageId);
-    if (existing) await existing.close();
-    pages.delete(pageId);
-    return { ok: true };
-  }
-  if (command.action === 'navigate' && !await publicHttps(command.url)) throw new Error('public HTTPS URL required');
-  let page = pages.get(pageId);
-  if (!page) {
-    if (command.action !== 'navigate' || pages.size >= MAX_PAGES) throw new Error('page unavailable');
-    page = await context.newPage();
-    page.setDefaultTimeout(15000);
-    pages.set(pageId, page);
-  }
-  if (command.action === 'navigate') {
-    if (!await publicHttps(command.url)) throw new Error('public HTTPS URL required');
-    await page.goto(command.url, { waitUntil: 'domcontentloaded', timeout: 20000 });
-  } else if (!page.url().startsWith('https://')) {
-    throw new Error('navigate to a public HTTPS page first');
-  } else if (command.action === 'refresh') {
-    if (!await publicHttps(page.url())) throw new Error('public HTTPS URL required');
-    await page.reload({ waitUntil: 'domcontentloaded', timeout: 20000 });
-  } else if (command.action === 'click') {
-    await page.locator(command.selector).first().click();
-  } else if (command.action === 'fill') {
-    await page.locator(command.selector).first().fill(command.text);
-  } else if (command.action === 'screenshot') {
-    if (command.output) throw new Error('file screenshot output unsupported');
-  }
-  const current = page.url();
-  if (command.action === 'screenshot') {
-    const maxPngBytes = Number.isSafeInteger(command.maxPngBytes)
-      ? Math.min(Math.max(command.maxPngBytes, 1), 450 * 1024) : 450 * 1024;
-    const bytes = await page.screenshot({ type: 'png', fullPage: false });
-    if (bytes.length > maxPngBytes) throw new Error('screenshot exceeds the size limit');
-    return { ok: true, url: current.slice(0, 4096), title: (await page.title()).slice(0, 500),
-      mimeType: 'image/png', imageDataUrl: `data:image/png;base64,${bytes.toString('base64')}`,
-      untrusted: true };
-  }
-  if (command.action === 'snapshot') {
-    // Static Playwright aria snapshot. Model script is never sent to the page.
-    // mode "ai" registers interactable refs for the existing locator('aria-ref=…') path.
-    const raw = await page.ariaSnapshotJSON({ mode: 'ai', timeout: 15000 });
-    const limited = limitAccessibilityTree(raw);
-    return { ok: true, url: current.slice(0, 4096), title: (await page.title()).slice(0, 500),
-      nodes: limited.nodes, nodeCount: limited.nodeCount, totalNodes: limited.totalNodes,
-      truncated: limited.truncated, untrusted: true };
-  }
-  const text = (await page.locator('body').innerText()).slice(0, 16000);
-  const anchors = await page.locator('a[href]').all();
-  const links = [];
-  for (const link of anchors.slice(0, 40)) {
-    links.push({ text: (await link.innerText()).slice(0, 200),
-      href: ((await link.getAttribute('href')) || '').slice(0, 2048) });
-  }
-  return { ok: true, url: current.slice(0, 4096), title: (await page.title()).slice(0, 500), text, links,
-    untrusted: true };
-}
+tabs = createTabManager({ context, profile, allowedUrl, maxPages: 8 });
+const act = createActor({ tabs, allowedUrl, allowEvaluate });
 
-// The worker's own fixed refusal reasons may pass through; anything else (driver
-// or page errors, which can carry page text or paths) stays generic.
-const REASONS = new Set(['public HTTPS URL required', 'navigate to a public HTTPS page first', 'page unavailable', 'fakeip DNS answer blocked',
-  'screenshot exceeds the size limit', 'file screenshot output unsupported', 'invalid action', 'invalid page id']);
+process.stdin.once('close', () => {
+  if (!shuttingDown) setTimeout(() => { void shutdownAndExit(0); }, 1500).unref();
+});
+
 for await (const line of input) {
+  if (shuttingDown) break;
   if (line.length > 100000) {
     process.stdout.write(JSON.stringify({ ok: false, error: 'request too large' }) + '\n');
     continue;
@@ -262,9 +302,7 @@ for await (const line of input) {
     const result = await act(JSON.parse(line));
     process.stdout.write(JSON.stringify(result) + '\n');
   } catch (error) {
-    const reason = error instanceof Error && REASONS.has(error.message) ? error.message
-      : error instanceof Error && error.name === 'TimeoutError' ? 'page load timed out' : 'browser action failed';
-    process.stdout.write(JSON.stringify({ ok: false, error: reason }) + '\n');
+    process.stdout.write(JSON.stringify(failureReply(error)) + '\n');
   }
 }
-await context.close();
+await shutdownAndExit(0);

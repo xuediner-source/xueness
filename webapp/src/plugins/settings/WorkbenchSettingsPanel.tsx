@@ -5,6 +5,7 @@
  * management. Moved unchanged out of XuenessWorkbenchContainer.
  */
 import React, { lazy, Suspense } from "react";
+import "../../styles/settings.css";
 import { t as tr, type useLocale } from "../../i18n";
 import { get, type XuenessPlugin } from "../../xuenessApi";
 import { createCapabilityItem, type CapabilityKind } from "../../xuenessCapabilities";
@@ -37,6 +38,7 @@ const XuenessWorkspaceSettings = lazy(() => import('./XuenessWorkspaceSettings')
 const PackageImports = lazy(() => import('../extensions/PackageImports').then(module => ({ default: module.PackageImports })));
 const ToolJudgeSettings = lazy(() => import('../tool_judge/ToolJudgeSettings').then(module => ({ default: module.ToolJudgeSettings })));
 const SwarmSettings = lazy(() => import('../swarm/SwarmSettings').then(module => ({ default: module.SwarmSettings })));
+const PhoneRemoteSettings = lazy(() => import('../phone_remote/PhoneRemoteSettings').then(module => ({ default: module.PhoneRemoteSettings })));
 
 type WorkbenchSettingsPanelProps = {
   settings: WorkbenchSettings;
@@ -99,6 +101,17 @@ function settingsContent({ settings, isPluginEffective, capabilityKinds, capSect
   if (settingsSection === "network") return <NetworkSettings enabled={isPluginEffective('network')} disabled={busy || settingsSaving || pluginCatalogLoading} />;
   if (settingsSection === "tool-judge") return <ToolJudgeSettings enabled={isPluginEffective('tool_judge')} disabled={busy || settingsSaving || pluginCatalogLoading} />;
   if (settingsSection === "swarm") return <SwarmSettings enabled={isPluginEffective('swarm')} disabled={busy || settingsSaving || pluginCatalogLoading} />;
+  if (settingsSection === "phone-remote") {
+    const phonePlugin = pluginCatalog.find(plugin => plugin.id === "phone_remote");
+    return <PhoneRemoteSettings
+      enabled={isPluginEffective("phone_remote")}
+      pluginEnabled={phonePlugin?.enabled === true}
+      blockedBy={phonePlugin?.blockedBy ?? []}
+      disabled={busy || settingsSaving || pluginCatalogLoading}
+      onEnable={async () => { await togglePlugin("phone_remote", true); }}
+      onManage={() => setSettingsSection("plugins")}
+    />;
+  }
   if (settingsSection === 'updates') return <DesktopUpdates embedded enabled={isPluginEffective('updates') && isPluginEffective('desktop')} />;
   if (settingsSection === "browser") return <BrowserSettings enabled={isPluginEffective("browser")} disabled={busy || settingsSaving || pluginCatalogLoading}
     onEnabledChange={async enabled => {
@@ -106,12 +119,18 @@ function settingsContent({ settings, isPluginEffective, capabilityKinds, capSect
       if (!activeIdRef.current) updateChoices({ browser: enabled });
       await handleUpdateSetting("browserControlEnabled", enabled);
     }} />;
-  const pluginId = ({providers:"providers",magpie:'magpie','model-monitor':'model_monitor',tavern:'tavern',browser:"browser",memory:"memory",subagents:"subagents",mcp:"mcp",skills:"skills",commands:"commands",hooks:"hooks",usage:"usage",'package-imports':'extensions'} as Record<string,string>)[settingsSection];
+  const pluginId = ({
+    providers: "providers", magpie: "magpie", "model-monitor": "model_monitor", tavern: "tavern",
+    browser: "browser", memory: "memory", subagents: "subagents", mcp: "mcp", skills: "skills",
+    commands: "commands", hooks: "hooks", usage: "usage", "package-imports": "extensions",
+    marketplace: "extensions", automations: "automation", diagnostics: "diagnostics", remote: "remote", workspace: "files",
+  } as Record<string, string>)[settingsSection];
   if (pluginId && !isPluginEffective(pluginId)) return <FeatureUnavailable feature={settingsSections.find(section => section.id === settingsSection)?.label ?? settingsSection} onManage={() => setSettingsSection("modules")} />;
   if (inlineSettings) return <SettingsSections embedded sections={[]} activeSection={settingsSection}
     values={{...settingsValues, language: settingsValues.language ?? locale}} capabilities={capabilities}
     sessionScopedCommands={isPluginEffective("sessions") && isPluginEffective("settings")}
     terminalEffective={isPluginEffective("terminal")} browserEffective={isPluginEffective("browser")}
+    desktopEffective={isPluginEffective("desktop")} remoteEffective={isPluginEffective("remote")}
     onToggleCapability={handleToggleCapability} onUpdateSetting={handleUpdateSetting} saving={settingsSaving}
     pluginSettings={settingsSection === "general" ? <>
       {isPluginEffective("sessions") && <SessionExperimentSettings values={settingsValues} disabled={settingsSaving} onUpdate={handleUpdateSetting} />}

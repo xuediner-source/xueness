@@ -16,6 +16,8 @@ export class PdfOp { readonly op: string; constructor(op: string) { this.op = op
 
 export class PdfError extends Error { override name = "PdfError"; }
 export const MAX_STREAM_BYTES = 2_000_000;
+const MAX_NESTING_DEPTH = 64;
+const MAX_FILTER_CHAIN = 8;
 const DELIMITER = new Set("()<>[]{}/%".split("").map((c) => c.charCodeAt(0)));
 const WHITE = new Set([0, 9, 10, 12, 13, 32]);
 
@@ -59,21 +61,22 @@ export class Lexer {
     throw new PdfError("unterminated string");
   }
   /** One object, operator or `R` reference; `undefined` at the end of data. */
-  next(allowOps = false): PdfValue | PdfOp | undefined {
+  next(allowOps = false, depth = 0): PdfValue | PdfOp | undefined {
+    if (depth > MAX_NESTING_DEPTH) throw new PdfError("PDF nesting depth exceeds the limit");
     this.skip();
     if (this.at >= this.data.length) return undefined;
     const c = this.data[this.at]!;
     if (c === 0x28) return this.literal();
     if (c === 0x2f) { this.at += 1; return new PdfName(this.regular().replace(/#([0-9A-Fa-f]{2})/g, (_m, h: string) => String.fromCharCode(Number.parseInt(h, 16)))); }
-    if (c === 0x5b) { this.at += 1; const items: PdfValue[] = []; for (;;) { this.skip(); if (this.data[this.at] === 0x5d) { this.at += 1; return items; } const item = this.value(allowOps); items.push(item); } }
+    if (c === 0x5b) { this.at += 1; const items: PdfValue[] = []; for (;;) { this.skip(); if (this.data[this.at] === 0x5d) { this.at += 1; return items; } const item = this.value(allowOps, depth + 1); items.push(item); } }
     if (c === 0x3c && this.data[this.at + 1] === 0x3c) {
       this.at += 2; const dict: PdfDict = new Map();
       for (;;) {
         this.skip();
         if (this.data[this.at] === 0x3e && this.data[this.at + 1] === 0x3e) { this.at += 2; return dict; }
-        const key = this.next();
+        const key = this.next(false, depth + 1);
         if (!(key instanceof PdfName)) throw new PdfError("dictionary key must be a name");
-        dict.set(key.name, this.value(allowOps));
+        dict.set(key.name, this.value(allowOps, depth + 1));
       }
     }
     if (c === 0x3c) {
@@ -98,33 +101,42 @@ export class Lexer {
     if (!word) throw new PdfError("unexpected byte");
     return new PdfOp(word);
   }
-  value(allowOps = false): PdfValue {
-    const item = this.next(allowOps);
+  value(allowOps = false, depth = 0): PdfValue {
+    const item = this.next(allowOps, depth);
     if (item === undefined || item instanceof PdfOp && !allowOps) throw new PdfError("unexpected token");
     return item as PdfValue;
   }
 }
 
-function predictor(data: Buffer, parms: PdfDict | undefined): Buffer {
+function predictor(data: Buffer, parms: PdfDict | undefined, limit: number): Buffer {
   const kind = Number(parms?.get("Predictor") ?? 1);
   if (kind < 10 && kind !== 2) return data;
   const columns = Number(parms?.get("Columns") ?? 1), colors = Number(parms?.get("Colors") ?? 1), bits = Number(parms?.get("BitsPerComponent") ?? 8);
-  if (columns > 20_000) throw new PdfError("flate columns exceed the limit");
+  if (!Number.isFinite(columns) || columns < 1 || columns > 20_000) throw new PdfError("flate columns exceed the limit");
+  if (!Number.isFinite(colors) || colors < 1 || !Number.isFinite(bits) || bits < 1) throw new PdfError("invalid predictor parameters");
   const bpp = Math.max(1, Math.ceil(colors * bits / 8)), row = Math.ceil(columns * colors * bits / 8);
   if (row > 500_000) throw new PdfError("flate row exceeds the limit");
   if (kind === 2) { const out = Buffer.from(data); for (let i = bpp; i < out.length; i += 1) if (i % row >= bpp) out[i] = (out[i]! + out[i - bpp]!) & 0xff; return out; }
-  const out: number[] = []; let prior = new Array(row).fill(0);
+  const rowCount = Math.floor(data.length / (row + 1));
+  const totalBytes = rowCount * row;
+  if (totalBytes > limit) throw new PdfError("stream exceeds the decompressed limit");
+  const out = Buffer.allocUnsafe(totalBytes);
+  let prior: Uint8Array = Buffer.alloc(row);
+  let outOffset = 0;
   for (let at = 0; at + 1 + row <= data.length; at += row + 1) {
-    const type = data[at]!, line = Array.from(data.subarray(at + 1, at + 1 + row));
+    const type = data[at]!;
+    const line = out.subarray(outOffset, outOffset + row);
+    data.copy(line, 0, at + 1, at + 1 + row);
     for (let i = 0; i < row; i += 1) {
       const left = i >= bpp ? line[i - bpp]! : 0, up = prior[i]!, ul = i >= bpp ? prior[i - bpp]! : 0;
       const p = left + up - ul, pa = Math.abs(p - left), pb = Math.abs(p - up), pc = Math.abs(p - ul);
       const add = type === 1 ? left : type === 2 ? up : type === 3 ? (left + up) >> 1 : type === 4 ? (pa <= pb && pa <= pc ? left : pb <= pc ? up : ul) : 0;
       line[i] = (line[i]! + add) & 0xff;
     }
-    out.push(...line); prior = line;
+    prior = line;
+    outOffset += row;
   }
-  return Buffer.from(out);
+  return out.subarray(0, outOffset);
 }
 
 function ascii85(data: Buffer): Buffer {
@@ -144,16 +156,19 @@ function ascii85(data: Buffer): Buffer {
 
 /** Decoded stream bytes; `resolve` dereferences indirect filter parameters. */
 export function decodeStream(stream: PdfStream, resolve: (value: PdfValue | undefined) => PdfValue | undefined, limit = MAX_STREAM_BYTES): Buffer {
+  if (limit <= 0) throw new PdfError("stream exceeds the decompressed limit");
   const filters = resolve(stream.dict.get("Filter")), parms = resolve(stream.dict.get("DecodeParms"));
   const list = (filters instanceof PdfName ? [filters] : Array.isArray(filters) ? filters.map((item) => resolve(item)) : []) as PdfValue[];
+  if (list.length > MAX_FILTER_CHAIN) throw new PdfError("filter chain exceeds the limit");
   const parmList = Array.isArray(parms) ? parms.map((item) => resolve(item)) : [parms];
   let data = stream.raw;
+  if (list.length === 0 && data.length > limit) throw new PdfError("stream exceeds the decompressed limit");
   list.forEach((filter, index) => {
     const name = filter instanceof PdfName ? filter.name : "";
     const parm = parmList[index] instanceof Map ? parmList[index] as PdfDict : undefined;
     if (name === "FlateDecode" || name === "Fl") {
       try { data = inflateSync(data, { maxOutputLength: limit + 1, finishFlush: 2 }); } catch (error) { throw new PdfError((error as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE" ? "stream exceeds the decompressed limit" : "invalid Flate data"); }
-      data = predictor(data, parm);
+      data = predictor(data, parm, limit);
     } else if (name === "ASCII85Decode" || name === "A85") data = ascii85(data);
     else if (name === "ASCIIHexDecode" || name === "AHx") { let hex = data.toString("latin1").replace(/\s+|>.*$/gs, ""); if (hex.length % 2) hex += "0"; data = Buffer.from(hex, "hex"); }
     else throw new PdfError(`unsupported filter ${name}`);

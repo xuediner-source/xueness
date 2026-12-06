@@ -49,8 +49,30 @@ export function LiveElapsed({ since, className = "xn-live-elapsed" }: { since?: 
   const start = since !== undefined && Number.isFinite(since) && since <= Date.now() ? since : mountedAt;
   const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
+    let timer: number | null = null;
+    const start = () => {
+      if (timer !== null || (typeof document !== "undefined" && document.hidden)) return;
+      timer = window.setInterval(() => {
+        if (typeof document === "undefined" || !document.hidden) setNow(Date.now());
+      }, 1000);
+    };
+    const stop = () => {
+      if (timer !== null) { window.clearInterval(timer); timer = null; }
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        stop();
+      } else {
+        setNow(Date.now());
+        start();
+      }
+    };
+    start();
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stop();
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
   const elapsed = now - start;
   if (elapsed < 1000) return null;

@@ -126,7 +126,7 @@ export function memoryExtension(options: MemoryOptions = {}): AgentExtension {
     state.ocean = "";
     if (!options.stateDir) return "";
     try {
-      const store = new MemoryOceanStore(options.stateDir);
+      const store = MemoryOceanStore.forStateDir(options.stateDir);
       const picked = renderOceanRecall(rankMemories(store.active(projectOf(context.root)), recallQuery(context.session.messages)), lightweight(context) ? LIGHTWEIGHT_RECALL : STANDARD_RECALL);
       state.ocean = picked.text;
       store.recalled(picked.ids, typeof context.session.id === "string" ? context.session.id : undefined);
@@ -167,7 +167,7 @@ export function memoryExtension(options: MemoryOptions = {}): AgentExtension {
 export function createMemory(options: { stateDir?: string } = {}): BundledPlugin {
   const store = (): MemoryOceanStore => {
     if (!options.stateDir) throw new OceanError(503, "Memory Ocean is unavailable in this host");
-    return new MemoryOceanStore(options.stateDir);
+    return MemoryOceanStore.forStateDir(options.stateDir);
   };
   return { manifest, plugin: definePlugin({ name: "memory", apply(ctx) { ctx.tool(rememberTool(store)); ctx.tool(recallTool(store)); } }) };
 }

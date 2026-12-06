@@ -98,12 +98,23 @@ export class AnthropicMessages implements ChatProvider {
   }
 
   /** `_request`: the Messages body (built per call; may raise for media). */
-  requestBody(messages: Dict[], tools: Dict[], stream: boolean, media: MediaBinding | null, maxTokens: number | null = null, historyNormalized = false): Uint8Array {
+  requestBody(messages: Dict[], tools: Dict[], stream: boolean, media: MediaBinding | null, maxTokens: number | null = null, historyNormalized = false, callOptions?: ProviderCallOptions): Uint8Array {
     const history = historyNormalized ? messages : projectAnthropicHistory(messages, this, hasRequestMedia);
     const [system, converted] = anthropicMessages(history, this, media);
-    const body: Dict = { model: this.model, max_tokens: maxTokens ?? this.maxTokens, messages: converted, stream };
+    let resolvedMaxTokens = maxTokens ?? this.maxTokens;
+    if (maxTokens === null && typeof callOptions?.maxOutputTokens === "number" && Number.isInteger(callOptions.maxOutputTokens) && callOptions.maxOutputTokens >= 128) {
+      const cap = this.contextWindow !== null ? Math.min(32768, Math.floor(this.contextWindow / 2)) : 32768;
+      resolvedMaxTokens = Math.max(128, Math.min(cap, callOptions.maxOutputTokens));
+    }
+    const body: Dict = { model: this.model, max_tokens: resolvedMaxTokens, messages: converted, stream };
+    if (typeof callOptions?.temperature === "number" && Number.isFinite(callOptions.temperature) && callOptions.temperature >= 0 && callOptions.temperature <= 2) {
+      body["temperature"] = callOptions.temperature;
+    }
+    if (typeof callOptions?.topP === "number" && Number.isFinite(callOptions.topP) && callOptions.topP > 0 && callOptions.topP <= 1) {
+      body["top_p"] = callOptions.topP;
+    }
     if (system) body["system"] = system;
-    if (pyTruthy(tools)) {
+    if (pyTruthy(tools) && !(callOptions?.omitEmptyTools && tools.length === 0)) {
       body["tools"] = tools.map((tool) => {
         const fn = pyGetItem(tool, "function");
         const schema = pyDictGet(fn, "parameters", { type: "object", properties: {} });
@@ -117,10 +128,10 @@ export class AnthropicMessages implements ChatProvider {
     return Buffer.from(pyJsonDumps(body, { ensureAscii: true }), "utf8");
   }
 
-  #spec(body: Uint8Array, timeout: number, deadline: number | null, signal: AbortSignal | null | undefined) {
+  #spec(body: Uint8Array, timeout: number, deadline: number | null, signal: AbortSignal | null | undefined, streaming = false) {
     const headers = { "x-api-key": this.key, "anthropic-version": "2023-06-01", "Content-Type": "application/json" };
     return postSpec({
-      url: this.#url, headers, body, timeout, deadline, clock: this.clock, signal,
+      url: this.#url, headers, body, timeout, deadline, clock: this.clock, signal, streaming,
       ...(isLoopbackLiteral(this.#url.hostname) ? { proxy: null } : {}),
     });
   }
@@ -130,7 +141,7 @@ export class AnthropicMessages implements ChatProvider {
     const media = options.media ?? null;
     if (this.runtimeProfile === "lightweight") {
       try {
-        const body = this.requestBody(messages, tools, false, media, null, options.reasoningHistoryNormalized);
+        const body = this.requestBody(messages, tools, false, media, null, options.reasoningHistoryNormalized, options);
         const [deadline, attempts] = lightweightRequestSettings(this, this.clock);
         return await this.#completeLightweight(body, deadline, attempts, signal);
       } catch (error) {
@@ -138,9 +149,16 @@ export class AnthropicMessages implements ChatProvider {
       }
     }
     const deadline = explicitRequestDeadline(this);
-    if (deadline !== null) return this.#completeLightweight(this.requestBody(messages, tools, false, media, null, options.reasoningHistoryNormalized), deadline, 1, signal);
+    if (deadline !== null) {
+      try {
+        const body = this.requestBody(messages, tools, false, media, null, options.reasoningHistoryNormalized, options);
+        return await this.#completeLightweight(body, deadline, 1, signal);
+      } catch (error) {
+        throw this.#classifyComplete(error, signal);
+      }
+    }
     try {
-      const response = await openChecked(this.#spec(this.requestBody(messages, tools, false, media, null, options.reasoningHistoryNormalized), 40, null, signal));
+      const response = await openChecked(this.#spec(this.requestBody(messages, tools, false, media, null, options.reasoningHistoryNormalized, options), 40, null, signal, false));
       let raw: Buffer;
       try {
         raw = await readBody(response);
@@ -190,18 +208,18 @@ export class AnthropicMessages implements ChatProvider {
     let attempts = transportAttempts(options);
     let body: Uint8Array | null = null;
     if (this.runtimeProfile === "lightweight") {
-      body = this.requestBody(messages, tools, true, media, null, options.reasoningHistoryNormalized);
+      body = this.requestBody(messages, tools, true, media, null, options.reasoningHistoryNormalized, options);
       [deadline, attempts] = lightweightRequestSettings(this, this.clock);
     } else {
       deadline = explicitRequestDeadline(this);
-      if (deadline !== null) body = this.requestBody(messages, tools, true, media, null, options.reasoningHistoryNormalized);
+      if (deadline !== null) body = this.requestBody(messages, tools, true, media, null, options.reasoningHistoryNormalized, options);
     }
     return streamAttempts({
       attempts, deadline, clock: this.clock, signal: options.signal,
       // The standard path rebuilds the body inside each attempt, so a media
       // failure there is classified as a parse error, exactly like Python.
       run: (context) => this.#streamAttempt(
-        body ?? this.requestBody(messages, tools, true, media, null, options.reasoningHistoryNormalized), deadline, context, observers,
+        body ?? this.requestBody(messages, tools, true, media, null, options.reasoningHistoryNormalized, options), deadline, context, observers,
         options.signal, options.streamIdleTimeoutMs,
       ),
     });
@@ -209,7 +227,7 @@ export class AnthropicMessages implements ChatProvider {
 
   async #streamAttempt(body: Uint8Array, deadline: number | null, context: AttemptContext, observers: StreamObservers,
     signal: AbortSignal | null | undefined, streamIdleTimeoutMs?: number): Promise<Dict> {
-    const response = await openWithRetry(this.#spec(body, context.remaining ?? 40, deadline, signal), context.delivered);
+    const response = await openWithRetry(this.#spec(body, context.remaining ?? 40, deadline, signal, true), context.delivered);
     try {
       const effectiveStreamTimeoutMs = resolveModelStreamIdleTimeoutMs({
         baseTimeoutMs: streamIdleTimeoutMs, retryNumber: context.attempt,

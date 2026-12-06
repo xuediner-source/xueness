@@ -12,7 +12,7 @@ export async function beginAttachment(files: AttachmentFiles, data: unknown): Pr
   if (!ORIGINS.has(origin)) throw new AttachmentError();
   let name: string, mime: string, size: number, path = "", sha256 = "";
   if (origin === "workspace") {
-    const content = workspaceBytes(files, root, data.path); name = Object.hasOwn(data, "name") ? data.name : basename(content.path);
+    const content = await workspaceBytes(files, root, data.path); name = Object.hasOwn(data, "name") ? data.name : basename(content.path);
     if (!validName(name) || name !== basename(content.path)) throw new AttachmentError();
     mime = content.mime; size = content.raw.length; path = content.path; sha256 = digest(content.raw);
   } else {
@@ -83,7 +83,7 @@ export async function commitAttachment(files: AttachmentFiles, data: unknown): P
     if (r.version === 1 && Object.hasOwn(data, "data")) throw new AttachmentError("transaction commit must not contain data");
     if (r.source === "workspace") {
       if (r.status !== "committed" && Object.hasOwn(data, "data")) throw new AttachmentError();
-      const snapshot = workspaceBytes(files, root, r.path);
+      const snapshot = await workspaceBytes(files, root, r.path);
       if (r.status === "committed") return publicAttachment(r);
       await commitBudget(files, root, directory, r, snapshot.text); r.status = "committed"; files.writeJson(files.path(directory, id), r); return publicAttachment(r);
     }
@@ -98,9 +98,9 @@ export async function commitAttachment(files: AttachmentFiles, data: unknown): P
       if (raw.length !== r.size || "sha256:" + digest(raw) !== r.checksum) throw new AttachmentError("upload checksum or size mismatch", 409);
     } else { raw = decodeAttachment(data.data); if (raw.length !== r.size) throw new AttachmentError(); }
     const durable = !!(r.version === 1 || r.artifact) && r.mimeType.startsWith("image/");
-    const content = validateContent(raw, r.mimeType, r.name, durable); await commitBudget(files, root, directory, r, content);
+    const content = await validateContent(raw, r.mimeType, r.name, durable); await commitBudget(files, root, directory, r, content);
     if (durable) {
-      const media = new MediaArtifactStore(files.options.stateDir), owner = files.draftOwner(r), previous = await media.listOwned(owner);
+      const media = new MediaArtifactStore(files.options.stateDir, files.options.store.locks), owner = files.draftOwner(r), previous = await media.listOwned(owner);
       const expected = { name: r.name, mimeType: r.mimeType, size: r.size, sha256: digest(raw) };
       if (previous.length) {
         if (previous.length !== 1 || Object.entries(expected).some(([key, value]) => previous[0]![key as keyof typeof previous[0]] !== value)) throw new AttachmentError("upload artifact binding changed", 409);

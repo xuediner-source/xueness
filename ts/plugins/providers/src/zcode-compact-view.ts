@@ -36,9 +36,11 @@ export function projectCompactSummaries(messages: readonly Row[]): Row[] {
 function readKey(args: unknown): string | null {
   let input: unknown = args;
   if (typeof input === "string") { try { input = JSON.parse(input); } catch { return null; } }
-  if (!isRow(input) || typeof input.file_path !== "string") return null;
+  if (!isRow(input)) return null;
+  const path = typeof input.file_path === "string" ? input.file_path : typeof input.path === "string" ? input.path : null;
+  if (!path) return null;
   const offset = typeof input.offset === "number" && input.offset > 1 ? input.offset : 1;
-  return JSON.stringify([input.file_path, offset, typeof input.limit === "number" ? input.limit : null, input.pages ?? null]);
+  return JSON.stringify([path, offset, typeof input.limit === "number" ? input.limit : null, input.pages ?? null]);
 }
 
 export function stubUnchangedReads(messages: readonly Row[], isError: (id: string) => boolean = () => false): Row[] {
@@ -47,7 +49,7 @@ export function stubUnchangedReads(messages: readonly Row[], isError: (id: strin
     if (message.role !== "assistant" || !Array.isArray(message.tool_calls)) continue;
     for (const call of message.tool_calls.filter(isRow)) {
       const fn = isRow(call.function) ? call.function : null;
-      const key = fn?.name === "Read" ? readKey(fn.arguments) : null;
+      const key = fn?.name === "Read" || fn?.name === "read" ? readKey(fn.arguments) : null;
       if (key && typeof call.id === "string") readCalls.set(call.id, key);
     }
   }

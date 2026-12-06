@@ -68,6 +68,7 @@ export interface ProxyTarget {
 export function parseProxy(proxy: string): ProxyTarget {
   const typed = /^([^/:]+):(.*)$/s.exec(proxy);
   const rest = typed ? (typed[2] as string) : proxy;
+  const scheme = typed && rest.startsWith("//") ? (typed[1] as string).toLowerCase() : "";
   let authority: string;
   if (!rest.startsWith("/")) authority = proxy;
   else {
@@ -90,7 +91,7 @@ export function parseProxy(proxy: string): ProxyTarget {
     }
   }
   let host = hostPort;
-  let port = 443;
+  let port = scheme === "http" ? 80 : 443;
   const colon = host.lastIndexOf(":");
   if (colon > host.lastIndexOf("]")) {
     const text = host.slice(colon + 1);

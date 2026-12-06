@@ -23,7 +23,7 @@ function changed(projection: Row, enabled: (id: string) => boolean): Row | null 
   const count = paths.length, bounded = paths.slice(0, 20); if (!bounded.length) return null; const details = bounded.map((p) => pathText(p, 512)).filter(Boolean).map((path) => ({ path }));
   return { fileCount: bounded.length, files: bounded.length, fileDetails: details, ...(count > 20 || details.length < bounded.length ? { truncated: true } : {}) };
 }
-function unread(store: SessionStore, sid: string, mtime: bigint): boolean {
+export function unreadMarker(store: SessionStore, sid: string, mtime: bigint): boolean {
   const marker = readPublished(store.directory, `.xueness-session-read/${sid}.json`, 2048)?.value;
   if (!isDict(marker) || !isPyIntValue(marker.readThroughMtimeNs) || BigInt(marker.readThroughMtimeNs) < 0n || typeof marker.viewedAt === "boolean") return true;
   const at = numericValue(marker.viewedAt); return at === null || at < 0 || BigInt(marker.readThroughMtimeNs) < mtime;
@@ -43,7 +43,7 @@ export function indexRow(store: SessionStore, s: Row, mtime: number, mtimeNs: bi
   if (interaction) row.pendingInteraction = sidecar.pendingInteraction = interaction;
   if (permissionCount || userCount) row.pendingInteractionSummary = sidecar.pendingInteractionSummary = { permissionCount, userInputCount: userCount };
   const parentId = subSessionLink(s)?.parentId; if (parentId) row.parentSessionId = sidecar.parentSessionId = parentId;
-  row.unread = sidecar.unread = unread(store, s.id, mtimeNs); const changeSummary = changed(p, enabled); if (changeSummary) row.changeSummary = sidecar.changeSummary = changeSummary;
+  row.unread = sidecar.unread = unreadMarker(store, s.id, mtimeNs); const changeSummary = changed(p, enabled); if (changeSummary) row.changeSummary = sidecar.changeSummary = changeSummary;
   for (const m of Array.isArray(s.messages) ? s.messages.slice(-200).reverse() : []) if (isDict(m) && m.role === "assistant") { const content = typeof m.content === "string" ? m.content : Array.isArray(m.content) ? m.content.filter((v) => isDict(v) && v.type === "text" && typeof v.text === "string").map((v) => v.text).join(" ") : "", preview = rowText(content, 120); if (preview) { row.lastAssistantPreview = preview; break; } }
   return row;
 }

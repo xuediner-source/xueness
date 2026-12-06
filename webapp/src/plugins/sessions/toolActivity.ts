@@ -13,17 +13,46 @@ export type ToolActivityOptions = {
   identities?: Map<string, string>;
 };
 
+const toolIdentityCache = new WeakMap<Tool, { id: string; row: Tool }>();
+
+function attachToolIdentity(row: Tool, id: string): Tool {
+  if (row.toolActivityId === id) return row;
+  const cached = toolIdentityCache.get(row);
+  if (cached && cached.id === id) return cached.row;
+  const next: Tool = { ...row, toolActivityId: id };
+  toolIdentityCache.set(row, { id, row: next });
+  return next;
+}
+
 /** Ephemeral presentation only. Partial input is text, never executable arguments. */
 export function toolActivityRows(rows: TimelineRow[], value: unknown, options: ToolActivityOptions): TimelineRow[] {
-  const withIdentities = () => options.identities?.size ? rows.map(row => row.kind === 'tool' && options.identities?.has(row.toolCallId)
-    ? { ...row, toolActivityId: options.identities.get(row.toolCallId) } : row) : rows;
+  const withIdentities = () => {
+    const identities = options.identities;
+    if (!identities?.size) return rows;
+    let changed = false;
+    const mapped = rows.map(row => {
+      if (row.kind !== 'tool') return row;
+      const activityId = identities.get(row.toolCallId);
+      if (!activityId) return row;
+      const next = attachToolIdentity(row, activityId);
+      if (next !== row) changed = true;
+      return next;
+    });
+    return changed ? mapped : rows;
+  };
   if (!options.running || !options.effectivePluginIds?.has('sessions') || !Array.isArray(value)) return withIdentities();
-  const latestTurn = [...rows].reverse().find(row => 'turnId' in row && row.turnId);
-  const currentTurnId = options.currentTurnId ?? (latestTurn && 'turnId' in latestTurn ? latestTurn.turnId : undefined);
-  if (!currentTurnId) return rows;
+  let latestTurnId: string | undefined;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i]!;
+    if ('turnId' in row && row.turnId) { latestTurnId = row.turnId; break; }
+  }
+  const currentTurnId = options.currentTurnId ?? latestTurnId;
+  if (!currentTurnId) return withIdentities();
   const finalized = new Set(rows.filter((row): row is Tool => row.kind === 'tool').map(row => row.toolCallId));
   const previews = new Map<string, Tool>();
-  let seq = Math.max(-1, ...rows.map(row => row.seq)) + 1;
+  let maxSeq = -1;
+  for (const row of rows) if (row.seq > maxSeq) maxSeq = row.seq;
+  let seq = maxSeq + 1;
   for (const raw of value.slice(-32)) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
     const item = raw as Record<string, unknown>;

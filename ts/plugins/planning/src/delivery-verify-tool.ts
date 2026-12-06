@@ -1,6 +1,6 @@
 import { isDict } from "@xueness/contracts";
 import { createExecTool, failure, shellQuote, type ToolDefinition } from "@xueness/engine-tools";
-import { checkDelivery, type Row } from "./delivery.ts";
+import { checkDelivery, sessionDeliveryOptions, type Row } from "./delivery.ts";
 import { importContract, deliveryFingerprint } from "./delivery-verification.ts";
 import { importProbePath } from "./import-probe.ts";
 import type { PlanningToolsOptions } from "./task-tools.ts";
@@ -20,7 +20,20 @@ export function deliveryVerifyTool(options: PlanningToolsOptions): ToolDefinitio
       if (!session) return failure("invalid_argument", "delivery verification needs a session");
       if (options.enabled?.("files") === false) return failure("plugin_disabled", "files plugin disabled");
       const spec = importContract(session);
-      const files = await checkDelivery(env.cwd, session, "", { enabled: id => options.enabled?.(id) !== false, canRead: () => true });
+      const bound = sessionDeliveryOptions(session);
+      const officeText = options.officeText ?? bound?.officeText;
+      const configuredRoots = typeof options.hostRoots === "function" ? options.hostRoots() : (options.hostRoots ?? []);
+      const hostRoots = [...new Set([
+        ...configuredRoots,
+        ...(bound?.hostRoots ?? []),
+        ...(Array.isArray(env.roots) ? env.roots.filter(root => root !== env.cwd) : []),
+      ])];
+      const files = await checkDelivery(env.cwd, session, "", {
+        enabled: id => options.enabled?.(id) !== false,
+        canRead: () => true,
+        ...(officeText ? { officeText } : {}),
+        ...(hostRoots.length ? { hostRoots } : {}),
+      });
       let imports: Row = { status: "not_assessed", items: [] };
       if (spec.paths.length) {
         if (spec.paths.some(path => !deliveryFingerprint(env.cwd, path))) return failure("missing_import_target", "Save the declared module files before running import verification");

@@ -80,8 +80,13 @@ export const PROTOCOL_ERRORS: Readonly<Record<number, readonly [string, string]>
 
 /** Request body limits, matching `Handler._body_limit`. */
 export const MAX_BODY_BYTES = 1_000_000;
+export const MAX_ATTACHMENT_COMMIT_BODY_BYTES = 4_500_000;
+export const MAX_SESSION_IMPORT_BODY_BYTES = 5_000_000;
 export const MAX_COMPOSER_BODY_BYTES = 6_000_000;
 
 export function bodyLimitFor(pathname: string): number {
-  return pathname === "/api/composer/prepare" ? MAX_COMPOSER_BODY_BYTES : MAX_BODY_BYTES;
+  if (pathname === "/api/composer/prepare") return MAX_COMPOSER_BODY_BYTES;
+  if (pathname === "/api/composer/attachments/commit") return MAX_ATTACHMENT_COMMIT_BODY_BYTES;
+  if (pathname === "/api/sessions/import") return MAX_SESSION_IMPORT_BODY_BYTES;
+  return MAX_BODY_BYTES;
 }

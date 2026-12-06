@@ -23,7 +23,8 @@ import { isDict } from "@xueness/contracts";
 import { updatePolicy } from "@xueness/plugin-updates";
 import { createFrontDoor, type FrontDoor } from "./front-door.ts";
 import { routeFamilies } from "./manifests.ts";
-import { createApplicationApi, type DesktopBridgeLike } from "./application-api.ts";
+import { createApplicationApi, type ApplicationApi, type DesktopBridgeLike } from "./application-api.ts";
+import type { PhoneDoorHost } from "@xueness/plugin-phone_remote";
 import { CliExit, Parser } from "./cli/argparse.ts";
 
 /** The 32-byte hex token `backend.cjs` generates. */
@@ -110,21 +111,54 @@ export async function runDesktopHost(options: DesktopHostOptions): Promise<numbe
   const assets = args.assets != null ? resolve(String(args.assets)) : join(projectRoot, "webapp", "dist");
   const bridge = new DesktopBridge(options.output ?? process.stdout);
   const stateDir = join(data, "state");
+  // The phone remote's LAN door (phone_remote plugin): the same API and CSRF token behind the plugin's own
+  // authorizer and certificate, answering the phone UI at `/`. It opens only when the plugin asks.
+  const families = routeFamilies(projectRoot);
+  let shared: ApplicationApi | null = null;
+  const phoneDoor: PhoneDoorHost = {
+    async open(config) {
+      if (!shared) throw new Error("the desktop host is still starting");
+      const door = createFrontDoor({ webappDir: assets, api: shared, families, authorize: config.authorize, tls: config.tls, rootFile: "mobile.html",
+        describeBackend: () => ({ managed: true, mode: "phone" }) });
+      // XUENESS_PHONE_DOOR_HOST=127.0.0.1 keeps a test instance off the network (and off the OS firewall prompt).
+      const host = env.XUENESS_PHONE_DOOR_HOST === "127.0.0.1" ? "127.0.0.1" : "0.0.0.0";
+      await new Promise<void>((ready, fail) => { door.once("error", fail); door.listen(config.port, host, () => { door.off("error", fail); ready(); }); });
+      door.on("error", () => {});
+      return {
+        port: (door.address() as AddressInfo).port,
+        close: () => new Promise<void>((done) => {
+          let settled = false;
+          const finish = () => { if (!settled) { settled = true; done(); } };
+          try { door.close(() => finish()); } catch { finish(); }
+          door.closeAllConnections();
+          const fallback = setTimeout(finish, 1000);
+          fallback.unref();
+        }),
+      };
+    },
+  };
   const api = await createApplicationApi({ projectRoot, projectDir: project, stateDir, webRuns: join(data, "runs"),
-    desktopToken: token, desktopBridge: bridge, webappDir: assets, allowReal: (env.XUENESS_ALLOW_REAL ?? "1") === "1", env });
-  const door = createFrontDoor({ webappDir: assets, desktopToken: token, families: routeFamilies(projectRoot), api,
+    desktopToken: token, desktopBridge: bridge, phoneDoor, webappDir: assets, allowReal: (env.XUENESS_ALLOW_REAL ?? "1") === "1", env });
+  shared = api;
+  await api.syncPhoneRemote?.();
+  const door = createFrontDoor({ webappDir: assets, desktopToken: token, families, api,
     describeBackend: () => ({ managed: true, mode: "desktop" }) });
   try {
     await new Promise<void>((ready, fail) => {
-      door.once("error", fail);
-      door.listen(0, "127.0.0.1", () => ready());
+      const onError = (error: Error): void => { fail(error); };
+      door.once("error", onError);
+      door.listen(0, "127.0.0.1", () => { door.off("error", onError); ready(); });
     });
   } catch (error) {
+    door.close();
     await api.close().catch(() => {});
     throw error;
   }
+  const origin = `http://127.0.0.1:${(door.address() as AddressInfo).port}`;
+  const previousEnvOrigin = env !== process.env ? env.XUENESS_BACKEND_ORIGIN : undefined;
+  env.XUENESS_BACKEND_ORIGIN = origin;
   options.onListening?.(door);
-  bridge.send({ type: "ready", url: `http://127.0.0.1:${(door.address() as AddressInfo).port}`, instance: randomBytes(16).toString("hex") });
+  bridge.send({ type: "ready", url: origin, instance: randomBytes(16).toString("hex") });
   // Electron keeps updates off until told otherwise; plugin switches and the
   // auto-download setting change without a hook, so the policy is re-read.
   let sentPolicy = "";
@@ -140,7 +174,14 @@ export async function runDesktopHost(options: DesktopHostOptions): Promise<numbe
   await new Promise<void>((stopped) => {
     const lines = createInterface({ input: options.input ?? process.stdin, crlfDelay: Infinity });
     let done = false;
-    const stop = (): void => { if (done) return; done = true; lines.close(); stopped(); };
+    const signals = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
+    const stop = (): void => {
+      if (done) return;
+      done = true;
+      if (options.forwardSignals) for (const signal of signals) process.off(signal, stop);
+      lines.close();
+      stopped();
+    };
     lines.on("line", (line) => {
       if (line.length > MAX_LINE) return stop();
       let message: unknown;
@@ -150,12 +191,16 @@ export async function runDesktopHost(options: DesktopHostOptions): Promise<numbe
       bridge.receive(message);
     });
     lines.once("close", stop);
-    if (options.forwardSignals) for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(signal, stop);
+    if (options.forwardSignals) for (const signal of signals) process.once(signal, stop);
   });
   clearInterval(policyTimer);
   bridge.close();
-  door.close();
   door.closeAllConnections();
+  await new Promise<void>((done) => door.close(() => done()));
+  if (env !== process.env && env.XUENESS_BACKEND_ORIGIN === origin) {
+    if (previousEnvOrigin === undefined) delete env.XUENESS_BACKEND_ORIGIN;
+    else env.XUENESS_BACKEND_ORIGIN = previousEnvOrigin;
+  }
   // Plugin cleanup may wait on unref'd timers; keep the loop alive until it is done.
   const hold = setInterval(() => {}, 1000);
   try { await api.close().catch(() => {}); } finally { clearInterval(hold); }

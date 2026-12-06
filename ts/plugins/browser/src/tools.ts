@@ -1,108 +1,146 @@
 /**
- * browser_navigate / inspect / snapshot / click / fill / screenshot with
- * Python's names, schemas, descriptions, `exec` gate, exact JSON subject and
- * argument bounds (`plugin._call`). Every call is approved on its own subject;
- * the worker never evaluates model-provided JavaScript.
+ * The model's 24 browser tools over the shared multi-tab Playwright worker.
+ * Every call is approved on its exact JSON subject (`exec` gate); page
+ * evaluation remains off unless explicitly enabled in Browser settings.
+ * Elements use aria refs (`e12`) or coordinates/selectors; mutating actions
+ * wait for settled state (or open JS dialogs) and return an updated snapshot.
  */
-import { pyJsonDumps, pyLen, pySlice, type JsonSchema } from "@xueness/contracts";
-import type { ToolDefinition, ToolResult } from "@xueness/engine-tools";
-import { formatSnapshot } from "./snapshot.ts";
-import { publicHttpsShape } from "./url.ts";
-import type { BrowserWorker } from "./worker.ts";
+import { pySlice } from "@xueness/contracts";
+import { failure, type ToolDefinition, type ToolResult } from "@xueness/engine-tools";
+import { readBrowserPolicy } from "./policy.ts";
+import { bindAgentTabSession } from "./tabs-state.ts";
+import {
+  ACTIONS,
+  CHANGES,
+  MUTATING,
+  WORKER_ACTION,
+  browserSubject,
+  checkArguments,
+  checkUploadPaths,
+  schemaOf,
+  toolDescription,
+  type BrowserAction,
+} from "./schemas.ts";
+import { MAX_SCREENSHOT_PNG, NOTICE, b64Valid, modelText, shapeResult } from "./format.ts";
+import type { BrowserDriver } from "./worker.ts";
 
 type Row = Record<string, unknown>;
-export const MAX_SCREENSHOT_PNG = 450 * 1024;
-export const ACTIONS = ["navigate", "inspect", "snapshot", "click", "fill", "screenshot"] as const;
-export type BrowserAction = typeof ACTIONS[number];
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const PREFIX = "data:image/png;base64,";
 
-const PARAMETERS: Record<BrowserAction, [Row, string[]]> = {
-  navigate: [{ url: { type: "string" } }, ["url"]],
-  inspect: [{}, []],
-  snapshot: [{}, []],
-  click: [{ selector: { type: "string" } }, ["selector"]],
-  fill: [{ selector: { type: "string" }, text: { type: "string" } }, ["selector", "text"]],
-  screenshot: [{}, []],
+export {
+  ACTIONS,
+  CHANGES,
+  MAX_SCREENSHOT_PNG,
+  MUTATING,
+  NOTICE,
+  WORKER_ACTION,
+  b64Valid,
+  browserSubject,
+  checkArguments,
+  checkUploadPaths,
+  modelText,
+  schemaOf,
+  shapeResult,
+  toolDescription,
+  type BrowserAction,
 };
 
-/** `_tool_description`. */
-export function toolDescription(action: BrowserAction): string {
-  if (action === "snapshot") return "Read-only accessibility tree of the current public HTTPS page: role, accessible name, indentation, and stable refs on interactable elements. browser_click and browser_fill accept selector aria-ref=<ref> from this snapshot until the next snapshot or navigation. Does not change the page. Node and character limits are marked when truncated. Exact action approval required.";
-  if (action === "click" || action === "fill") return `Browser ${action}; selector is a Playwright locator and may be aria-ref=<ref> from the latest browser_snapshot; exact action approval required`;
-  return `Browser ${action}; exact action approval required`;
-}
+const text = (value: unknown, max: number): string => (typeof value === "string" ? pySlice(value, max) : "");
 
-/** `_subject`: sort_keys, compact separators, ensure_ascii=False. */
-export function browserSubject(value: Row): string {
-  return pyJsonDumps(value, { sortKeys: true, separators: [",", ":"] });
-}
-
-export function schemaOf(action: BrowserAction): JsonSchema {
-  const [properties, required] = PARAMETERS[action];
-  return { type: "object", properties, required, additionalProperties: false } as JsonSchema;
-}
-
-/** `base64.b64decode(..., validate=True)`: CPython 3.11 `a2b_base64(strict_mode=True)` accepts it. */
-export function b64Valid(text: string): boolean {
-  const match = /^([A-Za-z0-9+/]*)(=*)$/.exec(text);
-  if (!match) return false;
-  const data = match[1]!.length, pads = match[2]!.length, rest = data % 4;
-  if (pads && !data) return false;
-  return rest === 0 || rest === 2 && pads === 2 || rest === 3 && pads === 1;
-}
-
-const valueError = (message: string): Error => Object.assign(new Error(message), { code: "invalid_argument" });
-const runtimeError = (message: string): Error => Object.assign(new Error(message), { code: "execution_error" });
-
-/** The argument checks `_call` makes after the gate and before the worker. */
-export function checkArguments(action: BrowserAction, args: Row): void {
-  if (action === "navigate" && !publicHttpsShape(args.url)) throw valueError("public HTTPS URL required");
-  if ((action === "click" || action === "fill") && (typeof args.selector !== "string" || pyLen(args.selector) < 1 || pyLen(args.selector) > 1000)) throw valueError("bounded selector required");
-  if (action === "fill" && (typeof args.text !== "string" || pyLen(args.text) > 5000)) throw valueError("bounded text required");
-}
-
-/** What `_call` makes of the worker's answer: screenshot bytes re-checked, snapshot formatted. */
-export function shapeResult(action: BrowserAction, result: Row): Row {
-  if (action === "screenshot" && result.ok) {
-    const url = result.imageDataUrl;
-    if (typeof url !== "string" || !url.startsWith(PREFIX)) throw runtimeError("browser worker returned an invalid screenshot");
-    const encoded = url.slice(PREFIX.length);
-    if (!b64Valid(encoded)) throw runtimeError("browser worker returned an invalid screenshot");
-    const image = Buffer.from(encoded, "base64");
-    if (image.length > MAX_SCREENSHOT_PNG || !image.subarray(0, 8).equals(PNG)) throw runtimeError("browser worker returned an invalid screenshot");
-    return { ...result, imageDataUrl: PREFIX + image.toString("base64") };
+/** Builds the worker JSON command for one tool call (`element` is approval-only UI text). */
+export function workerCommand(action: BrowserAction, input: Row): Row {
+  const { element: _element, ...rest } = input;
+  const command: Row = { ...rest };
+  if (action === "find") {
+    delete command.text;
+    command.query = String(input.text).trim();
+  } else if (action === "fill_form") {
+    command.fields = (input.fields as Row[]).map((field) => ({
+      ref: field.ref,
+      type: field.type,
+      value: String(field.value),
+    }));
   }
-  if (action === "snapshot" && result.ok) {
-    let formatted;
-    try { formatted = formatSnapshot(result.nodes, { reportedTotal: result.totalNodes, reportedTruncated: result.truncated === true }); }
-    catch { throw runtimeError("browser worker returned an invalid snapshot"); }
-    return { ok: true, url: typeof result.url === "string" ? pySlice(result.url, 4096) : "", title: typeof result.title === "string" ? pySlice(result.title, 500) : "",
-      tree: formatted.tree, nodeCount: formatted.nodeCount, totalNodes: formatted.totalNodes, truncated: formatted.truncated, charTruncated: formatted.charTruncated, untrusted: true };
-  }
-  return result;
+  command.action = WORKER_ACTION[action];
+  command.source = "model";
+  if (CHANGES.has(action)) command.after = "snapshot";
+  if (action === "screenshot") command.maxPngBytes = MAX_SCREENSHOT_PNG;
+  return command;
 }
 
 export interface BrowserToolsOptions {
+  /** State directory whose persistent policy (`browser-settings.json`) applies. */
+  stateDir?: string;
   /** The state directory's worker for this workspace, started on first use. */
-  worker(root: string): Promise<BrowserWorker>;
+  worker(root: string): Promise<BrowserDriver>;
 }
 
+/** Exposes all 24 gated `browser_*` tools for the agent loop. */
 export function browserTools(options: BrowserToolsOptions): ToolDefinition<Row>[] {
   return ACTIONS.map((action): ToolDefinition<Row> => ({
-    name: "browser_" + action, description: toolDescription(action), inputSchema: schemaOf(action),
-    gate: "exec", mutating: action === "click" || action === "fill", concurrencySafe: false, requires: {},
-    subject: (input) => browserSubject({ action, ...input }), subjectKind: "text",
+    name: "browser_" + action,
+    description: toolDescription(action),
+    inputSchema: schemaOf(action),
+    gate: "exec",
+    mutating: MUTATING.has(action),
+    concurrencySafe: false,
+    requires: {},
+    subject: (input) => browserSubject({ action, ...input }),
+    subjectKind: "text",
     async run(input, env): Promise<ToolResult> {
-      checkArguments(action, input);
-      const command: Row = { action, ...input };
-      if (action === "screenshot") command.maxPngBytes = MAX_SCREENSHOT_PNG;
+      const policy = options.stateDir ? readBrowserPolicy(options.stateDir) : undefined;
+      checkArguments(action, input, policy);
+      if (action === "screenshot" && env.modelInput?.image === false) {
+        return failure(
+          "browser_image_unsupported",
+          "This model cannot see screenshots. Use browser_snapshot, browser_find or browser_inspect instead.",
+        );
+      }
+      let commandInput = input;
+      if (action === "upload") {
+        commandInput = { ...input, paths: checkUploadPaths(input.paths, env.cwd) };
+      }
       const worker = await options.worker(env.cwd);
-      const result = shapeResult(action, await worker.call(command));
-      const output = pyJsonDumps(result);
+      const result = shapeResult(action, await worker.call(workerCommand(action, commandInput)));
+      const sessionId = typeof (env as { sessionId?: unknown }).sessionId === "string" ? (env as { sessionId?: string }).sessionId : "";
+      if (options.stateDir && sessionId && result.ok === true) {
+        if (typeof result.tabId === "string" && result.tabId) bindAgentTabSession(options.stateDir, result.tabId, sessionId);
+        if (Array.isArray(result.openedTabs)) {
+          for (const opened of result.openedTabs) {
+            if (opened && typeof opened === "object" && typeof (opened as Row).tabId === "string") {
+              bindAgentTabSession(options.stateDir, (opened as Row).tabId as string, sessionId);
+            }
+          }
+        }
+      }
+      if (action === "screenshot" && result.ok === true) {
+        const url = String(result.imageDataUrl);
+        const mimeType = typeof result.mimeType === "string" ? result.mimeType : "image/png";
+        const data = url.slice(url.indexOf(",") + 1);
+        const placeholder = input.annotate === true ? "Annotated browser screenshot" : "Browser screenshot";
+        return {
+          ok: true,
+          output: `[Attached ${mimeType}: ${placeholder}]\nPage: ${text(result.title, 500)}\nURL: ${text(result.url, 4096)}`,
+          data: {
+            ok: true,
+            url: result.url,
+            title: result.title,
+            mimeType,
+            annotated: input.annotate === true,
+            ...(result.tabId ? { tabId: result.tabId } : {}),
+            ...(result.telemetry ? { telemetry: result.telemetry } : {}),
+            untrusted: true,
+          },
+          media: [{ mimeType, data, placeholder }],
+        };
+      }
+      const output = modelText(action, input, result);
       if (result.ok === true) return { ok: true, output, data: result };
-      const message = typeof result.error === "string" ? result.error : "browser action failed";
-      return { ok: false, output, data: result, error: { code: "execution_error", message } };
+      return {
+        ok: false,
+        output,
+        data: result,
+        error: { code: "execution_error", message: typeof result.error === "string" ? result.error : "browser action failed" },
+      };
     },
   }));
 }

@@ -17,7 +17,7 @@
  * requires every segment that is not read-only to match; deny and ask fire
  * when any segment matches.
  */
-import { isAbsolute, relative, resolve } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import {
   APPROVAL_KINDS, EDIT_KINDS, HOST_PATH_KINDS, isPermissionMode, isRemoteExecSubject, KNOWN_KINDS, PERMISSION_MODES, permissionSettingsIssues, PLAN_EXIT_KIND,
   type AllowCode, type AskCode, type DenyCode, type PermissionAuditEntry, type PermissionDecision, type PermissionMode,
@@ -25,6 +25,7 @@ import {
 } from "./decision.ts";
 import { commandSubjects, evaluateBashRules, ruleNeedle } from "./bash-rules.ts";
 import { classifyShellCommand, classifySimpleCommand, redirectReadOnly } from "./readonly.ts";
+import { gitAndDirectoryChange } from "./readonly-argv-bridge.ts";
 import { commandsForDeny, parseRule, RuleSyntaxError, ruleCoversTool, subjectMatches, type PermissionRule } from "./rules.ts";
 import { parseShell } from "./shell-parse.ts";
 import { suggestRules } from "./suggest.ts";
@@ -98,7 +99,7 @@ export class PermissionSession {
     const path = resolve(subject);
     return this.#hostWritable.find((dir) => {
       const rel = relative(dir, path);
-      return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+      return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
     }) ?? null;
   }
 
@@ -210,7 +211,8 @@ export class PermissionSession {
     if (needsApproval && kind === "exec" && isRemoteExecSubject(subject)) {
       return this.#spend(request, consume) ?? ask("remote_exec", `${kind} requires explicit approval`, null);
     }
-    if (this.#mode === "guarded" && kind === "exec") {
+    const guardedCommand = this.#mode === "guarded" && tool === "exec" && kind === "exec" && subjectKind === "command";
+    if (guardedCommand) {
       if (!this.#guarded) return deny("no_policy", "guarded mode has no permission callback");
       let match: ReturnType<NonNullable<PermissionSettings["guarded"]>>;
       try {
@@ -220,11 +222,10 @@ export class PermissionSession {
       }
       if (match) return this.#spend(request, consume) ?? ask("guarded", match.message, null, match.ruleId);
     }
-    if (this.#mode === "guarded" && !needsApproval) return allow("auto_allowed", `${kind} does not need approval`);
-    if (this.#mode === "guarded") return allow("mode", "guarded mode allows calls outside its finite danger rules");
     const asked = this.#match(this.#ask, request, commands);
     if (asked) return this.#spend(request, consume) ?? ask("ask_rule", `${tool} needs approval by the rule ${asked.text}`, null, asked.text);
     if (!needsApproval) return allow("auto_allowed", `${kind} does not need approval`);
+    if (guardedCommand) return allow("mode", "guarded mode allows calls outside its finite danger rules");
     const covered = this.#covered(request);
     if (covered) return covered;
     if (this.#mode === "edit" && EDIT_KINDS.has(kind)) return allow("mode", "edit mode accepts file changes");
@@ -306,9 +307,10 @@ export class PermissionSession {
   #parts(request: PermissionRequest): Part[] | null {
     const parsed = parseShell(request.subject);
     if (parsed.unsafe.length || !parsed.commands.length) return null;
+    const gitDirChange = this.#classify && gitAndDirectoryChange(parsed.commands);
     return parsed.commands.map((command): Part => {
       const coverable = command.words.length > 0 && !command.assignments.length && command.redirects.every(redirectReadOnly);
-      const verdict = this.#classify ? classifySimpleCommand(command) : null;
+      const verdict = this.#classify && !gitDirChange ? classifySimpleCommand(command) : null;
       if (verdict?.readOnly) return { words: command.words, by: "read_only", reason: verdict.reason, coverable };
       if (!coverable) return { words: command.words, by: null, coverable };
       const find = (rules: readonly PermissionRule[]): PermissionRule | undefined => rules.find((rule) => rule.specifier !== null

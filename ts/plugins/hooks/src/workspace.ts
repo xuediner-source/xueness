@@ -10,10 +10,33 @@
  * A ZCode `command` (shell string) declaration is reported, never run.
  */
 import { createHash } from "node:crypto";
+import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { isDict, pyJsonDumps, pyJsonLoads } from "@xueness/contracts";
 import { hostRelativeTo, isLink, lexists, readCapped, real, utf8 } from "./files.ts";
 import { isHookEvent, strip, type Row } from "./load.ts";
+
+const DISCOVER_CACHE = new Map<string, { sig: string; result: Discovery }>();
+const MAX_DISCOVER_CACHE = 64;
+
+function pathSig(path: string): string {
+  try {
+    const info = lstatSync(path);
+    return `${info.isSymbolicLink() ? "L" : info.isDirectory() ? "D" : "F"}:${info.mtimeMs}:${info.size}:${info.ino}`;
+  } catch {
+    return "X";
+  }
+}
+
+function cloneDiscovery(d: Discovery): Discovery {
+  return {
+    workspace: d.workspace,
+    bundleDigest: d.bundleDigest,
+    hooks: d.hooks.map((item) => ({ ...item, ...(Array.isArray(item.args) ? { args: [...item.args] } : {}) })),
+    diagnostics: d.diagnostics.map((item) => ({ ...item })),
+    sources: d.sources.map((item) => ({ ...item })),
+  };
+}
 
 export const DIGEST_VERSION = 1;
 export const MAX_HOOKS_FILE_BYTES = 256 * 1024;
@@ -166,6 +189,9 @@ export function discover(root: unknown): Discovery {
   const workspace = canonicalWorkspace(root);
   const rows: Row[] = []; const diagnostics: Diagnostic[] = []; const sources: Row[] = [];
   if (workspace === null) return { hooks: [], diagnostics, sources, bundleDigest: null, workspace: null };
+  const sig = SOURCES.map(([, dirName, fileName]) => `${pathSig(join(workspace, dirName))}/${pathSig(join(workspace, dirName, fileName))}`).join("|");
+  const cached = DISCOVER_CACHE.get(workspace);
+  if (cached && cached.sig === sig) return cloneDiscovery(cached.result);
   SOURCES.forEach(([kind, dirName, fileName], sourceIndex) => {
     const directory = join(workspace, dirName);
     if (lexists(directory) && isLink(directory)) { diagnostics.push(diagnostic("hook_root_symlink", "error", `${dirName} must not be a link`, directory)); return; }
@@ -203,5 +229,11 @@ export function discover(root: unknown): Discovery {
     seen.add(id); unique.push(item);
   }
   const bundleDigest = unique.length ? sha256Payload(["xueness-workspace-hook-bundle", DIGEST_VERSION, sources.map((source) => [source.path, source.kind, source.enabled]), unique.map((item) => [item.digest, item.enabled])]) : null;
-  return { hooks: unique, diagnostics, sources, bundleDigest, workspace };
+  const result: Discovery = { hooks: unique, diagnostics, sources, bundleDigest, workspace };
+  if (DISCOVER_CACHE.size >= MAX_DISCOVER_CACHE) {
+    const oldest = DISCOVER_CACHE.keys().next().value;
+    if (oldest !== undefined) DISCOVER_CACHE.delete(oldest);
+  }
+  DISCOVER_CACHE.set(workspace, { sig, result: cloneDiscovery(result) });
+  return result;
 }

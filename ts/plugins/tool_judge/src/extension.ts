@@ -14,8 +14,8 @@
  * every call run, recorded as `unavailable`. It is not a permission gate.
  */
 import { isDict, pyJsonDumps, pyJsonLoads } from "@xueness/contracts";
-import type { AgentContext, AgentExtension, AgentProvider, ModelRequest } from "@xueness/agent";
-import { internalToolName } from "@xueness/agent";
+import type { AdapterContext, AgentContext, AgentExtension, AgentProvider, ModelRequest } from "@xueness/agent";
+import { contractFor, internalToolName } from "@xueness/agent";
 import { decide, judgeMessages, MAX_JUDGED_CALLS, parseVerdicts, riskyCall, signature, verdictNote, type JudgedCall, type RecentResult } from "./verdicts.ts";
 import { JudgeStatsRecorder, markRejected, recordVerdict, rejectState, verdictFor, type VerdictRecord } from "./stats.ts";
 import type { JudgeSelection, JudgeSettings } from "./settings.ts";
@@ -158,7 +158,21 @@ export function toolJudgeExtension(ports: JudgePorts): AgentExtension {
         if (decision.applied === "repaired" && decision.input) {
           record.original = item.input;
           const replaced = item.deferred ? { ...parseArguments((call.function as Row).arguments), input: decision.input } : decision.input;
-          toolCalls[item.callIndex] = { ...call, function: { ...(call.function as Row), arguments: pyJsonDumps(replaced) } };
+          const nextCall: Row = { ...call, function: { ...(call.function as Row), arguments: pyJsonDumps(replaced) } };
+          if (isDict(call._model_call)) {
+            const contract = !item.deferred ? contractFor(String((call.function as Row).name)) : null;
+            const adapterContext: AdapterContext = {
+              root: context.root,
+              shell: ports.preflight?.shell,
+              accepts: (tool, property) => {
+                const toolSchema = ports.preflight?.schemaOf?.(tool) ?? seen.get(tool) ?? null;
+                return isDict(toolSchema) && isDict(toolSchema.properties) && Object.hasOwn(toolSchema.properties, property);
+              },
+            };
+            const projected = contract ? contract.toModel(replaced, adapterContext) : replaced;
+            nextCall._model_call = { ...call._model_call, arguments: JSON.stringify(projected) };
+          }
+          toolCalls[item.callIndex] = nextCall;
           stats.add(session, "repairsApplied");
         }
         if (decision.applied === "rejected") {

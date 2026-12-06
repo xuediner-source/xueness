@@ -1,12 +1,59 @@
 'use strict';
 
 const { openSync, closeSync, fsyncSync, lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } = require('node:fs');
+const fsp = require('node:fs/promises');
 const { randomUUID } = require('node:crypto');
 const { dirname, join } = require('node:path');
 
 const FILE_VERSION = 1;
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const MAX_KEY_LENGTH = 4096;
+const DEFAULT_FLUSH_DELAY_MS = 150;
+const RETRY_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
+const RENAME_MAX_ATTEMPTS = 5;
+const WAIT_BUFFER = typeof SharedArrayBuffer === 'function' ? new Int32Array(new SharedArrayBuffer(4)) : null;
+
+function sleepSync(ms) {
+  if (WAIT_BUFFER && typeof Atomics?.wait === 'function') {
+    try { Atomics.wait(WAIT_BUFFER, 0, 0, ms); return; } catch {}
+  }
+  const end = Date.now() + ms;
+  while (Date.now() < end) { /* bounded short retry backoff */ }
+}
+
+function renameSyncWithRetry(source, target) {
+  let lastError;
+  for (let attempt = 0; attempt < RENAME_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      renameSync(source, target);
+      return;
+    } catch (error) {
+      lastError = error;
+      if (process.platform !== 'win32' || !RETRY_CODES.has(error?.code) || attempt + 1 >= RENAME_MAX_ATTEMPTS) {
+        throw error;
+      }
+      sleepSync(20 * (attempt + 1));
+    }
+  }
+  throw lastError;
+}
+
+async function renameAsyncWithRetry(source, target) {
+  let lastError;
+  for (let attempt = 0; attempt < RENAME_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      await fsp.rename(source, target);
+      return;
+    } catch (error) {
+      lastError = error;
+      if (process.platform !== 'win32' || !RETRY_CODES.has(error?.code) || attempt + 1 >= RENAME_MAX_ATTEMPTS) {
+        throw error;
+      }
+      await new Promise(resolve => setTimeout(resolve, 20 * (attempt + 1)));
+    }
+  }
+  throw lastError;
+}
 const DRAFT_PREFIX = 'xueness:composer-drafts:v1:';
 const HISTORY_PREFIX = 'xueness:chat-prompt-history:';
 const EXACT_KEYS = new Set([
@@ -38,12 +85,22 @@ function assertAllowedKey(key) {
   }
 }
 
-function containsAttachmentPayload(value) {
-  if (Array.isArray(value)) return value.some(containsAttachmentPayload);
-  if (!value || typeof value !== 'object') return false;
-  for (const [key, child] of Object.entries(value)) {
-    if (/^(attachments?|attachmentdata|dataurl|base64|contentbase64|bytes)$/i.test(key)
-        || containsAttachmentPayload(child)) return true;
+function containsAttachmentPayload(root) {
+  const stack = [root];
+  const seen = new Set();
+  while (stack.length > 0) {
+    const value = stack.pop();
+    if (!value || typeof value !== 'object') continue;
+    if (seen.has(value)) continue;
+    seen.add(value);
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i += 1) stack.push(value[i]);
+      continue;
+    }
+    for (const [key, child] of Object.entries(value)) {
+      if (/^(attachments?|attachmentdata|dataurl|base64|contentbase64|bytes)$/i.test(key)) return true;
+      if (child && typeof child === 'object') stack.push(child);
+    }
   }
   return false;
 }
@@ -67,32 +124,65 @@ function assertValue(key, value) {
   }
 }
 
-function createDesktopStateStore(filePath) {
+function createDesktopStateStore(filePath, options = {}) {
+  const flushDelayMs = Number.isFinite(options.flushDelayMs) && options.flushDelayMs >= 0
+    ? Math.trunc(options.flushDelayMs)
+    : DEFAULT_FLUSH_DELAY_MS;
   let entries = Object.create(null);
   let writable = true;
+  let dirty = false;
+  let flushTimer = null;
+  let flushing = null;
 
+  let existingStat = null;
   try {
-    const stat = lstatSync(filePath);
-    if (!stat.isFile() || stat.size > MAX_FILE_BYTES) throw new Error('Invalid desktop state file');
-    const parsed = JSON.parse(readFileSync(filePath, 'utf8'));
-    if (!parsed || parsed.version !== FILE_VERSION || !parsed.entries
-        || typeof parsed.entries !== 'object' || Array.isArray(parsed.entries)) throw new Error('Invalid desktop state file');
-    for (const [key, value] of Object.entries(parsed.entries)) {
-      if (typeof value !== 'string') throw new Error('Invalid desktop state entry');
-      if (key.startsWith(DRAFT_PREFIX) || key.startsWith(HISTORY_PREFIX) || EXACT_KEYS.has(key)) {
-        assertAllowedKey(key);
-        assertValue(key, value);
-      }
-      entries[key] = value;
-    }
+    existingStat = lstatSync(filePath);
   } catch (error) {
     if (error.code !== 'ENOENT') writable = false;
   }
 
-  function save(nextEntries) {
-    if (!writable) throw new Error('Desktop storage is unavailable');
-    const raw = JSON.stringify({ version: FILE_VERSION, entries: nextEntries });
+  if (existingStat) {
+    if (existingStat.isSymbolicLink() || !existingStat.isFile()) {
+      writable = false;
+    } else {
+      try {
+        if (existingStat.size > MAX_FILE_BYTES) throw new Error('Invalid desktop state file');
+        const parsed = JSON.parse(readFileSync(filePath, 'utf8'));
+        if (!parsed || parsed.version !== FILE_VERSION || !parsed.entries
+            || typeof parsed.entries !== 'object' || Array.isArray(parsed.entries)) {
+          throw new Error('Invalid desktop state file');
+        }
+        const loaded = Object.create(null);
+        for (const [key, value] of Object.entries(parsed.entries)) {
+          if (typeof value !== 'string') throw new Error('Invalid desktop state entry');
+          if (key.startsWith(DRAFT_PREFIX) || key.startsWith(HISTORY_PREFIX) || EXACT_KEYS.has(key)) {
+            assertAllowedKey(key);
+            assertValue(key, value);
+          }
+          loaded[key] = value;
+        }
+        entries = loaded;
+      } catch {
+        // Recover from a corrupted state file by backing it up and starting fresh.
+        entries = Object.create(null);
+        const backupPath = `${filePath}.corrupt-${Date.now()}-${randomUUID().slice(0, 8)}`;
+        try {
+          renameSyncWithRetry(filePath, backupPath);
+        } catch {
+          try { unlinkSync(filePath); } catch { writable = false; }
+        }
+      }
+    }
+  }
+
+  function serializeEntries(targetEntries) {
+    const raw = JSON.stringify({ version: FILE_VERSION, entries: targetEntries });
     if (Buffer.byteLength(raw, 'utf8') > MAX_FILE_BYTES) throw new RangeError('Desktop storage is full');
+    return raw;
+  }
+
+  function writeSyncSnapshot(raw) {
+    if (!writable) throw new Error('Desktop storage is unavailable');
     const temporary = join(dirname(filePath), `.desktop-state-${randomUUID()}.tmp`);
     let fd;
     try {
@@ -100,12 +190,74 @@ function createDesktopStateStore(filePath) {
       writeFileSync(fd, raw, 'utf8');
       fsyncSync(fd);
       closeSync(fd); fd = undefined;
-      renameSync(temporary, filePath);
+      renameSyncWithRetry(temporary, filePath);
     } catch (error) {
-      if (fd !== undefined) closeSync(fd);
+      if (fd !== undefined) { try { closeSync(fd); } catch {} }
       try { unlinkSync(temporary); } catch {}
       throw error;
     }
+  }
+
+  async function writeAsyncSnapshot(raw) {
+    if (!writable) return;
+    const temporary = join(dirname(filePath), `.desktop-state-${randomUUID()}.tmp`);
+    let handle;
+    try {
+      handle = await fsp.open(temporary, 'wx', 0o600);
+      await handle.writeFile(raw, 'utf8');
+      await handle.sync();
+      await handle.close(); handle = undefined;
+      await renameAsyncWithRetry(temporary, filePath);
+    } catch (error) {
+      if (handle !== undefined) { try { await handle.close(); } catch {} }
+      try { await fsp.unlink(temporary); } catch {}
+      throw error;
+    }
+  }
+
+  async function flushAsync() {
+    if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+    if (!writable || !dirty) return;
+    if (flushing) {
+      await flushing;
+      if (dirty) return flushAsync();
+      return;
+    }
+    flushing = (async () => {
+      while (dirty && writable) {
+        const snapshot = Object.assign(Object.create(null), entries);
+        dirty = false;
+        let raw;
+        try { raw = serializeEntries(snapshot); }
+        catch { return; }
+        try {
+          await writeAsyncSnapshot(raw);
+        } catch {
+          dirty = true;
+          return;
+        }
+      }
+    })();
+    try { await flushing; }
+    finally { flushing = null; }
+  }
+
+  function scheduleFlush() {
+    if (!writable) return;
+    if (flushTimer) clearTimeout(flushTimer);
+    flushTimer = setTimeout(() => {
+      flushTimer = null;
+      void flushAsync();
+    }, flushDelayMs);
+    flushTimer.unref?.();
+  }
+
+  function flushSync() {
+    if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+    if (!writable || !dirty) return;
+    const raw = serializeEntries(entries);
+    writeSyncSnapshot(raw);
+    dirty = false;
   }
 
   return {
@@ -116,10 +268,13 @@ function createDesktopStateStore(filePath) {
     setItem(key, value) {
       assertAllowedKey(key);
       assertValue(key, value);
+      if (!writable) throw new Error('Desktop storage is unavailable');
       if (Object.hasOwn(entries, key) && entries[key] === value) return;
       const next = Object.assign(Object.create(null), entries, { [key]: value });
-      save(next);
+      serializeEntries(next);
       entries = next;
+      dirty = true;
+      scheduleFlush();
     },
     removeItem(key) {
       assertAllowedKey(key);
@@ -127,9 +282,12 @@ function createDesktopStateStore(filePath) {
       if (!Object.hasOwn(entries, key)) return;
       const next = Object.assign(Object.create(null), entries);
       delete next[key];
-      save(next);
       entries = next;
+      dirty = true;
+      scheduleFlush();
     },
+    flushSync,
+    flush: flushAsync,
   };
 }
 

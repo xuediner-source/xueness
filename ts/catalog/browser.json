@@ -10,10 +10,28 @@
   ],
   "tools": [
     "browser_navigate",
+    "browser_navigate_back",
+    "browser_navigate_forward",
+    "browser_reload",
+    "browser_tabs",
     "browser_inspect",
     "browser_snapshot",
+    "browser_find",
     "browser_click",
+    "browser_hover",
+    "browser_scroll",
+    "browser_drag",
     "browser_fill",
+    "browser_type",
+    "browser_fill_form",
+    "browser_select_option",
+    "browser_press_key",
+    "browser_dialog",
+    "browser_upload",
+    "browser_resize",
+    "browser_wait_for",
+    "browser_diagnostics",
+    "browser_evaluate",
     "browser_screenshot"
   ],
   "commands": [],
@@ -35,10 +53,14 @@
     "snapshot",
     "composer_capabilities",
     "tabs_api",
-    "remote_protocol"
+    "remote_protocol",
+    "in_app_browser"
   ],
   "backendAssets": [
-    "bridge.mjs"
+    "bridge.mjs",
+    "bridge-page.mjs",
+    "bridge-tabs.mjs",
+    "bridge-inspect.mjs"
   ],
   "features": [
     {"id": "browser.pages", "name": "受审批约束的页面导航与检查", "nameEn": "Approved page navigation and inspection"},
@@ -48,16 +70,35 @@
     {"id": "browser.desktop_import", "name": "桌面 Chrome 资料选择、确认导入与持久浏览器环境检测", "nameEn": "Desktop Chrome profile selection, confirmed import and persistent browser runtime detection"},
     {"id": "browser.composer_operation", "name": "添加菜单浏览器操作工作流", "nameEn": "Add-menu browser operation workflow"},
     {"id": "browser.side_tabs", "name": "独立浏览器标签与逐操作审批预览", "nameEn": "Independent browser tabs with per-action approved preview"},
-    {"id": "browser.remote_tabs", "name": "远程连接作用域浏览器标签与逐次操作授权", "nameEn": "Remote connection-scoped browser tabs and per-action authorization"}
+    {"id": "browser.remote_tabs", "name": "远程连接作用域浏览器标签与逐次操作授权", "nameEn": "Remote connection-scoped browser tabs and per-action authorization"},
+    {"id": "browser.form_actions", "name": "按元素 ref 批量填表、下拉选择与按键", "nameEn": "Ref-based form filling, option selection and key presses"},
+    {"id": "browser.settle_readback", "name": "动作后等待页面稳定并回读带 ref 的快照", "nameEn": "Wait for the page to settle after each action and read back a snapshot with refs"},
+    {"id": "browser.find_wait", "name": "整页查找元素与等待文字出现或消失", "nameEn": "Whole-page element search and waiting for text to appear or disappear"},
+    {"id": "browser.credential_guard", "name": "拒绝模型填写密码、验证码和卡号字段", "nameEn": "Refuse model input into password, one-time-code and payment-card fields"},
+    {"id": "browser.conversation_steps", "name": "对话里的浏览器步骤：动作、目标、页面与失败原因", "nameEn": "Browser steps in the conversation: action, target, page and failure reason"},
+    {"id": "browser.multi_tab", "name": "多标签页管理、弹窗自动捕获与状态遥测", "nameEn": "Multi-tab management, automatic popup capture and page telemetry"},
+    {"id": "browser.rich_interactions", "name": "悬停、滚动、拖拽、逐键输入、文件上传、视口调整与弹窗处理", "nameEn": "Hover, scroll, drag, sequential typing, file upload, viewport resize and JS dialog handling"},
+    {"id": "browser.visual_grounding", "name": "Set-of-Mark 视觉标注截图、整页/元素截图与自适应编码", "nameEn": "Set-of-Mark annotated screenshots, full-page/element captures and adaptive PNG/JPEG encoding"},
+    {"id": "browser.diagnostics", "name": "页面控制台、未捕获异常、网络请求与下载诊断", "nameEn": "Console logs, page errors, network status and download diagnostics"},
+    {"id": "browser.live_viewport", "name": "侧边栏实时画面流、人工接管操控、动作标注覆盖与内联弹窗交互", "nameEn": "Side-panel live viewport stream, interactive takeover, action overlay and inline JS dialog controls"},
+    {"id": "browser.runtime_policy", "name": "每状态目录持久化浏览器策略（有头模式、localhost、FakeIP 与可控脚本执行）", "nameEn": "Per-state browser runtime policy (headed mode, localhost, FakeIP and opt-in page script evaluation)"},
+    {"id": "browser.in_app_browser", "name": "桌面内置浏览器（IAB）原生视图回环路由与 Playwright 透明回退", "nameEn": "Desktop In-App Browser (IAB) native view loopback routing with transparent Playwright fallback"}
   ],
   "frontendModules": [
     "plugins/browser/BrowserSettings.tsx",
     "plugins/browser/DesktopBrowserImport.tsx",
     "plugins/browser/BrowserPanel.tsx",
     "plugins/browser/BrowserInspector.tsx",
+    "plugins/browser/BrowserLiveViewport.tsx",
+    "plugins/browser/BrowserDiagnosticsView.tsx",
     "plugins/browser/browserPaneModel.ts",
     "plugins/browser/browserSessionRegistry.ts",
     "plugins/browser/browserLifecycle.ts",
-    "plugins/browser/remoteBrowserTransport.ts"
+    "plugins/browser/remoteBrowserTransport.ts",
+    "plugins/browser/browserStepView.ts",
+    "plugins/browser/BrowserToolStep.tsx"
+  ],
+  "desktopModules": [
+    "src/in-app-browser.cjs"
   ]
 }

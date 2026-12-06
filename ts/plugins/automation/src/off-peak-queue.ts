@@ -17,7 +17,7 @@ import {
   ACTIVE, appendHistory, errorText, hostIsIdle, inWindow, MAX_QUEUE_BYTES, MAX_TASKS, nextWindowOpen, pick,
   planFor, QUEUE_FILE, requireEnabled, RUNNING, SETTINGS_FILE, timestamp, type Row, type WorkflowBridge,
 } from "./off-peak.ts";
-import { buildTaskRow, readStateFile, stopWorkflow, withQueueLock, writeStateJson } from "./off-peak-state.ts";
+import { buildTaskRow, cancelActiveTasks, readStateFile, stopWorkflow, withQueueLock, writeStateJson } from "./off-peak-state.ts";
 import { readSettings, writeSettings } from "./off-peak-settings.ts";
 import {
   ACTIVE_TICKET_SECONDS, markTicketOutput, renewTicketState, resignTicketState, settleTicketState, takeoverTicketState,
@@ -27,14 +27,18 @@ import { resolveOutputDelivered } from "./off-peak-output.ts";
 
 /** A task a caller may still edit, approve or cancel. */
 const EDITABLE: ReadonlySet<unknown> = new Set(["queued", "failed"]);
+/** An immutable terminal status that `cancel()` leaves untouched. */
+const TERMINAL: ReadonlySet<unknown> = new Set(["completed", "cancelled"]);
 /** A status a task never leaves on its own. */
-const SETTLED: ReadonlySet<unknown> = new Set(["completed", "cancelled"]);
+const SETTLED: ReadonlySet<unknown> = new Set(["completed", "cancelled", "failed"]);
 
 export interface OffPeakOptions {
   clock?: () => number;
   allowRealHost?: boolean;
   idleCheck?: (state: string) => boolean;
   bridge?: WorkflowBridge;
+  /** Optional workspace root fence; when set, `add()` rejects roots outside it. */
+  allowedRoots?: (() => readonly string[]) | readonly string[];
   /** One active-ticket segment; the upstream default is three hours (D26). */
   activeTicketSeconds?: number;
   /**
@@ -52,6 +56,7 @@ export class OffPeakQueue {
   readonly settingsPath: string;
   readonly activeTicketSeconds: number;
   #bridge: WorkflowBridge | null;
+  readonly #allowedRoots: (() => readonly string[]) | null;
   readonly #idleCheck: (state: string) => boolean;
   readonly #outputSignal: ((workflowId: string) => boolean | null) | null;
 
@@ -60,8 +65,9 @@ export class OffPeakQueue {
     this.clock = options.clock ?? (() => Date.now() / 1000);
     this.allowRealHost = options.allowRealHost === true;
     this.#bridge = options.bridge ?? null;
+    const roots = options.allowedRoots;
+    this.#allowedRoots = typeof roots === "function" ? roots : roots !== undefined ? () => roots : null;
     const check = options.idleCheck;
-    // `idle_check if callable(idle_check) else lambda: host_is_idle(self.state)`
     this.#idleCheck = typeof check === "function" ? check : (directory: string) => hostIsIdle(directory, this.#bridge);
     this.activeTicketSeconds = options.activeTicketSeconds ?? ACTIVE_TICKET_SECONDS;
     if (!(this.activeTicketSeconds > 0)) throw new PyValueError("ticket segment length must be positive");
@@ -123,11 +129,17 @@ export class OffPeakQueue {
   add(data: unknown): Row {
     requireEnabled(this.state);
     if (!isDict(data)) throw new PyValueError("闲时任务必须是一个对象");
-    const row = buildTaskRow(data, this.clock());
+    const row = buildTaskRow(data, this.clock(), this.#allowedRoots?.());
     this.#mutate((rows) => {
       if (rows.length >= MAX_TASKS) throw new PyValueError(`闲时队列已满（上限 ${MAX_TASKS} 项）`);
       rows.push(row);
     });
+    return row;
+  }
+
+  #find(rows: Row[], taskId: string): Row {
+    const row = rows.find((item) => pick(item, "id") === taskId);
+    if (row === undefined) throw new PyValueError("闲时任务不存在");
     return row;
   }
 
@@ -138,8 +150,7 @@ export class OffPeakQueue {
     if (options.allowReal === true && !this.allowRealHost) throw new PyValueError("real provider disabled by host");
     const now = timestamp(this.clock());
     return this.#mutate((rows) => {
-      const row = rows.find((item) => pick(item, "id") === taskId);
-      if (row === undefined) throw new PyValueError("闲时任务不存在");
+      const row = this.#find(rows, taskId);
       if (!EDITABLE.has(pick(row, "status"))) throw new PyValueError("只有排队中的任务可以批准");
       row.approved = true;
       row.allowReal = options.allowReal === true;
@@ -155,9 +166,8 @@ export class OffPeakQueue {
     const now = timestamp(this.clock());
     let cancelRun: unknown = null;
     const result = this.#mutate((rows) => {
-      const row = rows.find((item) => pick(item, "id") === taskId);
-      if (row === undefined) throw new PyValueError("闲时任务不存在");
-      if (!SETTLED.has(pick(row, "status"))) {
+      const row = this.#find(rows, taskId);
+      if (!TERMINAL.has(pick(row, "status"))) {
         if (pick(row, "status") === RUNNING) cancelRun = pick(row, "workflowId");
         row.status = "cancelled";
         row.finishedAt = now;
@@ -284,14 +294,13 @@ export class OffPeakQueue {
         row.workflowId = workflowId;
         return { id: row.id, status: "started", workflowId };
       }
-      if (SETTLED.has(status)) {
-        row.status = status;
-        row.finishedAt = now;
-      }
       if (hold) {
         const [window, zone] = this.#windowOf(row);
         row.status = "queued";
         row.holdUntil = nextWindowOpen(now, window, zone);
+      } else if (SETTLED.has(status)) {
+        row.status = status;
+        row.finishedAt = now;
       }
       // A terminal attempt settles the task's live ticket with it; a completed
       // run certainly delivered output, so it can never be replayed.
@@ -444,23 +453,13 @@ export class OffPeakQueue {
   /** 票据续期: extend the running task's active ticket by one segment. */
   renewTicket(taskId: string, now?: number): TicketFacts {
     requireEnabled(this.state);
-    const at = now === undefined ? this.clock() : now;
-    return this.#mutate((rows) => {
-      const row = rows.find((item) => pick(item, "id") === taskId);
-      if (row === undefined) throw new PyValueError("闲时任务不存在");
-      return renewTicketState(row, at, this.activeTicketSeconds);
-    });
+    return this.#mutate((rows) => renewTicketState(this.#find(rows, taskId), now ?? this.clock(), this.activeTicketSeconds));
   }
 
   /** Records the run's first delivered output; the no-replay guard from then on. */
   markTicketOutput(taskId: string, now?: number): TicketFacts | null {
     requireEnabled(this.state);
-    const at = now === undefined ? this.clock() : now;
-    return this.#mutate((rows) => {
-      const row = rows.find((item) => pick(item, "id") === taskId);
-      if (row === undefined) throw new PyValueError("闲时任务不存在");
-      return markTicketOutput(row, at);
-    });
+    return this.#mutate((rows) => markTicketOutput(this.#find(rows, taskId), now ?? this.clock()));
   }
 
   /**
@@ -474,8 +473,7 @@ export class OffPeakQueue {
     const at = now === undefined ? this.clock() : now;
     let stopId: unknown = null;
     const result = this.#mutate((rows) => {
-      const row = rows.find((item) => pick(item, "id") === taskId);
-      if (row === undefined) throw new PyValueError("闲时任务不存在");
+      const row = this.#find(rows, taskId);
       if (SETTLED.has(pick(row, "status"))) throw new PyValueError("任务已结束");
       const [window, zone] = this.#windowOf(row);
       if (pick(row, "status") === RUNNING) {
@@ -492,12 +490,14 @@ export class OffPeakQueue {
     return result;
   }
 
+  /** Cancel all currently running off-peak tasks (e.g. when the automation plugin is disabled). */
+  cancelActive(now?: number): number { return cancelActiveTasks(this.state, this.path, now ?? this.clock(), this.#bridge); }
+
   /** The request boundary: the header binding an off-peak model request presents. */
   ticketRequestAuth(taskId: string, now?: number): { headers: Record<string, string> } {
-    const at = now === undefined ? this.clock() : now;
     const row = this.get(taskId);
     if (row === undefined) throw new PyValueError("闲时任务不存在");
-    return ticketRequestAuth(row, at);
+    return ticketRequestAuth(row, now === undefined ? this.clock() : now);
   }
 
   /**

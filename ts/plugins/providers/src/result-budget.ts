@@ -83,6 +83,7 @@ function estimateRequestTokens(messages: readonly Row[]): number {
 const OMITTED = "\n\n[... middle omitted ...]\n\n";
 
 const utf8Bytes = (value: string): number => Buffer.byteLength(value, "utf8");
+const utf8CodePointBytes = (cp: number): number => (cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4);
 
 function prefixByBytes(value: string, maxBytes: number): string {
   let end = 0;
@@ -90,7 +91,7 @@ function prefixByBytes(value: string, maxBytes: number): string {
   while (end < value.length) {
     const code = value.codePointAt(end)!;
     const width = code > 0xffff ? 2 : 1;
-    const size = utf8Bytes(value.slice(end, end + width));
+    const size = utf8CodePointBytes(code);
     if (bytes + size > maxBytes) break;
     bytes += size;
     end += width;
@@ -104,11 +105,15 @@ function suffixByBytes(value: string, maxBytes: number): string {
   while (start > 0) {
     let begin = start - 1;
     const last = value.charCodeAt(begin);
+    let code = last;
     if (last >= 0xdc00 && last <= 0xdfff && begin > 0) {
       const prior = value.charCodeAt(begin - 1);
-      if (prior >= 0xd800 && prior <= 0xdbff) begin -= 1;
+      if (prior >= 0xd800 && prior <= 0xdbff) {
+        begin -= 1;
+        code = ((prior - 0xd800) << 10) + (last - 0xdc00) + 0x10000;
+      }
     }
-    const size = utf8Bytes(value.slice(begin, start));
+    const size = utf8CodePointBytes(code);
     if (bytes + size > maxBytes) break;
     bytes += size;
     start = begin;

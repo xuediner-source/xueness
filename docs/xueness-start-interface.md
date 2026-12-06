@@ -31,12 +31,12 @@
 
 新增准备接口由 `sessions` 插件提供。发送先验证模型、附件和上下文，再取得短期、限量、单次使用且绑定工作区的 token，随后创建任务或追加消息；无效输入不会先创建空任务。缓存中的模型和远程连接快照经过服务端验证，日志仅记录受限摘要，不重复存储密钥或附件正文。普通 API 请求体上限仍为 1 MiB，只有附件准备接口允许 6 MiB。
 
-主要实现：
+主要实现（已随插件化与 TypeScript 迁移整理到对应插件目录）：
 
-- `webapp/src/XuenessWorkbenchView.tsx`、`XuenessComposerToolbar.tsx`、`XuenessWorkbenchContainer.tsx`：编辑器、操作菜单、工作区和运行接线。
-- `webapp/src/xuenessComposer.ts`：目录和输入准备客户端；`plugins/providers/`、`plugins/remote/`：模型与 SSH 配置。
-- `xueness/bundled_plugins/sessions/composer_api.py`、`http_routes.py`：可信输入缓存、会话接线和权限。
-- `xueness/bundled_plugins/providers/`：模型能力声明、推理参数和真实协议适配。
+- `webapp/src/plugins/sessions/XuenessWorkbenchView.tsx`、`webapp/src/plugins/sessions/XuenessComposerToolbar.tsx`、`webapp/src/XuenessWorkbenchContainer.tsx`：编辑器、操作菜单、工作区和运行接线。
+- `webapp/src/xuenessComposer.ts`：目录和输入准备客户端；`webapp/src/plugins/providers/`、`webapp/src/plugins/remote/`：模型与 SSH 配置。
+- `ts/plugins/sessions/src/`：可信输入缓存、会话接线和权限。
+- `ts/plugins/providers/src/`：模型能力声明、推理参数和真实协议适配。
 - `webapp/src/styles/composer-toolbar.css`、`composer-workspace.css`：中性色菜单、工作区与响应式布局。
 
 本轮的功能模块继续通过可信插件注册表生效；没有将上游云账号、商业额度或原生桌面服务声明成已复刻功能。

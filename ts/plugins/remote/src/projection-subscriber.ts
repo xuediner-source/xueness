@@ -1,5 +1,6 @@
 /** Client-side v2 projection driver: READY gating, cursor continuity, gap repair and resync. */
-import { isDict } from '@xueness/contracts';
+import { createHash } from 'node:crypto';
+import { isDict, pyDecodeUtf8, pyJsonLoads, pyLen } from '@xueness/contracts';
 
 export type ProjectionKind = 'conversation' | 'controller' | 'workflow';
 export type ProjectionRequest = (method: string, params: Record<string, unknown>) => Promise<unknown>;
@@ -39,6 +40,8 @@ function intOr(value: unknown, fallback: number): number {
 export class ProjectionSubscriber {
   private readonly options: Options;
   private readonly live = new Map<string, SubscriptionState>();
+  private readonly recovering = new Map<string, Promise<void>>();
+  private readonly frameQueues = new Map<string, Promise<void>>();
   private request: ProjectionRequest;
   private closed = false;
 
@@ -105,10 +108,7 @@ export class ProjectionSubscriber {
       state.ready = false;
       const reason = typeof params.reason === 'string' ? params.reason : 'projection unavailable';
       if (params.resyncRequired === true) {
-        void this.recover(state).catch(() => {
-          this.live.delete(state.subscriptionId);
-          this.options.onClose?.(state.subscriptionId, reason);
-        });
+        this.triggerRecover(state, true, reason);
       } else {
         this.live.delete(state.subscriptionId);
         this.options.onClose?.(state.subscriptionId, reason);
@@ -118,11 +118,34 @@ export class ProjectionSubscriber {
     const kind = method === 'controller/frame' || method === 'conversation/frame' || method === 'workflow/frame' ? method.slice(0, -'/frame'.length) as ProjectionKind : null;
     if (!kind) return;
     const state = this.live.get(String(params.subscriptionId));
-    if (!state || state.kind !== kind) return;
+    if (!state || state.kind !== kind || !state.ready || this.recovering.has(state.topic)) return;
     const generation = intOr(params.generation, -1);
     if (generation !== state.generation) return; // fenced replay from a superseded generation
+    const rawEnvelope = params.envelope;
+    const queued = this.frameQueues.get(state.topic);
+    if (queued || (isDict(rawEnvelope) && rawEnvelope.schema === 'xueness.remote-fragment.v1')) {
+      const prev = queued ?? Promise.resolve();
+      const next = prev.then(async () => {
+        if (this.closed || this.live.get(state.subscriptionId) !== state || !state.ready || state.generation !== generation) return;
+        let resolved: unknown = rawEnvelope;
+        if (isDict(rawEnvelope) && rawEnvelope.schema === 'xueness.remote-fragment.v1') {
+          try { resolved = await this.reassembleFragment(state, rawEnvelope); }
+          catch { state.ready = false; this.triggerRecover(state, false, 'fragment reassembly failed'); return; }
+        }
+        if (this.closed || this.live.get(state.subscriptionId) !== state || !state.ready || state.generation !== generation) return;
+        this.deliverFrame(state, kind, params, resolved);
+      });
+      const marker = next.then(() => {}, () => {});
+      this.frameQueues.set(state.topic, marker);
+      void marker.finally(() => { if (this.frameQueues.get(state.topic) === marker) this.frameQueues.delete(state.topic); });
+      return;
+    }
+    this.deliverFrame(state, kind, params, rawEnvelope);
+  }
+
+  private deliverFrame(state: SubscriptionState, kind: ProjectionKind, params: Record<string, unknown>, rawEnvelope: unknown): void {
     const fromSeq = intOr(params.fromSeq, state.seq), toSeq = intOr(params.toSeq, state.seq);
-    const envelope = isDict(params.envelope) ? params.envelope : {};
+    const envelope = isDict(rawEnvelope) ? rawEnvelope : {};
     if (kind === 'conversation') {
       const epoch = typeof envelope.logEpoch === 'string' && EPOCH.test(envelope.logEpoch) ? envelope.logEpoch : state.epoch;
       // The epoch is authoritative for what the seq means, so it is settled
@@ -134,7 +157,7 @@ export class ProjectionSubscriber {
         if (fromSeq !== 0) {
           state.gaps += 1;
           state.ready = false;
-          void this.recover(state).catch(() => { this.live.delete(state.subscriptionId); this.options.onClose?.(state.subscriptionId, 'resync failed'); });
+          this.triggerRecover(state, false, 'resync failed');
           return;
         }
       } else if (epoch !== undefined) state.epoch = epoch;
@@ -143,13 +166,47 @@ export class ProjectionSubscriber {
       // A hole must never be papered over by a later frame; resync from the last valid cursor.
       state.gaps += 1;
       state.ready = false;
-      void this.recover(state).catch(() => { this.live.delete(state.subscriptionId); this.options.onClose?.(state.subscriptionId, 'resync failed'); });
+      this.triggerRecover(state, false, 'resync failed');
       return;
     }
     if (toSeq < state.seq) return; // stale replay at or before the committed cursor
     state.seq = Math.max(state.seq, toSeq);
     if (kind === 'workflow' && typeof envelope.status === 'string') state.status = envelope.status;
-    this.options.onFrame?.({ subscriptionId: state.subscriptionId, topic: state.topic, generation: state.generation, delivery: typeof params.delivery === 'string' ? params.delivery : 'online', fromSeq, toSeq: state.seq, envelope: params.envelope });
+    this.options.onFrame?.({ subscriptionId: state.subscriptionId, topic: state.topic, generation: state.generation, delivery: typeof params.delivery === 'string' ? params.delivery : 'online', fromSeq, toSeq: state.seq, envelope: rawEnvelope });
+  }
+
+  private async reassembleFragment(state: SubscriptionState, decl: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const token = decl.transferId, size = decl.byteLength, chunk = decl.chunkBytes, total = decl.totalChunks, sha = decl.sha256;
+    if (typeof token !== 'string' || !/^[0-9a-f]{32}$/.test(token) || typeof size !== 'number' || !Number.isInteger(size) || size <= 0 || size > 32 * 1024 * 1024 || typeof chunk !== 'number' || !Number.isInteger(chunk) || chunk <= 0 || chunk > 256 * 1024 || typeof total !== 'number' || !Number.isInteger(total) || total !== Math.floor((size + chunk - 1) / chunk) || total > 128 || typeof sha !== 'string' || !/^[0-9a-f]{64}$/.test(sha)) {
+      throw new Error('invalid projection fragment declaration');
+    }
+    const raw = Buffer.allocUnsafe(size);
+    let offset = 0;
+    for (let index = 0; index < total; index += 1) {
+      const part = await this.request('response/read', { ...(state.sessionId != null ? { sessionId: state.sessionId } : {}), transferId: token, chunkIndex: index });
+      const expected = Math.min(chunk, size - index * chunk);
+      if (!isDict(part) || part.transferId !== token || part.chunkIndex !== index || typeof part.data !== 'string' || pyLen(part.data) !== 4 * Math.floor((expected + 2) / 3)) {
+        throw new Error('invalid projection fragment');
+      }
+      const decoded = Buffer.from(part.data, 'base64');
+      if (decoded.length !== expected) throw new Error('projection fragment length mismatch');
+      decoded.copy(raw, offset);
+      offset += decoded.length;
+    }
+    if (offset !== size || createHash('sha256').update(raw).digest('hex') !== sha) throw new Error('projection fragment checksum mismatch');
+    const parsed = pyJsonLoads(pyDecodeUtf8(raw));
+    if (!isDict(parsed)) throw new Error('invalid reconstructed projection frame');
+    return parsed;
+  }
+
+  private triggerRecover(state: SubscriptionState, resubscribe: boolean, failReason: string): void {
+    const key = state.topic;
+    if (this.recovering.has(key)) return;
+    const work = this.recover(state, resubscribe).catch(() => {
+      if (this.live.get(state.subscriptionId) === state) this.live.delete(state.subscriptionId);
+      this.options.onClose?.(state.subscriptionId, failReason);
+    }).finally(() => { if (this.recovering.get(key) === work) this.recovering.delete(key); });
+    this.recovering.set(key, work);
   }
 
   states(): SubscriptionState[] { return [...this.live.values()].map((state) => ({ ...state })); }
@@ -175,10 +232,13 @@ export class ProjectionSubscriber {
     if (prior && prior.subscriptionId !== reply.subscriptionId) this.live.delete(prior.subscriptionId);
     const replyGeneration = Number(reply.generation);
     const state: SubscriptionState = prior && prior.subscriptionId === reply.subscriptionId ? prior : {
-      kind, sessionId: typeof params.sessionId === 'string' ? params.sessionId : null,
-      runId: typeof params.runId === 'string' ? params.runId : undefined,
+      kind, sessionId: typeof params.sessionId === 'string' ? params.sessionId : (prior?.sessionId ?? null),
+      runId: typeof params.runId === 'string' ? params.runId : prior?.runId,
       subscriptionId: reply.subscriptionId, topic: reply.topic, generation: replyGeneration,
-      ready: false, seq: kind === 'workflow' ? intOr(params.afterSeq, 0) : intOr(params.seq, 0), gaps: 0, resyncs: 0,
+      ready: false,
+      seq: kind === 'workflow' ? intOr(params.afterSeq, prior?.seq ?? 0) : intOr(params.seq, prior?.seq ?? 0),
+      ...(prior?.epoch !== undefined ? { epoch: prior.epoch } : {}),
+      gaps: prior?.gaps ?? 0, resyncs: prior?.resyncs ?? 0,
     };
     state.generation = replyGeneration;
     state.ready = true;
@@ -188,14 +248,27 @@ export class ProjectionSubscriber {
   }
 
   /** Recovery always restarts from the last cursor the client actually committed. */
-  private async recover(state: SubscriptionState): Promise<void> {
+  private async recover(state: SubscriptionState, resubscribe = false): Promise<void> {
     const cursor = this.cursor(state.subscriptionId);
     if (cursor == null) throw new Error('subscription lost');
     state.resyncs += 1;
-    const params: Record<string, unknown> = { subscriptionId: state.subscriptionId, ...(state.sessionId != null ? { sessionId: state.sessionId } : {}), ...(state.runId !== undefined ? { runId: state.runId } : {}) };
-    if (state.kind === 'conversation' && cursor.logEpoch !== undefined) { params.logEpoch = cursor.logEpoch; params.seq = cursor.seq ?? 0; }
-    if (state.kind === 'workflow') params.afterSeq = cursor.afterSeq ?? 0;
-    await this.ready(state.kind, params, 'resync');
+    const cursorParams: Record<string, unknown> = {};
+    if (state.kind === 'conversation' && cursor.logEpoch !== undefined) { cursorParams.logEpoch = cursor.logEpoch; cursorParams.seq = cursor.seq ?? 0; }
+    if (state.kind === 'workflow') cursorParams.afterSeq = cursor.afterSeq ?? 0;
+    const subscribeParams: Record<string, unknown> = {
+      ...(state.sessionId != null ? { sessionId: state.sessionId } : {}),
+      ...(state.runId !== undefined ? { runId: state.runId } : {}),
+      ...cursorParams,
+    };
+    if (resubscribe) {
+      await this.ready(state.kind, subscribeParams, 'subscribe');
+      return;
+    }
+    try {
+      await this.ready(state.kind, { subscriptionId: state.subscriptionId, ...cursorParams }, 'resync');
+    } catch {
+      await this.ready(state.kind, subscribeParams, 'subscribe');
+    }
   }
 }
 

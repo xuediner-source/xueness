@@ -12,12 +12,13 @@
  * The shape matches the import registry's importer contract structurally;
  * this plugin does not depend on the plugin that owns the registry.
  */
-import { readdirSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { MAX_SKILL_FILE_BYTES } from "./discover.ts";
 import { beginFolderImport, cancelFolderImport, commitFolderImport, FOLDER_IMPORT_LIMITS, importedSkillFolder, removeImportedSkill, writeFolderChunk } from "./folder-import.ts";
 import { parseFrontmatter, validateFrontmatter } from "./frontmatter.ts";
-import { isDir, isLink, lexists, readText } from "./paths.ts";
+import { isDir, isLink, lexists, readText, real } from "./paths.ts";
 
 type Row = Record<string, unknown>;
 const refuse = (code: string, message: string): Row => ({ ok: false, error: { code, message } });
@@ -97,6 +98,10 @@ export function skillPackageImporter(options: { stateDir: string }) {
       if (exists && !(body.replace === true && importedSkillFolder(options.stateDir, skill.name))) return refuse("already_imported", `skill ${skill.name} already exists`);
       const files = [{ path: "SKILL.md", bytes: Buffer.from(String(body.manifest), "utf8") }, ...extra].map(file => ({ path: `skill/${file.path}`, bytes: file.bytes }));
       let token = "";
+      let backupPath = "";
+      const resolvedState = real(options.stateDir) ?? options.stateDir;
+      const targetRoot = join(resolvedState, "skills");
+      const targetPath = join(targetRoot, skill.name);
       try {
         // The staged upload validates every path and size before anything becomes visible.
         token = beginFolderImport(options.stateDir, { files: files.map(file => ({ path: file.path, bytes: file.bytes.length })) }).token;
@@ -106,9 +111,20 @@ export function skillPackageImporter(options: { stateDir: string }) {
             if (!file.bytes.length) break;
           }
         }
-        if (exists) removeImportedSkill(options.stateDir, skill.name);
+        if (exists) {
+          // Move existing imported skill to a hidden sibling backup before committing so any failure restores it.
+          if (!importedSkillFolder(options.stateDir, skill.name)) throw new Error("只能移除通过文件夹添加的技能");
+          backupPath = join(targetRoot, `.replace-backup-${skill.name}-${randomUUID()}`);
+          renameSync(targetPath, backupPath);
+        }
         commitFolderImport(options.stateDir, token);
+        if (backupPath) {
+          try { rmSync(backupPath, { recursive: true, force: true }); } catch { /* Hidden dot-dir is ignored by skill discovery. */ }
+        }
       } catch (error) {
+        if (backupPath && lexists(backupPath) && !lexists(targetPath)) {
+          try { renameSync(backupPath, targetPath); } catch { /* Best-effort rollback. */ }
+        }
         if (token) { try { cancelFolderImport(options.stateDir, token); } catch { /* The staging folder expires on its own. */ } }
         return refuse("install_failed", error instanceof Error ? error.message : "the skill folder could not be imported");
       }

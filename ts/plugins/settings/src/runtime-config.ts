@@ -2,7 +2,7 @@
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
-import { mkstemp, replaceFile, writeAll } from "@xueness/sessions";
+import { mkstemp, protectPrivateFile, replaceFile, writeAll } from "@xueness/sessions";
 import { resolveStrict } from "./paths.ts";
 import { within } from "./workspaces.ts";
 
@@ -51,6 +51,7 @@ const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const PATCH_KEYS = new Set(["plugins", "mcp"]);
 const TRUST_FILE = "runtime-config-trust.json";
 const USER_FILE = "runtime-config.json";
+const MAX_WORKSPACE_CONFIG_BYTES = 256 * 1024;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
@@ -231,8 +232,10 @@ function workspaceSnapshot(rootInput: string | undefined): WorkspaceSnapshot {
   let hooks = false;
   try {
     const canonicalFile = resolveStrict(path);
-    if (!statSync(canonicalFile).isFile() || !within(canonicalFile, root)) throw new TypeError("invalid workspace config path");
+    const info = statSync(canonicalFile);
+    if (!info.isFile() || info.size > MAX_WORKSPACE_CONFIG_BYTES || !within(canonicalFile, root)) throw new TypeError("invalid workspace config path");
     const bytes = readFileSync(canonicalFile), fileDigest = digest(bytes);
+    if (bytes.length > MAX_WORKSPACE_CONFIG_BYTES) throw new TypeError("workspace config exceeds size limit");
     const parsed: unknown = JSON.parse(bytes.toString("utf8"));
     if (!isRecord(parsed)) throw new TypeError("workspace config must be an object");
     hooks = Object.hasOwn(parsed, "hooks");
@@ -320,6 +323,7 @@ function writePrivateAtomic(path: string, value: unknown, beforeRename?: () => v
   const temp = mkstemp(parent, ".runtime-config-");
   let fd: number | null = temp.fd;
   try {
+    protectPrivateFile(fd);
     writeAll(fd, Buffer.from(`${JSON.stringify(value, null, 2)}\n`, "utf8"));
     fsyncSync(fd);
     closeSync(fd);
@@ -339,7 +343,8 @@ export function decideWorkspaceConfigTrust(stateDir: string, root: string, expec
   if (!current.valid || current.workspace.root !== root || current.workspace.digest !== expectedDigest || !current.bytes) throw new Error("workspace config changed");
   const path = join(stateDir, TRUST_FILE), currentTrust = readTrust(stateDir);
   const entries = currentTrust.valid ? currentTrust.entries : [];
-  const filtered = entries.filter((entry) => !(entry.root === root && entry.digest === expectedDigest));
+  // Replace any prior digest for this root so old compromised configs cannot be silently rolled back.
+  const filtered = entries.filter((entry) => entry.root !== root);
   if (decision === "allow") filtered.push({ root, digest: expectedDigest });
   writePrivateAtomic(path, { entries: filtered }, () => {
     const latest = workspaceSnapshot(root);

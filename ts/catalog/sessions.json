@@ -435,6 +435,8 @@
     "plugins/sessions/WorkbenchComposerControls.tsx",
     "plugins/sessions/WorkbenchSessionHeader.tsx",
     "plugins/sessions/WorkbenchSidebar.tsx",
+    "plugins/sessions/WorkbenchPrimaryStage.tsx",
+    "plugins/sessions/useSessionCoreHooks.ts",
     "plugins/sessions/statusPresentation.ts",
     "plugins/sessions/SessionRecoveryNotice.tsx",
     "plugins/sessions/ComposerMaterialManifest.tsx",

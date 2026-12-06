@@ -1,6 +1,6 @@
 /** Anthropic Messages stream parsing and compatibility state. */
 import {
-  PyTypeError, PyValueError, isDict, pyAdd, pyDictGet, pyHashKey, pyJoin, pyJsonLoads, pySlice,
+  PyTypeError, PyValueError, isDict, pyAdd, pyDictGet, pyHashKey, pyJoin, pyJsonLoads,
   pySortKeys, pyTruthy, pyTypeName,
 } from "@xueness/contracts";
 import { ProviderTransportError, notifyStreamCallback } from "./errors.ts";
@@ -9,7 +9,7 @@ import { finishReason, reportedModel, reportedUsage, type Usage } from "./metada
 import { normalizeModelToolArguments } from "./tool-input-normalization.ts";
 import { readSse } from "./sse.ts";
 import { raiseStreamError } from "./transport.ts";
-import type { StreamObservers, StreamResult, ToolSnapshot } from "./streams.ts";
+import { ToolSnapshotTracker, notifyToolSnapshot, type StreamObservers, type StreamResult } from "./streams.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -112,12 +112,13 @@ export async function readAnthropicStream(
       if (type === "tool_use") {
         const id = pyDictGet(block, "id", "");
         assertToolCallIdentity(indexKey, id, toolIdsByIndex, toolIndexesById);
+        const tracker = new ToolSnapshotTracker();
         blocks.set(index, {
           type: "tool_use", id, name: pyDictGet(block, "name", ""),
-          input: pyDictGet(block, "input"), json: "", closed: false,
+          input: pyDictGet(block, "input"), json: "", closed: false, tracker,
         });
         if (options.onToolDelta) {
-          notifyToolSnapshot(options.onToolDelta, markDelivered, index, id, pyDictGet(block, "name", ""), "");
+          notifyToolSnapshot(options.onToolDelta, markDelivered, index, id, pyDictGet(block, "name", ""), "", tracker);
         }
       } else if (type === "thinking" || type === "reasoning") {
         const initial = pyDictGet(block, "thinking", pyDictGet(block, "text", ""));
@@ -132,7 +133,13 @@ export async function readAnthropicStream(
       } else if (type === "redacted_thinking") {
         blocks.set(index, { type: "redacted_thinking", data: pyDictGet(block, "data") });
       } else {
-        blocks.set(index, { type: "text", text: pyDictGet(block, "text", "") });
+        const initial = pyDictGet(block, "text", "");
+        blocks.set(index, { type: "text", text: initial });
+        if (pyTruthy(initial)) {
+          textParts.push(initial);
+          markDelivered();
+          if (options.onDelta) notifyStreamCallback(options.onDelta, initial);
+        }
       }
     } else if (kind === "content_block_delta") {
       const index = get(event, "index", 0);
@@ -166,9 +173,14 @@ export async function readAnthropicStream(
         }
       } else if (type === "input_json_delta") {
         const partial = pyDictGet(delta, "partial_json");
-        block["json"] = pyAdd(get(block, "json", ""), pyTruthy(partial) ? partial : "");
+        const piece = pyTruthy(partial) ? partial : "";
+        block["json"] = pyAdd(get(block, "json", ""), piece);
+        if (typeof piece === "string" && block["tracker"] instanceof ToolSnapshotTracker) {
+          block["tracker"].append(piece);
+        }
         if (options.onToolDelta && block["type"] === "tool_use") {
-          notifyToolSnapshot(options.onToolDelta, markDelivered, index, get(block, "id", ""), get(block, "name", ""), block["json"]);
+          const tracker = block["tracker"] instanceof ToolSnapshotTracker && typeof block["json"] === "string" ? block["tracker"] : undefined;
+          notifyToolSnapshot(options.onToolDelta, markDelivered, index, get(block, "id", ""), get(block, "name", ""), block["json"], tracker);
         }
       }
     } else if (kind === "content_block_stop") {
@@ -245,39 +257,6 @@ function appendReasoningMetadata(block: Dict, output: Dict[]): void {
   const signature = block["hasNativeSignatureDelta"] ? block["nativeSignature"] : block["startSignature"];
   if (typeof block["thinking"] !== "string" || typeof signature !== "string" || signature.length === 0) return;
   output.push({ type: "thinking", thinking: block["thinking"], signature });
-}
-
-/** Keep tool snapshots bounded and display-only; observer failures do not affect parsing. */
-function notifyToolSnapshot(
-  callback: (snapshot: ToolSnapshot) => unknown,
-  markDelivered: () => void,
-  index: unknown,
-  callId: unknown,
-  name: unknown,
-  args: unknown,
-): void {
-  markDelivered();
-  try {
-    callback({
-      index, call_id: sliceValue(callId, 256), name: sliceValue(name, 128), partial_input: sliceValue(args, 4096),
-      input_chars: lengthOf(args), truncated: lengthOf(args) > 4096,
-    });
-  } catch {
-    // Observers are display-only (Python's `except Exception: pass`).
-  }
-}
-
-function sliceValue(value: unknown, count: number): unknown {
-  if (typeof value === "string") return pySlice(value, count);
-  if (Array.isArray(value)) return value.slice(0, count);
-  throw new PyTypeError(`'${pyTypeName(value)}' object is not subscriptable`);
-}
-
-function lengthOf(value: unknown): number {
-  if (typeof value === "string") return Array.from(value).length;
-  if (Array.isArray(value)) return value.length;
-  if (isDict(value)) return Object.keys(value).length;
-  throw new PyTypeError(`object of type '${pyTypeName(value)}' has no len()`);
 }
 
 function get(record: Dict, key: string, fallback: unknown = null): unknown {

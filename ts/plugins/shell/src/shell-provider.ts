@@ -1,4 +1,4 @@
-import { accessSync, constants as fsConstants, existsSync } from "node:fs";
+import { accessSync, constants as fsConstants, statSync } from "node:fs";
 import { basename, delimiter, join, win32 } from "node:path";
 
 export type ShellDialect = "posix" | "powershell" | "cmd";
@@ -78,8 +78,9 @@ function resolveExecutable(value: string, env: NodeJS.ProcessEnv, platform: Node
 }
 
 function isExecutable(path: string): boolean {
-  if (process.platform === "win32") return existsSync(path);
   try {
+    if (!statSync(path).isFile()) return false;
+    if (process.platform === "win32") return true;
     accessSync(path, fsConstants.X_OK);
     return true;
   } catch {

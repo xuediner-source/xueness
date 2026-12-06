@@ -1,6 +1,7 @@
 /** Durable stream offsets and snapshot-first SSE; both retain their frozen wire. */
+import { statSync } from "node:fs";
 import { isDict, pyEquals, pyInt, pyJsonDumps, pyLen, pySlice, pyTruthy, PyValueError } from "@xueness/contracts";
-import { difference, isPyOSError, isPyValueError, pyExceptionName, type Session } from "@xueness/sessions";
+import { difference, isPyOSError, isPyValueError, onHistoryChanged, pyExceptionName, type Session } from "@xueness/sessions";
 import { conversationSnapshot } from "./conversation-api.ts";
 import { oneQuery } from "./journal-http.ts";
 import { externalRun, sessionBusy } from "./queue-http.ts";
@@ -10,6 +11,21 @@ export const LIVE_ROUTES = ["GET /api/sessions/:id/deltas", "GET /api/sessions/:
 export async function waitLive(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return;
   await new Promise<void>((resolve) => { const done = () => { clearTimeout(timer); signal?.removeEventListener("abort", done); resolve(); }; const timer = setTimeout(done, ms); signal?.addEventListener("abort", done, { once: true }); });
+}
+async function waitLiveOrHistory(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return;
+  await new Promise<void>((resolve) => {
+    const done = () => { clearTimeout(timer); stopHistory(); signal?.removeEventListener("abort", done); resolve(); };
+    const timer = setTimeout(done, ms);
+    const stopHistory = onHistoryChanged(done);
+    signal?.addEventListener("abort", done, { once: true });
+  });
+}
+function liveFingerprint(o: SessionsApiOptions, sid: string): string {
+  const stat = statSync(o.store.pathFor(sid), { bigint: true });
+  const live = o.lifecycle?.activeContext.get(sid)?.active_session;
+  const hot = isDict(live) ? [live.streaming, live.runtime_activity, live.tool_activity, live.permission_mode] : null;
+  return `${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${JSON.stringify(hot)}`;
 }
 export function modelDeltaPage(s: Session, streamId: string, cursor: number): Row {
   const records = [...Array.isArray(s.stream_history) ? s.stream_history : [], ...(isDict(s.streaming) ? [s.streaming] : [])], row = records.findLast((r) => isDict(r) && (!streamId || r.id === streamId));
@@ -32,6 +48,7 @@ export function createSessionLiveApi(o: SessionsApiOptions, project: (s: Session
       if (!owns(method, p)) return null;
       if (!o.enabled("sessions")) return [403, { error: "sessions plugin disabled" }];
       const sid = p[2]!, streaming = request.accept?.includes("text/event-stream");
+      if (!/^[0-9a-f]{32}$/.test(sid)) return [400, { error: "invalid session id" }];
       if (p[3] === "deltas") {
         try {
           let cursor = pyInt((oneQuery(query, "cursor") ?? "0") as string), streamId = String(oneQuery(query, "stream_id") ?? "");
@@ -55,13 +72,19 @@ export function createSessionLiveApi(o: SessionsApiOptions, project: (s: Session
       if (!streaming) return [200, previous];
       async function* updates(): AsyncGenerator<Uint8Array> {
         let revision = previous.journal.history_revision ?? 0; const deadline = Date.now() + 25000; let heartbeat = Date.now();
+        let fingerprint = "";
+        try { fingerprint = liveFingerprint(o, sid); } catch { /* Checked on next tick. */ }
         if (request.signal?.aborted || !o.enabled("sessions") || await externalRun(o, sid)) return;
         yield send("conversation.snapshot", revision, { revision, snapshot: previous });
         try { while (Date.now() < deadline && !request.signal?.aborted && o.enabled("sessions")) {
-          await waitLive(200, request.signal); if (request.signal?.aborted || !o.enabled("sessions") || await externalRun(o, sid)) break;
-          const current = await conversationSnapshot(o, sid, { tail: true, before: 0, limit: 80 }, null, project), next = current.journal.history_revision ?? 0, operations = difference(previous, current);
-          if (request.signal?.aborted || !o.enabled("sessions") || await externalRun(o, sid)) break;
-          if (operations.length) { yield send("conversation.patch", next, { baseRevision: revision, revision: next, operations }); previous = current; revision = next; }
+          await waitLiveOrHistory(200, request.signal); if (request.signal?.aborted || !o.enabled("sessions") || await externalRun(o, sid)) break;
+          const nextFingerprint = liveFingerprint(o, sid);
+          if (nextFingerprint !== fingerprint) {
+            fingerprint = nextFingerprint;
+            const current = await conversationSnapshot(o, sid, { tail: true, before: 0, limit: 80 }, null, project), next = current.journal.history_revision ?? 0, operations = difference(previous, current);
+            if (request.signal?.aborted || !o.enabled("sessions") || await externalRun(o, sid)) break;
+            if (operations.length) { yield send("conversation.patch", next, { baseRevision: revision, revision: next, operations }); previous = current; revision = next; }
+          }
           if (Date.now() - heartbeat > 8000) { yield Buffer.from(": heartbeat\n\n"); heartbeat = Date.now(); }
         } } catch (e) { if (!isPyOSError(e) && !isPyValueError(e)) throw e; }
       }

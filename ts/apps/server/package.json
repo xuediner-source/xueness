@@ -37,6 +37,7 @@
     "@xueness/plugin-office": "0.2.1",
     "@xueness/plugin-onboarding": "0.2.1",
     "@xueness/plugin-os_cua": "0.2.1",
+    "@xueness/plugin-phone_remote": "0.2.1",
     "@xueness/plugin-planning": "0.2.1",
     "@xueness/plugin-providers": "0.2.1",
     "@xueness/plugin-remote": "0.2.1",

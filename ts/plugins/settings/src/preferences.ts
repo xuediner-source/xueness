@@ -45,13 +45,12 @@ const GENERAL_BOOLEANS = ["autoScroll", "showTodos", "collapseTools", "toolGroup
   "desktopHostCapabilityEnabled", "desktopNotificationsEnabled", "sessionsAnswerQuestionEnabled", "sessionsAutoTitleEnabled",
   "toolsCallBudgetEnabled", "toolsDryRunEnabled"];
 
-let shells: readonly string[] | undefined;
-/** `terminal.shells.SHELL_PATHS`: fixed POSIX profiles, or the resolved Windows shells. */
+const POSIX_SHELLS: readonly string[] = Object.freeze(["/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"].flatMap((directory) => ["sh", "bash", "zsh", "fish"].map((name) => `${directory}/${name}`)));
+/** `terminal.shells.SHELL_PATHS`: fixed POSIX profiles, or freshly resolved Windows shells. */
 export function shellPaths(): readonly string[] {
-  if (shells) return shells;
-  if (!WINDOWS) return shells = ["/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"].flatMap((directory) => ["sh", "bash", "zsh", "fish"].map((name) => `${directory}/${name}`));
+  if (!WINDOWS) return POSIX_SHELLS;
   const found = ["pwsh.exe", "powershell.exe", "cmd.exe"].map(which).filter((value): value is string => !!value).map((value) => { try { return realpathSync.native(value); } catch { return value; } });
-  return shells = [...new Set(found)];
+  return [...new Set(found)];
 }
 
 /** `_normalize_shortcut`: one recorded chord in platform-neutral form, or null. */

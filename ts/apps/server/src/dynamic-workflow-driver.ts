@@ -6,16 +6,23 @@ import { createToolEnv, decodeText, detectEncoding, globTool, NodeWorkspaceFileS
 import { ProfileStore } from '@xueness/plugin-providers';
 import { createSessionsStore } from '@xueness/plugin-sessions';
 import type {
-  DynamicAskRequest, DynamicNode, DynamicTrajectoryEntry, DynamicTrajectoryFilter,
+  DynamicActorRecord, DynamicAskRequest, DynamicNode, DynamicTrajectoryEntry, DynamicTrajectoryFilter,
   DynamicWorkflowDriver, DynamicWorkflowRun,
 } from '@xueness/plugin-workflows';
-import type { SessionStore } from '@xueness/sessions';
+import type { FileLockProvider, SessionStore } from '@xueness/sessions';
 import { createActorHost } from './workflow-actors.ts';
+
+interface ModelCatalogEntry {
+  providerId: string;
+  model: string | null;
+  name?: string;
+}
 
 interface Options {
   stateDir: string;
   store: SessionStore;
   enabled(id: string): boolean;
+  listModels?: () => readonly ModelCatalogEntry[];
   resolveProvider?(providerId: string | null, model: string | null): AgentProvider;
 }
 
@@ -39,55 +46,70 @@ const TIER_PATTERNS: Record<string, RegExp[]> = {
   pro: [/\bpro\b|opus|thinking|reasoner|gpt-5/i],
 };
 
+function discoverModels(stateDir: string, listModels?: () => readonly ModelCatalogEntry[]): ModelCatalogEntry[] {
+  if (listModels) {
+    try { return [...listModels()]; } catch { /* fall back to saved profiles */ }
+  }
+  const out: ModelCatalogEntry[] = [];
+  for (const p of new ProfileStore(stateDir).list()) {
+    const providerId = typeof p.id === 'string' ? p.id : '';
+    if (!providerId) continue;
+    const name = typeof p.name === 'string' && p.name ? p.name : providerId;
+    const models = Array.isArray((p as Record<string, unknown>).models)
+      ? ((p as Record<string, unknown>).models as unknown[]).filter((m): m is string => typeof m === 'string' && m.trim().length > 0)
+      : [];
+    if (models.length > 0) {
+      for (const model of models) out.push({ providerId, model, name });
+    } else {
+      out.push({ providerId, model: typeof p.model === 'string' && p.model ? p.model : null, name });
+    }
+  }
+  return out;
+}
+
 function resolveActorModel(
   stateDir: string,
   requested: string | undefined,
   parentProviderId: string | null,
   parentModel: string | null,
   canResolve: (providerId: string | null, model: string | null) => boolean,
+  listModels?: () => readonly ModelCatalogEntry[],
 ): { providerId: string | null; model: string | null } {
   const spec = requested?.trim();
   if (!spec || spec === 'inherit') return { providerId: parentProviderId, model: parentModel };
 
-  const profiles = new ProfileStore(stateDir).list();
+  const catalog = discoverModels(stateDir, listModels);
   if (spec in TIER_PATTERNS) {
     const patterns = TIER_PATTERNS[spec]!;
+    const slash = parentModel?.indexOf('/') ?? -1;
+    const familyPrefix = slash > 0 && parentModel ? parentModel.slice(0, slash + 1) : null;
     for (const pattern of patterns) {
-      const sameProvider = profiles.find((p) => p.id === parentProviderId && typeof p.model === 'string' && pattern.test(p.model));
-      if (sameProvider && typeof sameProvider.id === 'string' && typeof sameProvider.model === 'string' && canResolve(sameProvider.id, sameProvider.model)) {
-        return { providerId: sameProvider.id, model: sameProvider.model };
+      if (familyPrefix) {
+        const sameFamily = catalog.find((c) => c.providerId === parentProviderId && typeof c.model === 'string' && c.model.startsWith(familyPrefix) && pattern.test(c.model) && canResolve(c.providerId, c.model));
+        if (sameFamily) return { providerId: sameFamily.providerId, model: sameFamily.model };
       }
-      const anyProfile = profiles.find((p) => typeof p.model === 'string' && pattern.test(p.model));
-      if (anyProfile && typeof anyProfile.id === 'string' && typeof anyProfile.model === 'string' && canResolve(anyProfile.id, anyProfile.model)) {
-        return { providerId: anyProfile.id, model: anyProfile.model };
-      }
-    }
-    if (parentProviderId === 'magpie' && parentModel?.startsWith('agy-cli/')) {
-      const magpieCandidate = spec === 'flash_lite'
-        ? 'agy-cli/gemini-3.8-flash-lite'
-        : spec === 'flash'
-          ? 'agy-cli/gemini-3.8-flash'
-          : 'agy-cli/gemini-3.1-pro-high';
-      if (canResolve('magpie', magpieCandidate)) return { providerId: 'magpie', model: magpieCandidate };
+      const sameProvider = catalog.find((c) => c.providerId === parentProviderId && typeof c.model === 'string' && pattern.test(c.model) && canResolve(c.providerId, c.model));
+      if (sameProvider) return { providerId: sameProvider.providerId, model: sameProvider.model };
+      const anyProfile = catalog.find((c) => typeof c.model === 'string' && pattern.test(c.model) && canResolve(c.providerId, c.model));
+      if (anyProfile) return { providerId: anyProfile.providerId, model: anyProfile.model };
     }
     return { providerId: parentProviderId, model: parentModel };
   }
 
-  const byProfileId = profiles.find((p) => p.id === spec || p.name === spec);
-  if (byProfileId && typeof byProfileId.id === 'string') {
-    return { providerId: byProfileId.id, model: typeof byProfileId.model === 'string' ? byProfileId.model : parentModel };
+  const byProfile = catalog.find((c) => c.providerId === spec || c.name === spec);
+  if (byProfile) {
+    return { providerId: byProfile.providerId, model: byProfile.model ?? parentModel };
   }
   const colonIdx = spec.indexOf(':');
   if (colonIdx > 0) {
     const prefix = spec.slice(0, colonIdx);
     const rest = spec.slice(colonIdx + 1);
-    if (rest && (prefix === 'magpie' || profiles.some((p) => p.id === prefix))) {
+    if (rest && (catalog.some((c) => c.providerId === prefix) || canResolve(prefix, rest))) {
       return { providerId: prefix, model: rest };
     }
   }
-  if (spec.startsWith('agy-cli/') && canResolve('magpie', spec)) {
-    return { providerId: 'magpie', model: spec };
-  }
+  const byModel = catalog.find((c) => c.model === spec && canResolve(c.providerId, c.model));
+  if (byModel) return { providerId: byModel.providerId, model: byModel.model };
   return { providerId: parentProviderId, model: spec };
 }
 
@@ -130,6 +152,8 @@ function collectTrajectory(messages: readonly unknown[], filter?: DynamicTraject
     }
   }
   const filtered = entries.filter((entry) => {
+    if (filter?.minIndex !== undefined && entry.index < filter.minIndex) return false;
+    if (filter?.maxIndex !== undefined && entry.index > filter.maxIndex) return false;
     if (filter?.types?.length && !filter.types.includes(entry.type)) return false;
     if (filter?.tools?.length && (!entry.tool || !filter.tools.includes(entry.tool))) return false;
     if (filter?.status && entry.status !== filter.status) return false;
@@ -137,6 +161,32 @@ function collectTrajectory(messages: readonly unknown[], filter?: DynamicTraject
   });
   const limit = filter?.last ?? 40;
   return filtered.slice(-limit);
+}
+
+export async function readDynamicActorJournal(
+  stateDir: string,
+  enabled: (id: string) => boolean,
+  run: DynamicWorkflowRun,
+  actor: DynamicActorRecord,
+  locks?: FileLockProvider,
+): Promise<Record<string, unknown>[]> {
+  if (!actor.sessionId) return [];
+  const store = createSessionsStore(actorDirectory(stateDir, run), { enabled, ...(locks ? { locks } : {}) });
+  let messages: unknown[];
+  try {
+    const session = await store.load(actor.sessionId);
+    messages = Array.isArray(session.messages) ? session.messages : [];
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+  return (messages as Record<string, unknown>[]).slice(-80).map((row) => ({
+    role: row.role,
+    content: typeof row.content === 'string' ? row.content.slice(0, 2000) : '',
+    tools: Array.isArray(row.tool_calls)
+      ? row.tool_calls.map((call) => String((call as { function?: { name?: unknown } }).function?.name ?? '')).filter(Boolean)
+      : [],
+  }));
 }
 
 export function createDynamicWorkflowDriver(options: Options): DynamicWorkflowDriver & { answer(run: DynamicWorkflowRun, node: DynamicNode, answer: string): Promise<void> } {
@@ -150,7 +200,7 @@ export function createDynamicWorkflowDriver(options: Options): DynamicWorkflowDr
       if (!run.allowReal || !options.enabled('providers') || !options.enabled('workflows')) return { status: 'paused', question: 'model execution is disabled' };
       const parent = await options.store.load(run.parentSessionId);
       const sessions = actorDirectory(options.stateDir, run);
-      const store = createSessionsStore(sessions, { enabled: options.enabled });
+      const store = createSessionsStore(sessions, { locks: options.store.locks, enabled: options.enabled });
       const prompt = promptFor(request);
       const existing = actor.sessionId ?? null;
       const sid = await host.ensureSession(prompt, run.root, existing, sessions);
@@ -167,6 +217,7 @@ export function createDynamicWorkflowDriver(options: Options): DynamicWorkflowDr
         typeof parent.provider_id === 'string' ? parent.provider_id : null,
         typeof parent.model === 'string' ? parent.model : null,
         canResolve,
+        options.listModels,
       );
       for (let attempt = 0; attempt < 3; attempt++) {
         signal.throwIfAborted();
@@ -217,7 +268,7 @@ export function createDynamicWorkflowDriver(options: Options): DynamicWorkflowDr
     async answer(run, node, answer) {
       const actor = node.actorId ? run.actors[node.actorId] : undefined;
       if (!actor?.sessionId) throw new Error('actor session is unavailable');
-      const store = createSessionsStore(actorDirectory(options.stateDir, run), { enabled: options.enabled });
+      const store = createSessionsStore(actorDirectory(options.stateDir, run), { locks: options.store.locks, enabled: options.enabled });
       await answerSession(await store.load(actor.sessionId), store, answer);
     },
   };

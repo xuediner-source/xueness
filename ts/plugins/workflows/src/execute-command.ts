@@ -37,7 +37,10 @@ export interface RunControl {
 /** Bytes of a node log that are kept; the rest is counted, not written. */
 export const LOG_LIMIT = 2_000_000;
 
-const PASS_THROUGH = ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "SYSTEMROOT"] as const;
+const PASS_THROUGH = [
+  "PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "SYSTEMROOT",
+  "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "WINDIR",
+] as const;
 const POLL_MS = 50;
 const QUEUE_CHUNKS = 32;
 /** After the leader exits, how long a pipe a descendant still holds is drained. */
@@ -52,7 +55,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((done) => setTimeout(done, Math.max(0, ms)));
 }
 
-/** Only the six variables Python forwards. */
+/** Safe base environment variables forwarded to workflow command nodes. */
 function childEnvironment(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const name of PASS_THROUGH) {

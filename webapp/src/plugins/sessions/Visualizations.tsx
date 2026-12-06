@@ -77,7 +77,33 @@ export function visualizationUrl(reference: VisualizationReference): string {
 const HEIGHT_MESSAGE = "xueness-visualization-height";
 const STATE_READ = "xueness-visualization-state-read";
 const STATE_WRITE = "xueness-visualization-state-write";
+const STATE_KEY_PREFIX = "zcode:visualization-widget-state-v2:";
+const STATE_KEY_MAX_LENGTH = 1024;
+const STATE_VALUE_MAX_BYTES = 16 * 1024;
+const STATE_MAX_ENTRIES = 128;
 const MAX_FRAME_HEIGHT = 10_000;
+
+function isAllowedVisualizationOrigin(origin: string): boolean {
+  if (origin === "null") return true;
+  const hostOrigin = typeof globalThis.location?.origin === "string" ? globalThis.location.origin : "";
+  return Boolean(hostOrigin) && origin === hostOrigin;
+}
+
+function isAllowedVisualizationStateKey(key: string): boolean {
+  return key.startsWith(STATE_KEY_PREFIX)
+    && key.length > STATE_KEY_PREFIX.length
+    && key.length <= STATE_KEY_MAX_LENGTH
+    && !/[\u0000-\u001f]/u.test(key);
+}
+
+function countVisualizationStateEntries(storage: Storage): number {
+  let count = 0;
+  for (let i = 0; i < storage.length; i += 1) {
+    const key = storage.key(i);
+    if (key && key.startsWith(STATE_KEY_PREFIX)) count += 1;
+  }
+  return count;
+}
 
 /**
  * The rendered page is served with `Content-Security-Policy: sandbox
@@ -92,6 +118,7 @@ function useVisualizationHost(frame: React.RefObject<HTMLIFrameElement | null>):
     const receive = (event: MessageEvent): void => {
       const source = frame.current?.contentWindow;
       if (!source || event.source !== source) return;
+      if (!isAllowedVisualizationOrigin(event.origin)) return;
       const data: unknown = event.data;
       if (typeof data !== "object" || data === null) return;
       const message = data as { type?: unknown; id?: unknown; key?: unknown; state?: unknown; height?: unknown };
@@ -103,6 +130,10 @@ function useVisualizationHost(frame: React.RefObject<HTMLIFrameElement | null>):
       }
       if (message.type !== STATE_READ && message.type !== STATE_WRITE) return;
       if (typeof message.id !== "number" || typeof message.key !== "string") return;
+      if (!isAllowedVisualizationStateKey(message.key)) {
+        source.postMessage(message.type === STATE_READ ? { id: message.id } : { id: message.id, ok: false }, "*");
+        return;
+      }
       let reply: Record<string, unknown>;
       if (message.type === STATE_READ) {
         let state: string | null = null;
@@ -110,8 +141,15 @@ function useVisualizationHost(frame: React.RefObject<HTMLIFrameElement | null>):
         reply = state === null ? { id: message.id } : { id: message.id, state };
       } else {
         let ok = false;
-        if (typeof message.state === "string") {
-          try { globalThis.localStorage.setItem(message.key, message.state); ok = true; } catch { ok = false; }
+        if (typeof message.state === "string" && new TextEncoder().encode(message.state).byteLength <= STATE_VALUE_MAX_BYTES) {
+          try {
+            const storage = globalThis.localStorage;
+            const exists = storage.getItem(message.key) !== null;
+            if (exists || countVisualizationStateEntries(storage) < STATE_MAX_ENTRIES) {
+              storage.setItem(message.key, message.state);
+              ok = true;
+            }
+          } catch { ok = false; }
         }
         reply = { id: message.id, ok };
       }

@@ -27,52 +27,259 @@ function isExemptFile(relPath: string): boolean {
   return segments.some((seg) => SKIPPED.has(seg));
 }
 
+const REGEX_KEYWORDS = new Set([
+  "return", "throw", "case", "delete", "void", "typeof", "yield", "await",
+  "in", "instanceof", "of", "new", "else", "do", "export", "default",
+]);
+const PAREN_REGEX_KEYWORDS = new Set(["if", "while", "for", "with"]);
+
+function isIdentStart(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95 || code === 36;
+}
+
+function isIdentPart(code: number): boolean {
+  return isIdentStart(code) || (code >= 48 && code <= 57);
+}
+
 export function countEffectiveLines(source: string): number {
   if (source.length === 0) return 0;
-  const rawLines = source.replaceAll("\r\n", "\n").split("\n");
-  if (rawLines.at(-1) === "") rawLines.pop();
 
   let count = 0;
-  let inBlockComment = false;
+  let hasCode = false;
+  let i = 0;
+  const len = source.length;
+  let canStartRegex = true;
+  let lastWord = "";
+  const parenRegexStack: boolean[] = [];
+  const templateBraceDepth: number[] = [];
 
-  for (const rawLine of rawLines) {
-    let line = rawLine.trim();
-    if (line.length === 0) continue;
-
-    let hasCode = false;
-    while (line.length > 0) {
-      if (inBlockComment) {
-        const endIdx = line.indexOf("*/");
-        if (endIdx === -1) {
-          line = "";
-        } else {
-          inBlockComment = false;
-          line = line.slice(endIdx + 2).trim();
-        }
-      } else {
-        if (line.startsWith("//")) {
-          line = "";
-        } else if (line.startsWith("/*")) {
-          inBlockComment = true;
-          line = line.slice(2).trim();
-        } else {
-          const nextBlock = line.indexOf("/*");
-          const nextLine = line.indexOf("//");
-          hasCode = true;
-          if (nextBlock !== -1 && (nextLine === -1 || nextBlock < nextLine)) {
-            inBlockComment = true;
-            line = line.slice(nextBlock + 2).trim();
-          } else {
-            line = "";
-          }
-        }
-      }
-    }
-
+  const finishLine = () => {
     if (hasCode) count += 1;
+    hasCode = false;
+  };
+
+  // Skip optional shebang on line 1.
+  if (source.startsWith("#!")) {
+    while (i < len && source[i] !== "\n") i += 1;
   }
 
+  while (i < len) {
+    const ch = source[i]!;
+    if (ch === "\n") {
+      finishLine();
+      i += 1;
+      continue;
+    }
+    if (ch === " " || ch === "\t" || ch === "\r" || ch === "\f" || ch === "\v") {
+      i += 1;
+      continue;
+    }
+
+    // Line comment
+    if (ch === "/" && source[i + 1] === "/") {
+      i += 2;
+      while (i < len && source[i] !== "\n") i += 1;
+      continue;
+    }
+
+    // Block comment
+    if (ch === "/" && source[i + 1] === "*") {
+      i += 2;
+      while (i < len) {
+        if (source[i] === "\n") {
+          finishLine();
+          i += 1;
+        } else if (source[i] === "*" && source[i + 1] === "/") {
+          i += 2;
+          break;
+        } else {
+          i += 1;
+        }
+      }
+      continue;
+    }
+
+    // Single- or double-quoted string literal
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      hasCode = true;
+      canStartRegex = false;
+      lastWord = "";
+      i += 1;
+      while (i < len) {
+        const c = source[i]!;
+        if (c === "\\") {
+          i += 1;
+          if (i < len) {
+            if (source[i] === "\r" && source[i + 1] === "\n") { finishLine(); i += 2; }
+            else if (source[i] === "\n") { finishLine(); i += 1; }
+            else i += 1;
+          }
+        } else if (c === quote) {
+          i += 1;
+          break;
+        } else if (c === "\n") {
+          break;
+        } else {
+          if (c !== " " && c !== "\t" && c !== "\r") hasCode = true;
+          i += 1;
+        }
+      }
+      continue;
+    }
+
+    // Template literal
+    if (ch === "`") {
+      hasCode = true;
+      canStartRegex = false;
+      lastWord = "";
+      i += 1;
+      i = scanTemplateBody(source, i, finishLine, () => { hasCode = true; }, templateBraceDepth);
+      if (templateBraceDepth.length > 0 && source[i - 1] === "{") {
+        canStartRegex = true;
+      }
+      continue;
+    }
+
+    // Regex literal
+    if (ch === "/" && canStartRegex) {
+      hasCode = true;
+      canStartRegex = false;
+      lastWord = "";
+      i += 1;
+      let inClass = false;
+      while (i < len) {
+        const c = source[i]!;
+        if (c === "\\") {
+          i += i + 1 < len && source[i + 1] !== "\n" ? 2 : 1;
+        } else if (c === "[") {
+          inClass = true;
+          i += 1;
+        } else if (c === "]") {
+          inClass = false;
+          i += 1;
+        } else if (c === "/" && !inClass) {
+          i += 1;
+          while (i < len && isIdentPart(source.charCodeAt(i))) i += 1;
+          break;
+        } else if (c === "\n") {
+          break;
+        } else {
+          i += 1;
+        }
+      }
+      continue;
+    }
+
+    // Template expression closing brace
+    if (ch === "}" && templateBraceDepth.length > 0) {
+      const top = templateBraceDepth[templateBraceDepth.length - 1]!;
+      if (top === 0) {
+        templateBraceDepth.pop();
+        hasCode = true;
+        canStartRegex = false;
+        lastWord = "";
+        i += 1;
+        i = scanTemplateBody(source, i, finishLine, () => { hasCode = true; }, templateBraceDepth);
+        if (templateBraceDepth.length > 0 && source[i - 1] === "{") {
+          canStartRegex = true;
+        }
+        continue;
+      }
+      templateBraceDepth[templateBraceDepth.length - 1] = top - 1;
+    } else if (ch === "{" && templateBraceDepth.length > 0) {
+      templateBraceDepth[templateBraceDepth.length - 1] = templateBraceDepth[templateBraceDepth.length - 1]! + 1;
+    }
+
+    hasCode = true;
+    const code = ch.charCodeAt(0);
+    if (isIdentStart(code)) {
+      const start = i;
+      i += 1;
+      while (i < len && isIdentPart(source.charCodeAt(i))) i += 1;
+      const word = source.slice(start, i);
+      lastWord = word;
+      canStartRegex = REGEX_KEYWORDS.has(word);
+      continue;
+    }
+    if (code >= 48 && code <= 57) {
+      i += 1;
+      while (i < len && (isIdentPart(source.charCodeAt(i)) || source[i] === ".")) i += 1;
+      lastWord = "";
+      canStartRegex = false;
+      continue;
+    }
+
+    if (ch === "(") {
+      parenRegexStack.push(PAREN_REGEX_KEYWORDS.has(lastWord));
+      canStartRegex = true;
+      lastWord = "";
+      i += 1;
+      continue;
+    }
+    if (ch === ")") {
+      canStartRegex = parenRegexStack.pop() ?? false;
+      lastWord = "";
+      i += 1;
+      continue;
+    }
+    if (ch === "]") {
+      canStartRegex = false;
+      lastWord = "";
+      i += 1;
+      continue;
+    }
+    if ((ch === "+" && source[i + 1] === "+") || (ch === "-" && source[i + 1] === "-")) {
+      // Preserve canStartRegex for prefix ++/-- vs postfix ++/--
+      lastWord = "";
+      i += 2;
+      continue;
+    }
+
+    lastWord = "";
+    canStartRegex = ch !== ".";
+    i += 1;
+  }
+
+  finishLine();
   return count;
+}
+
+function scanTemplateBody(
+  source: string,
+  start: number,
+  finishLine: () => void,
+  markCode: () => void,
+  braceDepth: number[],
+): number {
+  let i = start;
+  const len = source.length;
+  while (i < len) {
+    const c = source[i]!;
+    if (c === "\\") {
+      markCode();
+      i += 1;
+      if (i < len) {
+        if (source[i] === "\r" && source[i + 1] === "\n") { finishLine(); i += 2; }
+        else if (source[i] === "\n") { finishLine(); i += 1; }
+        else i += 1;
+      }
+    } else if (c === "`") {
+      markCode();
+      return i + 1;
+    } else if (c === "$" && source[i + 1] === "{") {
+      markCode();
+      braceDepth.push(0);
+      return i + 2;
+    } else if (c === "\n") {
+      finishLine();
+      i += 1;
+    } else {
+      if (c !== " " && c !== "\t" && c !== "\r") markCode();
+      i += 1;
+    }
+  }
+  return i;
 }
 
 function* typescriptFiles(dir: string, includeTsx = false): Generator<string> {

@@ -5,9 +5,11 @@
  * CMaps or single-byte encodings, and form XObjects are bounded.
  */
 import { PdfDocument } from "./pdf-document.ts";
-import { Lexer, PdfError, PdfName, PdfOp, PdfStream, type PdfDict, type PdfValue } from "./pdf-objects.ts";
+import { Lexer, MAX_STREAM_BYTES, PdfError, PdfName, PdfOp, PdfStream, type PdfDict, type PdfValue } from "./pdf-objects.ts";
 
 const MAX_FORM_INVOCATIONS = 100;
+const MAX_CMAP_ENTRIES = 65_536;
+export interface PdfStreamBudget { remaining: number }
 const CP1252_HIGH = "\u20ac\ufffd\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\ufffd\u017d\ufffd\ufffd\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\ufffd\u017e\u0178";
 const GLYPHS: Record<string, string> = {
   space: " ", exclam: "!", quotedbl: "\"", numbersign: "#", dollar: "$", percent: "%", ampersand: "&", quotesingle: "'", quoteright: "\u2019", quoteleft: "\u2018",
@@ -42,16 +44,16 @@ function parseCMap(data: Buffer): { lengths: number[]; map: Map<string, string> 
     if (!(token instanceof PdfOp)) { tokens.push(token); continue; }
     const args = tokens.splice(0);
     if (token.op === "endcodespacerange") for (let i = 0; i + 1 < args.length; i += 2) if (Buffer.isBuffer(args[i])) lengths.add((args[i] as Buffer).length);
-    if (token.op === "endbfchar") for (let i = 0; i + 1 < args.length; i += 2) {
+    if (token.op === "endbfchar") for (let i = 0; i + 1 < args.length && map.size < MAX_CMAP_ENTRIES; i += 2) {
       const src = args[i], dst = args[i + 1];
       if (Buffer.isBuffer(src) && Buffer.isBuffer(dst)) map.set(src.toString("hex"), utf16(dst));
     }
-    if (token.op === "endbfrange") for (let i = 0; i + 2 < args.length; i += 3) {
+    if (token.op === "endbfrange") for (let i = 0; i + 2 < args.length && map.size < MAX_CMAP_ENTRIES; i += 3) {
       const lo = args[i], hi = args[i + 1], dst = args[i + 2];
       if (!Buffer.isBuffer(lo) || !Buffer.isBuffer(hi)) continue;
       const start = Number.parseInt(lo.toString("hex") || "0", 16), end = Number.parseInt(hi.toString("hex") || "0", 16);
       if (end < start || end - start > 65535) continue;
-      for (let code = start; code <= end; code += 1) {
+      for (let code = start; code <= end && map.size < MAX_CMAP_ENTRIES; code += 1) {
         const key = code.toString(16).padStart(lo.length * 2, "0");
         if (Array.isArray(dst)) { const item = dst[code - start]; if (Buffer.isBuffer(item)) map.set(key, utf16(item)); }
         else if (Buffer.isBuffer(dst)) {
@@ -65,13 +67,22 @@ function parseCMap(data: Buffer): { lengths: number[]; map: Map<string, string> 
   return { lengths: [...lengths].sort((a, b) => a - b), map };
 }
 
-export function fontDecoder(doc: PdfDocument, font: PdfDict | undefined): Decoder {
+export function fontDecoder(doc: PdfDocument, font: PdfDict | undefined, budget?: PdfStreamBudget): Decoder {
   const subtype = (doc.resolve(font?.get("Subtype")) as PdfName | undefined)?.name;
   const encoding = doc.resolve(font?.get("Encoding"));
   const composite = subtype === "Type0";
   const toUnicode = doc.resolve(font?.get("ToUnicode"));
   let cmap: ReturnType<typeof parseCMap> | undefined;
-  if (toUnicode instanceof PdfStream) { try { cmap = parseCMap(doc.bytes(toUnicode)); } catch { cmap = undefined; } }
+  if (toUnicode instanceof PdfStream) {
+    try {
+      const cap = budget ? Math.min(MAX_STREAM_BYTES, budget.remaining) : MAX_STREAM_BYTES;
+      if (cap > 0) {
+        const rawCmap = doc.bytes(toUnicode, cap);
+        if (budget) budget.remaining = Math.max(0, budget.remaining - rawCmap.length);
+        cmap = parseCMap(rawCmap);
+      }
+    } catch { cmap = undefined; }
+  }
   const encodingName = encoding instanceof PdfName ? encoding.name : "";
   const fallback = composite
     ? (encodingName.endsWith("UCS2-H") || encodingName.endsWith("UTF16-H") ? utf16 : (raw: Buffer) => utf16(raw))
@@ -141,7 +152,8 @@ export class PageText {
   private forms = 0;
   private prev: [number, number] | undefined;
   private readonly doc: PdfDocument;
-  constructor(doc: PdfDocument) { this.doc = doc; }
+  private readonly budget: PdfStreamBudget | undefined;
+  constructor(doc: PdfDocument, budget?: PdfStreamBudget) { this.doc = doc; this.budget = budget; }
 
   run(content: Buffer, resources: PdfDict | undefined, ctm: Matrix = IDENTITY, depth = 0): string {
     const lexer = new Lexer(content), fonts = new Map<string, Decoder>();
@@ -179,7 +191,7 @@ export class PageText {
           const name = args[0] instanceof PdfName ? args[0].name : "";
           size = typeof args[1] === "number" ? args[1] : size;
           let found = fonts.get(name);
-          if (!found) { found = fontDecoder(this.doc, this.doc.dict(fontDicts?.get(name))); fonts.set(name, found); }
+          if (!found) { found = fontDecoder(this.doc, this.doc.dict(fontDicts?.get(name)), this.budget); fonts.set(name, found); }
           decoder = found; break;
         }
         case "TL": leading = n(0); break;
@@ -222,6 +234,13 @@ export class PageText {
     if (++this.forms > MAX_FORM_INVOCATIONS) throw new PdfError("form XObject invocations exceed the limit");
     const matrix = this.doc.resolve(object.dict.get("Matrix"));
     const own = Array.isArray(matrix) && matrix.length === 6 && matrix.every((v) => typeof v === "number") ? matrix as Matrix : IDENTITY;
-    this.run(this.doc.bytes(object), this.doc.dict(object.dict.get("Resources")) ?? resources, multiply(own, cm), depth + 1);
+    const cap = this.budget ? Math.min(MAX_STREAM_BYTES, this.budget.remaining) : MAX_STREAM_BYTES;
+    if (cap <= 0) throw new PdfError("PDF form content exceeds the decompressed read limit");
+    const formBytes = this.doc.bytes(object, cap);
+    if (this.budget) {
+      this.budget.remaining -= formBytes.length;
+      if (this.budget.remaining < 0) throw new PdfError("PDF form content exceeds the decompressed read limit");
+    }
+    this.run(formBytes, this.doc.dict(object.dict.get("Resources")) ?? resources, multiply(own, cm), depth + 1);
   }
 }

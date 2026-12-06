@@ -4,10 +4,10 @@
  * never includes a credential. Key order in the JSON matches CPython.
  */
 import { randomBytes } from "node:crypto";
-import { chmodSync, closeSync, constants, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, renameSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, constants, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDict, pyJsonDumps, pyLen, pyStrip, pyTruthy } from "@xueness/contracts";
-import { protectPrivateFile } from "@xueness/sessions";
+import { protectPrivateDirectory, protectPrivateFile, withFileLockSync } from "@xueness/sessions";
 import type { Row } from "./errors.ts";
 import { DEFAULT_ENDPOINTS, getSettings, PROVIDERS, readJson, SettingsValueError, validEndpoint, type Env, type Provider } from "./settings.ts";
 
@@ -67,7 +67,7 @@ function ensureNetworkDir(stateDir: string): string {
   if (isLink(directory)) throw new SettingsValueError("network settings path denied");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   if (isLink(directory) || !lstatSync(directory).isDirectory()) throw new SettingsValueError("network settings path denied");
-  try { chmodSync(directory, 0o700); } catch { /* Windows keeps the directory ACL; Python ignores chmod failure. */ }
+  try { protectPrivateDirectory(directory); } catch { /* ignore if filesystem refuses ACL/chmod */ }
   return directory;
 }
 
@@ -154,24 +154,26 @@ export function updateSettings(stateDir: string, data: unknown, env: Env = proce
   if (!isDict(data)) throw new SettingsValueError("请求内容必须是对象。");
   const next = normalized(data);
   const directory = ensureNetworkDir(stateDir);
-  const current = readJson(join(directory, "settings.json"));
-  const settings: Row = {};
-  for (const key of COPIED) if (typeof current[key] === "string") settings[key] = current[key];
-  const oldProvider = providerOf(current, env);
-  const provider = Object.hasOwn(data, "searchProvider") ? data.searchProvider : oldProvider;
-  if (!isProvider(provider)) throw new SettingsValueError("搜索服务类型无效，请重新选择。");
-  const endpoints = endpointMap(current);
-  if (isProvider(oldProvider) && typeof current.searchEndpoint === "string" && !Object.hasOwn(endpoints, oldProvider)) endpoints[oldProvider] = current.searchEndpoint;
-  if (Object.hasOwn(data, "searchEndpoint")) endpoints[provider] = next.searchEndpoint;
-  settings.searchProvider = provider;
-  settings.searchEndpoints = endpoints;
-  const chosen = endpoints[provider];
-  settings.searchEndpoint = typeof chosen === "string" && chosen ? chosen : DEFAULT_ENDPOINTS[provider];
-  for (const field of UPDATED) if (Object.hasOwn(data, field)) settings[field] = next[field];
-  writeJson(join(directory, "settings.json"), settings);
-  if (data.clearSearchKey === true && provider !== "searxng") removeSecret(join(directory, secretFile(provider)));
-  else if (typeof data.searchKey === "string" && pyTruthy(data.searchKey) && provider !== "searxng") storeSecret(join(directory, secretFile(provider)), data.searchKey);
-  if (data.clearSearchModelKey === true) removeSecret(join(directory, "search-model-key.json"));
-  else if (typeof data.searchModelKey === "string" && pyTruthy(data.searchModelKey)) storeSecret(join(directory, "search-model-key.json"), data.searchModelKey);
-  return getSettings(stateDir, env);
+  return withFileLockSync(join(directory, ".settings.lock"), { timeoutSeconds: 10 }, () => {
+    const current = readJson(join(directory, "settings.json"));
+    const settings: Row = {};
+    for (const key of COPIED) if (typeof current[key] === "string") settings[key] = current[key];
+    const oldProvider = providerOf(current, env);
+    const provider = Object.hasOwn(data, "searchProvider") ? data.searchProvider : oldProvider;
+    if (!isProvider(provider)) throw new SettingsValueError("搜索服务类型无效，请重新选择。");
+    const endpoints = endpointMap(current);
+    if (isProvider(oldProvider) && typeof current.searchEndpoint === "string" && !Object.hasOwn(endpoints, oldProvider)) endpoints[oldProvider] = current.searchEndpoint;
+    if (Object.hasOwn(data, "searchEndpoint")) endpoints[provider] = next.searchEndpoint;
+    settings.searchProvider = provider;
+    settings.searchEndpoints = endpoints;
+    const chosen = endpoints[provider];
+    settings.searchEndpoint = typeof chosen === "string" && chosen ? chosen : DEFAULT_ENDPOINTS[provider];
+    for (const field of UPDATED) if (Object.hasOwn(data, field)) settings[field] = next[field];
+    writeJson(join(directory, "settings.json"), settings);
+    if (data.clearSearchKey === true && provider !== "searxng") removeSecret(join(directory, secretFile(provider)));
+    else if (typeof data.searchKey === "string" && pyTruthy(data.searchKey) && provider !== "searxng") storeSecret(join(directory, secretFile(provider)), data.searchKey);
+    if (data.clearSearchModelKey === true) removeSecret(join(directory, "search-model-key.json"));
+    else if (typeof data.searchModelKey === "string" && pyTruthy(data.searchModelKey)) storeSecret(join(directory, "search-model-key.json"), data.searchModelKey);
+    return getSettings(stateDir, env);
+  });
 }

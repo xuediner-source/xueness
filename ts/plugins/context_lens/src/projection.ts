@@ -1,6 +1,6 @@
 import { isDict } from '@xueness/contracts';
 import { reportedUsage } from '@xueness/providers';
-import { contextItems, REQUEST_LIMIT, summarizeItems } from './context.ts';
+import { contextItems, hydrateCaptures, REQUEST_LIMIT, summarizeItems } from './context.ts';
 import { opsOfCall, parseCallArgs } from './upstream-fileOps.ts';
 import { lensStatistics } from './statistics.ts';
 import type { ContextLensView, FileRecord, RequestRecord, Row, ToolRecord, UsageRecord } from './types.ts';
@@ -57,7 +57,7 @@ export function projectContextLens(session: Row, owners: ReadonlyMap<string, str
   for (const event of rows(session.compactions)) events.push({ kind: 'compaction', at: String(event.at ?? event.timestamp ?? ''), detail: JSON.stringify(event).slice(0, 1800) });
   for (const event of rows(session.model_history)) events.push({ kind: 'model', at: String(event.at ?? ''), detail: JSON.stringify(event).slice(0, 1200) });
   for (const event of rows(session.permission_mode_history)) events.push({ kind: 'permission', at: String(event.at ?? ''), detail: `${String(event.from)} → ${String(event.to)}` });
-  const captures = rows(session.context_lens_requests) as unknown as RequestRecord[];
+  const captures = hydrateCaptures(session.context_lens_requests);
   const family: ContextLensView['family'] = [{ id: String(session.id), title: String(session.title || session.task), status: String(session.status), relation: 'self' }];
   const parent = isDict(session.delegation) ? session.delegation.parentSessionId : typeof session.parent === 'string' ? session.parent : isDict(session.parent) ? session.parent.session_id : null;
   if (typeof parent === 'string') family.unshift({ id: parent, title: parent, status: '', relation: 'parent' });

@@ -1,5 +1,5 @@
 import { t as tr, tf } from '../../i18n';
-import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type ComposerAttachment } from "./composerAttachmentRef";
 import { getComposerAttachmentUploadStore } from './composerAttachmentUploadStore';
 import { attachmentOwnerMatches } from './composerAttachmentDraft';
@@ -11,7 +11,7 @@ import { composerMaterialsForDraft } from './composerMaterialSummary';
 import { CurrentTurnInput, type FollowupMode, type InputDelivery } from './CurrentTurnInput';
 import { displayBinding } from '../../xuenessShortcutDisplay';
 import { ComposerProps, ComposerDraftState, emptyComposerDraft } from './composerTypes';
-import { readPersistedDraft, restoredDraft, persistDraft } from './composerDraftStore';
+import { readPersistedDraft, restoredDraft, schedulePersistDraft, flushPersistedDrafts } from './composerDraftStore';
 import { ComposerMention, contextComposerSuggestions, isFileDragEvent } from './composerInputHelpers';
 import { createComposerDraftActions } from './composerDraftActions';
 import { useComposerPlusMenu } from './composerPlusMenuState';
@@ -30,7 +30,7 @@ import { ComposerPlusMenu } from './ComposerPlusMenu';
 import { ComposerSubmitActions } from './ComposerSubmitActions';
 
 
-export function Composer({
+function ComposerInner({
   sendShortcut = "enter",
   onSend,
   disabled = false,
@@ -95,16 +95,31 @@ export function Composer({
     setActiveSuggestion(0);
   }, [draftKey, resolvedWorkspaceKey]);
 
-  if (!draftsRef.current.has(scopedDraftKey)) {
+  useEffect(() => () => { flushPersistedDrafts(); }, []);
+
+  const fallbackDraftId = useMemo(() => crypto.randomUUID(), [scopedDraftKey]);
+  const initialDraft = useMemo<ComposerDraftState>(() => {
     const persisted = readPersistedDraft(resolvedWorkspaceKey, draftKey);
-    if (persisted) {
-      draftsRef.current.set(scopedDraftKey, restoredDraft(persisted));
-    } else {
-      draftsRef.current.set(scopedDraftKey, emptyComposerDraft(defaultValue));
+    const next = persisted ? restoredDraft(persisted) : emptyComposerDraft(defaultValue);
+    return next.draftId ? next : { ...next, draftId: fallbackDraftId };
+  }, [resolvedWorkspaceKey, draftKey, defaultValue, fallbackDraftId]);
+  const storedDraft = draftsRef.current.get(scopedDraftKey);
+  const draft = storedDraft ?? initialDraft;
+  const resolvedDraftId = draft.draftId || fallbackDraftId;
+
+  useLayoutEffect(() => {
+    const current = draftsRef.current.get(scopedDraftKey);
+    if (!current) {
+      const nextDrafts = new Map(draftsRef.current);
+      nextDrafts.set(scopedDraftKey, initialDraft);
+      draftsRef.current = nextDrafts;
+    } else if (!current.draftId) {
+      const nextDrafts = new Map(draftsRef.current);
+      nextDrafts.set(scopedDraftKey, { ...current, draftId: fallbackDraftId });
+      draftsRef.current = nextDrafts;
     }
-  }
-  const draft = draftsRef.current.get(scopedDraftKey)!;
-  if (!draft.draftId) draft.draftId = crypto.randomUUID();
+  }, [draftsRef, scopedDraftKey, initialDraft, fallbackDraftId]);
+
   // State lives in a per-scope map so late handlers keep writing to the draft
   // they submitted, even after this component has switched to another session.
   void draftRenderVersion;
@@ -113,7 +128,7 @@ export function Composer({
     update: (current: ComposerDraftState) => ComposerDraftState,
     contentChanged = true,
   ): ComposerDraftState => {
-    const current = draftsRef.current.get(scope) ?? emptyComposerDraft();
+    const current = draftsRef.current.get(scope) ?? (scope === scopedDraftKey ? initialDraft : emptyComposerDraft());
     const updated = update(current);
     if (updated === current) return current;
     const nextDraft = { ...updated, revision: current.revision + (contentChanged ? 1 : 0) };
@@ -121,7 +136,7 @@ export function Composer({
     nextDrafts.set(scope, nextDraft);
     draftsRef.current = nextDrafts;
     const scopePrefix = `${resolvedWorkspaceKey}:`;
-    persistDraft(resolvedWorkspaceKey, scope.startsWith(scopePrefix) ? scope.slice(scopePrefix.length) : draftKey, nextDraft);
+    schedulePersistDraft(resolvedWorkspaceKey, scope.startsWith(scopePrefix) ? scope.slice(scopePrefix.length) : draftKey, nextDraft);
     notifyComposerDrafts(draftsRef);
     return nextDraft;
   };
@@ -157,10 +172,11 @@ export function Composer({
   const setSubmissionError = (message: string) => updateCurrentDraft(current =>
     current.submissionError === message ? current : { ...current, submissionError: message }, false);
   const uploadOwner = draft.attachmentOwner ?? { remote: attachmentRemoteOwner, root: attachmentRoot ?? '', sessionId: attachmentSessionId,
-    draftId: draft.draftId ?? scopedDraftKey };
+    draftId: resolvedDraftId };
   const uploadStore = useMemo(() => getComposerAttachmentUploadStore({ root: uploadOwner.root,
     sessionId: uploadOwner.sessionId, draftKey: uploadOwner.draftId, remote: uploadOwner.remote }, attachmentTransport),
-    [uploadOwner.root, uploadOwner.sessionId, uploadOwner.draftId, JSON.stringify(uploadOwner.remote), attachmentTransport]);
+    [uploadOwner.root, uploadOwner.sessionId, uploadOwner.draftId,
+      uploadOwner.remote?.connectionId, uploadOwner.remote?.digest, uploadOwner.remote?.workspaceIdentity, attachmentTransport]);
   const uploadEnabled = (!attachmentRemoteOwner || Boolean(attachmentTransport)) && richComposer && attachmentsEnabled && !disabled && Boolean(attachmentRoot);
   const uploadItems = uploadStore.getSnapshot();
   const ownerMismatch = Boolean((draft.attachments.length || draft.hadAttachments || uploadItems.length) && !attachmentOwnerMatches(draft.attachmentOwner, attachmentRoot, attachmentSessionId, attachmentRemoteOwner));
@@ -173,14 +189,28 @@ export function Composer({
     legacyAttachmentBusyRef, setLegacyAttachmentBusy, setAttachmentError, setIsDraggingOver, updateAttachments,
     updateCurrentDraft, updateDraftFor,
   });
-  const availableMentions: ComposerMention[] = [...mentions];
-  for (const path of files) {
-    if (!availableMentions.some((item) => item.kind === "file" && item.id === path)) {
-      availableMentions.push({ id: path, label: path, kind: "file" });
+  const availableMentions = useMemo<ComposerMention[]>(() => {
+    const seenFiles = new Set<string>();
+    for (const item of mentions) if (item.kind === "file") seenFiles.add(item.id);
+    const next: ComposerMention[] = [...mentions];
+    for (const path of files) {
+      if (!seenFiles.has(path)) {
+        seenFiles.add(path);
+        next.push({ id: path, label: path, kind: "file" });
+      }
     }
-  }
-  const selectedMention = (kind: ComposerMention["kind"], id: string): ComposerMention =>
-    availableMentions.find((item) => item.kind === kind && item.id === id) ?? { id, label: id, kind };
+    return next;
+  }, [mentions, files]);
+  const mentionIndex = useMemo(() => {
+    const map = new Map<string, ComposerMention>();
+    for (const item of availableMentions) {
+      const key = `${item.kind}\u0000${item.id}`;
+      if (!map.has(key)) map.set(key, item);
+    }
+    return map;
+  }, [availableMentions]);
+  const selectedMention = useCallback((kind: ComposerMention["kind"], id: string): ComposerMention =>
+    mentionIndex.get(`${kind}\u0000${id}`) ?? { id, label: id, kind }, [mentionIndex]);
 
   // Escape dismisses suggestions first, closes the plus menu next, then stops a running task.
   const [suggestDismissed, setSuggestDismissed] = useState(false);
@@ -196,19 +226,21 @@ export function Composer({
   const suggestionCursor = tokenEditor ? (cursorOffset ?? navigationLength(tokenEditor)) : (cursorOffset ?? text.length);
   const trimmed = text.trim();
   const selectedContextCount = Object.values(selectedContext).reduce((sum, values) => sum + values.length, selectedCapabilities.length);
-  const visibleCapabilities = capabilities.filter(item => matchesComposerSearch(addSearch,
-    item.id, item.label, item.labelEn, item.description, item.descriptionEn));
-  const visibleMentions = availableMentions.filter(item => matchesComposerSearch(addSearch, item.id, item.label, item.description));
+  const visibleCapabilities = useMemo(() => capabilities.filter(item => matchesComposerSearch(addSearch,
+    item.id, item.label, item.labelEn, item.description, item.descriptionEn)), [capabilities, addSearch]);
+  const visibleMentions = useMemo(() => availableMentions.filter(item =>
+    matchesComposerSearch(addSearch, item.id, item.label, item.description)), [availableMentions, addSearch]);
   const canOfferGoal = Boolean(startActions?.canGoal);
   const canOfferWorkflow = Boolean(startActions?.canWorkflow);
+  const canOfferCompact = Boolean(startActions?.canCompact);
   const hasSendableContent = trimmed.length > 0 || attachments.length > 0 || selectedContextCount > 0;
-  const materialRows = composerMaterialsForDraft(draft, richComposer, {
+  const materialRows = useMemo(() => composerMaterialsForDraft(draft, richComposer, {
     mentions: availableMentions,
     capabilities,
     uploads: uploadItems,
     attachmentsEnabled,
     ownerMismatch,
-  });
+  }), [draft, richComposer, availableMentions, capabilities, uploadItems, attachmentsEnabled, ownerMismatch]);
   const isSendDisabled = disabled || sendDisabled || queueBusy || Boolean(draft.pendingSubmission) || (running && !queueWhenRunning) || attachmentBusy || unavailableAttachments || ownerMismatch || Boolean(draft.hadAttachments) || !hasSendableContent;
   // 停止/发送互斥（对标 ZCode showStopControl = canStop && !hasDraftToSubmit）：
   // 运行中且草稿为空时，停止按钮独占发送槽位；有草稿时显示排队发送键。
@@ -216,13 +248,14 @@ export function Composer({
   const canStop = running && Boolean(onStop);
   const showStopControl = canStop && (!queueWhenRunning || !hasSendableContent);
   const showQueueControl = running && queueWhenRunning && hasSendableContent;
-  const suggestions = !disabled && !suggestDismissed && historyIndexRef.current === null
+  const browsingHistory = historyIndexRef.current !== null;
+  const suggestions = useMemo(() => (!disabled && !suggestDismissed && !browsingHistory
     ? contextComposerSuggestions(suggestionSource, commands, availableMentions, {
       canGoal: canOfferGoal,
       canWorkflow: canOfferWorkflow,
-      canCompact: Boolean(startActions?.canCompact),
+      canCompact: canOfferCompact,
     }, suggestionCursor)
-    : [];
+    : []), [disabled, suggestDismissed, browsingHistory, suggestionSource, commands, availableMentions, canOfferGoal, canOfferWorkflow, canOfferCompact, suggestionCursor]);
   const [activeSuggestion, setActiveSuggestion] = useState(0);
   const currentSuggestion = suggestions.length > 0 ? Math.min(activeSuggestion, suggestions.length - 1) : -1;
   const tokenSignature = tokenEditor ? editorStateSignature(tokenEditor) : "";
@@ -364,6 +397,8 @@ export function Composer({
     </div>
   );
 }
+
+export const Composer = React.memo(ComposerInner);
 
 export * from './TaskList';
 

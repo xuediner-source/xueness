@@ -46,7 +46,7 @@ export async function messageSnapshot(files: AttachmentFiles, s: Session, index:
       if (raw.length !== Number(size) || digest(raw) !== hash) continue;
       const record: AttachmentRow = { id: randomBytes(16).toString("hex"), origin: source === "workspace" ? "workspace" : "file", source, name: basename(path), mimeType: mime, size: Number(size), root, session_id: s.id, path: source === "workspace" ? path : "", sha256: hash, status: "committed", created: Math.floor(Date.now() / 1000), restored: true };
       if (!validName(record.name) || source === "upload" && path !== record.name) continue;
-      if (source === "workspace") { const current = workspaceBytes(files, root, path, mime).raw; if (current.length !== Number(size) || digest(current) !== hash) continue; }
+      if (source === "workspace") { const current = (await workspaceBytes(files, root, path, mime)).raw; if (current.length !== Number(size) || digest(current) !== hash) continue; }
       const nextMedia = mediaTotal + (item.mimeType ? Number(size) : 0), nextText = textTotal + (!item.mimeType ? pyLen(attachment.content) : 0);
       if (nextMedia > 4 * 1024 * 1024 || nextText > 16000) continue;
       mediaTotal = nextMedia; textTotal = nextText; seen.add(identity); recovered.push({ record, attachment, raw });
@@ -56,7 +56,7 @@ export async function messageSnapshot(files: AttachmentFiles, s: Session, index:
 }
 export async function preserveMessageAttachments(files: AttachmentFiles, s: Session, index: number, text: string): Promise<string> {
   const message = (s.messages as Row[])[index]!, refs = messageRefs(message);
-  if (refs.length) { const media = new MediaArtifactStore(files.options.stateDir), owner = messageOwner(s, message); for (const ref of refs) if (!pyEquals(await media.describe(owner, ref.id), ref)) throw new AttachmentError("saved media metadata changed"); }
+  if (refs.length) { const media = new MediaArtifactStore(files.options.stateDir, files.options.store.locks), owner = messageOwner(s, message); for (const ref of refs) if (!pyEquals(await media.describe(owner, ref.id), ref)) throw new AttachmentError("saved media metadata changed"); }
   const { recovered, context } = await messageSnapshot(files, s, index), metadata = context?.metadata ?? {};
   const expected = ["attachments", "files"].reduce((sum, key) => sum + (Array.isArray(metadata[key]) ? metadata[key].length : 0), 0);
   if (recovered.length !== expected) throw new MessageActionError("attachments unavailable; original message retained; cancel editing", 409);

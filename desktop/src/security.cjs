@@ -4,10 +4,22 @@ function isOwnedUrl(value, origin) {
   try { const url = new URL(value); return url.origin === origin && !url.username && !url.password; }
   catch { return false; }
 }
+const LOOPBACK_SUBFRAME_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 function isLoopbackSubframeUrl(value) {
   try {
     const url = new URL(value);
-    return url.protocol === 'http:' && url.hostname === '127.0.0.1' && Boolean(url.port) && !url.username && !url.password;
+    return url.protocol === 'http:'
+      && LOOPBACK_SUBFRAME_HOSTS.has(url.hostname)
+      && Boolean(url.port)
+      && !url.username && !url.password;
+  } catch { return false; }
+}
+function isAllowedSubframeUrl(value) {
+  if (value === 'about:blank' || value === 'about:srcdoc') return true;
+  if (isLoopbackSubframeUrl(value)) return true;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && Boolean(url.hostname) && !url.username && !url.password;
   } catch { return false; }
 }
 function isExternalUrl(value) {
@@ -26,6 +38,86 @@ function canWriteClipboard({ webContents, ownerContents, permission, origin, req
     && (isMainFrame === true ? isOwnedUrl(requestingUrl, origin) : isLoopbackSubframeUrl(requestingUrl));
 }
 
+const DEFAULT_DESKTOP_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data: blob:",
+  "media-src 'self' data: blob:",
+  "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*",
+  "frame-src 'self' http://127.0.0.1:* http://localhost:* https: blob: data:",
+  "worker-src 'self' blob:",
+  "object-src 'self' data: blob:",
+  "base-uri 'self'",
+  "frame-ancestors 'self'",
+].join('; ');
+
+function isTrayPopupUrl(value, origin) {
+  if (!isOwnedUrl(value, origin)) return false;
+  try { return new URL(value).pathname === '/api/desktop/tray'; }
+  catch { return false; }
+}
+
+function isVisualizationSubframeUrl(value, origin) {
+  if (!isOwnedUrl(value, origin)) return false;
+  try { return new URL(value).pathname === '/api/visualizations'; }
+  catch { return false; }
+}
+
+function shouldAttachDesktopToken(details, { ownerWebContentsId, origin }) {
+  if (!details || !isOwnedUrl(details.url, origin)) return false;
+  const initiator = typeof details.initiator === 'string' ? details.initiator : '';
+  const frame = details.frame || null;
+  if (details.resourceType === 'subFrame') {
+    return typeof ownerWebContentsId === 'number'
+      && details.webContentsId === ownerWebContentsId
+      && isVisualizationSubframeUrl(details.url, origin)
+      && initiator === origin
+      && Boolean(frame?.parent)
+      && !frame.parent.parent
+      && isOwnedUrl(frame.parent.url, origin);
+  }
+  if (initiator && initiator !== 'null' && initiator !== origin) return false;
+  if (frame && frame.parent !== null && frame.parent !== undefined) return false;
+
+  if (typeof ownerWebContentsId === 'number' && details.webContentsId === ownerWebContentsId) {
+    if (details.resourceType === 'mainFrame') return true;
+    if (frame && frame.url) return isOwnedUrl(frame.url, origin);
+    return !initiator || initiator === origin;
+  }
+
+  // Allow only top-level requests belonging to the owned /api/desktop/tray popup.
+  if (details.resourceType === 'mainFrame' && isTrayPopupUrl(details.url, origin)) return true;
+  if (frame && isTrayPopupUrl(frame.url, origin)) return true;
+  return false;
+}
+
+function hasHeaderCaseInsensitive(headers, target) {
+  const lower = target.toLowerCase();
+  return Object.keys(headers).some(key => key.toLowerCase() === lower);
+}
+
+function applyResponseSecurityHeaders(responseHeaders, { url, origin, resourceType } = {}) {
+  if (!isOwnedUrl(url, origin)) return responseHeaders;
+  const headers = { ...(responseHeaders || {}) };
+  if (!hasHeaderCaseInsensitive(headers, 'X-Content-Type-Options')) {
+    headers['X-Content-Type-Options'] = ['nosniff'];
+  }
+  if (!hasHeaderCaseInsensitive(headers, 'Referrer-Policy')) {
+    headers['Referrer-Policy'] = ['no-referrer'];
+  }
+  if (resourceType === 'mainFrame' || resourceType === 'subFrame') {
+    if (!hasHeaderCaseInsensitive(headers, 'X-Frame-Options')) {
+      headers['X-Frame-Options'] = ['SAMEORIGIN'];
+    }
+    if (!hasHeaderCaseInsensitive(headers, 'Content-Security-Policy')) {
+      headers['Content-Security-Policy'] = [DEFAULT_DESKTOP_CSP];
+    }
+  }
+  return headers;
+}
+
 function installPermissionPolicy(session, ownerContents, origin) {
   session.setPermissionRequestHandler((webContents, permission, callback, details = {}) => {
     callback(canWriteClipboard({ webContents, ownerContents, permission, origin,
@@ -37,4 +129,15 @@ function installPermissionPolicy(session, ownerContents, origin) {
   });
 }
 
-module.exports = { isOwnedUrl, isLoopbackSubframeUrl, isExternalUrl, readyOrigin, canWriteClipboard, installPermissionPolicy };
+module.exports = {
+  isOwnedUrl,
+  isLoopbackSubframeUrl,
+  isAllowedSubframeUrl,
+  isExternalUrl,
+  readyOrigin,
+  canWriteClipboard,
+  shouldAttachDesktopToken,
+  applyResponseSecurityHeaders,
+  DEFAULT_DESKTOP_CSP,
+  installPermissionPolicy,
+};

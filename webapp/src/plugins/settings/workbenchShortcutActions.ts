@@ -83,7 +83,7 @@ type WorkbenchGlobalShortcutInput = {
 export function useWorkbenchGlobalShortcuts({ settingsValues, isPluginEffective, panel, busy, setPanel, startNewTask, openCommandPalette, setSidebarToggleToken, handleRefreshAll, handleUpdateSetting }: WorkbenchGlobalShortcutInput): void {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (document.querySelector("[aria-modal='true'], [role='dialog'], [role='menu'], .xn-shortcuts__recording")) return;
+      if (document.querySelector("[aria-modal='true'], [role='dialog'], [role='menu'], [role='listbox'], .xn-shortcuts__recording")) return;
       const action = evaluateWorkbenchGlobalKey(event, {
         bindings: (settingsValues.bindings && typeof settingsValues.bindings === "object" ? settingsValues.bindings : {}) as Record<string, string>,
         isPluginEffective,

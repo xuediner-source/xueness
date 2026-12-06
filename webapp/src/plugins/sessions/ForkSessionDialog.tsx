@@ -4,6 +4,7 @@ import { t as tr, tf } from "../../i18n";
 import { forkSession, loadForkBoundaries } from "../../xuenessWorkbench";
 import type { ForkBoundary, ForkSessionResponse } from "../../xuenessWorkbench";
 import { deferCompositionEnd, isImeComposingEvent } from "../../xuenessShortcutDisplay";
+import { useModalFocusScope } from "../shared";
 import "./sessions.css";
 
 export type ForkSessionDialogProps = {
@@ -148,6 +149,8 @@ export function ForkSessionDialog({ open, sourceId, sourceTitle, initialTurn, on
   React.useEffect(() => {
     if (!open || busy) return;
     const handleKeyDown = (event: KeyboardEvent) => {
+      const topmost = Array.from(document.querySelectorAll<HTMLElement>('[aria-modal="true"]')).at(-1);
+      if (topmost && dialogRef.current && topmost !== dialogRef.current) return;
       if (shouldDismissForkDialogOnEscape({ ...event, compositionActive: compositionActiveRef.current }, busy)) {
         event.preventDefault();
         onCancel();
@@ -157,19 +160,7 @@ export function ForkSessionDialog({ open, sourceId, sourceTitle, initialTurn, on
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [open, busy, onCancel]);
 
-  React.useEffect(() => {
-    if (!open) return;
-    const keepFocusInside = (event: FocusEvent) => {
-      if (!dialogRef.current?.contains(event.target as Node)) {
-        const target = dialogRef.current?.querySelector<HTMLElement>(FOCUSABLE);
-        target?.focus({ preventScroll: true });
-      }
-    };
-    document.addEventListener("focusin", keepFocusInside, true);
-    return () => {
-      document.removeEventListener("focusin", keepFocusInside, true);
-    };
-  }, [open]);
+  useModalFocusScope({ open, dialogRef });
 
   if (!open) return null;
 

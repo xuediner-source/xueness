@@ -251,7 +251,8 @@ export class TimelineWindowModel {
     const atTail = this.followTailAllowed && this.tailSticky;
     const previousPrefix = this.prefix;
     const previousBase = this.layoutBase ?? 0;
-    const observedBase = this.readLayoutBase(previousPrefix);
+    const needsBase = this.revealPending || this.layoutBase === null || (!this.windowed && this.prefixDirty);
+    const observedBase = needsBase ? this.readLayoutBase(previousPrefix) : null;
     // reveal 跳转后的首次提交只做测量：旧 scrollTop 可能超出新布局高度，
     // 此时锚点补偿与贴底跟随都会把窗口拉回原处，撤销跳转意图。
     if (this.revealPending) {

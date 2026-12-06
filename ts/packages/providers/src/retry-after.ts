@@ -145,14 +145,19 @@ export function retryAfterSeconds(raw: string | undefined | null, nowSeconds = D
   return pyClamp(delay ?? 0.25, 0, 2);
 }
 
+/** True when the upstream explicitly forbids retrying via `x-should-retry: false|0`. */
+export function shouldNotRetry(header: (name: string) => string | undefined | null): boolean {
+  const should = header("x-should-retry")?.trim().toLowerCase();
+  return should === "false" || should === "0";
+}
+
 /**
  * ZCode `parseRetryAfterMs`: the unclamped server-directed delay in
  * milliseconds, or null. `x-should-retry: false` disables it, `retry-after-ms`
  * wins over `retry-after`, which may be seconds or an HTTP date.
  */
 export function retryAfterMilliseconds(header: (name: string) => string | undefined | null, nowMs = Date.now()): number | null {
-  const should = header("x-should-retry")?.trim().toLowerCase();
-  if (should === "false" || should === "0") return null;
+  if (shouldNotRetry(header)) return null;
   const milliseconds = header("retry-after-ms")?.trim();
   if (milliseconds) {
     const value = Number(milliseconds);

@@ -98,8 +98,9 @@ export function networkTools(options: NetworkToolOptions): ToolDefinition<Row, R
         delete result.dnsSource;
         activityUrl = activityOrigin(String(result.finalUrl));
         report({ type: "network_request", phase: "completed", requestId, url: activityUrl, redirects: Number(result.redirects ?? 0), bytes: Number(result.sourceBytes ?? 0) });
-        if (key) cache.put(key, result, Buffer.byteLength(String(result.fullContent ?? ""), "utf8"));
-        return toolResult(withCitations(result, fetchCitation(result.title, result.finalUrl)));
+        const citedResult = withCitations(result, fetchCitation(result.title, result.finalUrl));
+        if (key) cache.put(key, citedResult, Buffer.byteLength(String(citedResult.fullContent ?? ""), "utf8"));
+        return toolResult(citedResult);
       } catch (error) {
         if (error === activityError) throw error;
         const result = (error instanceof NetworkError ? error : SETTINGS_UNAVAILABLE()).asResult();

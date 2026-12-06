@@ -3,6 +3,8 @@
  * built once per invocation without a listener, a scheduler or a Python
  * backend (`xueness.cli` calls the plugin functions directly).
  */
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pyJsonDumps } from "@xueness/contracts";
@@ -14,7 +16,8 @@ import { pyRepr, type Args, type Parser } from "./argparse.ts";
 import { out, err, endCliOutput } from "./output.ts";
 export { out, err } from "./output.ts";
 
-export const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "..");
+const here = dirname(fileURLToPath(import.meta.url));
+export const PROJECT_ROOT = [5, 6].map((up) => resolve(here, ...Array<string>(up).fill(".."))).find((dir) => existsSync(join(dir, "webapp"))) ?? resolve(here, "..", "..", "..", "..", "..");
 export type Reply = [number, any];
 
 /** `str(Path(raw))`: repeated and trailing separators and `.` segments dropped. */
@@ -27,7 +30,10 @@ export function pyPath(raw: unknown): string {
 export function workspacePath(value: unknown): string {
   if (value === null || value === undefined) return process.cwd();
   const text = String(value);
-  return pyPath(text === "~" || text.startsWith("~/") ? (process.env.HOME ?? "") + text.slice(1) : text);
+  const home = process.env.HOME || process.env.USERPROFILE || homedir();
+  if (text === "~") return home;
+  if (text.startsWith("~/") || (process.platform === "win32" && text.startsWith("~\\"))) return join(home, text.slice(2));
+  return pyPath(text);
 }
 /** `json.dumps(value, ensure_ascii=False[, indent])`. */
 export const dumps = (value: unknown, indent?: number): string => pyJsonDumps(value, indent === undefined ? {} : { indent });
@@ -54,6 +60,7 @@ export class Cli {
   #host: Promise<ApplicationApi> | null = null;
   #store: SessionStore | null = null;
   #locks: NativeFileLocks | null = null;
+  #enabled: ((id: string) => boolean) | null = null;
 
   constructor(args: Args, parser: Parser, projectRoot = PROJECT_ROOT) {
     this.args = args;
@@ -67,13 +74,18 @@ export class Cli {
   /** The parser of the running subcommand (argparse errors name it). */
   get sub(): Parser { return this.parser; }
   error(message: string): never { endCliOutput(); return this.parser.error(message); }
-  enabled(id: string): boolean { return effectivePlugins(this.projectRoot, this.state)(id); }
+  enabled(id: string): boolean { return (this.#enabled ??= effectivePlugins(this.projectRoot, this.state))(id); }
   zh(zh: string, en: string): string { return this.language === "en" ? en : zh; }
+  loadedHost(): Promise<ApplicationApi> | null { return this.#host; }
 
   /** The application APIs; `agent` options apply only to the first call. */
   host(agent?: ApplicationApiOptions["agent"]): Promise<ApplicationApi> {
-    this.#host ??= createApplicationApi({ projectRoot: this.projectRoot, stateDir: this.state, webRuns: join(this.projectRoot, ".web-runs"), cwd: process.cwd(),
-      allowReal: allowRealDefault(), scheduler: false, ...this.overrides, ...(agent ? { agent } : {}) });
+    if (!this.#host) {
+      const webRuns = existsSync(join(this.projectRoot, "webapp")) && resolve(this.state) === resolve(join(this.projectRoot, ".state"))
+        ? join(this.projectRoot, ".web-runs") : join(this.state, "web-runs");
+      this.#host = createApplicationApi({ projectRoot: this.projectRoot, stateDir: this.state, webRuns, cwd: process.cwd(),
+        allowReal: allowRealDefault(), scheduler: false, ...this.overrides, ...(agent ? { agent } : {}) });
+    }
     return this.#host;
   }
 
@@ -88,8 +100,16 @@ export class Cli {
   /** One API call through the feature owners, as the front door would route it. */
   async api(method: string, path: string, data: Record<string, unknown> = {}, query: Record<string, string[]> = {}): Promise<Reply> {
     const host = await this.host();
-    const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
-    const reply = await host.dispatch(method, parts, query, data);
+    const qIdx = path.indexOf("?");
+    const pathname = qIdx >= 0 ? path.slice(0, qIdx) : path;
+    const mergedQuery: Record<string, string[]> = { ...query };
+    if (qIdx >= 0) {
+      for (const [k, v] of new URLSearchParams(path.slice(qIdx + 1))) {
+        (mergedQuery[k] ??= []).push(v);
+      }
+    }
+    const parts = pathname.split("/").filter(Boolean).map(decodeURIComponent);
+    const reply = await host.dispatch(method, parts, mergedQuery, data);
     return reply === null ? [404, { error: "not found" }] : [reply[0], reply[1]];
   }
 
@@ -101,8 +121,12 @@ export class Cli {
   }
 
   async close(): Promise<void> {
-    if (this.#host) await (await this.#host).close();
-    else await this.#locks?.close();
+    const host = this.#host, locks = this.#locks;
+    this.#host = null; this.#locks = null; this.#store = null;
+    await Promise.allSettled([
+      host ? host.then((h) => h.close()) : Promise.resolve(),
+      locks ? locks.close() : Promise.resolve(),
+    ]);
   }
 }
 

@@ -24,7 +24,6 @@ export interface AutoCompactPolicyConfig {
   contextWindow?: number;
   maxOutputTokens?: number;
   bufferTokens?: number;
-  thresholdPercentOverride?: number;
   maxConsecutiveFailures?: number;
 }
 export interface AutoCompactTokenOverride { source: "provider_usage"; tokenCount: number; baseTokenCount?: number; incrementalTokenCount?: number }

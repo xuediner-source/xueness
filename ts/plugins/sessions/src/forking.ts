@@ -58,7 +58,7 @@ export async function makeFork(options: SessionsApiOptions, source: Row, revisio
   let media: MediaArtifactStore | undefined;
   for (const [raw, m] of mediaPairs) {
     const refs = messageRefs(m); if (!refs.length) continue;
-    media ??= new MediaArtifactStore(options.stateDir); const old = messageOwner(source, raw), target = messageOwner(child, m);
+    media ??= new MediaArtifactStore(options.stateDir, options.store.locks); const old = messageOwner(source, raw), target = messageOwner(child, m);
     for (const ref of refs) if (!pyEquals(await media.describe(old, ref.id), ref)) throw new ForkError("saved media metadata changed");
     await media.adopt(old, target, refs.map((ref) => ref.id));
   }
@@ -97,7 +97,7 @@ export function createForkApi(options: SessionsApiOptions) {
           try {
             if (options.running?.has(sid)) throw new ForkError("session run already in progress", 409);
             const [source, revision] = readForkSnapshot(options.store, sid); if (pyTruthy(source.streaming)) throw new ForkError("session has an active or interrupted stream", 409);
-            if (!checkpoint) { try { await validateWorkspace(options, source); } catch { throw new ForkError("session workspace is no longer permitted", 403); } }
+            try { await validateWorkspace(options, source); } catch { throw new ForkError("session workspace is no longer permitted", 403); }
             if (!existsSync(source.root) || !statSync(source.root).isDirectory()) throw new ForkError("session workspace is unavailable", 409);
             if (method === "POST" && !checkpoint && revision !== body.revision) throw new ForkError("session changed; refresh fork boundaries", 409);
             const index = forkBoundaries(source, revision); if (method === "GET") return { status: 200, result: index };

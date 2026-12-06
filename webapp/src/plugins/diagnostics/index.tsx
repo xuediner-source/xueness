@@ -4,7 +4,60 @@ import { t as tr, tf } from "../../i18n";
 import { shouldDismissModalOnEscape, useModalFocusScope } from "../shared";
 import "../../styles/diagnostics.css";
 
+type DiagnosticsPluginRow = { id?: unknown; effective?: unknown; version?: unknown };
 type Diagnostics = { runtime?: Record<string, unknown>; plugins?: unknown[]; sessions?: unknown; storage?: Record<string, unknown> };
+
+const STORAGE_LABELS: Record<string, string> = {
+  sessions: "会话记录",
+  workflows: "工作流",
+  resources: "资源配置",
+  "mcp-oauth": "MCP OAuth",
+};
+
+const RUNTIME_LABELS: Record<string, string> = {
+  python: "运行时版本",
+  node: "Node 版本",
+  system: "操作系统",
+  machine: "系统架构",
+};
+
+const SESSION_STATUS_LABELS: Record<string, string> = {
+  running: "运行中",
+  completed: "已完成",
+  paused: "已暂停",
+  stopped: "已停止",
+  failed: "失败",
+  cancelled: "已取消",
+  interrupted: "已中断",
+  provider_error: "供应商错误",
+  awaiting_user: "等待用户",
+  unknown: "未知",
+};
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return "—";
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const units = ["KiB", "MiB", "GiB"];
+  let scaled = bytes;
+  let unit = "B";
+  for (const next of units) {
+    scaled /= 1024;
+    unit = next;
+    if (scaled < 1024 || next === units[units.length - 1]) break;
+  }
+  return `${scaled.toFixed(1)} ${unit}`;
+}
+
+function formatStorageValue(value: unknown): string {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const row = value as { files?: unknown; bytes?: unknown };
+    if (typeof row.files === "number" && typeof row.bytes === "number") {
+      return `${tf("{0} 个文件", [row.files])} · ${formatBytes(row.bytes)}`;
+    }
+    return JSON.stringify(value);
+  }
+  return String(value ?? "—");
+}
 
 /** The diagnostics API reports sessions grouped by status, not as session rows. */
 export function parseSessionStatusCounts(value: unknown): Record<string, number> | null {
@@ -33,9 +86,25 @@ export function totalSessionCount(value: unknown): number | undefined {
 export function DiagnosticsSessionsSummary({ sessions }: { sessions: unknown }): React.JSX.Element {
   const counts = parseSessionStatusCounts(sessions);
   const count = totalSessionCount(sessions);
+  const entries = counts ? Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)) : [];
   return <details data-testid="diagnostics-session-summary">
     <summary>{tr("会话状态")} ({count ?? "—"})</summary>
-    <pre>{JSON.stringify(counts ?? sessions ?? {}, null, 2)}</pre>
+    {counts ? (
+      entries.length ? (
+        <div className="xn-diagnostics__cards">
+          {entries.map(([status, n]) => (
+            <article key={status}>
+              <span>{SESSION_STATUS_LABELS[status] ? tr(SESSION_STATUS_LABELS[status]) : status}</span>
+              <strong>{n}</strong>
+            </article>
+          ))}
+        </div>
+      ) : (
+        <p>{tr("暂无会话记录。")}</p>
+      )
+    ) : (
+      <p>{tr("会话状态数据不可用。")}</p>
+    )}
   </details>;
 }
 export function scheduleObjectUrlRevocation(
@@ -147,13 +216,54 @@ export function XuenessDiagnosticsPanel({ embedded = false }: { embedded?: boole
     }
   };
   const counts = snapshot?.storage ?? {};
+  const runtimeEntries = Object.entries(snapshot?.runtime ?? {});
+  const pluginRows: DiagnosticsPluginRow[] = Array.isArray(snapshot?.plugins) ? snapshot.plugins as DiagnosticsPluginRow[] : [];
   return <section className="xn-diagnostics" data-testid="diagnostics-panel" data-embedded={embedded || undefined}>
     <header><div>{!embedded && <h3>{tr("诊断与维护")}</h3>}<p>{tr("导出内容已脱敏；清理只删除超过保留期的日志。")}</p></div><div><button type="button" disabled={busy} onClick={() => void refresh()}>{tr("刷新")}</button><button type="button" disabled={!snapshot} onClick={download}>{tr("导出脱敏 JSON")}</button></div></header>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
     {snapshot && <>
-      <div className="xn-diagnostics__cards">{Object.entries(counts).map(([key, value]) => <article key={key}><span>{key}</span><strong>{typeof value === "object" ? JSON.stringify(value) : String(value)}</strong></article>)}</div>
-      <details><summary>{tr("运行环境")}</summary><pre>{JSON.stringify(snapshot.runtime ?? {}, null, 2)}</pre></details>
-      <details><summary>{tr("插件状态")} ({snapshot.plugins?.length ?? 0})</summary><pre>{JSON.stringify(snapshot.plugins ?? [], null, 2)}</pre></details>
+      <div className="xn-diagnostics__cards">{Object.entries(counts).map(([key, value]) => <article key={key}><span>{STORAGE_LABELS[key] ? tr(STORAGE_LABELS[key]) : key}</span><strong>{formatStorageValue(value)}</strong></article>)}</div>
+      <details>
+        <summary>{tr("运行环境")}</summary>
+        {runtimeEntries.length ? (
+          <div className="xn-diagnostics__cards">
+            {runtimeEntries.map(([key, value]) => (
+              <article key={key}>
+                <span>{RUNTIME_LABELS[key] ? tr(RUNTIME_LABELS[key]) : key}</span>
+                <strong>{typeof value === "object" && value !== null ? JSON.stringify(value) : String(value ?? "—")}</strong>
+              </article>
+            ))}
+          </div>
+        ) : <p>{tr("暂无运行环境信息。")}</p>}
+      </details>
+      <details>
+        <summary>{tr("插件状态")} ({pluginRows.length})</summary>
+        {pluginRows.length ? (
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>{tr("状态")}</th>
+                <th>{tr("版本")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pluginRows.map((row, index) => {
+                const id = typeof row?.id === "string" ? row.id : `#${index + 1}`;
+                const effective = row?.effective === true;
+                const version = typeof row?.version === "string" && row.version ? row.version : "—";
+                return (
+                  <tr key={id}>
+                    <td><code>{id}</code></td>
+                    <td>{effective ? tr("已启用") : tr("已停用")}</td>
+                    <td>{version}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : <p>{tr("暂无插件状态信息。")}</p>}
+      </details>
       <DiagnosticsSessionsSummary sessions={snapshot.sessions} />
       <section className="xn-diagnostics__cleanup"><h4>{tr("清理旧日志")}</h4><label>{tr("保留天数")}<input type="number" min={1} max={3650} value={days} onChange={e => setDays(Number(e.target.value))} /></label><button type="button" disabled={busy || !Number.isInteger(days) || days < 1 || days > 3650} onClick={() => setConfirmCleanup(true)}>{tr("查看清理确认")}</button></section>
     </>}

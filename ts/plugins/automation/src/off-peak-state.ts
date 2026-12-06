@@ -9,7 +9,7 @@
  * that turns a request body into a task row.
  */
 import { closeSync, existsSync, fsyncSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import {
   isDict, pyEncodeUtf8, pyJsonDumps, pyJsonLoadsBytes, pyStr, pyTruthy, PyValueError, uuid4Hex,
 } from "@xueness/contracts";
@@ -18,10 +18,56 @@ import {
   withFileLockSync, writeAll,
 } from "@xueness/sessions";
 import {
-  ADD_FIELDS, DEFAULT_DEADLINE, isDirectory, LOCK_FILE, MAX_DEADLINE, MAX_MODEL_TEXT, MAX_NAME, MAX_PROMPT,
-  MIN_DEADLINE, pick, planFor, pyIsAbsolute, resolvePath, text, timestamp, unknownFields, windowBounds, zoneOf,
+  ADD_FIELDS, appendHistory, DEFAULT_DEADLINE, isDirectory, LOCK_FILE, MAX_DEADLINE, MAX_MODEL_TEXT, MAX_NAME, MAX_PROMPT,
+  MAX_QUEUE_BYTES, MIN_DEADLINE, pick, planFor, pyIsAbsolute, resolvePath, RUNNING, text, timestamp, unknownFields, windowBounds, zoneOf,
   type Row, type WorkflowBridge,
 } from "./off-peak.ts";
+import { settleTicketState, ticketOf } from "./off-peak-ticket.ts";
+
+/** `Path.is_relative_to` on two resolved paths without `..foo` false negatives. */
+export function isWithinRoot(base: string, target: string): boolean {
+  const rel = relative(base, target);
+  return rel === "" || (rel !== ".." && !rel.startsWith(".." + sep) && !rel.startsWith("../") && !isAbsolute(rel));
+}
+
+/** Enforce optional workspace root fencing; no-op when `allowedRoots` is omitted. */
+export function checkAllowedRoot(target: string, allowedRoots?: readonly string[]): void {
+  if (allowedRoots === undefined) return;
+  const resolved = resolvePath(target);
+  const roots = allowedRoots.map((entry) => resolvePath(entry));
+  if (!roots.some((base) => isWithinRoot(base, resolved))) {
+    throw new PyValueError("workspace root not permitted");
+  }
+}
+
+/** Cancel any currently running off-peak tasks when the automation plugin is disabled. */
+export function cancelActiveTasks(state: string, path: string, now: number, bridge: WorkflowBridge | null): number {
+  const snapshot = readStateFile(path, MAX_QUEUE_BYTES, "队列");
+  if (!Array.isArray(snapshot) || !snapshot.some((item) => isDict(item) && pick(item, "status") === RUNNING)) return 0;
+  const toStop: unknown[] = [];
+  const at = timestamp(now);
+  withQueueLock(state, () => {
+    const stored = readStateFile(path, MAX_QUEUE_BYTES, "队列");
+    if (!Array.isArray(stored)) return;
+    let changed = false;
+    for (const row of stored) {
+      if (!isDict(row) || pick(row, "status") !== RUNNING) continue;
+      const wid = pick(row, "workflowId");
+      if (pyTruthy(wid)) toStop.push(wid);
+      row.status = "cancelled";
+      row.finishedAt = at;
+      const ticket = ticketOf(row);
+      if (ticket !== null && ticket.state === "active") settleTicketState(row);
+      appendHistory(row, { id: uuid4Hex(), at, status: "cancelled", workflowId: wid, error: "automation plugin disabled" });
+      changed = true;
+    }
+    if (changed) writeStateJson(path, stored);
+  });
+  if (bridge !== null) {
+    for (const wid of toStop) stopWorkflow(bridge, wid);
+  }
+  return toStop.length;
+}
 
 /** `_lock(state)`: the queue's own flock, never the plugin switch lock. */
 export function withQueueLock<T>(state: string, body: () => T): T {
@@ -118,7 +164,7 @@ export function stopWorkflow(bridge: WorkflowBridge, workflowId: unknown): void 
  * the three literal booleans, the optional window and time zone, and the digest
  * the approval binds to.
  */
-export function buildTaskRow(data: Row, now: number): Row {
+export function buildTaskRow(data: Row, now: number, allowedRoots?: readonly string[]): Row {
   const unknown = unknownFields(data, ADD_FIELDS);
   if (unknown.length) throw new PyValueError("闲时任务包含未知字段: " + unknown.join(", "));
   const prompt = text(pick(data, "prompt"), "提示词", MAX_PROMPT, true) as string;
@@ -127,6 +173,7 @@ export function buildTaskRow(data: Row, now: number): Row {
   if (!pyIsAbsolute(rootValue)) throw new PyValueError("工作区路径需要是绝对路径");
   const root = resolvePath(rootValue);
   if (!isDirectory(root)) throw new PyValueError("工作区目录不存在");
+  checkAllowedRoot(root, allowedRoots);
   const model = text(pick(data, "model"), "模型", MAX_MODEL_TEXT);
   const providerId = text(pick(data, "provider_id"), "服务商", MAX_MODEL_TEXT);
   const deadline = Object.hasOwn(data, "deadlineSeconds") ? data.deadlineSeconds : DEFAULT_DEADLINE;

@@ -10,11 +10,19 @@ import type { Duplex } from "node:stream";
 import { isDict, normalizeError, PROTOCOL_ERRORS, pyJsonDumps } from "@xueness/contracts";
 
 export const SERVER_HEADER = "XuenessWeb/0.1 (front door)";
+export const DEFAULT_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-src 'self' http://127.0.0.1:* http://localhost:* https: blob: data:; worker-src 'self' blob:; object-src 'self' data: blob:; base-uri 'self'; frame-ancestors 'none'";
+
+/** Defense-in-depth headers applied to every response served by the LAN/Tailscale phone door. */
+export const PHONE_SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; connect-src 'self'; form-action 'self'",
+});
 
 export interface SendOptions {
   /** Close the connection after the response (request body left unread). */
   close?: boolean;
-  /** Extra response headers (a route's security headers); the standard ones win. */
+  /** Extra response headers (a route's security or cache headers). */
   headers?: Readonly<Record<string, string>>;
 }
 
@@ -24,12 +32,21 @@ export function sendBody(res: ServerResponse, status: number, body: Uint8Array, 
     return;
   }
   res.statusCode = status;
-  for (const [name, value] of Object.entries(options.headers ?? {})) res.setHeader(name, value);
+  const provided = new Set<string>();
+  for (const [name, value] of Object.entries(options.headers ?? {})) {
+    provided.add(name.toLowerCase());
+    res.setHeader(name, value);
+  }
   res.setHeader("Server", SERVER_HEADER);
-  res.setHeader("Content-Type", contentType);
-  res.setHeader("Content-Length", body.byteLength);
-  res.setHeader("Cache-Control", "no-store");
+  if (status !== 304) {
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Content-Length", body.byteLength);
+  }
+  if (!provided.has("cache-control")) res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Content-Type-Options", "nosniff");
+  if (!provided.has("content-security-policy")) res.setHeader("Content-Security-Policy", DEFAULT_CSP);
+  if (!provided.has("x-frame-options")) res.setHeader("X-Frame-Options", "DENY");
+  if (!provided.has("referrer-policy")) res.setHeader("Referrer-Policy", "no-referrer");
   if (options.close) {
     res.setHeader("Connection", "close");
     res.shouldKeepAlive = false;
@@ -38,12 +55,17 @@ export function sendBody(res: ServerResponse, status: number, body: Uint8Array, 
     // and HTTP/0.9 clients still get the connection closed after the answer.
     res.removeHeader("connection");
   }
-  res.end(body);
+  if (status === 304) res.end();
+  else res.end(body);
 }
 
 export function jsonBytes(status: number, payload: unknown): Buffer {
   const value = status >= 400 && isDict(payload) ? normalizeError(status, payload) : payload;
-  return Buffer.from(pyJsonDumps(value), "utf8");
+  try {
+    return Buffer.from(JSON.stringify(value) ?? "null", "utf8");
+  } catch {
+    return Buffer.from(pyJsonDumps(value), "utf8");
+  }
 }
 
 export function sendJson(res: ServerResponse, status: number, payload: unknown, options: SendOptions = {}): void {
@@ -112,6 +134,8 @@ export function writeProtocolError(socket: Duplex, status: number, options: Prot
     `Content-Length: ${body.length}`,
     "Cache-Control: no-store",
     "X-Content-Type-Options: nosniff",
+    "X-Frame-Options: DENY",
+    "Referrer-Policy: no-referrer",
     ...(options.connectionHeader === false ? [] : ["Connection: close"]),
     "",
     "",

@@ -107,19 +107,26 @@ export function matchesHookMatcher(matchValue: string | undefined, matcher: stri
 }
 
 /** ZCode `parseHookStdout`: a JSON object on stdout is a decision; anything else is diagnostic text. */
-export function parseHookStdout(stdout: string): Row | undefined {
+export function parseHookStdout(stdout: string, options: { strict?: boolean } = {}): Row | undefined {
   const trimmed = stdout.trim();
   if (!trimmed || !trimmed.startsWith("{")) return undefined;
   let parsed: unknown;
-  try { parsed = JSON.parse(trimmed); } catch { return undefined; }
+  try { parsed = JSON.parse(trimmed); } catch {
+    if (options.strict) throw new HookOutputError("Hook stdout contained malformed JSON");
+    return undefined;
+  }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new HookOutputError("Hook stdout failed HookJSONOutput schema validation");
   return parsed as Row;
 }
 
-/** The decision a passing PreToolUse hook printed: a deny reason, or null (allow/ask never grant). */
-export function preToolDenial(output: string): string | null {
+/** The decision a passing PreToolUse hook printed: a deny reason, or null (allow/ask never grant). Fails closed on malformed/truncated JSON. */
+export function preToolDenial(output: string, truncated = false): string | null {
+  const trimmed = output.trim();
+  if (!trimmed.startsWith("{")) return null;
+  if (truncated) return "PreToolUse hook JSON output was truncated";
   let decision: HookRunResult;
-  try { decision = processHookOutput("PreToolUse", parseHookStdout(output)); } catch { return null; }
+  try { decision = processHookOutput("PreToolUse", parseHookStdout(trimmed, { strict: true })); }
+  catch (error) { return error instanceof Error ? error.message : "PreToolUse hook returned invalid JSON"; }
   if (decision.permissionBehavior !== "deny" && !decision.blockRequested) return null;
   return decision.hookPermissionDecisionReason ?? decision.stopReason ?? "";
 }

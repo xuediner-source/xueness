@@ -1,8 +1,10 @@
 /** Live connection owner, fenced by saved configuration and generation. In-process only. */
 import { randomUUID } from "node:crypto";
+import { statSync } from "node:fs";
+import { join } from "node:path";
 import { pyLen } from "@xueness/contracts";
 import { isPyOSError, isPyValueError } from "@xueness/sessions";
-import { SessionClient, TransportError } from "./client.ts";
+import { RemoteError, SessionClient, TransportError } from "./client.ts";
 import { forget_dir, observe, pluginEnabled, reset } from "./connection-state.ts";
 import { acceptHello, acceptIndex, performRequest, requirePosix, validatedLimits, type LiveClient, type LiveItem, type RequestHost } from "./manager-ops.ts";
 import { DEFAULT_REPLAY_DEADLINE_SECONDS, replayCommand } from "./command-replay.ts";
@@ -17,14 +19,8 @@ const ACTIVE = new Set(["pending", "reconnecting", "connected"]);
 const managers = new Set<ConnectionManager>();
 const nap = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-export class RemoteKeyError extends Error {
-  override name = "RemoteKeyError";
-  constructor(message: string) { super(message); }
-}
-export class RemoteValueError extends Error {
-  override name = "RemoteValueError";
-  constructor(message: string) { super(message); }
-}
+export class RemoteKeyError extends Error { override name = "RemoteKeyError"; constructor(message: string) { super(message); } }
+export class RemoteValueError extends Error { override name = "RemoteValueError"; constructor(message: string) { super(message); } }
 
 export interface RemoteManager {
   active(): unknown;
@@ -54,7 +50,7 @@ class CancelFlag {
 interface Signature { connectionId: string; digest: string; reconnect: boolean; generation: unknown }
 interface Operation {
   requestId: string; connectionId: string; generation: string; status: string; error?: string;
-  _cancel: CancelFlag; _signature: Signature;
+  retryable?: boolean; _done?: Promise<void>; _cancel: CancelFlag; _signature: Signature;
 }
 
 function loadError(error: unknown): boolean {
@@ -82,6 +78,8 @@ export class ConnectionManager implements RemoteManager, RequestHost {
   private readonly cancelled = new Map<string, { at: number; generation: string }>();
   /** v2 subscription cursors saved across reconnect generations (F11.03). */
   private readonly resumable = new Map<string, SubscriptionState[]>();
+  private readonly reconnecting = new Map<string, Promise<void>>();
+  private cachedRows: { mtimeMs: number; size: number; rows: RemoteConnection[]; digests: Map<string, string> } | null = null;
   private readonly clientFactory: NonNullable<ManagerOptions["clientFactory"]>;
   private readonly onFrame: ManagerOptions["onFrame"];
   closed = false;
@@ -105,16 +103,27 @@ export class ConnectionManager implements RemoteManager, RequestHost {
     return await client.request(method, params, { requestId: opts.requestId, timeout: opts.timeout, cancel: opts.cancel });
   }
 
+  private loadCachedRows(): { rows: RemoteConnection[]; digests: Map<string, string> } {
+    const file = join(this.stateDir, "remote-connections.json");
+    let mtimeMs = -1, size = -1;
+    try { const st = statSync(file); mtimeMs = st.mtimeMs; size = st.size; } catch { /* ENOENT or unreadable */ }
+    if (this.cachedRows && mtimeMs >= 0 && this.cachedRows.mtimeMs === mtimeMs && this.cachedRows.size === size) return this.cachedRows;
+    const rows = loadConnections(this.stateDir), digests = new Map(rows.map((r) => [r.id, digest(r)]));
+    this.cachedRows = mtimeMs >= 0 ? { mtimeMs, size, rows, digests } : null;
+    return { rows, digests };
+  }
+
   row(connectionId: string, expectedDigest: string): RemoteConnection {
     if (this.closed || !pluginEnabled(this.stateDir, "remote")) { this.close(); throw new TransportError("remote plugin unavailable"); }
-    let rows: RemoteConnection[];
-    try { rows = loadConnections(this.stateDir); } catch (error) {
+    let loaded: { rows: RemoteConnection[]; digests: Map<string, string> };
+    try { loaded = this.loadCachedRows(); } catch (error) {
       if (!loadError(error)) throw error;
+      this.cachedRows = null;
       this.invalidate(connectionId);
       throw new RemoteValueError("remote configuration unavailable");
     }
-    const row = rows.find((item) => item.id === connectionId) ?? null;
-    if (row == null || digest(row) !== expectedDigest) { this.invalidate(connectionId); throw new RemoteValueError("connection changed; inspect configuration again"); }
+    const row = loaded.rows.find((item) => item.id === connectionId) ?? null;
+    if (row == null || loaded.digests.get(row.id) !== expectedDigest) { this.invalidate(connectionId); throw new RemoteValueError("connection changed; inspect configuration again"); }
     requirePosix(row);
     return row;
   }
@@ -149,7 +158,7 @@ export class ConnectionManager implements RemoteManager, RequestHost {
     const op: Operation = { requestId, connectionId, generation: item.generation, status: "pending", _cancel: new CancelFlag(), _signature: signature };
     this.operations.set(requestId, op);
     this.phase(connectionId, item, item.state);
-    void this.establish(row, item, op);
+    op._done = this.establish(row, item, op);
     return this.publishOp(op);
   }
 
@@ -197,10 +206,19 @@ export class ConnectionManager implements RemoteManager, RequestHost {
   }
 
   active(): Record<string, unknown>[] {
+    if (!this.connections.size) return [];
+    if (this.closed || !pluginEnabled(this.stateDir, "remote")) { this.close(); return []; }
+    let loaded: { rows: RemoteConnection[]; digests: Map<string, string> } | null = null;
+    try { loaded = this.loadCachedRows(); } catch (error) {
+      if (!loadError(error)) throw error;
+      this.cachedRows = null;
+      for (const cid of [...this.connections.keys()]) this.invalidate(cid);
+      return [...this.connections.values()].map((item) => this.publicView(item));
+    }
     for (const item of [...this.connections.values()]) {
-      try { this.row(item.connectionId, item.digest); } catch (error) {
-        if (!(error instanceof RemoteValueError) && !(error instanceof TransportError)) throw error;
-      }
+      const saved = loaded.rows.find((r) => r.id === item.connectionId) ?? null;
+      if (saved == null || loaded.digests.get(saved.id) !== item.digest) { this.invalidate(item.connectionId); continue; }
+      try { requirePosix(saved); } catch { this.invalidate(item.connectionId); continue; }
       if (item.state === "connected" && item.client && !item.client.alive) this.phase(item.connectionId, item, "disconnected");
     }
     return [...this.connections.values()].map((item) => this.publicView(item));
@@ -247,25 +265,43 @@ export class ConnectionManager implements RemoteManager, RequestHost {
     }) as Record<string, unknown>;
   }
 
-  /** A live command channel; a dead transport is reconnected at most every 250ms until the deadline. */
+  /** A live command channel; deduplicates concurrent reconnects with exponential backoff and stops on permanent failures. */
   private async ensureChannel(connectionId: string, expectedDigest: string, knownGeneration: string, deadlineSeconds: number): Promise<void> {
-    const until = Date.now() + Math.min(deadlineSeconds, 120) * 1000;
-    let lastAttempt = 0;
-    while (Date.now() < until && !this.closed) {
+    const ready = (): boolean => {
       const item = this.connections.get(connectionId);
-      if (item && item.state === "connected" && item.client?.alive && Array.isArray(item.methods) && item.methods.includes("command/execute")) return;
-      if (Date.now() - lastAttempt < 250) { await nap(50); continue; }
-      lastAttempt = Date.now();
-      const requestId = "replay-" + randomUUID();
-      try { this.connect(connectionId, expectedDigest, requestId, { reconnect: true, expectedGeneration: item?.generation ?? knownGeneration }); }
-      catch (error) { if (error instanceof RemoteValueError) throw error; }
-      while (Date.now() < until) {
+      return !!(item && item.state === "connected" && item.client?.alive && Array.isArray(item.methods) && item.methods.includes("command/execute"));
+    };
+    if (ready()) return;
+    const inflight = this.reconnecting.get(connectionId);
+    if (inflight) { await inflight; if (ready()) return; }
+    const until = Date.now() + Math.min(deadlineSeconds, 120) * 1000;
+    const work = (async () => {
+      let attempt = 0;
+      while (Date.now() < until && !this.closed) {
+        if (ready()) return;
+        const pendingOp = [...this.operations.values()].find((op) => op.connectionId === connectionId && op.status === "pending");
+        if (pendingOp?._done) {
+          await Promise.race([pendingOp._done, nap(Math.max(1, until - Date.now()))]);
+          if (ready()) return;
+          if (pendingOp.status === "cancelled" || pendingOp.retryable === false) throw new TransportError(pendingOp.error ?? "remote connection unavailable");
+        }
+        if (attempt > 0) {
+          await nap(Math.min(Math.min(10_000, 250 * 2 ** (attempt - 1)) + Math.floor(Math.random() * 100), Math.max(1, until - Date.now())));
+          if (Date.now() >= until || this.closed) break;
+          if (ready()) return;
+        }
+        attempt += 1;
+        const item = this.connections.get(connectionId), requestId = "replay-" + randomUUID();
+        this.connect(connectionId, expectedDigest, requestId, { reconnect: true, expectedGeneration: item?.generation ?? knownGeneration });
         const current = this.operations.get(requestId);
-        if (current == null || current.status !== "pending") break;
-        await nap(25);
+        if (current?._done) await Promise.race([current._done, nap(Math.max(1, until - Date.now()))]);
+        if (ready()) return;
+        if (current && (current.status === "cancelled" || current.retryable === false)) throw new TransportError(current.error ?? "remote connection unavailable");
       }
-    }
-    throw new TransportError("remote connection unavailable");
+      throw new TransportError("remote connection unavailable");
+    })();
+    this.reconnecting.set(connectionId, work);
+    try { await work; } finally { if (this.reconnecting.get(connectionId) === work) this.reconnecting.delete(connectionId); }
   }
 
   private captureResumable(connectionId: string, subscriber: ProjectionSubscriber): void {
@@ -300,6 +336,7 @@ export class ConnectionManager implements RemoteManager, RequestHost {
     if (this.closed) return;
     this.closed = true;
     this.stop = true;
+    managers.delete(this);
     if (this.timer) clearInterval(this.timer);
     for (const op of this.operations.values()) if (op.status === "pending") { op._cancel.set(); op.status = "cancelled"; }
     for (const [cid, item] of this.connections) { this.phase(cid, item, "disconnected"); try { item.client?.close(); } catch { /* close is best-effort */ } }
@@ -332,20 +369,20 @@ export class ConnectionManager implements RemoteManager, RequestHost {
       item.protocolVersion = hello.protocolVersion;
       item.maxSubscriptions = hello.maxSubscriptions;
       if (hello.protocolVersion === 2) {
-        // The manager drives the v2 projection path: READY replies, cursor continuity and resync.
         item.subscriber = new ProjectionSubscriber({
           request: (method, params) => performRequest(this, cid, method, params, { expectedGeneration: item.generation, expectedDigest: item.digest, timeout: 30 }),
           onFrame: (frame) => this.onFrame?.(cid, frame),
         });
       }
-      this.phase(cid, item, "connected");
-      op.status = "connected";
+      this.phase(cid, item, "connected"); op.status = "connected";
       const saved = this.resumable.get(cid);
       if (saved?.length && item.subscriber) void this.resumeProjections(cid, item, saved);
-    } catch {
+    } catch (error) {
       try { client?.close(); } catch { /* close is best-effort */ }
       if (this.connections.get(cid) === item) { item.subscriber = null; this.phase(cid, item, "disconnected"); }
       op.status = op._cancel.isSet() ? "cancelled" : "failed";
+      op.retryable = !(op._cancel.isSet() || this.closed || error instanceof RemoteValueError || error instanceof RemoteError
+        || (error instanceof TransportError && /capabilities unavailable|authoritative session index|plugin unavailable/.test(error.message)));
       op.error = "connection unavailable; check saved configuration, trusted host key and remote app-server";
     }
   }
@@ -373,6 +410,7 @@ export class ConnectionManager implements RemoteManager, RequestHost {
     if (this.stop) return;
     try {
       if (!pluginEnabled(this.stateDir, "remote")) { this.close(); return; }
+      if (!this.connections.size) return;
       this.active();
     } catch (error) {
       if (error instanceof RemoteValueError || loadError(error)) { for (const cid of [...this.connections.keys()]) this.invalidate(cid); return; }

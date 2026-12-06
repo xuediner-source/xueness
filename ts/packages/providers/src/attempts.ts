@@ -83,14 +83,15 @@ export async function streamAttempts(loop: AttemptLoop): Promise<Dict> {
             throw toProviderRequestError(error, {
               status: error.status, retryAfter: error.delay, contextOverflow: error.contextOverflow,
               stage: "response", category: error.category, quotaResetAt: error.quotaResetAt,
-              providerCode: error.providerCode, retryAfterMs: error.retryAfterMs,
+              providerCode: error.providerCode, retryAfterMs: error.retryAfterMs, noRetry: error.noRetry,
             });
           }
           await sleepWithDeadline(error.delay, deadline, clock, signal);
         } else if (isTransport(error)) {
           raiseIfCancelled(signal);
           if (deadline !== null && clock.now() >= deadline) throw deadlineError(transportName(error));
-          if (delivered || attempt === attempts - 1) throw toProviderRequestError(error, { stage: "read" });
+          const tlsFailure = error instanceof ProviderTransportError && error.hint === "tls";
+          if (delivered || tlsFailure || attempt === attempts - 1) throw toProviderRequestError(error, { stage: "read" });
           await sleepWithDeadline(backoff(attempt), deadline, clock, signal);
         } else {
           raiseIfCancelled(signal);
@@ -133,7 +134,8 @@ export async function completeAttempts(loop: AttemptLoop): Promise<Dict> {
           raiseIfCancelled(signal);
           lastTransport = error;
           raiseIfDeadlineExpired(deadline, clock);
-          if (attempt === attempts - 1) break;
+          const tlsFailure = error instanceof ProviderTransportError && error.hint === "tls";
+          if (tlsFailure || attempt === attempts - 1) break;
           await sleepWithDeadline(backoff(attempt), deadline, clock, signal);
         } else {
           raiseIfCancelled(signal);
@@ -153,7 +155,7 @@ export async function completeAttempts(loop: AttemptLoop): Promise<Dict> {
       status: lastHttp.status, retryAfter: lastHttp.delay, contextOverflow: lastHttp.contextOverflow,
       category: lastHttp.category || httpErrorCategory(lastHttp.status), quotaResetAt: lastHttp.quotaResetAt,
       stage: "response", exceptionType: lastHttp.name, providerCode: lastHttp.providerCode, retryAfterMs: lastHttp.retryAfterMs,
-      reasoningSignatureRejected: lastHttp.reasoningSignatureRejected,
+      reasoningSignatureRejected: lastHttp.reasoningSignatureRejected, noRetry: lastHttp.noRetry,
     });
   }
   if (lastTransport !== null) {
@@ -173,6 +175,7 @@ export interface PostSpecInput {
   clock: ProviderClock;
   signal?: AbortSignal | null;
   proxy?: HttpRequestSpec["proxy"];
+  streaming?: boolean;
 }
 
 /** One POST attempt's HTTP spec; the deadline is re-based onto `performance.now()`. */
@@ -184,6 +187,7 @@ export function postSpec(input: PostSpecInput): HttpRequestSpec {
     url: input.url, method: "POST", headers: input.headers, body: input.body,
     timeoutMs: Math.max(1, input.timeout * 1000), signal: input.signal ?? null,
     deadlineMs: left === null ? null : performance.now() + left * 1000,
+    ...(input.streaming ? { streaming: true } : {}),
   };
   if (input.proxy !== undefined) spec.proxy = input.proxy;
   return spec;

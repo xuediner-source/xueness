@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { tf } from "../../i18n";
+import { t as tr, tf } from "../../i18n";
 import { IconX } from "../../ui/icons";
 import { parseAttachmentRef, type ComposerAttachment } from "./composerAttachmentRef";
 import {
@@ -72,7 +72,7 @@ export function ComposerAttachmentChip({
           <span>{attachment.name}</span>
         </button>
       ) : <span>{attachment.name}</span>}
-      {attachment.ref?.remoteOwner && !previewTransport && <span role="status">Remote attachment preview is unavailable.</span>}
+      {attachment.ref?.remoteOwner && !previewTransport && <span role="status">{tr("远程附件预览不可用。")}</span>}
       {onRemove && <button type="button" aria-label={tf("移除附件：{0}", [attachment.name])} onClick={onRemove}><IconX size={12} /></button>}
       {dialog}
     </span>

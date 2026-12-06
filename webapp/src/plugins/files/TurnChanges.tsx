@@ -2,6 +2,7 @@ import React from "react";
 import { ChevronRight, FilePen, Undo2 } from "lucide-react";
 import { get, post } from "../../xuenessBridge";
 import { t as tr, tf } from "../../i18n";
+import { ConfirmActionDialog } from "../shared";
 import "./turn-changes.css";
 import type { TurnFileChange } from "./turnChangeSummary";
 import { FileChip } from "../../ui/FileChip";
@@ -22,6 +23,12 @@ export function TurnChanges({ sessionId, messageId, changes, canUndo, workspaceR
 }): React.JSX.Element | null {
   const [state, setState] = React.useState<"idle" | "working" | "undone">("idle");
   const [error, setError] = React.useState("");
+  const [pendingRewind, setPendingRewind] = React.useState<{ revision: string; description: string } | null>(null);
+  const mountedRef = React.useRef(true);
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   if (!changes.length) return null;
   const added = changes.reduce((sum, change) => sum + change.added, 0), removed = changes.reduce((sum, change) => sum + change.removed, 0);
   const shown = (path: string) => {
@@ -34,16 +41,27 @@ export function TurnChanges({ sessionId, messageId, changes, canUndo, workspaceR
     try {
       const query = `/api/sessions/${encodeURIComponent(sessionId)}/file-rewind?messageId=${encodeURIComponent(messageId)}`;
       const preview = await get<Preview>(query);
+      if (!mountedRef.current) return;
       if (!preview.canApply) {
         const changed = preview.files.filter(file => file.conflict).map(file => shown(file.path)).join("、");
         setError(tf("这些文件在本轮之后又被改过，不能自动撤销：{0}", [changed])); setState("idle"); return;
       }
       const list = preview.files.map(file => `· ${shown(file.path)}${file.action === "delete" ? tr("（删除新建的文件）") : ""}`).join("\n");
-      if (!window.confirm(`${tr("把这些文件恢复到本轮开始前的内容？")}\n${list}`)) { setState("idle"); return; }
-      await post(`/api/sessions/${encodeURIComponent(sessionId)}/file-rewind`, { messageId, confirmed: true, revision: preview.revision });
-      setState("undone");
+      setPendingRewind({ revision: preview.revision, description: `${tr("把这些文件恢复到本轮开始前的内容？")}\n${list}` });
+      setState("idle");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason)); setState("idle");
+      if (mountedRef.current) { setError(reason instanceof Error ? reason.message : String(reason)); setState("idle"); }
+    }
+  };
+  const confirmUndo = async (revision: string) => {
+    if (!messageId) return;
+    setPendingRewind(null);
+    setError(""); setState("working");
+    try {
+      await post(`/api/sessions/${encodeURIComponent(sessionId)}/file-rewind`, { messageId, confirmed: true, revision });
+      if (mountedRef.current) setState("undone");
+    } catch (reason) {
+      if (mountedRef.current) { setError(reason instanceof Error ? reason.message : String(reason)); setState("idle"); }
     }
   };
   return <details className="xn-turn-changes" data-testid="turn-changes" data-state={state}>
@@ -71,6 +89,16 @@ export function TurnChanges({ sessionId, messageId, changes, canUndo, workspaceR
         </details>
       </li>)}
     </ul>
+    <ConfirmActionDialog
+      open={pendingRewind !== null}
+      title={tr("撤销本轮修改")}
+      description={pendingRewind?.description ?? ""}
+      confirmLabel={tr("确认")}
+      busy={state === "working"}
+      danger
+      onCancel={() => setPendingRewind(null)}
+      onConfirm={() => { if (pendingRewind) void confirmUndo(pendingRewind.revision); }}
+    />
   </details>;
 }
 

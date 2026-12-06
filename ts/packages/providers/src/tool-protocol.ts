@@ -122,7 +122,7 @@ export function normalizeNative(response: unknown, usedIds: Iterable<string> = [
     const cid = call["id"];
     const fn: Dict = { ...(call["function"] as Dict) };
     if (typeof cid !== "string" || !cid || call["type"] !== "function" || typeof fn["name"] !== "string"
-      || (!fn["name"].trim() && call["providerExecuted"] === true)) {
+      || (!fn["name"].trim() && call["providerExecuted"] !== true)) {
       return failure(response, "invalid_native_envelope", ENVELOPE);
     }
     if (seen.has(cid)) {

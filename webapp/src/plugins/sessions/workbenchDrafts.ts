@@ -8,12 +8,17 @@ import type React from "react";
 import { useCallback } from "react";
 import { t as tr } from "../../i18n";
 import type { WorkbenchSession } from "../../xuenessWorkbench";
+import type { WorkbenchPanel } from "../../xuenessPluginRegistry";
+import type { SettingsMap } from "../../xuenessSettings";
+import { clearWorkspaceComposerCatalog } from './composerCatalogLifecycle';
 import { replacementComposerDraftIdentity } from './composerAttachmentDraft';
 import { composerDraftContent, hasComposerDraftContent, notifyComposerDrafts } from './composerRecovery';
 import { editorStateForPlainText, retargetEditorText } from './composerEditorState';
-import { persistDraft, restoredDraft, type PersistedComposerDraft } from "./composerDraftStore";
+import { persistDraft, readPersistedDraft, restoredDraft, type PersistedComposerDraft } from "./composerDraftStore";
 import { type ComposerDraftState } from "./composerTypes";
 import { type ComposerModelRecovery } from "./composerInputHelpers";
+import type { ComposerCatalogState } from "./useComposerCatalog";
+import type { WorkbenchSessionData } from "./useWorkbenchSessionData";
 
 type ComposerModelRecoveryInput = {
   loading: boolean;
@@ -133,4 +138,66 @@ export function useComposerDraftWriters({ draftStore: composerDraftStore, sessio
   }, [commandRoot]);
 
   return { appendTextToComposer, moveTextIntoComposer };
+}
+
+type StartNewTaskInput = {
+  paneSelectionIntent: React.MutableRefObject<boolean>;
+  setCommandOpen: (open: boolean) => void;
+  setRunError: (message: string) => void;
+  setActiveId: (id: string | null) => void;
+  data: Pick<WorkbenchSessionData, "setSession" | "setRows" | "setDataErrors">;
+  composer: Pick<
+    ComposerCatalogState,
+    | "choices"
+    | "updateChoices"
+    | "composerRequests"
+    | "setDraftRoot"
+    | "setPreserveDefaultDraftScope"
+    | "setIsolatedWorkspace"
+    | "setComposerRefreshTick"
+    | "setComposerCatalog"
+    | "setComposerCatalogLoading"
+    | "loadedSessionChoices"
+  >;
+  settingsValues: SettingsMap;
+  isPluginEffective: (id: string) => boolean;
+  setPanel: (panel: WorkbenchPanel) => void;
+  setHeroFocusTick: (update: (tick: number) => number) => void;
+};
+
+/** Reset primary-pane session and composer state to start a fresh task. */
+export function useStartNewTask({
+  paneSelectionIntent, setCommandOpen, setRunError, setActiveId, data, composer, settingsValues, isPluginEffective, setPanel, setHeroFocusTick,
+}: StartNewTaskInput) {
+  const { setSession, setRows, setDataErrors } = data;
+  const {
+    choices, updateChoices, composerRequests, setDraftRoot, setPreserveDefaultDraftScope, setIsolatedWorkspace,
+    setComposerRefreshTick, setComposerCatalog, setComposerCatalogLoading, loadedSessionChoices,
+  } = composer;
+  return useCallback(() => {
+    paneSelectionIntent.current = true;
+    setCommandOpen(false);
+    setRunError("");
+    setActiveId(null);
+    setSession(null);
+    setDraftRoot(undefined);
+    setPreserveDefaultDraftScope(shouldPreservePersistedDefaultDraftScope(readPersistedDraft('default', 'new-task')));
+    setIsolatedWorkspace(false);
+    composerRequests.cancel();
+    setComposerRefreshTick(tick => tick + 1);
+    setComposerCatalog(clearWorkspaceComposerCatalog);
+    setComposerCatalogLoading(true);
+    loadedSessionChoices.current = null;
+    // Full access belongs to the session it was granted for: a new task starts
+    // from "变更前确认" and has to choose full access again, behind its confirmation.
+    updateChoices({
+      remote: undefined,
+      browser: settingsValues.browserControlEnabled === true && isPluginEffective("browser"),
+      ...(choices.permission_mode === "yolo" ? { permission_mode: "build", acknowledge_yolo: false } : {}),
+    });
+    setRows([]);
+    setDataErrors(previous => ({ ...previous, active: "" }));
+    setPanel("chat");
+    setHeroFocusTick((tick) => tick + 1);
+  }, [settingsValues.browserControlEnabled, isPluginEffective, updateChoices, composerRequests, choices.permission_mode]);
 }

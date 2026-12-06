@@ -7,15 +7,17 @@
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createNetServer, type Server as NetServer, type Socket } from "node:net";
+import { createServer as createTlsServer } from "node:tls";
 import { bodyLimitFor, pyStrip } from "@xueness/contracts";
-import { checkRequest } from "./guards.ts";
+import { isSharePagePath, SHARE_PAGE_ROUTE } from "@xueness/plugin-sessions";
+import { checkPhoneRequest, checkRequest, tokenMatches, type GuardFailure } from "./guards.ts";
 import {
   applyHeadLimits, expireHead, frontSocketHead, HEADER_DEADLINE_MS, HEADER_IDLE_MS, headReceived, isHeadTimeout, trackHeadLimits,
   type HeadOutcomes,
 } from "./head-limits.ts";
 import { requestPath } from "./loopback-url.ts";
 import { headRefusal, refuse } from "./request-head.ts";
-import { FRAMING_ERRORS, protocolReply, sendBody, sendJson, writeProtocolError } from "./respond.ts";
+import { FRAMING_ERRORS, PHONE_SECURITY_HEADERS, protocolReply, sendBody, sendJson, writeProtocolError } from "./respond.ts";
 import { ROOT_FILES, isStaticPath, serveStatic } from "./static.ts";
 import { apiLocation, IntakeError, readApiBody, type ApiDispatcher } from "./api-body.ts";
 import { isAsyncBody, sendStream } from "./stream-response.ts";
@@ -34,8 +36,21 @@ export interface FrontDoorSettings {
   headerDeadlineMs?: number;
 }
 
+/**
+ * A door that admits its own callers (the phone remote's LAN door): it replaces the desktop-token and loopback
+ * Host checks. `device` names the admitted caller for the routes; `csrf: false` exempts the one request that
+ * cannot hold a CSRF token yet (pairing). Mutations are otherwise CSRF-checked as on the desktop door.
+ */
+export type DoorAdmission = { device: string; csrf?: boolean } | { device: null; csrf: false };
+export type DoorAuthorizer = (req: IncomingMessage, path: string, mutation: boolean) => GuardFailure | DoorAdmission;
+
 export interface FrontDoorOptions extends FrontDoorSettings {
   webappDir: string;
+  authorize?: DoorAuthorizer;
+  /** Serve HTTPS with this certificate and key (PEM). */
+  tls?: { cert: string; key: string };
+  /** The page `/` answers (default index.html; `/index.html` always answers the workbench). */
+  rootFile?: string;
   /** Manifest route family -> owning plugin (status only). */
   families?: Record<string, string>;
   describeBackend?: () => Record<string, unknown>;
@@ -91,9 +106,20 @@ export function readFraming(req: IncomingMessage, path: string): { error?: Frami
 }
 
 export const TS_ROUTES: readonly string[] = Object.freeze([
-  "GET /", "GET /index.html", "GET /assets/*", ...Object.keys(ROOT_FILES).map((path) => `GET ${path}`), `GET ${STATUS_PATH}`,
+  "GET /", "GET /index.html", SHARE_PAGE_ROUTE, "GET /assets/*", ...Object.keys(ROOT_FILES).map((path) => `GET ${path}`), `GET ${STATUS_PATH}`,
   "GET /api/csrf", "GET /api/health", "GET /healthz",
 ]);
+
+export function frontDoorOrigin(server: NetServer): string | null {
+  const info = server.address();
+  if (!info || typeof info === "string" || !info.port) return null;
+  const raw = info.address;
+  const host = raw === "0.0.0.0" ? "127.0.0.1"
+    : raw === "::" ? "[::1]"
+    : raw.includes(":") && !raw.startsWith("[") ? `[${raw}]`
+    : raw;
+  return `http://${host}:${info.port}`;
+}
 
 let frontDebugWired = false;
 export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
@@ -124,25 +150,46 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
     requests: { ...counts },
   });
 
+  const doorHeaders = options.authorize ? PHONE_SECURITY_HEADERS : undefined;
+  const replyOptions = (close: boolean, extra?: Readonly<Record<string, string>>) => ({
+    close,
+    ...(doorHeaders || extra ? { headers: { ...doorHeaders, ...extra } } : {}),
+  });
+
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const { path } = requestPath(req.url ?? "/");
     const location = apiLocation(req.url ?? "/");
+    const canonicalPath = "/" + location.parts.join("/");
     const apiOwned = options.api?.owns(req.method ?? "GET", location.parts) ?? false;
-    const staticGet = !apiOwned && req.method === "GET" && (isStaticPath(path) || path === STATUS_PATH);
+    const sharePage = !apiOwned && req.method === "GET" && isSharePagePath(path);
+    const staticGet = !apiOwned && req.method === "GET" && (isStaticPath(path) || path === STATUS_PATH || sharePage);
     counts.ts++;
-    const framing = readFraming(req, path);
+    const framing = readFraming(req, options.authorize ? canonicalPath : path);
     if (framing.error) {
-      sendJson(res, framing.error.status, { error: framing.error.message, code: framing.error.code }, { close: true });
+      sendJson(res, framing.error.status, { error: framing.error.message, code: framing.error.code }, replyOptions(true));
       return;
     }
     const mutation = req.method !== "GET";
     let close = framing.bodyUnread;
-    const failure = checkRequest(req.headersDistinct, { desktopToken: settings.desktopToken,
-      ...(mutation && options.api ? { csrfToken: options.api.csrfToken } : {}),
-    });
-    if (failure) {
-      sendJson(res, failure.status, failure.payload, { close });
-      return;
+    let device: string | null = null;
+    if (options.authorize) {
+      const transportFailure = checkPhoneRequest(req.headersDistinct);
+      if (transportFailure) { sendJson(res, transportFailure.status, transportFailure.payload, replyOptions(close)); return; }
+      const admitted = options.authorize(req, canonicalPath, mutation);
+      if ("status" in admitted) { sendJson(res, admitted.status, admitted.payload, replyOptions(close)); return; }
+      device = admitted.device;
+      if (mutation && options.api && admitted.csrf !== false && !tokenMatches(req.headersDistinct["x-csrf-token"] ?? [], options.api.csrfToken)) {
+        sendJson(res, 403, { error: "csrf token required", code: "csrf_required" }, replyOptions(close));
+        return;
+      }
+    } else {
+      const failure = checkRequest(req.headersDistinct, { desktopToken: settings.desktopToken,
+        ...(mutation && options.api ? { csrfToken: options.api.csrfToken } : {}),
+      });
+      if (failure) {
+        sendJson(res, failure.status, failure.payload, replyOptions(close));
+        return;
+      }
     }
     if (!staticGet) {
       const controller = new AbortController(), abort = () => controller.abort();
@@ -150,27 +197,40 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
       try {
         const body = mutation ? await readApiBody(req, res, { idleMs: options.bodyIdleMs, deadlineMs: options.bodyDeadlineMs, lossless: options.api?.lossless?.(req.method ?? "GET", location.parts) === true }) : { data: {}, raw: Buffer.alloc(0), close };
         close = body.close;
-        const hostHeader = req.headers["x-xueness-host-capability"];
-        const result = !apiOwned ? coreReply(req.method ?? "GET", path) : await options.api!.dispatch(req.method ?? "GET", location.parts, location.query, body.data, { accept: req.headers.accept, lastEventId: req.headersDistinct["last-event-id"]?.join(", "), signal: controller.signal, hostCapability: Array.isArray(hostHeader) ? hostHeader[0] ?? null : hostHeader ?? null, ...(req.socket.remoteAddress ? { remoteAddress: req.socket.remoteAddress } : {}) });
-        if (result?.[2] && isAsyncBody(result[1])) await sendStream(res, result[0], result[1], result[2], controller.signal, { close });
-        else if (result?.[2]) sendBody(res, result[0], Buffer.isBuffer(result[1]) ? result[1] : Buffer.from(String(result[1])), result[2], { close, ...(result[3] ? { headers: result[3] } : {}) });
-        else if (result) sendJson(res, result[0], result[1], { close });
+        const hostHeaders = req.headersDistinct["x-xueness-host-capability"] ?? [];
+        const hostCapability = hostHeaders.length === 1 ? hostHeaders[0]! : null;
+        const result = !apiOwned ? coreReply(req.method ?? "GET", path) : await options.api!.dispatch(req.method ?? "GET", location.parts, location.query, body.data, { accept: req.headers.accept, lastEventId: req.headersDistinct["last-event-id"]?.join(", "), signal: controller.signal, hostCapability, ...(req.socket.remoteAddress ? { remoteAddress: req.socket.remoteAddress } : {}), ...(device ? { device } : {}) });
+        if (result?.[2] && isAsyncBody(result[1])) await sendStream(res, result[0], result[1], result[2], controller.signal, replyOptions(close, result[3]));
+        else if (result?.[2]) sendBody(res, result[0], Buffer.isBuffer(result[1]) ? result[1] : Buffer.from(String(result[1])), result[2], replyOptions(close, result[3]));
+        else if (result) sendJson(res, result[0], result[1], replyOptions(close));
         // web.py: the write path's 404 carries a code, the read path's does not.
-        else sendJson(res, 404, mutation ? { error: "not found", code: "not_found" } : { error: "not found" }, { close });
+        else sendJson(res, 404, mutation ? { error: "not found", code: "not_found" } : { error: "not found" }, replyOptions(close));
       } catch (error) {
-        if (error instanceof IntakeError) sendJson(res, error.status, { code: error.code, error: error.message }, { close: true });
+        if (error instanceof IntakeError) sendJson(res, error.status, { code: error.code, error: error.message }, replyOptions(true));
         else throw error;
       } finally { controller.abort(); res.off("close", abort); req.off("aborted", abort); }
       return;
     }
     if (path === STATUS_PATH) {
-      sendJson(res, 200, status(), { close });
+      sendJson(res, 200, status(), replyOptions(close));
       return;
     }
-    const result = await serveStatic(path, settings.webappDir, options.api?.asset);
-    if (!result) sendJson(res, 404, { error: "not found" }, { close });
-    else if (result.kind === "file") sendBody(res, 200, result.body, result.contentType, { close });
-    else sendJson(res, result.status, result.payload, { close });
+    if (sharePage) {
+      if (!options.api) { sendJson(res, 404, { error: "not found" }, replyOptions(close)); return; }
+      if (options.api.enabled && !options.api.enabled("sessions")) {
+        sendJson(res, 403, { error: "plugin disabled or dependency unavailable: sessions", plugin: "sessions" }, replyOptions(close));
+        return;
+      }
+    }
+    const staticHeaders = {
+      ifNoneMatch: Array.isArray(req.headers["if-none-match"]) ? req.headers["if-none-match"].join(", ") : req.headers["if-none-match"] ?? null,
+      acceptEncoding: Array.isArray(req.headers["accept-encoding"]) ? req.headers["accept-encoding"].join(", ") : req.headers["accept-encoding"] ?? null,
+    };
+    const result = await serveStatic(sharePage ? "/index.html" : path, settings.webappDir, options.api?.asset, staticHeaders, options.rootFile);
+    if (!result) sendJson(res, 404, { error: "not found" }, replyOptions(close));
+    else if (result.kind === "not-modified") sendBody(res, 304, Buffer.alloc(0), "", replyOptions(close, result.headers));
+    else if (result.kind === "file") sendBody(res, 200, result.body, result.contentType, replyOptions(close, result.headers));
+    else sendJson(res, result.status, result.payload, replyOptions(close));
   };
 
   const onRequest = (req: IncomingMessage, res: ServerResponse): void => {
@@ -187,7 +247,7 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
     }
     handle(req, res).catch((error: unknown) => {
       process.stderr.write(`front door error: ${error instanceof Error ? error.stack : String(error)}\n`);
-      if (!res.headersSent) sendJson(res, 500, { error: "internal error", code: "internal_error" }, { close: true });
+      if (!res.headersSent) sendJson(res, 500, { error: "internal error", code: "internal_error" }, replyOptions(true));
       else res.destroy();
     });
   };
@@ -229,7 +289,8 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
   // The TCP front owns each socket before the HTTP parser attaches: Bun's
   // parser never surfaces head bytes (nor its own timeouts) to JavaScript, so
   // heads are counted and timed here; Node's parser runs on as before.
-  const front = createNetServer((socket: Socket) => {
+  // TLS doors hand the decrypted socket to the same head tracking and HTTP parser.
+  const accept = (socket: Socket) => {
     sockets.add(socket);
     if (process.env.XUENESS_HEAD_DEBUG && !frontDebugWired) {
       frontDebugWired = true;
@@ -244,6 +305,29 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
     socket.once("close", () => sockets.delete(socket));
     frontSocketHead(socket, limits, outcomes);
     server.emit("connection", socket);
+  };
+  const front: NetServer = options.tls
+    ? createTlsServer({ cert: options.tls.cert, key: options.tls.key, minVersion: "TLSv1.2", handshakeTimeout: 10_000 }, accept)
+    : createNetServer(accept);
+  let publishedOrigin: string | null = null;
+  let previousBackendOrigin: string | undefined;
+  if (!options.authorize) {
+    front.on("listening", () => {
+      const origin = frontDoorOrigin(front);
+      if (!origin) return;
+      previousBackendOrigin = process.env.XUENESS_BACKEND_ORIGIN;
+      publishedOrigin = origin;
+      process.env.XUENESS_BACKEND_ORIGIN = origin;
+    });
+  }
+  front.on("close", () => {
+    if (publishedOrigin && process.env.XUENESS_BACKEND_ORIGIN === publishedOrigin) {
+      if (previousBackendOrigin === undefined) delete process.env.XUENESS_BACKEND_ORIGIN;
+      else process.env.XUENESS_BACKEND_ORIGIN = previousBackendOrigin;
+    }
+    publishedOrigin = null;
+    try { server.close(); } catch { /* already closed */ }
+    server.closeAllConnections?.();
   });
   return Object.assign(front, {
     configure,

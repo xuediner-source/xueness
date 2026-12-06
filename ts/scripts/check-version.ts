@@ -12,10 +12,13 @@ const product = (JSON.parse(read("desktop/package.json")) as { version: string }
 const match = (path: string, pattern: RegExp): string | null => pattern.exec(read(path))?.[1] ?? null;
 
 const stated: [place: string, version: string | null][] = [
+  ["ts/package.json", (JSON.parse(read("ts/package.json")) as { version: string }).version],
   ["webapp/package.json", (JSON.parse(read("webapp/package.json")) as { version: string }).version],
   ["ts/apps/server/src/front-door.ts (FRONT_DOOR_VERSION)", match("ts/apps/server/src/front-door.ts", /FRONT_DOOR_VERSION = "([^"]+)"/)],
   ["ts/plugins/desktop/src/http.ts (default version)", match("ts/plugins/desktop/src/http.ts", /options\.version \?\? "([^"]+)"/)],
   ["README.en.md (heading)", match("README.en.md", /^# Xueness (\S+)/m)],
+  ["CURRENT-WINDOWS-RELEASE.md (heading)", match("CURRENT-WINDOWS-RELEASE.md", /^# Xueness (\S+)/m)],
+  ["使用说明.txt (heading)", match("使用说明.txt", /^Xueness (\S+)/m)],
   // Official plugin packages name the oldest host they run on; the host compares against this.
   ["ts/packages/kernel/src/host-version.ts (HOST_VERSION)", match("ts/packages/kernel/src/host-version.ts", /HOST_VERSION = "([^"]+)"/)],
 ];

@@ -4,6 +4,7 @@ import { CapabilityItemRow, CapabilitySection, type CapabilitySectionProps } fro
 import type { CapabilityItem } from '../../xuenessCapabilities';
 import { del, get, post, put } from '../../xuenessApi';
 import { t as tr, tf } from '../../i18n';
+import { ConfirmActionDialog } from '../shared';
 
 const ROOT = '/api/resources/skills';
 type FolderSkill = { id: string; name: string; description: string; source: string; directory?: string; imported?: boolean; shadowed?: boolean; enabled?: boolean };
@@ -77,6 +78,7 @@ export function SkillsSection(props: CapabilitySectionProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
+  const [pendingRemove, setPendingRemove] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const current = useRef<AbortController | null>(null);
   const mounted = useRef(true);
@@ -112,15 +114,17 @@ export function SkillsSection(props: CapabilitySectionProps) {
       current.current = null;
     }
   };
-  const remove = async (item: CapabilityItem) => {
+  const executeRemove = async (name: string) => {
     if (busy) return;
-    const name = String(item.extra?.name ?? '');
-    if (!window.confirm(tf('移除技能“{0}”的导入副本？', [name]))) return;
     setBusy(true); setError(''); setStatus('');
     const controller = new AbortController(); current.current = controller;
     try { await del(`${ROOT}/folders/${encodeURIComponent(name)}`, controller.signal); await refresh(controller.signal); }
     catch (reason) { if (!controller.signal.aborted) setError(message(reason)); }
     finally { if (mounted.current) setBusy(false); current.current = null; }
+  };
+  const remove = (item: CapabilityItem) => {
+    if (busy) return;
+    setPendingRemove(String(item.extra?.name ?? ''));
   };
   const toggle = async (item: CapabilityItem, enabled: boolean) => {
     if (busy) return;
@@ -151,5 +155,19 @@ export function SkillsSection(props: CapabilitySectionProps) {
         </button>
       </>} />
     {status && <p className="xn-cap-loading" role="status" data-testid="skills-folder-status">{status}{busy && <button type="button" onClick={() => current.current?.abort()} aria-label={tr('取消导入')}><X size={14} /></button>}</p>}
+    <ConfirmActionDialog
+      open={pendingRemove !== null}
+      title={tr('移除')}
+      description={tf('移除技能“{0}”的导入副本？', [pendingRemove ?? ''])}
+      confirmLabel={tr('移除')}
+      busy={busy}
+      danger
+      onCancel={() => setPendingRemove(null)}
+      onConfirm={() => {
+        const name = pendingRemove;
+        setPendingRemove(null);
+        if (name !== null) void executeRemove(name);
+      }}
+    />
   </>;
 }

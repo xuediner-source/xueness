@@ -42,6 +42,7 @@ import { contextLens } from "@xueness/plugin-context_lens";
 import { deepseekHarness } from "@xueness/plugin-deepseek_harness";
 import { toolJudge } from "@xueness/plugin-tool_judge";
 import { swarm } from "@xueness/plugin-swarm";
+import { phoneRemote } from "@xueness/plugin-phone_remote";
 
 // Metadata reserves each reviewed plugin's UI and route ownership. Executable
 // sources and assets are absent from the desktop until a verified download.
@@ -49,4 +50,4 @@ const modelMonitor: BundledPlugin = { manifest: modelMonitorManifest, plugin: de
 const magpie: BundledPlugin = { manifest: magpieManifest, plugin: definePlugin({ name: "magpie", apply() {} }) };
 const tavern: BundledPlugin = { manifest: tavernManifest, plugin: definePlugin({ name: "tavern", apply() {} }) };
 
-export const BUNDLED_TS_PLUGINS: readonly BundledPlugin[] = Object.freeze([files, shell, providers, sessions, commands, settings, planning, git, mcp, skills, hooks, subagents, memory, network, remote, workflows, office, browser, extensions, diagnostics, tools, terminal, updates, desktop, usage, modelMonitor, onboarding, bots, automation, magpie, nativeOps, batchCalls, osCua, deepseekHarness, contextLens, tavern, toolJudge, swarm]);
+export const BUNDLED_TS_PLUGINS: readonly BundledPlugin[] = Object.freeze([files, shell, providers, sessions, commands, settings, planning, git, mcp, skills, hooks, subagents, memory, network, remote, workflows, office, browser, extensions, diagnostics, tools, terminal, updates, desktop, usage, modelMonitor, onboarding, bots, automation, magpie, nativeOps, batchCalls, osCua, deepseekHarness, contextLens, tavern, toolJudge, swarm, phoneRemote]);

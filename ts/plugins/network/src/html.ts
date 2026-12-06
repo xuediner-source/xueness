@@ -16,10 +16,8 @@ const CHARREF = /&(#[0-9]+;?|#[xX][0-9a-fA-F]+;?|[^\t\n\f <&#;]{1,32};?)/gu;
 function replaceCharref(s: string): string {
   if (s[0] === "#") {
     const hex = s[1] === "x" || s[1] === "X";
-    const digits = (hex ? s.slice(2) : s.slice(1)).replace(/;+$/, "");
-    if (!hex && digits.length > 4300) throw new IntDigitsError("Exceeds the limit (4300 digits) for integer string conversion");
-    const big = BigInt(hex ? "0x" + digits : digits);
-    const num = big > 0x110000n ? 0x110000 : Number(big);
+    const digits = (hex ? s.slice(2) : s.slice(1)).replace(/;+$/, "").replace(/^0+/, "");
+    const num = !digits ? 0 : digits.length > (hex ? 6 : 7) ? 0x110000 : Number.parseInt(digits, hex ? 16 : 10);
     const invalid = INVALID_CHARREFS.get(num);
     if (invalid !== undefined) return invalid;
     if ((num >= 0xd800 && num <= 0xdfff) || num > 0x10ffff) return "\ufffd";

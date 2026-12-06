@@ -13,10 +13,10 @@
  * Nothing in a package is imported as code, evaluated or executed.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
-import { isLink, protectPrivateDirectory, withFileLockSync } from "@xueness/sessions";
-import { HARNESS_MANIFEST_FILE, MAX_MANIFEST_BYTES, loadHarness, parseHarnessManifest, type HarnessManifest, type HarnessSourceKind, type Issue } from "./loader.ts";
+import { isLink, withFileLockSync } from "@xueness/sessions";
+import { HARNESS_MANIFEST_FILE, MAX_MANIFEST_BYTES, loadHarness, parseHarnessManifest, readHarnessManifest, type HarnessManifest, type HarnessSourceKind, type Issue } from "./loader.ts";
 import { HarnessRegistry, contributionRefs, type MountedHarness } from "./registry.ts";
 
 export const LIBRARY_DIR = join("deepseek-harness", "library");
@@ -229,20 +229,35 @@ export function listLibrary(stateDir: string): Row {
   });
 }
 
+/** Version of one imported harness without scanning other packages or reading skill files. */
+export function packageVersion(stateDir: string, id: unknown): string {
+  if (typeof id !== "string" || !validId(id)) return "";
+  const found = withLibrary(stateDir, "read", (root) => {
+    const dir = join(root, id);
+    if (!existsSync(dir) || isLink(dir)) return "";
+    const read = readHarnessManifest(dir);
+    return read.ok && read.source.manifest.id === id ? read.source.manifest.version : "";
+  });
+  return typeof found === "string" ? found : "";
+}
+
 /** The text a package offers for activation: skill files and prompt templates, read from the stored copy. Nothing else is returned. */
 export function packageTexts(stateDir: string, id: unknown): { version: string; skills: { id: string; text: string }[]; promptTemplates: { id: string; text: string }[] } | null {
   if (typeof id !== "string" || !validId(id)) return null;
   const found = withLibrary(stateDir, "read", root => {
-    const mounted = readLibrary(root).get(id);
-    if (!mounted) return null;
+    const dir = join(root, id);
+    if (!existsSync(dir) || isLink(dir)) return null;
+    const read = readHarnessManifest(dir);
+    if (!read.ok || read.source.manifest.id !== id) return null;
+    const { manifest } = read.source;
     const skills: { id: string; text: string }[] = [];
-    for (const skill of mounted.manifest.skills) {
+    for (const skill of manifest.skills) {
       const path = skill.path ? packagePath(skill.path) : null;
-      if (path === null || !TEXT_FILE.test(path) || !present(mounted.source, path)) continue;
-      const file = join(mounted.source, ...path.split("/"));
+      if (path === null || !TEXT_FILE.test(path) || !present(dir, path)) continue;
+      const file = join(dir, ...path.split("/"));
       if (lstatSync(file).size <= MAX_PACKAGE_FILE_BYTES) skills.push({ id: skill.id, text: readFileSync(file, "utf8") });
     }
-    return { version: mounted.version, skills, promptTemplates: mounted.manifest.promptTemplates.map(template => ({ id: template.id, text: template.template })) };
+    return { version: manifest.version, skills, promptTemplates: manifest.promptTemplates.map(template => ({ id: template.id, text: template.template })) };
   });
   return found && "version" in found ? found : null;
 }

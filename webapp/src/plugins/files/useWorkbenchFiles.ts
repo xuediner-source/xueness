@@ -8,7 +8,8 @@
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { deriveFileChanges, loadFilePreview, loadFiles, loadJournal, type FileChangeSet, type FilePreview } from "../../xuenessWorkbench";
-import { createFolder, loadDirectory, loadHome, type XuenessDirectoryListing } from "../../xuenessWorkspace";
+import { createFolder, type XuenessDirectoryListing } from "../../xuenessWorkspace";
+import { getSystemHome, listDirectory } from "./directoryApi";
 import { createCleanSessionTransientState, shouldIgnoreSessionResponse } from "../sessions/workbenchSessionState";
 
 type WorkbenchFilesInput = {
@@ -25,6 +26,8 @@ export function useWorkbenchFiles({ activeId, activeIdRef, panel, isPluginEffect
   const previewAbortRef = useRef<AbortController | null>(null);
   const selectedPathRef = useRef<string | null>(null);
   const changesAbortRef = useRef<AbortController | null>(null);
+  const dirAbortRef = useRef<AbortController | null>(null);
+  const dirSeqRef = useRef(0);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -32,6 +35,8 @@ export function useWorkbenchFiles({ activeId, activeIdRef, panel, isPluginEffect
       filesAbortRef.current?.abort();
       previewAbortRef.current?.abort();
       changesAbortRef.current?.abort();
+      dirAbortRef.current?.abort();
+      dirSeqRef.current += 1;
     };
   }, []);
 
@@ -51,6 +56,23 @@ export function useWorkbenchFiles({ activeId, activeIdRef, panel, isPluginEffect
   const [dirListing, setDirListing] = useState<XuenessDirectoryListing | null>(null);
   const [dirError, setDirError] = useState("");
   const [dirLoading, setDirLoading] = useState(false);
+
+  const filesEffective = isPluginEffective("files");
+
+  // Disabling the files plugin aborts every in-flight file/preview/changes/directory read.
+  useEffect(() => {
+    if (filesEffective) return;
+    filesAbortRef.current?.abort();
+    filesAbortRef.current = null;
+    previewAbortRef.current?.abort();
+    previewAbortRef.current = null;
+    changesAbortRef.current?.abort();
+    changesAbortRef.current = null;
+    dirAbortRef.current?.abort();
+    dirAbortRef.current = null;
+    dirSeqRef.current += 1;
+    setDirLoading(false);
+  }, [filesEffective]);
 
   // A session switch drops every in-flight file request and the previous session's file state.
   useEffect(() => {
@@ -95,7 +117,7 @@ export function useWorkbenchFiles({ activeId, activeIdRef, panel, isPluginEffect
     const controller = new AbortController();
     filesAbortRef.current = controller;
     const res = await loadFiles(currentId, controller.signal);
-    if (shouldIgnoreSessionResponse(currentId, activeIdRef.current, mountedRef.current, controller.signal) || !isPluginEffective("files")) return;
+    if (shouldIgnoreSessionResponse(currentId, activeIdRef.current, mountedRef.current, controller.signal) || !pluginEffectiveRef.current("files")) return;
     if (res.ok) {
       setFiles(res.value.files);
       setFilesTruncated(res.value.truncated);
@@ -116,7 +138,9 @@ export function useWorkbenchFiles({ activeId, activeIdRef, panel, isPluginEffect
       const controller = new AbortController();
       previewAbortRef.current = controller;
       const res = await loadFilePreview(currentId, path, controller.signal);
-      if (shouldIgnoreSessionResponse(currentId, activeIdRef.current, mountedRef.current, controller.signal) || selectedPathRef.current !== path) return;
+      if (shouldIgnoreSessionResponse(currentId, activeIdRef.current, mountedRef.current, controller.signal)
+          || selectedPathRef.current !== path
+          || !pluginEffectiveRef.current("files")) return;
       if (res.ok)
         setPreview({
           ...res.value,
@@ -135,7 +159,7 @@ export function useWorkbenchFiles({ activeId, activeIdRef, panel, isPluginEffect
     const controller = new AbortController();
     changesAbortRef.current = controller;
     const res = await loadJournal(currentId, controller.signal);
-    if (shouldIgnoreSessionResponse(currentId, activeIdRef.current, mountedRef.current, controller.signal) || !isPluginEffective("files")) return;
+    if (shouldIgnoreSessionResponse(currentId, activeIdRef.current, mountedRef.current, controller.signal) || !pluginEffectiveRef.current("files")) return;
     if (res.ok) setChangeSet(deriveFileChanges(res.value));
     else {
       setChangeSet(null);
@@ -153,39 +177,71 @@ export function useWorkbenchFiles({ activeId, activeIdRef, panel, isPluginEffect
   // The browser shell has no native folder dialog, so browsing goes through the
   // host-side directory API. Errors are shown, never swallowed into an empty tree.
   const browseDirectory = useCallback(async (path: string) => {
-    if (!isPluginEffective("files")) return;
+    if (!pluginEffectiveRef.current("files")) return;
+    dirAbortRef.current?.abort();
+    const controller = new AbortController();
+    dirAbortRef.current = controller;
+    const seq = ++dirSeqRef.current;
     setDirLoading(true);
     setDirError("");
     try {
-      const res = await loadDirectory(path);
-      if (!mountedRef.current) return;
-      if (res.ok) setDirListing(res.value);
-      else setDirError(res.error);
+      const value = await listDirectory(path, true, true, controller.signal);
+      if (!mountedRef.current || controller.signal.aborted || seq !== dirSeqRef.current || !pluginEffectiveRef.current("files")) return;
+      setDirListing({
+        path: value.path,
+        truncated: value.truncated,
+        entries: value.entries.map((entry) => {
+          const raw = entry as { size?: unknown };
+          return {
+            name: entry.name,
+            path: entry.path,
+            isDir: entry.type === "directory",
+            size: typeof raw.size === "number" ? raw.size : 0,
+          };
+        }),
+      });
+    } catch (reason) {
+      if (!mountedRef.current || controller.signal.aborted || seq !== dirSeqRef.current || !pluginEffectiveRef.current("files")) return;
+      setDirError(reason instanceof Error ? reason.message : String(reason));
     } finally {
-      if (mountedRef.current) setDirLoading(false);
+      if (mountedRef.current && seq === dirSeqRef.current) setDirLoading(false);
     }
-  }, [isPluginEffective]);
+  }, []);
 
   useEffect(() => {
-    if (panel !== "directory" || !isPluginEffective("files") || dirListing) return;
+    if (panel !== "directory" || !filesEffective || dirListing) return;
+    dirAbortRef.current?.abort();
+    const controller = new AbortController();
+    dirAbortRef.current = controller;
+    const seq = ++dirSeqRef.current;
     setDirLoading(true);
+    setDirError("");
     void (async () => {
-      const home = await loadHome();
-      if (!mountedRef.current) return;
-      setDirLoading(false);
-      if (home.ok) await browseDirectory(home.value);
-      else setDirError(home.error);
+      try {
+        const home = await getSystemHome(controller.signal);
+        if (!mountedRef.current || controller.signal.aborted || seq !== dirSeqRef.current || !pluginEffectiveRef.current("files")) return;
+        await browseDirectory(home.homedir);
+      } catch (reason) {
+        if (!mountedRef.current || controller.signal.aborted || seq !== dirSeqRef.current || !pluginEffectiveRef.current("files")) return;
+        setDirLoading(false);
+        setDirError(reason instanceof Error ? reason.message : String(reason));
+      }
     })();
-  }, [panel, dirListing, isPluginEffective, browseDirectory]);
+    return () => {
+      controller.abort();
+      if (dirSeqRef.current === seq) dirSeqRef.current += 1;
+    };
+  }, [panel, dirListing, filesEffective, browseDirectory]);
 
   const handleCreateDir = useCallback(
     async (name: string) => {
-      if (!dirListing || !isPluginEffective("files")) return;
+      if (!dirListing || !pluginEffectiveRef.current("files")) return;
       const res = await createFolder(dirListing.path, name);
+      if (!mountedRef.current || !pluginEffectiveRef.current("files")) return;
       if (res.ok) await browseDirectory(dirListing.path);
       else setDirError(res.error);
     },
-    [dirListing, isPluginEffective, browseDirectory],
+    [dirListing, browseDirectory],
   );
 
   return {

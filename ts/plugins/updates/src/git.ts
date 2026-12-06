@@ -4,8 +4,23 @@ import { resolve } from "node:path";
 
 const gitNull = process.platform === "win32" ? "nul" : "/dev/null";
 const FILTER = /^filter\.[A-Za-z0-9._-]+\.(?:smudge|process)$/;
+const CREDENTIAL_HELPER = /^credential(?:\.[^\r\n\0=]+)?\.helper$/;
 const BRANCH = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$/;
 const SHA = /^[0-9a-fA-F]{40,64}$/;
+const MAX_STDOUT_BYTES = 1_000_000;
+const MAX_STDERR_BYTES = 100_000;
+
+function samePath(left: string, right: string): boolean {
+  return process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+
+function killTree(pid: number | undefined, fallbackKill: () => void): void {
+  if (process.platform === "win32" && Number.isInteger(pid)) {
+    const killer = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+    killer.on("error", () => {});
+  }
+  try { fallbackKill(); } catch { /* already exited */ }
+}
 
 function refuse(message: string): never {
   const error = new Error(message);
@@ -28,16 +43,49 @@ function environment(): NodeJS.ProcessEnv {
 function run(root: string, args: readonly string[], timeoutMs: number): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolveRun, reject) => {
     const child = spawn("git", [...args], { cwd: root, env: environment(), windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-    let stdout = "";
-    let stderr = "";
-    const timer = setTimeout(() => { child.kill(); reject(Object.assign(new Error("timeout"), { name: "TimeoutError" })); }, timeoutMs);
-    child.stdout?.on("data", (chunk: Buffer) => { stdout += chunk.toString("utf8"); });
-    child.stderr?.on("data", (chunk: Buffer) => { stderr += chunk.toString("utf8"); });
-    child.on("error", (error) => { clearTimeout(timer); reject(error); });
-    child.on("close", (code) => {
+    const stdoutChunks: Buffer[] = [];
+    const stderrChunks: Buffer[] = [];
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
+    let settled = false;
+    const fail = (error: Error): void => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
-      if (stdout.length > 1_000_000 || stderr.length > 100_000) reject(Object.assign(new Error("git response exceeded safety limits"), { name: "ValueError" }));
-      else resolveRun({ code: code ?? 1, stdout, stderr });
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      killTree(child.pid, () => child.kill());
+      reject(error);
+    };
+    const timer = setTimeout(() => fail(Object.assign(new Error("timeout"), { name: "TimeoutError" })), timeoutMs);
+    timer.unref?.();
+    child.stdout?.on("data", (chunk: Buffer) => {
+      if (settled) return;
+      stdoutBytes += chunk.length;
+      if (stdoutBytes > MAX_STDOUT_BYTES) { fail(Object.assign(new Error("git response exceeded safety limits"), { name: "ValueError" })); return; }
+      stdoutChunks.push(chunk);
+    });
+    child.stderr?.on("data", (chunk: Buffer) => {
+      if (settled) return;
+      stderrBytes += chunk.length;
+      if (stderrBytes > MAX_STDERR_BYTES) { fail(Object.assign(new Error("git response exceeded safety limits"), { name: "ValueError" })); return; }
+      stderrChunks.push(chunk);
+    });
+    child.on("error", (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolveRun({
+        code: code ?? 1,
+        stdout: Buffer.concat(stdoutChunks, stdoutBytes).toString("utf8"),
+        stderr: Buffer.concat(stderrChunks, stderrBytes).toString("utf8"),
+      });
     });
   });
 }
@@ -45,8 +93,22 @@ function run(root: string, args: readonly string[], timeoutMs: number): Promise<
 async function git(root: string, args: readonly string[], check = true): Promise<{ code: number; stdout: string; stderr: string }> {
   const filters = await run(root, ["config", "--local", "--name-only", "--get-regexp", String.raw`^filter\..*\.(smudge|process)$`], 10_000);
   if (filters.code !== 0 && filters.code !== 1) refuse("could not inspect local Git filters");
-  const prefix = ["-c", "credential.helper=", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.ssh.allow=always", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "submodule.recurse=false", "-c", "remote.origin.uploadpack=git-upload-pack", "-c", "core.sshCommand=ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10"];
-  for (const key of filters.stdout.split(/\r?\n/)) if (FILTER.test(key)) prefix.push("-c", `${key}=`);
+  const credentials = await run(root, ["config", "--local", "--name-only", "--get-regexp", String.raw`^credential\..*\.helper$`], 10_000);
+  if (credentials.code !== 0 && credentials.code !== 1) refuse("could not inspect local Git credential helpers");
+  const prefix = ["-c", "credential.helper=", "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.ssh.allow=always", "-c", `core.hooksPath=${gitNull}`, "-c", "core.fsmonitor=false", "-c", "submodule.recurse=false", "-c", "remote.origin.uploadpack=git-upload-pack", "-c", "core.sshCommand=ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10"];
+  const seenKeys = new Set<string>(["credential.helper"]);
+  for (const rawKey of filters.stdout.split(/\r?\n/)) {
+    const key = rawKey.trim();
+    if (!key) continue;
+    if (!FILTER.test(key)) refuse("unsupported local Git filter configuration");
+    if (!seenKeys.has(key)) { seenKeys.add(key); prefix.push("-c", `${key}=`); }
+  }
+  for (const rawKey of credentials.stdout.split(/\r?\n/)) {
+    const key = rawKey.trim();
+    if (!key) continue;
+    if (!CREDENTIAL_HELPER.test(key)) refuse("unsupported local Git credential configuration");
+    if (!seenKeys.has(key)) { seenKeys.add(key); prefix.push("-c", `${key}=`); }
+  }
   const result = await run(root, [...prefix, ...args], 45_000);
   if (check && result.code !== 0) refuse(`git command failed: ${(result.stderr.trim() || "unknown error").slice(0, 300)}`);
   return result;
@@ -68,7 +130,7 @@ export function safeOrigin(remote: string): boolean {
 
 async function configured(root: string): Promise<string> {
   const top = resolve((await git(root, ["rev-parse", "--show-toplevel"])).stdout.trim());
-  if (top !== resolve(root)) refuse("update must run from the Xueness source checkout root");
+  if (!samePath(top, resolve(root))) refuse("update must run from the Xueness source checkout root");
   const remote = (await git(root, ["remote", "get-url", "origin"])).stdout.trim();
   if (!remote || !safeOrigin(remote)) refuse("origin must be a configured HTTPS or SSH Git remote");
   const branch = (await git(root, ["branch", "--show-current"])).stdout.trim();

@@ -46,6 +46,7 @@ const definitions: readonly SectionDefinition[] = [
   ['model-monitor', '返回模型监测', '对比请求型号与上游返回型号。', 'extensions', 'model_monitor'],
   ['tavern', '酒馆', '角色卡、世界书、预设与人设；在酒馆面板中开始角色扮演对话。', 'extensions', 'tavern'],
   ['remote', 'SSH 工作区', '管理远程工作区连接。', 'extensions', 'remote'],
+  ['phone-remote', '手机遥控', '用配对的安卓手机控制这台电脑上的 Xueness。', 'extensions', 'phone_remote'],
   ['automations', '自动化', '管理定时任务与审批。', 'extensions', 'automation'],
   ['about', '关于 Xueness', '查看应用版本和本机数据位置。', 'extensions', 'desktop'],
   ['updates', '应用更新', '检查、下载和安装客户端稳定版。', 'extensions', 'updates'],
@@ -54,7 +55,7 @@ const definitions: readonly SectionDefinition[] = [
 
 export function settingsNavigation(effectiveIds: ReadonlySet<string>, installedIds: ReadonlySet<string> = effectiveIds): XuenessSettingsSection[] {
   return definitions
-    .filter(([, , , group, requiredPlugin]) => !requiredPlugin || (group === 'extensions' ? effectiveIds : installedIds).has(requiredPlugin))
+    .filter(([id, , , group, requiredPlugin]) => !requiredPlugin || (group === 'extensions' && id !== 'phone-remote' ? effectiveIds : installedIds).has(requiredPlugin))
     .map(([id, label, description, group]) => ({
       id,
       label: tr(label),

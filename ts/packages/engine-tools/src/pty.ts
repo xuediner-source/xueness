@@ -13,6 +13,7 @@
  * the hook is what stops a shell outliving the server.
  */
 import { createRequire } from "node:module";
+import { hostWindowsJob } from "./windows-job.ts";
 
 /** The subset of node-pty's `IPty` this runtime uses. */
 interface NodePty {
@@ -93,30 +94,50 @@ function environment(source: NodeJS.ProcessEnv): Record<string, string> {
   return env;
 }
 
-/** Spawn `file` on a pseudo-terminal; null when the platform has no backend. */
+/** Spawn `file` on a pseudo-terminal; null when the platform has no backend or spawn fails. */
 export function spawnPty(options: PtySpawnOptions): PtyProcess | null {
   const backend = nodePty();
   if (!backend) return null;
-  const child = backend.spawn(options.file, [], {
-    // A real TERM: programs ask for 256-colour capabilities and size their
-    // output to the terminal window, which is what `resize` then changes.
-    name: "xterm-256color",
-    cols: options.cols,
-    rows: options.rows,
-    cwd: options.cwd,
-    env: environment(options.env ?? process.env),
-    // Raw bytes: the HTTP surface hands the client base64 chunks, not text.
-    encoding: null,
-  });
+  let child: NodePty;
+  try {
+    child = backend.spawn(options.file, [], {
+      // A real TERM: programs ask for 256-colour capabilities and size their
+      // output to the terminal window, which is what `resize` then changes.
+      name: "xterm-256color",
+      cols: options.cols,
+      rows: options.rows,
+      cwd: options.cwd,
+      env: environment(options.env ?? process.env),
+      // Raw bytes: the HTTP surface hands the client base64 chunks, not text.
+      encoding: null,
+    });
+  } catch {
+    return null;
+  }
+  if (process.platform === "win32" && Number.isInteger(child.pid) && child.pid > 0) {
+    hostWindowsJob()?.assign(child.pid);
+  }
+  let exited = false;
+  let exitCode = 0;
+  const exitListeners: Array<(code: number) => void> = [];
   const terminal: PtyProcess = {
     pid: child.pid,
     onData: (listener) => child.onData((data) => listener(typeof data === "string" ? Buffer.from(data, "utf8") : data)),
-    onExit: (listener) => child.onExit((event) => {
-      live.delete(terminal);
-      listener(event.exitCode);
-    }),
-    write: (data) => child.write(data),
-    resize: (cols, rows) => child.resize(cols, rows),
+    onExit: (listener) => {
+      if (exited) {
+        queueMicrotask(() => listener(exitCode));
+        return;
+      }
+      exitListeners.push(listener);
+    },
+    write: (data) => {
+      if (exited) return;
+      child.write(data);
+    },
+    resize: (cols, rows) => {
+      if (exited) return;
+      child.resize(cols, rows);
+    },
     kill: () => {
       live.delete(terminal);
       try {
@@ -126,6 +147,12 @@ export function spawnPty(options: PtySpawnOptions): PtyProcess | null {
       }
     },
   };
+  child.onExit((event) => {
+    exited = true;
+    exitCode = event.exitCode;
+    live.delete(terminal);
+    for (const listener of exitListeners.splice(0)) listener(event.exitCode);
+  });
   installExitHook();
   live.add(terminal);
   return terminal;

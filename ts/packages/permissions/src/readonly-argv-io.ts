@@ -108,3 +108,52 @@ export function stripSafeCommandWrappers(argv: readonly string[]): readonly stri
     return stripped;
   }
 }
+
+/** Wrappers that run the rest of the line unchanged: their inner command decides. */
+export function unwrapCommand(words: readonly string[]): string[] | null {
+  const [head, ...rest] = words;
+  if (head === "nohup") {
+    if (rest[0] === "--") return rest.slice(1);
+    return rest[0]?.startsWith("-") ? null : rest;
+  }
+  if (head === "time") {
+    let i = 0;
+    while (i < rest.length && (rest[i] === "-p" || rest[i] === "--portability")) i += 1;
+    if (rest[i] === "--") i += 1;
+    return rest[i]?.startsWith("-") ? null : rest.slice(i);
+  }
+  if (head === "nice") {
+    let i = 0;
+    while (i < rest.length && (rest[i] as string).startsWith("-") && rest[i] !== "--") {
+      const arg = rest[i] as string;
+      if (arg === "-n" || arg === "--adjustment") i += 2;
+      else if (/^(?:-n-?\d+|--adjustment=-?\d+|-\d+)$/.test(arg)) i += 1;
+      else return null;
+    }
+    if (rest[i] === "--") i += 1;
+    return i <= rest.length ? rest.slice(i) : [];
+  }
+  if (head === "timeout") {
+    let i = 0;
+    while (i < rest.length && (rest[i] as string).startsWith("-") && rest[i] !== "--") {
+      const arg = rest[i] as string;
+      if (arg === "-s" || arg === "-k" || arg === "--signal" || arg === "--kill-after") i += 2;
+      else if (/^(?:-[sk].+|--(?:signal|kill-after)=.+|--preserve-status|--foreground|--verbose|-v)$/.test(arg)) i += 1;
+      else return null;
+    }
+    if (rest[i] === "--") i += 1;
+    return i + 1 <= rest.length ? rest.slice(i + 1) : [];
+  }
+  if (head === "stdbuf") {
+    let i = 0;
+    while (i < rest.length && (rest[i] as string).startsWith("-") && rest[i] !== "--") {
+      const arg = rest[i] as string;
+      if (arg === "-i" || arg === "-o" || arg === "-e" || arg === "--input" || arg === "--output" || arg === "--error") i += 2;
+      else if (/^(?:-[ioe].+|--(?:input|output|error)=.+)$/.test(arg)) i += 1;
+      else return null;
+    }
+    if (rest[i] === "--") i += 1;
+    return i <= rest.length ? rest.slice(i) : [];
+  }
+  return null;
+}

@@ -7,10 +7,10 @@
  */
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { flushCompileCache } from "node:module";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createFrontDoor } from "./front-door.ts";
+import { createFrontDoor, frontDoorOrigin } from "./front-door.ts";
 import { loopbackHost } from "./guards.ts";
 import { routeFamilies } from "./manifests.ts";
 import { createApplicationApi } from "./application-api.ts";
@@ -33,15 +33,16 @@ export function allowRealFromEnv(env: NodeJS.ProcessEnv = process.env): boolean 
   return value === undefined || ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
 }
 
-const expand = (value: string): string => value === "~" || value.startsWith("~/") ? join(homedir(), value.slice(1)) : value;
+const expand = (value: string): string => value === "~" || value.startsWith("~/") || (process.platform === "win32" && value.startsWith("~\\")) ? join(homedir(), value.slice(1)) : value;
 
-/** `--workspace-root` checks: an existing directory that is neither `/` nor `/tmp`. */
+/** `--workspace-root` checks: an existing directory that is neither a filesystem root nor temp dir. */
 function workspaceRoot(parser: Parser, value: string): string {
   let root: string;
   try { root = realpathSync(resolve(expand(value))); } catch { return parser.error(`--workspace-root must name an existing directory: ${value}`); }
   if (!statSync(root).isDirectory()) parser.error(`--workspace-root must name a directory, not a file: ${value}`);
-  const broad = ["/", "/tmp"].map((path) => { try { return realpathSync(path); } catch { return path; } });
-  if (broad.includes(root)) parser.error(`--workspace-root is too broad; choose a project directory: ${value}`);
+  const fold = (p: string): string => process.platform === "win32" ? p.toLowerCase() : p;
+  const broad = ["/", "/tmp", tmpdir()].map((path) => { try { return fold(realpathSync(path)); } catch { return fold(path); } });
+  if (dirname(root) === root || broad.includes(fold(root))) parser.error(`--workspace-root is too broad; choose a project directory: ${value}`);
   return root;
 }
 
@@ -71,10 +72,19 @@ export async function main(argv: readonly string[]): Promise<number> {
   const api = await createApplicationApi({ projectRoot, stateDir: resolve(expand(String(args.state))), webRuns: resolve(expand(String(args.web_runs))),
     workspaceRoots: roots, cwd: projectRoot, webappDir: join(projectRoot, "webapp", "dist"), allowReal });
   const server = createFrontDoor({ webappDir: join(projectRoot, "webapp", "dist"), families: routeFamilies(projectRoot), api });
-  await new Promise<void>((ready, fail) => {
-    server.once("error", fail);
-    server.listen(port, host, () => ready());
-  });
+  try {
+    await new Promise<void>((ready, fail) => {
+      const onError = (error: Error): void => { fail(error); };
+      server.once("error", onError);
+      server.listen(port, host, () => { server.off("error", onError); ready(); });
+    });
+  } catch (error) {
+    server.close();
+    await api.close().catch(() => {});
+    throw error;
+  }
+  const boundOrigin = frontDoorOrigin(server);
+  if (boundOrigin) process.env.XUENESS_BACKEND_ORIGIN = boundOrigin;
   // Every module is loaded by now. When the launcher enabled Node's compile cache
   // (NODE_COMPILE_CACHE), write it here: a killed server never reaches the exit-time write.
   flushCompileCache();
@@ -82,19 +92,22 @@ export async function main(argv: readonly string[]): Promise<number> {
   process.stdout.write(`Xueness Web UI on http://${host}:${port} (${scope}, real provider ${allowReal ? "on" : "off"})\n`);
   return new Promise<number>((done) => {
     let stopping = false;
+    const onSignal = (): void => { void shutdown(); };
     const shutdown = async (): Promise<void> => {
       if (stopping) return;
       stopping = true;
-      server.close();
+      process.off("SIGINT", onSignal);
+      process.off("SIGTERM", onSignal);
       server.closeAllConnections();
+      await new Promise<void>((closed) => server.close(() => closed()));
       // Like `release_owned_processes`: terminals, browsers, MCP servers and workers stop with the server.
       // Plugin cleanup may wait on unref'd timers; keep the loop alive until it is done.
       const hold = setInterval(() => {}, 1000);
       try { await api.close().catch(() => {}); } finally { clearInterval(hold); }
       done(0);
     };
-    process.on("SIGINT", () => void shutdown());
-    process.on("SIGTERM", () => void shutdown());
+    process.on("SIGINT", onSignal);
+    process.on("SIGTERM", onSignal);
   });
 }
 

@@ -14,9 +14,10 @@ function snippet(text: string, needle: string): string {
   return (start ? "…" : "") + pySubstring(text, start, end).split(/[\s\u0085\u001c-\u001f]+/u).filter(Boolean).join(" ") + (end < pyLen(text) ? "…" : "");
 }
 export function matchConversation(s: Row, needle: string): Row | null {
+  const foldedNeedle = pyCasefold(needle);
   const hiddenRaw = s.history_hidden_message_ids ?? [], hidden = Array.isArray(hiddenRaw) && hiddenRaw.every((id) => typeof id === "string" && id) ? new Set(hiddenRaw) : null;
   for (const key of ["messages", "archived_messages"]) { const messages = Array.isArray(s[key]) ? s[key] : [];
-    for (let index = messages.length - 1; index >= 0; index--) { const m = messages[index]; if (key === "archived_messages" && (!hidden || hidden.has(isDict(m) ? m._message_id : null))) continue; const text = visibleMessageText(m); if (text && pyCasefold(text).includes(pyCasefold(needle))) return { snippet: snippet(text, needle), messageIndex: index, role: m.role, compacted: key === "archived_messages" }; }
+    for (let index = messages.length - 1; index >= 0; index--) { const m = messages[index]; if (key === "archived_messages" && (!hidden || hidden.has(isDict(m) ? m._message_id : null))) continue; const text = visibleMessageText(m); if (text && pyCasefold(text).includes(foldedNeedle)) return { snippet: snippet(text, needle), messageIndex: index, role: m.role, compacted: key === "archived_messages" }; }
   }
   return null;
 }

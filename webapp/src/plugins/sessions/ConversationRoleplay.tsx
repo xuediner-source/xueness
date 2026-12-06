@@ -12,20 +12,35 @@ import type { Assistant, ConversationPresentation, ConversationSpeaker, ReplyVer
 import { roleplayMarkdown, type RoleplayReplyParts } from './roleplayReply';
 import './conversationRoleplay.css';
 
+const MAX_AVATAR_CACHE = 48;
 const pictures = new Map<string, Promise<string | null>>();
-/** A speaker's picture from the presenting plugin's own API; read once per address. */
+
+/** A speaker's picture from the presenting plugin's own API; bounded LRU, never caches failures. */
 function usePicture(url: string | null | undefined): string | null {
   const [picture, setPicture] = React.useState<string | null>(null);
   React.useEffect(() => {
     if (!url) { setPicture(null); return; }
     let alive = true;
     let pending = pictures.get(url);
-    if (!pending) {
-      pending = fetch(url, { credentials: 'same-origin', headers: { accept: 'application/json' } })
+    if (pending) {
+      pictures.delete(url);
+      pictures.set(url, pending);
+    } else {
+      const request = fetch(url, { credentials: 'same-origin', headers: { accept: 'application/json' } })
         .then(response => response.ok ? response.json() as Promise<{ avatar?: unknown }> : null)
         .then(body => typeof body?.avatar === 'string' && /^data:image\/(?:png|jpeg|webp);base64,/.test(body.avatar) ? body.avatar : null)
-        .catch(() => null);
-      pictures.set(url, pending);
+        .catch(() => null)
+        .then(value => {
+          if (value === null && pictures.get(url) === request) pictures.delete(url);
+          return value;
+        });
+      pending = request;
+      pictures.set(url, request);
+      while (pictures.size > MAX_AVATAR_CACHE) {
+        const oldest = pictures.keys().next().value;
+        if (oldest === undefined) break;
+        pictures.delete(oldest);
+      }
     }
     void pending.then(value => { if (alive) setPicture(value); });
     return () => { alive = false; };

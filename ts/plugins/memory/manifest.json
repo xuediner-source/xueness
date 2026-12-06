@@ -52,9 +52,11 @@
     "plugins/memory/oceanScene.ts"
   ],
   "httpFamilies": [
+    "memory",
     "sessions/*/memory-dreams"
   ],
   "commands": [
+    "memory-tracks",
     "memory-dream"
   ]
 }

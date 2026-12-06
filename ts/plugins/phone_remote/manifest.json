@@ -1,0 +1,74 @@
+{
+  "apiVersion": 2,
+  "id": "phone_remote",
+  "name": "手机遥控",
+  "description": "用配对的安卓手机，通过局域网或 Tailscale 使用这台电脑上的 Xueness：模型、插件与工作区都在电脑上运行，手机输入、查看与审批。经 HTTPS（本机证书，手机按指纹校验）与设备令牌访问，可随时吊销。",
+  "version": "1.0.0",
+  "defaultEnabled": false,
+  "dependencies": [
+    "desktop",
+    "sessions"
+  ],
+  "capabilities": {
+    "fs": {
+      "read": [
+        "state"
+      ],
+      "write": [
+        "state"
+      ]
+    }
+  },
+  "httpFamilies": [
+    "phone-remote"
+  ],
+  "features": [
+    {
+      "id": "phone_remote.door",
+      "name": "局域网与 Tailscale 上的 HTTPS 入口（仅接受内网与 Tailscale 地址，本机自签证书）",
+      "nameEn": "HTTPS door on LAN and Tailscale addresses (private and Tailscale sources only, this computer's own certificate)"
+    },
+    {
+      "id": "phone_remote.pairing",
+      "name": "二维码一次性配对，设备令牌只存哈希，可随时吊销",
+      "nameEn": "One-time QR pairing; device tokens stored only as hashes and revocable at any time"
+    },
+    {
+      "id": "phone_remote.parity",
+      "name": "手机与电脑权限相同（仅电脑本机的对话框、系统权限、安装更新和配对管理除外）",
+      "nameEn": "The phone has the desktop's permissions (except desktop-only dialogs, OS permissions, installing updates and pairing management)"
+    },
+    {
+      "id": "phone_remote.mobile_ui",
+      "name": "手机界面：工作会话与独立酒馆空间分离、对话、审批、停止、模型切换、拍照发图及角色卡/世界书/预设导入导出",
+      "nameEn": "Phone UI: separated Work and Tavern spaces, chat, approvals, stop, model switching, photo attachments, and character/worldbook/preset import and export"
+    },
+    {
+      "id": "phone_remote.lockout",
+      "name": "失败次数过多时暂停该来源 10 分钟",
+      "nameEn": "A source is paused for ten minutes after repeated failed attempts"
+    }
+  ],
+  "frontendModules": [
+    "plugins/phone_remote/PhoneRemoteSettings.tsx",
+    "plugins/phone_remote/phoneRemoteApi.ts",
+    "plugins/phone_remote/mobile/main.tsx",
+    "plugins/phone_remote/mobile/MobileApp.tsx",
+    "plugins/phone_remote/mobile/MobileChat.tsx",
+    "plugins/phone_remote/mobile/MobileChatRows.tsx",
+    "plugins/phone_remote/mobile/MobileComposer.tsx",
+    "plugins/phone_remote/mobile/MobileControls.tsx",
+    "plugins/phone_remote/mobile/MobileStage.tsx",
+    "plugins/phone_remote/mobile/MobileTavern.tsx",
+    "plugins/phone_remote/mobile/MobileTavernBranches.tsx",
+    "plugins/phone_remote/mobile/MobileTavernMemory.tsx",
+    "plugins/phone_remote/mobile/MobileTavernSettings.tsx",
+    "plugins/phone_remote/mobile/MobileTavernStageSheets.tsx",
+    "plugins/phone_remote/mobile/MobileTavernTransfer.tsx",
+    "plugins/phone_remote/mobile/mobileApi.ts",
+    "plugins/phone_remote/mobile/mobileBackStack.ts",
+    "plugins/phone_remote/mobile/mobileDownload.ts",
+    "plugins/phone_remote/mobile/mobileTavernApi.ts",
+    "plugins/phone_remote/mobile/mobileTavernExport.ts"
+  ]
+}

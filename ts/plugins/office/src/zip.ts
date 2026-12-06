@@ -95,7 +95,7 @@ export class ZipArchive {
   }
 
   /** `ZipFile.read`: the member's bytes; `limit` caps the inflated output. */
-  read(entry: ZipEntry | string, limit = Number.MAX_SAFE_INTEGER): Buffer {
+  read(entry: ZipEntry | string, limit = 40_000_000): Buffer {
     const info = typeof entry === "string" ? this.get(entry) : entry;
     const at = info.headerOffset + this.concat;
     if (at + 30 > this.data.length || this.data.readUInt32LE(at) !== 0x04034b50) throw new BadZipFile("Bad magic number for file header");
@@ -107,7 +107,10 @@ export class ZipArchive {
     const start = at + 30 + nameLength + extra, raw = this.data.subarray(start, start + info.compressedSize);
     if (raw.length !== info.compressedSize) throw new BadZipFile("Truncated file header");
     let output: Buffer;
-    if (info.method === 0) output = Buffer.from(raw);
+    if (info.method === 0) {
+      if (raw.length > limit) throw new BadZipFile("member exceeds the size limit");
+      output = Buffer.from(raw);
+    }
     else if (info.method === 8) {
       try { output = inflateRawSync(raw, { maxOutputLength: Math.max(1, Math.min(limit + 1, 0x7fffffff)) }); }
       catch (error) { if ((error as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE") throw new BadZipFile("member exceeds the size limit"); throw new BadZipFile("Error -3 while decompressing data"); }

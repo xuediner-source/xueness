@@ -68,7 +68,8 @@ export async function execute(cli: Cli): Promise<number | null> {
   if (action === "list" || action === "show") {
     const [status, payload] = await cli.api("GET", "/api/plugins");
     if (status >= 400) { err("ERROR: " + String(payload?.error)); return 1; }
-    result = action === "list" ? payload.plugins : (payload.plugins as Row[]).find((item) => item.id === a.id);
+    const items = (payload.plugins as Row[]).filter((item) => item.installed !== false);
+    result = action === "list" ? items : items.find((item) => item.id === a.id);
     if (result === undefined) { err("ERROR: unknown plugin: " + a.id); return 1; }
   } else {
     const enabled = action === "enable";

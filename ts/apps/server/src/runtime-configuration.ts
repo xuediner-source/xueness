@@ -1,16 +1,20 @@
 /** Host assembly for data-only configuration; validation remains with the owning plugins. */
 import { formatSchemaIssues, validateSchema, type JsonSchema } from "@xueness/contracts";
 import { loadRuntimeConfig, type RuntimeConfigPatch, type RuntimeConfigLoadResult } from "@xueness/plugin-settings";
-import { loadShellConfig, shellConfig } from "@xueness/plugin-shell";
+import { loadShellConfig, shell, shellConfig } from "@xueness/plugin-shell";
+import { contextLens } from "@xueness/plugin-context_lens";
 import { validateRuntimeMcpServers } from "@xueness/plugin-mcp";
-import shellManifest from "../../../plugins/shell/manifest.json" with { type: "json" };
-import contextLensManifest from "../../../plugins/context_lens/manifest.json" with { type: "json" };
+
+function configSchema(manifest: unknown): JsonSchema | null {
+  const config = manifest && typeof manifest === "object" ? (manifest as { config?: { schema?: unknown } }).config : undefined;
+  return config?.schema && typeof config.schema === "object" ? config.schema as JsonSchema : null;
+}
 
 export function validateAgentRuntimeConfig(patch: RuntimeConfigPatch): void {
   for (const [id, config] of Object.entries(patch.plugins ?? {})) {
-    const schema = id === "shell" ? shellManifest.config.schema : id === "context_lens" ? contextLensManifest.config.schema : null;
+    const schema = id === "shell" ? configSchema(shell.manifest) : id === "context_lens" ? configSchema(contextLens.manifest) : null;
     if (!schema) throw new TypeError(`runtime configuration does not support plugin ${id}`);
-    const issues = validateSchema(schema as JsonSchema, config);
+    const issues = validateSchema(schema, config);
     if (issues.length) throw new TypeError(formatSchemaIssues(issues));
   }
   if (patch.mcp?.servers !== undefined) validateRuntimeMcpServers(patch.mcp.servers);

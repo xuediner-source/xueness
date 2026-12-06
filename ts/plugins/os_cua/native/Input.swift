@@ -15,6 +15,72 @@ struct InputAction: Decodable {
 
 private let invalidInput = WorkerError("invalid_request", "Invalid macOS input action.")
 private let noEvent = WorkerError("execution_failed", "macOS could not create the input event.")
+
+private let browserBundleIds: Set<String> = [
+    "com.apple.safari", "com.apple.safaritechnologypreview",
+    "com.google.chrome", "com.google.chrome.canary", "com.google.chrome.beta",
+    "com.microsoft.edgemac", "com.microsoft.edgemac.beta", "com.microsoft.edgemac.dev", "com.microsoft.edgemac.canary",
+    "org.mozilla.firefox", "org.mozilla.firefoxdeveloperedition", "org.mozilla.nightly",
+    "com.brave.browser", "com.brave.browser.beta", "com.brave.browser.nightly",
+    "com.operasoftware.opera", "com.vivaldi.vivaldi", "company.thebrowser.browser",
+    "org.chromium.chromium", "io.gitlab.librewolf-community.librewolf", "net.waterfox.waterfox",
+    "com.kagi.kagimacos", "com.sigmaos.sigmaos.macos", "app.zen-browser.zen",
+]
+private let browserAppNames: Set<String> = [
+    "safari", "safari technology preview", "google chrome", "google chrome canary",
+    "microsoft edge", "firefox", "firefox developer edition", "brave browser",
+    "opera", "vivaldi", "arc", "chromium", "librewolf", "waterfox", "orion",
+    "zen browser", "qqbrowser", "360chrome", "sogouexplorer",
+]
+private let terminalBundleIds: Set<String> = [
+    "com.apple.terminal", "com.googlecode.iterm2", "dev.warp.warp-stable", "dev.warp.warp",
+    "io.alacritty", "org.alacritty", "com.github.wez.wezterm", "net.kovidgoyal.kitty",
+    "co.zeit.hyper", "org.tabby", "com.mitchellh.ghostty", "com.termius-dmg.mac", "com.rio.rio",
+]
+private let terminalAppNames: Set<String> = [
+    "terminal", "iterm", "iterm2", "warp", "alacritty", "wezterm", "wezterm-gui",
+    "kitty", "hyper", "tabby", "ghostty", "termius", "rio",
+]
+
+private func checkAppPolicy(_ target: DesktopWindow, keyboard: Bool) throws {
+    let bundleId = NSRunningApplication(processIdentifier: target.pid)?.bundleIdentifier?.lowercased() ?? ""
+    let appName = target.app.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if browserBundleIds.contains(bundleId) || browserAppNames.contains(appName) {
+        throw WorkerError("app_restricted", "Browser windows are read-only for OS Computer Use. Use the browser tools for web pages.")
+    }
+    if keyboard && (terminalBundleIds.contains(bundleId) || terminalAppNames.contains(appName)) {
+        throw WorkerError("app_restricted", "Terminal windows accept pointer actions only. Use the shell tool to run commands.")
+    }
+}
+
+private func isSensitiveKeyboardAction(_ action: InputAction) -> Bool {
+    if action.type == "text" { return true }
+    guard action.type == "key", let key = action.key else { return false }
+    let lower = key.lowercased()
+    let mods = Set((action.modifiers ?? []).map { $0.lowercased() })
+    if lower.count == 1 && (mods.isEmpty || mods == ["shift"]) { return true }
+    if lower == "v" && (mods.contains("cmd") || mods.contains("ctrl")) && !mods.contains("alt") { return true }
+    if (lower == "insert" || lower == "ins") && mods.contains("shift") && !mods.contains("cmd") && !mods.contains("ctrl") && !mods.contains("alt") { return true }
+    return false
+}
+
+private func isSecureElement(_ element: AXUIElement) -> Bool {
+    let role = attribute(element, kAXRoleAttribute) as? String ?? ""
+    let subrole = attribute(element, kAXSubroleAttribute) as? String ?? ""
+    return subrole == kAXSecureTextFieldSubrole || role == "AXSecureTextField"
+}
+
+private func isFocusedSecureField(app: AXUIElement) -> Bool {
+    if let focused = axElement(attribute(app, kAXFocusedUIElementAttribute)), isSecureElement(focused) {
+        return true
+    }
+    let system = AXUIElementCreateSystemWide()
+    AXUIElementSetMessagingTimeout(system, 0.25)
+    if let focused = axElement(attribute(system, kAXFocusedUIElementAttribute)), isSecureElement(focused) {
+        return true
+    }
+    return false
+}
 private let keyCodes: [String: CGKeyCode] = [
     "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,
     "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
@@ -135,8 +201,9 @@ func perform(_ action: InputAction) async throws {
         throw WorkerError("accessibility_permission", "macOS is blocking synthetic input. Check Accessibility for Xueness in Privacy & Security.")
     }
     let target = try targetWindow(action.windowId)
-    guard let source = CGEventSource(stateID: .hidSystemState) else { throw noEvent }
     let keyboard = action.type == "key" || action.type == "text"
+    try checkAppPolicy(target, keyboard: keyboard)
+    guard let source = CGEventSource(stateID: .hidSystemState) else { throw noEvent }
     var events = keyboard ? try keyboardEvents(action, source: source) : []
     if !keyboard {
         guard let x = action.x, let y = action.y, x >= 0, y >= 0, x < Int(target.bounds.width), y < Int(target.bounds.height) else {
@@ -146,6 +213,10 @@ func perform(_ action: InputAction) async throws {
     let (app, window) = try accessibilityWindow(target)
     try await focus(target, app: app, window: window)
     let current = try targetWindow(action.windowId)
+    try checkAppPolicy(current, keyboard: keyboard)
+    if keyboard && isSensitiveKeyboardAction(action) && isFocusedSecureField(app: app) {
+        throw WorkerError("secure_field", "The focused field is a password field. Ask the user to type it themselves.")
+    }
     if !keyboard, let x = action.x, let y = action.y {
         let point = CGPoint(x: current.bounds.minX + CGFloat(x), y: current.bounds.minY + CGFloat(y))
         try requireUncovered(point, window: window)

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ArrowLeft, Bot, LoaderCircle, RefreshCw, X } from "lucide-react";
 import { cancelSubagentTask, get, post, resumeSubagentTask, sendSubagentMessage } from "../../xuenessApi";
 import { t as tr } from "../../i18n";
+import { ConfirmActionDialog } from "../shared";
 import { startSessionPolling } from "../sessions/SessionPolling";
 import { SubagentEmptyState } from './SubagentEmptyState';
 import { pauseSubagentTask } from './subagentsApi';
@@ -62,6 +63,7 @@ export function SubagentSidePane({
   const [error, setError] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [stoppingSession, setStoppingSession] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{ kind: "cancel-task"; taskId: string } | { kind: "stop-session" } | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const initialLoadDone = useRef(false);
   const requestScope = useRef<SubagentRequestScope | null>(null);
@@ -130,11 +132,10 @@ export function SubagentSidePane({
     finally { if (isScopeCurrent(scope)) setPausingId(null); }
   }, [pausingId, stoppingSession, isScopeCurrent, loadTasks]);
 
-  const handleCancelTask = useCallback(
+  const executeCancelTask = useCallback(
     async (taskId: string) => {
       const scope = requestScope.current;
       if (!cancelOneEnabled || !scope || !isScopeCurrent(scope) || cancellingId || stoppingSession) return;
-      if (!window.confirm(tr("取消此子任务？主会话和其他子任务将继续运行。"))) return;
       setCancellingId(taskId);
       try {
         if (onCancelTask) await onCancelTask(taskId);
@@ -149,10 +150,14 @@ export function SubagentSidePane({
     [cancelOneEnabled, cancellingId, stoppingSession, isScopeCurrent, onCancelTask, loadTasks],
   );
 
-  const handleStopSession = useCallback(async () => {
+  const handleCancelTask = useCallback((taskId: string) => {
+    const scope = requestScope.current;
+    if (cancelOneEnabled && scope && isScopeCurrent(scope) && !cancellingId && !stoppingSession) setPendingConfirm({ kind: "cancel-task", taskId });
+  }, [cancelOneEnabled, cancellingId, stoppingSession, isScopeCurrent]);
+
+  const executeStopSession = useCallback(async () => {
     const scope = requestScope.current;
     if (!scope || !isScopeCurrent(scope) || cancellingId || stoppingSession) return;
-    if (!window.confirm(tr("中止整个会话？这会停止主会话并取消全部运行中的子任务。"))) return;
     setStoppingSession(true);
     try {
       if (onStopSession) await onStopSession();
@@ -164,6 +169,11 @@ export function SubagentSidePane({
       if (isScopeCurrent(scope)) setStoppingSession(false);
     }
   }, [cancellingId, stoppingSession, isScopeCurrent, onStopSession, loadTasks]);
+
+  const handleStopSession = useCallback(() => {
+    const scope = requestScope.current;
+    if (scope && isScopeCurrent(scope) && !cancellingId && !stoppingSession) setPendingConfirm({ kind: "stop-session" });
+  }, [cancellingId, stoppingSession, isScopeCurrent]);
 
   const handleSendChildMessage = useCallback(async (taskId: string, message: string, requestId: string) => {
     const scope = requestScope.current;
@@ -189,12 +199,18 @@ export function SubagentSidePane({
     initialLoadDone.current = false;
   }, [sessionId, initialTasks]);
 
+  const hasActiveTasks = useMemo(
+    () => tasks.some((t) => t.status === "running" || t.status === "queued" || t.status === "pending" || t.status === "pausing" || Boolean(t.workerActive)),
+    [tasks],
+  );
+
   useEffect(() => {
     if (isLightweight || !isOpen || !sessionId || !subagentsEnabled) {
       initialLoadDone.current = false;
       setLoading(false);
       setCancellingId(null);
       setStoppingSession(false);
+      setPendingConfirm(null);
       return;
     }
 
@@ -208,18 +224,20 @@ export function SubagentSidePane({
     initialLoadDone.current = true;
     void loadTasks(shouldShowSpinner);
 
-    const stop = startSessionPolling({
+    return () => {
+      if (requestScope.current === scope) requestScope.current = null;
+      scope.controller.abort();
+    };
+  }, [isLightweight, isOpen, sessionId, subagentsEnabled, loadTasks]);
+
+  useEffect(() => {
+    if (isLightweight || !isOpen || !sessionId || !subagentsEnabled || !hasActiveTasks) return;
+    return startSessionPolling({
       refresh: () => loadTasks(false),
       visibleDelayMs: pollIntervalMs,
       hiddenDelayMs: 30000,
     });
-
-    return () => {
-      if (requestScope.current === scope) requestScope.current = null;
-      scope.controller.abort();
-      stop();
-    };
-  }, [isLightweight, isOpen, sessionId, subagentsEnabled, pollIntervalMs, loadTasks]);
+  }, [isLightweight, isOpen, sessionId, subagentsEnabled, hasActiveTasks, pollIntervalMs, loadTasks]);
 
   const runningTasks = useMemo(() => tasks.filter(t => t.status === "running"), [tasks]);
   const endedTasks = useMemo(() => tasks.filter(t => t.status !== "running"), [tasks]);
@@ -386,6 +404,20 @@ export function SubagentSidePane({
           </>
         )}
       </div>
+      <ConfirmActionDialog
+        open={pendingConfirm !== null}
+        title={pendingConfirm?.kind === "stop-session" ? tr("中止整个会话") : tr("取消子任务")}
+        description={pendingConfirm?.kind === "stop-session" ? tr("中止整个会话？这会停止主会话并取消全部运行中的子任务。") : tr("取消此子任务？主会话和其他子任务将继续运行。")}
+        confirmLabel={pendingConfirm?.kind === "stop-session" ? tr("中止整个会话") : tr("确认")}
+        busy={stoppingSession || cancellingId !== null}
+        danger
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          const action = pendingConfirm; setPendingConfirm(null);
+          if (action?.kind === "stop-session") void executeStopSession();
+          else if (action?.kind === "cancel-task") void executeCancelTask(action.taskId);
+        }}
+      />
     </aside>
   );
 }

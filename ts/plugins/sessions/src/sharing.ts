@@ -1,6 +1,6 @@
 /** Selected transcript sharing carries text only; imports receive fresh execution state. */
 import { existsSync, lstatSync, mkdirSync, unlinkSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { isDict, pyDecodeUtf8, pyEncodeUtf8, pyJsonDumps, pyJsonLoads, pySlice, pyStrip, pyUtcNow, PyValueError, uuid4Hex } from "@xueness/contracts";
 import { fsyncDirectory, isLink, isPyOSError, isPyValueError, protectPrivateDirectory, pyExceptionName, readRegularBeneath, realish, SYSTEM_PROMPT } from "@xueness/sessions";
 import { privateJson } from "./archive.ts";
@@ -10,7 +10,21 @@ import { validateTitle } from "./session-management.ts";
 import type { SessionReply, SessionsApiOptions } from "./http-api.ts";
 type Row = Record<string, any>;
 const SCHEMA = "xueness.conversation-share.v1", MAX_BYTES = 4 * 1024 * 1024;
+export const SHARE_ID_PATTERN = /^[0-9a-f]{32}$/;
+export const SHARE_PAGE_ROUTE = "GET /share/:id";
 export const SHARING_ROUTES = ["GET /api/sessions/:id/share", "POST /api/sessions/:id/share", "GET /api/conversation_shares/:id", "DELETE /api/conversation_shares/:id", "POST /api/conversation_shares/:id/import"];
+
+/** Extract a validated share id from a browser share URL (`/share/<32-hex>`), or null. */
+export function shareIdFromPath(pathname: string): string | null {
+  if (!pathname.startsWith("/share/")) return null;
+  const id = pathname.slice("/share/".length);
+  return SHARE_ID_PATTERN.test(id) ? id : null;
+}
+
+/** True when `pathname` is a read-only conversation share SPA route (`/share/:id`). */
+export function isSharePagePath(pathname: string): boolean {
+  return shareIdFromPath(pathname) !== null;
+}
 function sharePath(o: SessionsApiOptions, id: string): string {
   if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id)) throw new PyValueError("invalid conversation share id");
   const directory = join(o.stateDir, "conversation_shares"); if (isLink(o.stateDir) || isLink(directory)) throw new PyValueError("invalid conversation share directory"); const path = join(directory, id + ".json"); if (isLink(path)) throw new PyValueError("invalid conversation share file"); return path;
@@ -38,7 +52,7 @@ async function publish(o: SessionsApiOptions, sid: string, data: Row): Promise<S
 }
 async function importShare(o: SessionsApiOptions, id: string, data: Row): Promise<SessionReply> {
   if (Object.keys(data).some((k) => !["root", "title"].includes(k))) throw new PyValueError("unsupported conversation import field"); const record = readShare(o, id); let root: string;
-  if (Object.hasOwn(data, "root")) { if (typeof data.root !== "string" || !pyStrip(data.root)) throw new PyValueError("workspace root must be a path"); root = realish(data.root); const allowed = [o.webRuns, o.projectDir, ...(o.allowedRoots?.() ?? [])].map(realish); if (!allowed.some((base) => { const rel = relative(base, root); return rel === "" || !rel.startsWith("..") && !isAbsolute(rel); })) throw new PyValueError("workspace root not permitted"); }
+  if (Object.hasOwn(data, "root")) { if (typeof data.root !== "string" || !pyStrip(data.root)) throw new PyValueError("workspace root must be a path"); root = realish(data.root); const allowed = [o.webRuns, o.projectDir, ...(o.allowedRoots?.() ?? [])].map(realish); if (!allowed.some((base) => { const rel = relative(base, root); return rel === "" || rel !== ".." && !rel.startsWith(".." + sep) && !rel.startsWith("../") && !isAbsolute(rel); })) throw new PyValueError("workspace root not permitted"); }
   else { const workspace = o.lifecycle?.settings?.().workspace; root = o.defaultRoot?.() ?? (o.enabled("settings") && isDict(workspace) && typeof workspace.defaultRoot === "string" && existsSync(workspace.defaultRoot) ? realish(workspace.defaultRoot) : realish(o.projectDir)); }
   const title = validateTitle(data.title || record.title), s = await o.store.new(title, root);
   if (root === realish(o.webRuns)) { root = join(root, String(s.id)); mkdirSync(root, { recursive: true }); s.root = root; }

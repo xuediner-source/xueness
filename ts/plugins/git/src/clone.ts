@@ -10,6 +10,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDict, pyLen, pyStrip, pySubstring } from "@xueness/contracts";
 import { isPyKeyError, isPyOSError, isPyValueError, realish } from "@xueness/sessions";
+import { GIT_NULL_PATH, isBlockedUncOrDevicePath, killGitTree } from "./actions.ts";
 
 const CLONE_TIMEOUT_SECONDS = 300;
 const MAX_URL_CHARS = 2048;
@@ -162,6 +163,10 @@ function validatedDestination(dest: unknown, options: CloneOptions, root: unknow
   if (!candidate.absolute) throw new CloneError("目标目录必须是绝对路径");
   if (candidate.segments.some((part) => part === "." || part === "..")) throw new CloneError("目标目录不能包含 . 或 ..");
   if (!full(SAFE_NAME, candidate.name) || candidate.name === ".git") throw new CloneError("目标目录需要一个合法的项目名");
+  const permitted = allowedRoots(options);
+  if (isBlockedUncOrDevicePath(raw, permitted) || isBlockedUncOrDevicePath(candidate.parent, permitted)) {
+    throw new CloneError("目标目录不在已授权的工作区内", 403);
+  }
   let parent: string;
   try { parent = strict(candidate.parent); } catch { throw new CloneError("目标目录的上级目录不存在"); }
   let parentStat: ReturnType<typeof statSync>;
@@ -170,12 +175,12 @@ function validatedDestination(dest: unknown, options: CloneOptions, root: unknow
   if (broad(parent)) throw new CloneError("请选择一个项目文件夹作为上级目录，而不是系统根目录");
   try { accessSync(parent, constants.W_OK | constants.X_OK); } catch { throw new CloneError("目标目录不可写"); }
   if (root != null) {
-    if (typeof root !== "string" || !(pyLen(root) > 0 && pyLen(root) <= MAX_DEST_CHARS)) throw new CloneError("root 不合法");
+    if (typeof root !== "string" || !(pyLen(root) > 0 && pyLen(root) <= MAX_DEST_CHARS) || isBlockedUncOrDevicePath(root, permitted)) throw new CloneError("root 不合法");
     let pinned: string;
     try { pinned = strict(expandUser(root)); } catch { throw new CloneError("root 目录不存在"); }
     if (!same(pinned, parent)) throw new CloneError("--root 与克隆目标的上级目录不一致", 403);
   }
-  if (!allowedRoots(options).some((base) => inside(parent, base))) throw new CloneError("目标目录不在已授权的工作区内", 403);
+  if (!permitted.some((base) => inside(parent, base))) throw new CloneError("目标目录不在已授权的工作区内", 403);
   const target = join(parent, candidate.name);
   if (isLink(target)) throw new CloneError("目标目录是链接或重解析点，已拒绝");
   let info: ReturnType<typeof statSync> | null = null;
@@ -198,7 +203,7 @@ function runClone(parent: string, argv: readonly string[], timeoutSeconds: numbe
     const err: Buffer[] = [];
     let errBytes = 0, done = false;
     const finish = (value: { code: number | null; stderr: string } | "missing" | "timeout" | "error"): void => { if (done) return; done = true; clearTimeout(timer); resolve(value); };
-    const timer = setTimeout(() => { child.kill("SIGKILL"); finish("timeout"); }, timeoutSeconds * 1000);
+    const timer = setTimeout(() => { killGitTree(child); finish("timeout"); }, timeoutSeconds * 1000);
     child.on("error", (error: NodeJS.ErrnoException) => finish(error.code === "ENOENT" ? "missing" : "error"));
     child.stdout!.resume();
     child.stderr!.on("data", (part: Buffer) => { if (errBytes < 4096) { err.push(part); errBytes += part.length; } });
@@ -211,7 +216,15 @@ export async function cloneRepository(url: unknown, dest: unknown, options: Clon
   const remote = validatedUrl(url);
   const target = validatedDestination(dest, options, root);
   const transport = options.urlTransport ?? null;
-  const result = await runClone(join(target, ".."), ["git", "-c", "protocol.ext.allow=never", "clone", "--", transport ? transport(remote) : remote, target], timeoutSeconds);
+  const cloneArgs = [
+    "git",
+    "-c", `core.hooksPath=${GIT_NULL_PATH}`,
+    "-c", "submodule.recurse=false",
+    ...(transport ? [] : ["-c", "protocol.file.allow=never"]),
+    "-c", "protocol.ext.allow=never",
+    "clone", "--", transport ? transport(remote) : remote, target,
+  ];
+  const result = await runClone(join(target, ".."), cloneArgs, timeoutSeconds);
   if (result === "missing") throw new CloneError("git 不可用：运行环境未安装 git", 501);
   if (result === "timeout") throw new CloneError(`克隆超时（超过 ${timeoutSeconds} 秒）`, 409);
   if (result === "error") throw new CloneError("克隆未能启动", 400);

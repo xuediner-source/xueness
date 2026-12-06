@@ -1,5 +1,6 @@
 /** HTTP families of the host-side service plugins (diagnostics, desktop, onboarding, terminal, tools, updates, usage and the optional ones). The front door stays thin. */
 import { isDict } from "@xueness/contracts";
+import type { HttpReply, PluginSwitchBus } from "@xueness/kernel";
 import { loadSettings } from "@xueness/plugin-settings";
 import { childJournalCounters } from "@xueness/plugin-sessions";
 import { createDiagnosticsHttp } from "@xueness/plugin-diagnostics";
@@ -27,9 +28,9 @@ export interface HostServicesOptions {
   webappDir?: string;
   /** The desktop host's stdio relay to Electron (updates, permission guide, folder dialog). */
   desktopBridge?: { request(message: Record<string, unknown>, timeoutSeconds: number): unknown };
+  switchBus?: PluginSwitchBus;
 }
 
-type Reply = [number, unknown, string?] | null;
 type Request = { hostCapability?: string | null } | undefined;
 
 function catalog(enabled: (id: string) => boolean): { id: string; effective: boolean; version: string | null }[] {
@@ -50,8 +51,8 @@ export function createHostServices(options: HostServicesOptions) {
   const monitorOn = (id: string): boolean => id === "model_monitor" ? modelMonitorEnabled(stateDir, enabled("providers")) : enabled(id);
   const usageHttp = createUsageHttp({ enabled, store, childToolOutcomes: (cutoff) =>
     enabled("sessions") ? childJournalCounters(store.directory, "tool_outcomes", cutoff) : [] });
-  const modelMonitorHttp = createOptionalMonitor({ stateDir, enabled: monitorOn, env: process.env });
-  const tavernHttp = createOptionalTavern({ stateDir, enabled, env: process.env });
+  const modelMonitorHttp = createOptionalMonitor({ stateDir, enabled: monitorOn, env: process.env, ...(options.switchBus ? { switchBus: options.switchBus } : {}) });
+  const tavernHttp = createOptionalTavern({ stateDir, enabled, env: process.env, ...(options.switchBus ? { switchBus: options.switchBus } : {}) });
   const onboardingHttp = createOnboardingHttp({ stateDir, enabled, desktop: !!options.desktopToken });
   const diagnosticsHttp = createDiagnosticsHttp({ stateDir, enabled, store, catalog: () => catalog(enabled) });
   const toolsHttp = createToolsHttp({ stateDir, enabled, store, allowedRoots: options.allowedRoots });
@@ -76,7 +77,7 @@ export function createHostServices(options: HostServicesOptions) {
   return {
     routes: handlers.flatMap((handler) => handler.routes),
     owns: (method: string, parts: readonly string[]): boolean => handlers.some((handler) => handler.owns(method, parts)),
-    dispatch(method: string, parts: readonly string[], query: Record<string, string[]>, data: Record<string, unknown>, request?: Request): Reply | Promise<Reply> {
+    dispatch(method: string, parts: readonly string[], query: Record<string, string[]>, data: Record<string, unknown>, request?: Request): HttpReply | Promise<HttpReply> {
       if (usageHttp.owns(method, parts)) return usageHttp.dispatch(method, parts, query);
       if (modelMonitorHttp.owns(method, parts)) return modelMonitorHttp.dispatch(method, parts, query, data);
       if (tavernHttp.owns(method, parts)) return tavernHttp.dispatch(method, parts, query, data);
@@ -87,12 +88,23 @@ export function createHostServices(options: HostServicesOptions) {
       if (updatesHttp.owns(method, parts)) return updatesHttp.dispatch(method, parts, query, data);
       if (desktopHttp.owns(method, parts)) {
         hostCapability = request?.hostCapability ?? null;
-        return desktopHttp.dispatch(method, parts, query, data);
+        try {
+          const reply = desktopHttp.dispatch(method, parts, query, data);
+          if (reply instanceof Promise) return reply.finally(() => { hostCapability = null; });
+          hostCapability = null;
+          return reply;
+        } catch (error) {
+          hostCapability = null;
+          throw error;
+        }
       }
       return null;
     },
     /** Terminals stop once the terminal plugin is switched off. */
     sweep(): void { if (!enabled("terminal") && terminalHttp.broker.openCount() > 0) terminalHttp.broker.close(); },
-    close(): void { terminalHttp.broker.close(); },
+    async close(): Promise<void> {
+      terminalHttp.broker.close();
+      await Promise.allSettled([modelMonitorHttp.close?.(), tavernHttp.close?.()]);
+    },
   };
 }

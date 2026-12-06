@@ -39,9 +39,13 @@ export function ZCodeConversation(props: ZCodeConversationProps) {
   const identityScope = `${props.sessionId ?? ''}:${props.currentTurnId ?? ''}`;
   const identities = React.useRef({ scope: identityScope, calls: new Map<string, string>() });
   if (identities.current.scope !== identityScope) identities.current = { scope: identityScope, calls: new Map() };
-  const projectedRows = toolActivityRows(props.rows, props.toolActivity, { running: props.streamingPending,
-    currentTurnId: props.currentTurnId, currentStreamId: props.currentStreamId,
-    effectivePluginIds: props.effectivePluginIds, identities: identities.current.calls });
+  const projectedRows = React.useMemo(() => toolActivityRows(props.rows, props.toolActivity, {
+    running: props.streamingPending,
+    currentTurnId: props.currentTurnId,
+    currentStreamId: props.currentStreamId,
+    effectivePluginIds: props.effectivePluginIds,
+    identities: identities.current.calls,
+  }), [props.rows, props.toolActivity, props.streamingPending, props.currentTurnId, props.currentStreamId, props.effectivePluginIds, identityScope]);
   const turns = React.useMemo(() => buildConversationTurns(projectedRows), [projectedRows]);
   // 压缩边界挂在「第一条仍在模型上下文内的行」所属轮次的顶部；归档轮次在前。
   const markerTurnIndex = React.useMemo(() => props.compactionMarker
@@ -124,8 +128,9 @@ export function ZCodeConversation(props: ZCodeConversationProps) {
     setActiveFindIdentity(findMatches[index].identity);
   }, [findMatches, activeFindIndex]);
   const [selection, setSelection] = React.useState<ZCodeConversationSelection | null>(null);
+  const hasSelectionAction = Boolean(props.renderSelectionAction);
   React.useEffect(() => {
-    if (!props.renderSelectionAction) { setSelection(null); return; }
+    if (!hasSelectionAction) { setSelection(null); return; }
     const updateSelection = () => {
       const conversation = rootRef.current?.querySelector<HTMLElement>(".xn-zcode-conversation");
       const selected = window.getSelection();
@@ -157,11 +162,28 @@ export function ZCodeConversation(props: ZCodeConversationProps) {
     };
     document.addEventListener("selectionchange", updateSelection);
     return () => document.removeEventListener("selectionchange", updateSelection);
-  }, [props.renderSelectionAction]);
+  }, [hasSelectionAction]);
   React.useEffect(() => {
     const onFindShortcut = (event: KeyboardEvent) => {
       if (!isModKeyPressed(event) || event.altKey || event.key.toLowerCase() !== 'f') return;
-      if (!rootRef.current) return;
+      const root = rootRef.current;
+      if (!root || root.closest('[hidden], [aria-hidden="true"]')) return;
+      const active = event.target instanceof Element ? event.target : document.activeElement instanceof Element ? document.activeElement : null;
+      if (active?.closest('.xterm, .xn-terminal, [data-terminal-surface]')) return;
+      const ownModal = root.closest('[aria-modal="true"]');
+      const openModals = document.querySelectorAll<HTMLElement>('[aria-modal="true"]');
+      if (openModals.length > 0 && (!ownModal || openModals[openModals.length - 1] !== ownModal)) return;
+      const paneSelector = '[data-testid="xn-pane-secondary-conversation"], .xn-pane-conversation, .xn-conversation, .xn-subagent-transcript';
+      const ownPane = root.closest(paneSelector) ?? root;
+      const activePane = active?.closest(paneSelector);
+      if (activePane) {
+        if (activePane !== ownPane) return;
+      } else {
+        const ownConv = root.querySelector<HTMLElement>('.xn-zcode-conversation');
+        const firstVisible = Array.from(document.querySelectorAll<HTMLElement>('.xn-zcode-conversation'))
+          .find(el => !el.closest('[hidden], [aria-hidden="true"]') && (!openModals.length || el.closest('[aria-modal="true"]') === ownModal));
+        if (!ownConv || firstVisible !== ownConv) return;
+      }
       event.preventDefault();
       setFindOpen(true);
     };

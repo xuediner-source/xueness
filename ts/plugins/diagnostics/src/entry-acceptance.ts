@@ -14,7 +14,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { platform } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 
 export const ENTRY_ACCEPTANCE_SCHEMA = "xueness.entry-acceptance.v1";
 
@@ -165,6 +165,9 @@ export function buildEntryAcceptanceMatrix(input: EntryAcceptanceInput): EntryAc
 }
 
 const RATE_FIELD = /rate|coverage|percent|progress/i;
+const SAFE_ROUND = /^[A-Za-z0-9._-]{1,64}$/;
+const isSafeRound = (value: unknown): value is string =>
+  typeof value === "string" && SAFE_ROUND.test(value) && value !== "." && value !== ".." && !value.includes("..");
 
 /**
  * Structural validation for a matrix (also applied to files on load):
@@ -176,7 +179,7 @@ export function validateEntryAcceptance(value: unknown): string[] {
   if (typeof value !== "object" || value === null) return ["not an object"];
   const matrix = value as Record<string, unknown>;
   if (matrix.schema !== ENTRY_ACCEPTANCE_SCHEMA) problems.push(`schema must be ${ENTRY_ACCEPTANCE_SCHEMA}`);
-  if (typeof matrix.round !== "string" || matrix.round.length === 0) problems.push("round is required");
+  if (!isSafeRound(matrix.round)) problems.push("round must match /^[A-Za-z0-9._-]{1,64}$/ without path traversal");
   if (typeof matrix.recordedAt !== "string" || Number.isNaN(Date.parse(matrix.recordedAt))) problems.push("recordedAt must be an ISO-8601 date");
   for (const key of Object.keys(matrix)) {
     if (RATE_FIELD.test(key)) problems.push(`aggregate-rate field ${key} is not allowed`);
@@ -244,9 +247,11 @@ export function validateEntryAcceptance(value: unknown): string[] {
 export function saveEntryAcceptance(matrix: EntryAcceptanceMatrix, stateDir: string): string {
   const problems = validateEntryAcceptance(matrix);
   if (problems.length > 0) throw new EntryAcceptanceError(problems);
-  const directory = join(stateDir, "acceptance");
+  const directory = resolve(stateDir, "acceptance");
   mkdirSync(directory, { recursive: true });
-  const file = join(directory, `${matrix.recordedAt.slice(0, 10)}-${matrix.round}.json`);
+  const file = resolve(directory, `${matrix.recordedAt.slice(0, 10)}-${matrix.round}.json`);
+  const rel = relative(directory, file);
+  if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw new EntryAcceptanceError(["round escapes acceptance directory"]);
   writeFileSync(file, `${JSON.stringify(matrix, null, 2)}\n`);
   return file;
 }

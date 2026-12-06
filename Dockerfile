@@ -1,19 +1,51 @@
 # Xueness Web UI — the TypeScript server on Node 24 (types stripped at run time, no build step).
+FROM node:24-slim AS ts-manifests
+
+WORKDIR /src
+COPY ts/ ./ts/
+RUN node -e '\
+  const fs = require("node:fs"); \
+  const path = require("node:path"); \
+  const copy = (rel) => { \
+    const dst = path.join("/manifests", rel); \
+    fs.mkdirSync(path.dirname(dst), { recursive: true }); \
+    fs.copyFileSync(rel, dst); \
+    fs.utimesSync(dst, 0, 0); \
+  }; \
+  copy("ts/package.json"); \
+  copy("ts/package-lock.json"); \
+  for (const dir of ["apps", "packages", "plugins"]) { \
+    const base = path.join("ts", dir); \
+    for (const entry of fs.readdirSync(base, { withFileTypes: true })) { \
+      if (!entry.isDirectory()) continue; \
+      const pkg = path.join(base, entry.name, "package.json"); \
+      if (fs.existsSync(pkg)) copy(pkg); \
+    } \
+  }'
+
 FROM node:24-slim
+
+ARG APT_MIRROR=deb.debian.org
+ARG NPM_REGISTRY=https://registry.npmjs.org/
 
 WORKDIR /app
 
 # Git panel needs the git binary (read-only status/diff/log against the
 # session workspace; the API never runs mutating git subcommands).
-# deb.debian.org is unreliable from some networks (README's Docker notes):
-# point apt at the TUNA mirror for this install layer only.
-RUN sed -i 's|deb.debian.org|mirrors.tuna.tsinghua.edu.cn|g' /etc/apt/sources.list.d/debian.sources \
+# Override APT_MIRROR (e.g. mirrors.tuna.tsinghua.edu.cn) if deb.debian.org is unreachable.
+RUN if [ "${APT_MIRROR}" != "deb.debian.org" ]; then \
+      sed -i "s|deb.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sources; \
+    fi \
     && apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+
+# Install production dependencies from manifests first so source edits preserve the npm ci layer cache.
+COPY --from=ts-manifests /manifests/ts/ ./ts/
+RUN npm ci --prefix ts --omit=dev --ignore-scripts --no-audit --no-fund --registry="${NPM_REGISTRY}" \
+    && npm cache clean --force
 
 # Only the TypeScript backend + static UI; never bake state, demo output, or secrets.
 COPY ts/ ./ts/
 COPY webapp/dist/ ./webapp/dist/
-RUN npm ci --prefix ts --omit=dev --no-audit --no-fund && npm cache clean --force
 
 # Non-root runtime + persistent data dir.
 RUN useradd --create-home --uid 10001 appuser \

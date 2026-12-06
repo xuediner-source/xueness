@@ -23,11 +23,21 @@ export interface NativeOpsSchemas {
   tools: Record<NativeOpsRawName, NativeOpsToolSchema>;
 }
 
+export interface NativeOpsPermissionCheck {
+  owner?: string;
+  tool: string;
+  kind: "read" | "write" | "edit";
+  subject: string;
+  subjectKind: "path";
+}
+
 export interface NativeOpsBinding {
   /** Session-scoped offered tools. The `__default__` entry is a template only. */
   selected: Map<string, Set<string>>;
   selectedFor(owner?: string): Set<string>;
   select(owner: string | undefined, names: readonly string[]): string[];
+  /** Optional host permission preview callback for cross-gate and directory-scoped deny checks. */
+  checkPermission?: (request: NativeOpsPermissionCheck) => { behavior?: string; message?: string } | null;
 }
 
 export interface NativeWorkerError {

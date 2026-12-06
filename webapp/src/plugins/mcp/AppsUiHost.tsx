@@ -179,17 +179,22 @@ function SessionAppsHost({ sessionId, serverId }: { sessionId: string; serverId:
 
   // A confirmed reply re-polls immediately: the server parks the GET on the
   // connection state, so the long wait itself paces an idle host. Only
-  // failures back off.
+  // failures back off. Pause and abort in-flight long-polls while hidden.
   useEffect(() => {
     if (!sessionId || !serverId) return undefined;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let controller: AbortController | null = null;
     let failures = 0;
+    const isVisible = () => typeof document === "undefined" || document.visibilityState !== "hidden";
+    const clearTimer = () => { if (timer !== undefined) { clearTimeout(timer); timer = undefined; } };
     const poll = async (): Promise<void> => {
-      if (stopped) return;
+      if (stopped || controller || !isVisible()) return;
+      const current = new AbortController();
+      controller = current;
       try {
-        const body = await get(appsBridgePath(sessionId, serverId));
-        if (stopped) return;
+        const body = await get(appsBridgePath(sessionId, serverId), current.signal);
+        if (stopped || current.signal.aborted || controller !== current) return;
         failures = 0;
         const next = parseAppsBridgeReply(body);
         setConnection(next);
@@ -199,16 +204,38 @@ function SessionAppsHost({ sessionId, serverId }: { sessionId: string; serverId:
           setFrame((previous) => previous !== null && previous.key === key ? previous : { key, url });
         }
       } catch {
-        if (!stopped) failures += 1;
+        if (!stopped && !current.signal.aborted && controller === current) failures += 1;
       } finally {
-        if (!stopped) {
-          const delay = failures > 0 ? nextAppsPollDelay(failures) : 100;
-          timer = setTimeout(() => { timer = undefined; void poll(); }, delay);
+        if (controller === current) {
+          controller = null;
+          if (!stopped && isVisible()) {
+            clearTimer();
+            const delay = failures > 0 ? nextAppsPollDelay(failures) : 100;
+            timer = setTimeout(() => { timer = undefined; void poll(); }, delay);
+          }
         }
       }
     };
+    const onVisibility = () => {
+      clearTimer();
+      if (!isVisible()) {
+        const previous = controller;
+        controller = null;
+        previous?.abort();
+      } else {
+        void poll();
+      }
+    };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
     void poll();
-    return () => { stopped = true; if (timer !== undefined) clearTimeout(timer); };
+    return () => {
+      stopped = true;
+      clearTimer();
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+      const previous = controller;
+      controller = null;
+      previous?.abort();
+    };
   }, [sessionId, serverId]);
 
   const reportReady = (current: AppsConnection): void => {
@@ -267,16 +294,47 @@ export function McpAppsHost({ sessionId }: { sessionId: string }): React.JSX.Ele
     if (!sessionId) return undefined;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let controller: AbortController | null = null;
+    const isVisible = () => typeof document === "undefined" || document.visibilityState !== "hidden";
+    const clearTimer = () => { if (timer !== undefined) { clearTimeout(timer); timer = undefined; } };
     const load = async (): Promise<void> => {
-      if (stopped) return;
+      if (stopped || controller || !isVisible()) return;
+      const current = new AbortController();
+      controller = current;
       try {
-        const response = await listResources("mcp");
-        if (!stopped) setServerIds(appsServerIds(response.items));
+        const response = await listResources("mcp", current.signal);
+        if (!stopped && !current.signal.aborted && controller === current) setServerIds(appsServerIds(response.items));
       } catch { /* keep the last known list; the next refresh retries */ }
-      if (!stopped) timer = setTimeout(() => { timer = undefined; void load(); }, APPS_SERVERS_REFRESH_MS);
+      finally {
+        if (controller === current) {
+          controller = null;
+          if (!stopped && isVisible()) {
+            clearTimer();
+            timer = setTimeout(() => { timer = undefined; void load(); }, APPS_SERVERS_REFRESH_MS);
+          }
+        }
+      }
     };
+    const onVisibility = () => {
+      clearTimer();
+      if (!isVisible()) {
+        const previous = controller;
+        controller = null;
+        previous?.abort();
+      } else {
+        void load();
+      }
+    };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
     void load();
-    return () => { stopped = true; if (timer !== undefined) clearTimeout(timer); };
+    return () => {
+      stopped = true;
+      clearTimer();
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+      const previous = controller;
+      controller = null;
+      previous?.abort();
+    };
   }, [sessionId]);
   if (!sessionId || serverIds.length === 0) return null;
   return <>{serverIds.map(id => <AppsUiHost key={id} sessionId={sessionId} serverId={id} />)}</>;

@@ -7,9 +7,9 @@
  * `ValueError("invalid or oversized Office document")`, which the HTTP
  * layer reports as `cannot preview file`.
  */
-import { lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
 import { extname, isAbsolute, relative, resolve, sep } from "node:path";
-import { pyDecodeUtf8, pyLen, pySlice, pyStrip, PyValueError } from "@xueness/contracts";
+import { pyDecodeUtf8, pyLen, pySlice, pyStrip, PyUnicodeDecodeError, PyValueError } from "@xueness/contracts";
 import { isFile, realish } from "@xueness/sessions";
 import { compareCodePoints, isWithin } from "./directory-level.ts";
 
@@ -18,19 +18,46 @@ export const MAX_FILE_PREVIEW = 32000;
 
 const RESERVED = new Set(["CON", "PRN", "AUX", "NUL", ...[1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((n) => [`COM${n}`, `LPT${n}`])]);
 
+function uncSharePrefix(path: string): string | null {
+  if (process.platform !== "win32") return null;
+  const normalized = path.replaceAll("/", "\\");
+  const match = /^\\\\([^\\?\.][^\\]*)\\([^\\]+)/u.exec(normalized);
+  return match ? `\\\\${match[1]!.toLowerCase()}\\${match[2]!.toLowerCase()}` : null;
+}
+
+/** True for Win32 device prefixes (`\\?\`, `\\.\`) or UNC shares outside `permittedRoot`. */
+export function isBlockedUncOrDevicePath(path: unknown, permittedRoot?: string): boolean {
+  if (process.platform !== "win32" || typeof path !== "string") return false;
+  const normalized = path.replaceAll("/", "\\");
+  if (/^\\\\[?.]\\/u.test(normalized) || normalized === "\\\\?" || normalized === "\\\\.") return true;
+  if (!normalized.startsWith("\\\\")) return false;
+  const candidateShare = uncSharePrefix(normalized);
+  if (!candidateShare) return true;
+  if (!permittedRoot) return true;
+  const rootShare = uncSharePrefix(permittedRoot);
+  return !rootShare || rootShare !== candidateShare;
+}
+
 /** `windows_paths.windows_path_alias`: a Win32 name that is not the path it spells. */
 export function windowsPathAlias(name: unknown): string | null {
   if (process.platform !== "win32" || typeof name !== "string") return null;
+  if (/^[\\/]{2}[?.](?:[\\/]|$)/u.test(name)) return name;
   let rest = name;
-  const drive = /^[A-Za-z]:/u.exec(name);
-  if (drive) {
-    if (!(name[2] === "\\" || name[2] === "/")) return drive[0];
-    rest = name.slice(2);
+  const unc = /^[\\/]{2}[^\\/]+[\\/][^\\/]+/u.exec(name);
+  if (unc) {
+    rest = name.slice(unc[0].length);
+  } else {
+    const drive = /^[A-Za-z]:/u.exec(name);
+    if (drive) {
+      if (!(name[2] === "\\" || name[2] === "/")) return drive[0];
+      rest = name.slice(2);
+    }
   }
   for (const part of rest.replaceAll("\\", "/").split("/")) {
     if (part === "" || part === "." || part === "..") continue;
     if (part.includes(":") || part.endsWith(" ") || part.endsWith(".")) return part;
-    if (RESERVED.has((part.split(".", 1)[0] ?? part).toUpperCase())) return part;
+    const stem = (part.split(".", 1)[0] ?? part).trimEnd().toUpperCase();
+    if (RESERVED.has(stem)) return part;
   }
   return null;
 }
@@ -45,9 +72,16 @@ export class WorkspacePermissionError extends Error {
 
 /** `path_in`: resolve `name` under `root` and refuse anything outside it. */
 export function pathIn(root: string, name: string): string {
-  if (windowsPathAlias(name)) throw new WorkspacePermissionError();
+  if (typeof name !== "string" || name.includes("\0") || isBlockedUncOrDevicePath(name, root) || windowsPathAlias(name)) {
+    throw new WorkspacePermissionError();
+  }
   const base = realish(root);
-  const target = realish(resolve(root, name));
+  const candidate = resolve(base, name);
+  if (isBlockedUncOrDevicePath(candidate, base)) throw new WorkspacePermissionError();
+  if (process.platform === "win32" && /^[A-Za-z]:/u.test(candidate) && /^[A-Za-z]:/u.test(base) && candidate[0]!.toLowerCase() !== base[0]!.toLowerCase()) {
+    throw new WorkspacePermissionError();
+  }
+  const target = realish(candidate);
   if (!isWithin(target, base)) throw new WorkspacePermissionError();
   return target;
 }
@@ -62,8 +96,9 @@ export interface WorkspaceListing { files: WorkspaceFile[]; truncated: boolean; 
  */
 function* walkFiles(root: string): Generator<string> {
   const queue = [root];
-  while (queue.length) {
-    const current = queue.shift()!;
+  let head = 0;
+  while (head < queue.length) {
+    const current = queue[head++]!;
     let names: string[];
     try { names = readdirSync(current); } catch { continue; }
     names.sort(compareCodePoints);
@@ -92,7 +127,7 @@ function joinEntry(dir: string, name: string): string {
 
 function relativePosix(root: string, target: string): string {
   const rel = relative(root, target);
-  if (rel.startsWith("..") || isAbsolute(rel)) throw new PyValueError("path outside workspace");
+  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new PyValueError("path outside workspace");
   return rel.split(sep).join("/");
 }
 
@@ -113,6 +148,35 @@ export function workspaceFiles(root: string, maxTreeFiles = MAX_TREE_FILES): Wor
 
 export interface TextPreview { path: string; size: number; truncated: boolean; text: string }
 
+function readBoundedPrefix(target: string, maxBytes: number): { size: number; raw: Buffer } {
+  const fd = openSync(target, "r");
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile()) throw new PyValueError("not a file");
+    if (info.size > 1_000_000) throw new PyValueError("file too large");
+    const want = Math.min(info.size, maxBytes);
+    const buf = Buffer.allocUnsafe(want);
+    let offset = 0;
+    while (offset < want) {
+      const count = readSync(fd, buf, offset, want - offset, offset);
+      if (count === 0) break;
+      offset += count;
+    }
+    return { size: info.size, raw: offset === want ? buf : buf.subarray(0, offset) };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function decodePreviewUtf8(raw: Buffer, truncated: boolean): string {
+  if (!truncated) return pyDecodeUtf8(raw);
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw, { stream: true });
+  } catch {
+    throw new PyUnicodeDecodeError("'utf-8' codec can't decode preview bytes");
+  }
+}
+
 /** `workspace_preview`: a small UTF-8 text file. No writes. */
 export function workspacePreview(root: string, relative: string, maxFilePreview = MAX_FILE_PREVIEW): TextPreview {
   if (typeof relative !== "string" || pyStrip(relative) === "" || pyLen(relative) > 1024) {
@@ -121,11 +185,10 @@ export function workspacePreview(root: string, relative: string, maxFilePreview 
   const stripped = pyStrip(relative);
   const target = pathIn(root, stripped);
   if (!isFile(target)) throw new PyValueError("not a file");
-  const size = statSync(target).size;
-  if (size > 1_000_000) throw new PyValueError("file too large");
-  const raw = readFileSync(target).subarray(0, maxFilePreview + 1);
+  const { size, raw } = readBoundedPrefix(target, maxFilePreview + 1);
   if (raw.subarray(0, 4096).includes(0)) throw new PyValueError("binary file");
-  return { path: stripped, size, truncated: size > maxFilePreview, text: pySlice(pyDecodeUtf8(raw), maxFilePreview) };
+  const truncated = size > maxFilePreview;
+  return { path: stripped, size, truncated, text: pySlice(decodePreviewUtf8(raw, truncated), maxFilePreview) };
 }
 
 export interface BinarySpec { mime: string; cap: number }

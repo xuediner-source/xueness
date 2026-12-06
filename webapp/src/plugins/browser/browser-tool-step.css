@@ -1,0 +1,16 @@
+/* One browser step in the conversation: quiet ink, hairlines and the mono face for page structure; the
+   failure reads as a note with a single danger-tinted rule, no fills or gradients. */
+.xn-browser-step { display: grid; gap: 6px; min-width: 0; margin: 4px 0 2px; overflow-wrap: anywhere; color: var(--conversation-fg); }
+.xn-browser-step__failure { display: grid; gap: 2px; padding: 2px 0 2px 10px; border-left: 2px solid color-mix(in oklab, var(--danger) 55%, var(--border)); }
+.xn-browser-step__failure > strong { font-weight: 600; color: var(--danger-fg, var(--danger)); }
+.xn-browser-step__failure > span { color: var(--conversation-muted); }
+.xn-browser-step__failure > code { justify-self: start; max-width: 100%; color: var(--conversation-muted); font: 11.5px/1.5 var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xn-browser-step__page { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; }
+.xn-browser-step__title { font-weight: 600; }
+.xn-browser-step__page > a { color: var(--conversation-muted); font: 12px/1.5 var(--font-mono); text-decoration: none; border-bottom: 1px dashed var(--border-strong); }
+.xn-browser-step__page > a:hover { color: var(--conversation-fg); border-bottom-color: var(--accent-brand); }
+.xn-browser-step__note { margin: 0; color: var(--conversation-muted); font-size: 12px; }
+.xn-browser-step__body { box-sizing: border-box; max-height: 320px; margin: 0; overflow: auto; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg-panel); white-space: pre; font: 12px/1.55 var(--font-mono); tab-size: 2; }
+.xn-browser-step__body[data-kind="text"] { white-space: pre-wrap; }
+.xn-browser-step__links { margin: 0; padding-left: 18px; color: var(--conversation-muted); font-size: 12px; }

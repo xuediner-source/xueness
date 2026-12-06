@@ -230,8 +230,36 @@ function areSessionSnapshotsEqual(a: unknown, b: unknown): boolean {
   return true;
 }
 
-/** Structural sharing for session details so polling returns the stable object reference when data has not changed. */
+/** Structural sharing for session details: returns `prev` when identical, and
+ * reuses unchanged top-level subtrees (work_segments, timeline_markers, etc.)
+ * when only a subset of fields (like streaming text) updated. */
 export function stabilizeSession(prev: WorkbenchSession | null | undefined, next: WorkbenchSession): WorkbenchSession {
   if (!prev || prev.id !== next.id) return next;
-  return areSessionSnapshotsEqual(prev, next) ? prev : next;
+  if (prev === next) return prev;
+  const prevRec = prev as unknown as Record<string, unknown>;
+  const nextRec = next as unknown as Record<string, unknown>;
+  const nextKeys = Object.keys(nextRec);
+  const prevKeys = Object.keys(prevRec);
+  let allEqual = nextKeys.length === prevKeys.length;
+  let reusedAny = false;
+  const merged: Record<string, unknown> = {};
+  for (const key of nextKeys) {
+    const nextVal = nextRec[key];
+    if (Object.prototype.hasOwnProperty.call(prevRec, key)) {
+      const prevVal = prevRec[key];
+      if (Object.is(prevVal, nextVal)) {
+        merged[key] = prevVal;
+        continue;
+      }
+      if (areSessionSnapshotsEqual(prevVal, nextVal)) {
+        merged[key] = prevVal;
+        reusedAny = true;
+        continue;
+      }
+    }
+    merged[key] = nextVal;
+    allEqual = false;
+  }
+  if (allEqual) return prev;
+  return reusedAny ? (merged as unknown as WorkbenchSession) : next;
 }

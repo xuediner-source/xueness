@@ -11,10 +11,14 @@ import type { ComposerCatalog } from "../../xuenessComposer";
 import type { SessionSummary } from "../../xuenessWorkbench";
 import type { WorkbenchPanel } from "../../xuenessPluginRegistry";
 import { resolveShortcutBinding } from "../../xuenessShortcutCommands";
-import { SidebarActions, type SidebarAction } from "../../XuenessShell";
+import { resolveHostPlatform } from "../../xuenessShortcutDisplay";
+import { SidebarActions, type ShellProps, type SidebarAction } from "../../XuenessShell";
 import { IconGear, IconNewTask, IconSearch } from "../../ui/icons";
 import { hasProjectExplorer, openProjectExplorer } from '../desktop/projectExplorer';
+import { normalizeColorPalette } from "../settings/themeBoot";
 import type { WorkbenchSettings } from "../settings/useWorkbenchSettings";
+import { ClaudexSidebarHeader, ClaudexSidebarRail } from "./ClaudexSidebar";
+import { SidebarResizeHandle, useSessionSidebarWidth } from "./SidebarResizeHandle";
 import { XuenessTaskList, type SidebarPreferences } from "./XuenessTaskList";
 import type { SessionListActions } from "./useSessionListActions";
 import type { WorkspaceSelection } from "./useWorkspaceSelection";
@@ -127,4 +131,95 @@ export function WorkbenchSidebar({ sidebarActions, claudexAppearance, isPluginEf
           </>}
         </>
   );
+}
+
+type WorkbenchSidebarSlotsInput = {
+  panel: WorkbenchPanel;
+  tavernSpace: boolean;
+  activeId: string | null;
+  busy: boolean;
+  isPluginEffective: (id: string) => boolean;
+  pluginEffectiveRef: React.MutableRefObject<(id: string) => boolean>;
+  settings: WorkbenchSettings;
+  allowedPanels: WorkbenchPanel[];
+  canShowPanel: (panel: WorkbenchPanel) => boolean;
+  panelLabels: Record<WorkbenchPanel, string>;
+  setPanel: (panel: WorkbenchPanel) => void;
+  startNewTask: () => void;
+  openCommandPalette: (returnFocusTo?: HTMLElement | null) => void;
+  liveSessions: SessionSummary[];
+  composerCatalog: ComposerCatalog;
+  workspace: WorkspaceSelection;
+  listActions: SessionListActions;
+  selectSession: (id: string) => void;
+  setError: (message: string) => void;
+  refreshList: () => Promise<void>;
+};
+
+/** Sessions-owned Shell sidebar slots: appearance, sizing, rail, header and body. */
+export function useWorkbenchSidebarSlots({
+  panel, tavernSpace, activeId, busy, isPluginEffective, pluginEffectiveRef, settings, allowedPanels, canShowPanel, panelLabels,
+  setPanel, startNewTask, openCommandPalette, liveSessions, composerCatalog, workspace, listActions, selectSession, setError, refreshList,
+}: WorkbenchSidebarSlotsInput): {
+  claudexAppearance: boolean;
+  shellSidebarProps: Pick<ShellProps, "sidebarWidth" | "sidebarResize" | "sidebarRail" | "sidebarHeader" | "sidebar">;
+} {
+  const { settingsLoading, settingsValues, shortcutBindings } = settings;
+  const claudexAppearance = normalizeColorPalette(settingsLoading && typeof document !== 'undefined'
+    ? document.documentElement.dataset.xnPalette : settingsValues.colorPalette) === 'claudex';
+  const sidebarAppearance = claudexAppearance ? 'claudex' : 'xueness';
+  const sidebarSizing = useSessionSidebarWidth(sidebarAppearance, isPluginEffective('sessions'));
+  const { sidebarActions, railActions, railSecondaryActions, railMoreActions, sidebarMenuActions } = buildSidebarActions({
+    isPluginEffective, claudexAppearance, shortcutBindings, allowedPanels, canShowPanel, panelLabels, setPanel, startNewTask, openCommandPalette,
+  });
+  const showClaudexChrome = claudexAppearance && panel !== 'settings' && !tavernSpace;
+  const shellSidebarProps: Pick<ShellProps, "sidebarWidth" | "sidebarResize" | "sidebarRail" | "sidebarHeader" | "sidebar"> = {
+    sidebarWidth: sidebarSizing.width,
+    sidebarResize: isPluginEffective('sessions') && sidebarSizing.width !== undefined ? (
+      <SidebarResizeHandle
+        appearance={sidebarAppearance}
+        width={sidebarSizing.width}
+        min={sidebarSizing.limits.min}
+        max={sidebarSizing.limits.max}
+        onChange={sidebarSizing.onChange}
+      />
+    ) : undefined,
+    sidebarRail: showClaudexChrome ? (
+      <ClaudexSidebarRail
+        actions={railActions}
+        secondaryActions={railSecondaryActions}
+        moreActions={railMoreActions}
+        activeId={panel === 'chat' && !activeId ? 'home' : panel}
+        platform={resolveHostPlatform()}
+      />
+    ) : undefined,
+    sidebarHeader: showClaudexChrome ? (
+      <ClaudexSidebarHeader
+        search={sidebarActions.find(action => action.id === 'search')}
+        platform={resolveHostPlatform()}
+        menuActions={sidebarMenuActions}
+        activity={liveSessions.filter(item => ['running', 'stopping', 'awaiting_user', 'needs_review', 'failed', 'provider_error'].includes(item.status)).slice(0, 12)}
+        onSelectSession={selectSession}
+      />
+    ) : undefined,
+    sidebar: panel === "settings" || tavernSpace ? null : (
+      <WorkbenchSidebar
+        sidebarActions={sidebarActions}
+        claudexAppearance={claudexAppearance}
+        isPluginEffective={isPluginEffective}
+        pluginEffectiveRef={pluginEffectiveRef}
+        liveSessions={liveSessions}
+        activeId={activeId}
+        busy={busy}
+        composerCatalog={composerCatalog}
+        workspace={workspace}
+        settings={settings}
+        listActions={listActions}
+        selectSession={selectSession}
+        setError={setError}
+        refreshList={refreshList}
+      />
+    ),
+  };
+  return { claudexAppearance, shellSidebarProps };
 }

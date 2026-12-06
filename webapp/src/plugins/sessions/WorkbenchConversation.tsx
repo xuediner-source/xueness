@@ -114,6 +114,13 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
   const presentation = useMemo(() => session.presentation ?? null, [presentationKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const replyVersions = useMemo(() => session.reply_versions ?? null, [versionsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const fillSuggestion = useCallback((text: string) => appendTextToComposer(session.id, text, session.root), [appendTextToComposer, session.id, session.root]);
+  const pendingToolIds = useMemo(() => new Set((session.pending ?? []).map(item => item.tool_call_id)), [session.pending]);
+  const handleForkRow = useCallback((row: { turnId?: string }) => beginFork(row.turnId && /^turn-[1-9][0-9]*$/u.test(row.turnId) ? Number(row.turnId.slice(5)) : undefined), [beginFork]);
+  const selectionActionsDisabled = busy || activeSessionRunning;
+  const renderSelectionAction = useCallback((selection: ConversationTextSelection) => (
+    <ConversationSelectionActions key={`${selection.rowKey}:${selection.text}`} selection={selection}
+      sideActionDisabled={selectionActionsDisabled} onAdd={onAddSelection} onAsk={onAskSelection} />
+  ), [selectionActionsDisabled, onAddSelection, onAskSelection]);
   // Delegated children still running in the background, for the bar above the composer.
   const runningSubagents = useMemo(() => displayTimelineRows.flatMap(row => row.kind === 'subagent' && row.status === 'running' ? [{ taskId: row.taskId, label: row.label }] : []), [displayTimelineRows]);
   const { queueWithdrawals, handleWithdrawGuidance, handleCancelQueuedTurn, handleWithdrawQueuedTurn, handleSendNowQueuedTurn, handleEditQueuedMessage, handleReorderQueuedMessages, handleContinueQueuedMessages } = queue;
@@ -175,7 +182,7 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
               autoScroll={settingsValues.autoScroll !== false}
               jsonToolProtocol={session.model_selection?.tool_calling === "json" && activeRuntimeProfile === "lightweight" && session.streaming?.text_format !== "markdown"}
               streamingPending={activeSessionRunning || session.compacting} activityPhase={session.compacting ? 'compacting' : session.runtime_activity?.phase}
-              pendingToolIds={new Set((session.pending ?? []).map(item => item.tool_call_id))}
+              pendingToolIds={pendingToolIds}
               effectivePluginIds={effectivePluginIds}
               isSessionsEffective={isSessionsEffective}
               onRetry={!busy && !activeSessionRunning ? handleRetryTool : undefined}
@@ -186,9 +193,8 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
               onReplyAction={!busy && !activeSessionRunning ? handleReplyAction : undefined}
               onRewind={!busy && !activeSessionRunning ? handleRewind : undefined}
               onUseSuggestion={!activeSessionRunning ? fillSuggestion : undefined}
-              onFork={!busy && !activeSessionRunning ? row => beginFork(/^turn-[1-9][0-9]*$/u.test(row.turnId) ? Number(row.turnId.slice(5)) : undefined) : undefined}
-              renderSelectionAction={selection => <ConversationSelectionActions key={`${selection.rowKey}:${selection.text}`} selection={selection}
-                sideActionDisabled={busy || activeSessionRunning} onAdd={onAddSelection} onAsk={onAskSelection} />} />
+              onFork={!busy && !activeSessionRunning ? handleForkRow : undefined}
+              renderSelectionAction={renderSelectionAction} />
             {isPluginEffective('sessions') && !session.sub_session_of && <Suspense fallback={null}><SubSessionCards sessionId={session.id} revision={`${session.status}:${session.steps ?? 0}`} commands={sessionCommands} disabled={busy} onOpen={selectSession} /></Suspense>}
             {showInterruptedRecovery(session.status, session.streaming?.status, runError) && <SessionRecoveryNotice kind="interrupted"
               reason={tr('这次回复已中断，收到的内容已保留。')} actionLabel={tr('接着做')}

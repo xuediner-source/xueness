@@ -91,8 +91,47 @@ export function effectivePlugins(projectRoot: string, stateDir: string): (id: st
   };
 }
 
+const dataManifestCache = new Map<string, { sig: string; items: ReturnType<typeof loadDataManifests> }>();
+const optionalInstalledCache = new Map<string, { sig: string; at: number; installed: boolean }>();
+const OPTIONAL_CACHE_TTL_MS = 2000;
+
+function pathSig(path: string): string {
+  try {
+    const stat = lstatSync(path, { bigint: true });
+    return `${stat.isSymbolicLink() ? "l" : stat.isDirectory() ? "d" : "f"}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? "absent" : "err";
+  }
+}
+
+function cachedDataManifests(stateDir: string, packageId: string): ReturnType<typeof loadDataManifests> {
+  const dir = join(stateDir, "resources", "plugins");
+  const sig = `${pathSig(dir)}|${pathSig(join(dir, `${packageId}.json`))}`;
+  const key = `${dir}\0${packageId}`;
+  const cached = dataManifestCache.get(key);
+  if (cached?.sig === sig) return cached.items;
+  const items = loadDataManifests(stateDir);
+  if (dataManifestCache.size >= 128) dataManifestCache.clear();
+  dataManifestCache.set(key, { sig, items });
+  return items;
+}
+
+function cachedOptionalInstalled(stateDir: string, pluginId: string): boolean {
+  const base = join(stateDir, "optional-plugins");
+  const sig = `${pathSig(join(base, pluginId))}|${pathSig(join(base, pluginId, "active.json"))}|${pathSig(join(base, "index.json"))}`;
+  const key = `${stateDir}\0${pluginId}`;
+  const now = Date.now(), cached = optionalInstalledCache.get(key);
+  if (cached && cached.sig === sig && now - cached.at < OPTIONAL_CACHE_TTL_MS) return cached.installed;
+  const installed = optionalInstalled(stateDir, pluginId);
+  if (optionalInstalledCache.size >= 128) optionalInstalledCache.clear();
+  optionalInstalledCache.set(key, { sig, at: now, installed });
+  return installed;
+}
+
 /** `plugin_runtime._resolve_items`: the marketplace marker `(packageId, builtin)` is installed. */
 export function packageInstalled(stateDir: string, pluginId: string, packageId: string): boolean {
-  try { return (!OPTIONAL_IDS.includes(pluginId as typeof OPTIONAL_IDS[number]) || optionalInstalled(stateDir, pluginId))
-    && loadDataManifests(stateDir).some((item) => item.id === packageId && item.builtin === pluginId); } catch { return false; }
+  try {
+    return (!OPTIONAL_IDS.includes(pluginId as typeof OPTIONAL_IDS[number]) || cachedOptionalInstalled(stateDir, pluginId))
+      && cachedDataManifests(stateDir, packageId).some((item) => item.id === packageId && item.builtin === pluginId);
+  } catch { return false; }
 }

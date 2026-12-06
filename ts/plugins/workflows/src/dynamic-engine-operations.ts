@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { pyEncodeUtf8, pyJsonDumps, PyValueError, validateSchema, type JsonSchema } from "@xueness/contracts";
-import type { DynamicActor, DynamicAskResult, DynamicNode, DynamicScriptHost, DynamicWorkflowDriver, DynamicWorkflowRun } from "./dynamic-types.ts";
+import type {
+  DynamicActor, DynamicAskResult, DynamicNode, DynamicScriptHost, DynamicTrajectoryFilter,
+  DynamicWorkflowDriver, DynamicWorkflowRun,
+} from "./dynamic-types.ts";
 import { DynamicWorkflowStore } from "./dynamic-store.ts";
 import { abortError, DynamicOperationScheduler } from "./dynamic-engine-scheduler.ts";
 
@@ -19,7 +22,44 @@ export class DynamicWorkflowHold extends Error {
 }
 
 const IMPORTED_NODE = "importedCache";
-interface NodeTicket { nodeId: string; siteId: string; ordinal: number; kind: DynamicNode["kind"]; inputHash: string; actorId?: string; actorSeq?: number; cached: boolean; value?: unknown; hold?: DynamicWorkflowHold }
+const EVENT_FLUSH_MS = 150;
+const EVENT_FLUSH_BATCH = 32;
+type PendingEvent = { type: "log"; message: string; at: string } | { type: "phase"; phase: string; at: string };
+interface NodeMeta { phase?: string; label?: string; model?: string }
+interface NodeTicket extends NodeMeta {
+  nodeId: string; siteId: string; ordinal: number; kind: DynamicNode["kind"]; inputHash: string;
+  actorId?: string; actorSeq?: number; cached: boolean; value?: unknown; hold?: DynamicWorkflowHold;
+}
+
+const nowIso = (): string => new Date().toISOString();
+const errorText = (error: unknown): string => (error instanceof Error ? error.message.slice(0, 1000) || error.name : String(error).slice(0, 1000));
+const samePersona = (left: DynamicActor["persona"], right: DynamicActor["persona"]): boolean =>
+  left.system === right.system && left.role === right.role && left.model === right.model;
+
+function clipLabel(value: string, max = 100): string {
+  const clean = value.replace(/\s+/g, " ").trim(), chars = Array.from(clean);
+  return chars.length <= max ? clean : chars.slice(0, max - 1).join("") + "…";
+}
+
+function trajectoryLabel(filter?: DynamicTrajectoryFilter): string {
+  if (!filter) return "recent 40";
+  const parts: string[] = [];
+  if (filter.types?.length) parts.push(filter.types.join(","));
+  if (filter.tools?.length) parts.push(`tools:${filter.tools.join(",")}`);
+  if (filter.status) parts.push(filter.status);
+  if (filter.minIndex !== undefined || filter.maxIndex !== undefined) parts.push(`[${filter.minIndex ?? 0}..${filter.maxIndex ?? "∞"}]`);
+  if (filter.last !== undefined) parts.push(`last ${filter.last}`);
+  return clipLabel(parts.join(" · ") || "recent 40");
+}
+
+function reportLabel(item: unknown): string {
+  if (typeof item === "string" && item.trim()) return clipLabel(item);
+  if (item && typeof item === "object" && !Array.isArray(item)) {
+    const row = item as Record<string, unknown>;
+    for (const key of ["title", "name", "label", "summary"]) if (typeof row[key] === "string" && (row[key] as string).trim()) return clipLabel(row[key] as string);
+  }
+  return "report";
+}
 
 function cloneJson(value: unknown): unknown {
   let encoded: string | undefined;
@@ -33,11 +73,6 @@ function inputHash(value: unknown): string {
   return createHash("sha256").update(pyEncodeUtf8(body)).digest("hex");
 }
 
-function errorText(error: unknown): string {
-  if (error instanceof Error) return error.message.slice(0, 1000) || error.name;
-  return String(error).slice(0, 1000);
-}
-
 function personaOf(value: string | DynamicActor["persona"] | undefined): DynamicActor["persona"] {
   if (value === undefined) return {};
   if (typeof value === "string") return { system: value };
@@ -47,19 +82,10 @@ function personaOf(value: string | DynamicActor["persona"] | undefined): Dynamic
       (value.model !== undefined && typeof value.model !== "string")) {
     throw new PyValueError("actor persona must contain valid string system/role/model fields");
   }
-  const keys = Object.keys(value);
-  if (keys.some((key) => !["system", "role", "model"].includes(key))) {
+  if (Object.keys(value).some((key) => !["system", "role", "model"].includes(key))) {
     throw new PyValueError("actor persona must contain only system/role/model fields");
   }
-  return {
-    ...(value.system === undefined ? {} : { system: value.system }),
-    ...(value.role === undefined ? {} : { role: value.role }),
-    ...(value.model === undefined ? {} : { model: value.model }),
-  };
-}
-
-function samePersona(left: DynamicActor["persona"], right: DynamicActor["persona"]): boolean {
-  return left.system === right.system && left.role === right.role && left.model === right.model;
+  return { ...(value.system === undefined ? {} : { system: value.system }), ...(value.role === undefined ? {} : { role: value.role }), ...(value.model === undefined ? {} : { model: value.model }) };
 }
 
 export class DynamicEngineOperations implements DynamicScriptHost {
@@ -69,10 +95,55 @@ export class DynamicEngineOperations implements DynamicScriptHost {
   readonly scheduler: DynamicOperationScheduler;
   readonly signal: AbortSignal;
   #ordinals = new Map<string, number>();
+  #actorAsks = new Map<string, number>();
+  #pending: PendingEvent[] = [];
+  #flushTimer: ReturnType<typeof setTimeout> | null = null;
+  #lastRun: DynamicWorkflowRun | null;
+  #currentPhase: string | undefined;
 
-  constructor(store: DynamicWorkflowStore, id: string, driver: DynamicWorkflowDriver, scheduler: DynamicOperationScheduler, signal: AbortSignal) {
+  constructor(store: DynamicWorkflowStore, id: string, driver: DynamicWorkflowDriver, scheduler: DynamicOperationScheduler, signal: AbortSignal, initialRun?: DynamicWorkflowRun) {
     this.store = store; this.id = id; this.driver = driver; this.scheduler = scheduler; this.signal = signal;
+    this.#lastRun = initialRun ?? null;
+    this.#currentPhase = initialRun?.phase;
   }
+
+  #run(): DynamicWorkflowRun {
+    if (this.#lastRun === null) {
+      this.#lastRun = this.store.load(this.id);
+      if (this.#currentPhase === undefined) this.#currentPhase = this.#lastRun.phase;
+    }
+    return this.#lastRun;
+  }
+
+  /** Fold buffered log/phase events and actor ask counters into a run update. */
+  applyPending(run: DynamicWorkflowRun): void {
+    for (const item of this.#pending.splice(0)) {
+      if (item.type === "phase") { run.phase = item.phase; DynamicWorkflowStore.event(run, "phase", { phase: item.phase, at: item.at }); }
+      else DynamicWorkflowStore.event(run, "log", { message: item.message, at: item.at });
+    }
+    for (const [aid, count] of this.#actorAsks) {
+      const target = run.actors[aid];
+      if (target && count > target.asks) target.asks = count;
+    }
+  }
+
+  #commit(change: (run: DynamicWorkflowRun) => void): DynamicWorkflowRun {
+    this.dispose();
+    const updated = this.store.update(this.id, (run) => { this.applyPending(run); change(run); });
+    this.#lastRun = updated;
+    this.#currentPhase = updated.phase;
+    return updated;
+  }
+
+  #scheduleFlush(): void {
+    if (this.#pending.length >= EVENT_FLUSH_BATCH) { this.flush(); return; }
+    if (this.#flushTimer !== null) return;
+    this.#flushTimer = setTimeout(() => { this.#flushTimer = null; this.flush(); }, EVENT_FLUSH_MS);
+    this.#flushTimer.unref();
+  }
+
+  flush(): void { this.dispose(); if (this.#pending.length) try { this.#commit(() => {}); } catch { /* settled later */ } }
+  dispose(): void { if (this.#flushTimer !== null) { clearTimeout(this.#flushTimer); this.#flushTimer = null; } }
 
   #nextOrdinal(siteId: string): number {
     const ordinal = (this.#ordinals.get(siteId) ?? 0) + 1;
@@ -87,7 +158,7 @@ export class DynamicEngineOperations implements DynamicScriptHost {
     const roleHint = persona.role?.trim().slice(0, 80);
     const name = givenName ?? (roleHint ? `${roleHint} (${actorId})` : actorId);
     if (typeof name !== "string" || !name.trim() || name.length > 120) throw new PyValueError("actor name must be 1..120 characters");
-    const next = this.store.update(this.id, (run) => {
+    const next = this.#commit((run) => {
       const duplicate = Object.values(run.actors).find((actor) => actor.name === name && actor.id !== actorId);
       if (duplicate) throw new PyValueError(`actor name '${name}' is already used`);
       const old = run.actors[actorId];
@@ -114,22 +185,27 @@ export class DynamicEngineOperations implements DynamicScriptHost {
   ask(siteId: string, actor: DynamicActor, instructions: string, schema?: JsonSchema): Promise<unknown> {
     const ordinal = this.#nextOrdinal(siteId);
     const actorId = actor.id;
-    const actorSeq = this.store.update(this.id, (run) => {
-      const stored = run.actors[actorId];
-      if (!stored || stored.name !== actor.name || !samePersona(stored.persona, actor.persona)) throw new PyValueError("ask references an unknown or changed actor");
-      stored.asks += 1;
-    }).actors[actorId]!.asks;
-    const storedActor = this.store.load(this.id).actors[actorId]!;
+    const storedActor = this.#run().actors[actorId];
+    if (!storedActor || storedActor.name !== actor.name || !samePersona(storedActor.persona, actor.persona)) {
+      throw new PyValueError("ask references an unknown or changed actor");
+    }
+    const actorSeq = (this.#actorAsks.get(actorId) ?? 0) + 1;
+    this.#actorAsks.set(actorId, actorSeq);
+    storedActor.asks = actorSeq;
     const actualSchema = schema === undefined ? undefined : cloneJson(schema) as JsonSchema;
     const requestInput = {
       actor: { id: actorId, name: storedActor.name, persona: storedActor.persona }, instructions,
       ...(actualSchema === undefined ? {} : { schema: actualSchema }),
     };
-    const ticket = this.#ticket(siteId, ordinal, "ask", requestInput, actorId, actorSeq);
+    const label = clipLabel(instructions) || clipLabel(storedActor.persona.role ?? storedActor.name ?? actorId);
+    const meta: NodeMeta = {
+      ...(label ? { label } : {}),
+      ...(storedActor.persona.model !== undefined ? { model: storedActor.persona.model } : {}),
+    };
+    const ticket = this.#ticket(siteId, ordinal, "ask", requestInput, actorId, actorSeq, meta);
     if (ticket.hold) return Promise.reject(ticket.hold);
     if (ticket.cached) return Promise.resolve(ticket.value);
-    return this.#dispatch(ticket, actorId, async (signal) => {
-      const run = this.store.load(this.id);
+    return this.#dispatch(ticket, actorId, async (signal, run) => {
       const currentActor = run.actors[actorId];
       const node = run.nodes[ticket.nodeId];
       if (!currentActor || !node) throw new PyValueError("dynamic actor or ask node disappeared");
@@ -137,7 +213,7 @@ export class DynamicEngineOperations implements DynamicScriptHost {
         run, actor: currentActor, node, instructions, ...(actualSchema === undefined ? {} : { schema: actualSchema }), signal,
         rememberSession: (sessionId: string): void => {
           if (typeof sessionId !== "string" || !/^[a-f0-9]{32}$/.test(sessionId)) throw new PyValueError("driver returned an invalid session id");
-          this.store.update(this.id, (record) => {
+          this.#commit((record) => {
             const target = record.actors[actorId];
             if (!target) throw new PyValueError("dynamic actor disappeared before session persistence");
             target.sessionId = sessionId;
@@ -152,30 +228,38 @@ export class DynamicEngineOperations implements DynamicScriptHost {
   read(siteId: string, operation: "files.read" | "files.glob", args: unknown[]): Promise<unknown> {
     const ordinal = this.#nextOrdinal(siteId);
     const cleanArgs = cloneJson(args) as unknown[];
-    const ticket = this.#ticket(siteId, ordinal, "read", { operation, args: cleanArgs });
+    const label = clipLabel(typeof cleanArgs[0] === "string" ? cleanArgs[0] : operation);
+    const ticket = this.#ticket(siteId, ordinal, "read", { operation, args: cleanArgs }, undefined, undefined, { label });
     if (ticket.hold) return Promise.reject(ticket.hold);
     if (ticket.cached) return Promise.resolve(ticket.value);
-    return this.#dispatch(ticket, undefined, async (signal) => this.driver.read(this.store.load(this.id), operation, cleanArgs, signal));
+    return this.#dispatch(ticket, undefined, async (signal, run) => this.driver.read(run, operation, cleanArgs, signal));
   }
 
-  trajectory(siteId: string, filter?: import("./dynamic-types.ts").DynamicTrajectoryFilter): Promise<unknown> {
+  trajectory(siteId: string, filter?: DynamicTrajectoryFilter): Promise<unknown> {
     const ordinal = this.#nextOrdinal(siteId);
-    const cleanFilter = filter === undefined ? undefined : cloneJson(filter) as import("./dynamic-types.ts").DynamicTrajectoryFilter;
-    const ticket = this.#ticket(siteId, ordinal, "trajectory", { filter: cleanFilter ?? null });
+    const cleanFilter = filter === undefined ? undefined : cloneJson(filter) as DynamicTrajectoryFilter;
+    const ticket = this.#ticket(siteId, ordinal, "trajectory", { filter: cleanFilter ?? null }, undefined, undefined, { label: trajectoryLabel(cleanFilter) });
     if (ticket.hold) return Promise.reject(ticket.hold);
     if (ticket.cached) return Promise.resolve(ticket.value);
-    return this.#dispatch(ticket, undefined, async (signal) =>
-      this.driver.trajectory ? this.driver.trajectory(this.store.load(this.id), cleanFilter, signal) : []);
+    return this.#dispatch(ticket, undefined, async (signal, run) =>
+      this.driver.trajectory ? this.driver.trajectory(run, cleanFilter, signal) : []);
   }
 
   report(siteId: string, item: unknown): void {
     const ordinal = this.#nextOrdinal(siteId);
     const clean = cloneJson(item);
-    const ticket = this.#ticket(siteId, ordinal, "report", { item: clean });
+    const ticket = this.#ticket(siteId, ordinal, "report", { item: clean }, undefined, undefined, { label: reportLabel(clean) });
     if (ticket.cached) return;
     if (ticket.hold) throw ticket.hold;
-    this.store.update(this.id, (run) => {
-      run.nodes[ticket.nodeId] = { id: ticket.nodeId, siteId, ordinal, kind: "report", inputHash: ticket.inputHash, status: "completed", result: clean };
+    const at = nowIso();
+    this.#commit((run) => {
+      const phase = ticket.phase ?? run.phase;
+      run.nodes[ticket.nodeId] = {
+        id: ticket.nodeId, siteId, ordinal, kind: "report", inputHash: ticket.inputHash, status: "completed", result: clean,
+        ...(phase !== undefined ? { phase } : {}),
+        ...(ticket.label !== undefined ? { label: ticket.label } : {}),
+        startedAt: at, endedAt: at,
+      };
       run.reports.push(clean);
       DynamicWorkflowStore.event(run, "node_completed", { nodeId: ticket.nodeId });
     });
@@ -183,15 +267,16 @@ export class DynamicEngineOperations implements DynamicScriptHost {
 
   async hole(siteId: string, name: string, prompt?: string): Promise<unknown> {
     const ordinal = this.#nextOrdinal(siteId);
-    const ticket = this.#ticket(siteId, ordinal, "hole", { name, ...(prompt === undefined ? {} : { prompt }) });
+    const ticket = this.#ticket(siteId, ordinal, "hole", { name, ...(prompt === undefined ? {} : { prompt }) }, undefined, undefined, { label: clipLabel(name) });
     if (ticket.hold) throw ticket.hold;
     if (ticket.cached) return ticket.value;
     return this.#dispatch(ticket, undefined, async () => {
       const question = prompt ?? name;
-      this.store.update(this.id, (run) => {
+      this.#commit((run) => {
         const node = this.#node(run, ticket);
         node.status = "awaiting_user";
         node.question = question;
+        node.endedAt = nowIso();
         DynamicWorkflowStore.event(run, "node_awaiting_user", { nodeId: ticket.nodeId });
       });
       throw new DynamicWorkflowHold("awaiting_user", ticket.nodeId, question);
@@ -199,21 +284,27 @@ export class DynamicEngineOperations implements DynamicScriptHost {
   }
 
   log(message: string): void {
-    this.store.update(this.id, (run) => DynamicWorkflowStore.event(run, "log", { message: Array.from(message).slice(0, 2000).join('') }));
+    this.#pending.push({ type: "log", message: Array.from(message).slice(0, 2000).join(""), at: nowIso() });
+    this.#scheduleFlush();
   }
 
   phase(name: string): void {
-    this.store.update(this.id, (run) => {
-      run.phase = name;
-      DynamicWorkflowStore.event(run, "phase", { phase: name });
-    });
+    this.#currentPhase = name;
+    this.#pending.push({ type: "phase", phase: name, at: nowIso() });
+    this.#scheduleFlush();
   }
 
-  #ticket(siteId: string, ordinal: number, kind: DynamicNode["kind"], input: unknown, actorId?: string, actorSeq?: number): NodeTicket {
+  #ticket(siteId: string, ordinal: number, kind: DynamicNode["kind"], input: unknown, actorId?: string, actorSeq?: number, meta: NodeMeta = {}): NodeTicket {
     const nodeId = `${siteId}@${ordinal}`;
     const digest = inputHash(input);
-    let result: NodeTicket = { nodeId, siteId, ordinal, kind, inputHash: digest, ...(actorId === undefined ? {} : { actorId }), ...(actorSeq === undefined ? {} : { actorSeq }), cached: false };
-    const run = this.store.load(this.id);
+    const run = this.#run();
+    const phase = meta.phase ?? this.#currentPhase ?? run.phase;
+    let result: NodeTicket = {
+      nodeId, siteId, ordinal, kind, inputHash: digest,
+      ...(actorId === undefined ? {} : { actorId }), ...(actorSeq === undefined ? {} : { actorSeq }),
+      ...(phase === undefined ? {} : { phase }), ...(meta.label === undefined ? {} : { label: meta.label }), ...(meta.model === undefined ? {} : { model: meta.model }),
+      cached: false,
+    };
     const old = run.nodes[nodeId] as (DynamicNode & Record<string, unknown>) | undefined;
     if (old && old.kind !== kind) throw new PyValueError("dynamic site changed kind in an existing node");
     if (old && old.inputHash !== digest) {
@@ -223,14 +314,13 @@ export class DynamicEngineOperations implements DynamicScriptHost {
       result = { ...result, cached: true, value: cloneJson(old.result) };
       return result;
     } else if (old?.status === "awaiting_user") {
-      const status: HoldStatus = kind === "hole" ? "awaiting_user" : "awaiting_user";
-      return { ...result, hold: new DynamicWorkflowHold(status, nodeId, old.question) };
+      return { ...result, hold: new DynamicWorkflowHold("awaiting_user", nodeId, old.question) };
     }
     return result;
   }
 
   #clearActorCache(actorId: string, actorSeq: number): void {
-    this.store.update(this.id, (run) => {
+    this.#commit((run) => {
       for (const [nodeId, node] of Object.entries(run.nodes)) {
         if (node.actorId === actorId && (node.actorSeq ?? 0) >= actorSeq) delete run.nodes[nodeId];
       }
@@ -250,32 +340,37 @@ export class DynamicEngineOperations implements DynamicScriptHost {
     node.inputHash = ticket.inputHash;
     if (ticket.actorId === undefined) delete node.actorId; else node.actorId = ticket.actorId;
     if (ticket.actorSeq === undefined) delete node.actorSeq; else node.actorSeq = ticket.actorSeq;
+    const phase = ticket.phase ?? run.phase;
+    if (phase === undefined) delete node.phase; else node.phase = phase;
+    if (ticket.label === undefined) delete node.label; else node.label = ticket.label;
+    if (ticket.model === undefined) delete node.model; else node.model = ticket.model;
     return node;
   }
 
-  #dispatch<T>(ticket: NodeTicket, actorId: string | undefined, work: (signal: AbortSignal) => Promise<T> | T): Promise<T> {
+  #dispatch<T>(ticket: NodeTicket, actorId: string | undefined, work: (signal: AbortSignal, run: DynamicWorkflowRun) => Promise<T> | T): Promise<T> {
     return this.scheduler.schedule(actorId, async (signal) => {
       if (signal.aborted) throw abortError(signal);
-      this.store.update(this.id, (run) => {
+      const startedRun = this.#commit((run) => {
         const node = this.#node(run, ticket);
-        node.status = "running"; delete node.error; delete node.question; delete node.result;
+        node.status = "running"; node.startedAt = nowIso(); delete node.endedAt; delete node.error; delete node.question; delete node.result;
         (node as DynamicNode & Record<string, unknown>)[IMPORTED_NODE] = false;
         DynamicWorkflowStore.event(run, "node_running", { nodeId: ticket.nodeId, ...(actorId === undefined ? {} : { actorId }) });
       });
       try {
-        const value = cloneJson(await work(signal));
-        this.store.update(this.id, (run) => {
+        const value = cloneJson(await work(signal, startedRun));
+        this.#commit((run) => {
           const node = this.#node(run, ticket);
-          node.status = "completed"; node.result = value; delete node.error; delete node.question;
+          node.status = "completed"; node.result = value; node.endedAt = nowIso(); delete node.error; delete node.question;
           DynamicWorkflowStore.event(run, "node_completed", { nodeId: ticket.nodeId, ...(actorId === undefined ? {} : { actorId }) });
         });
         return value as T;
       } catch (error) {
         if (!(error instanceof DynamicWorkflowHold)) {
-          this.store.update(this.id, (run) => {
+          this.#commit((run) => {
             const node = this.#node(run, ticket);
             node.status = signal.aborted ? "interrupted" : "failed";
             node.error = errorText(error);
+            node.endedAt = nowIso();
             delete node.question;
             DynamicWorkflowStore.event(run, signal.aborted ? "node_interrupted" : "node_failed", { nodeId: ticket.nodeId, ...(actorId === undefined ? {} : { actorId }) });
           });
@@ -289,10 +384,11 @@ export class DynamicEngineOperations implements DynamicScriptHost {
     if (!response || !["completed", "awaiting_user", "paused"].includes(response.status)) throw new PyValueError("driver returned an invalid ask result");
     if (response.status !== "completed") {
       const question = response.question;
-      this.store.update(this.id, (run) => {
+      this.#commit((run) => {
         const node = this.#node(run, ticket);
         if (response.status === "awaiting_user") {
           node.status = "awaiting_user";
+          node.endedAt = nowIso();
           delete node.error;
           if (question !== undefined) node.question = question;
           else delete node.question;
@@ -301,6 +397,7 @@ export class DynamicEngineOperations implements DynamicScriptHost {
           // A permission/provider pause is retryable on an explicit resume;
           // it is not an operator question that can be resolved with text.
           node.status = "pending";
+          delete node.endedAt;
           node.error = question ?? "driver paused before completing the ask";
           delete node.question;
           DynamicWorkflowStore.event(run, "node_paused", { nodeId: ticket.nodeId, ...(ticket.actorId === undefined ? {} : { actorId: ticket.actorId }) });

@@ -14,6 +14,7 @@ export interface MemoryDreamDriverOptions {
   stateDir: string;
   enabled(id: string): boolean;
   allowRealHost: boolean;
+  allowedRoots?: () => readonly string[];
   store: SessionStore;
   validateSession(session: Session): Promise<void>;
   resolveProvider(selection: RuntimeSelection, sessionId: string): AgentProvider;
@@ -75,7 +76,7 @@ export function createMemoryDreamDriver(options: MemoryDreamDriverOptions): Memo
 
 /** The Memory Ocean dream's ports: every readable conversation with its journal time, and the same tool-free model call. */
 export function createOceanDreamDriver(options: Omit<MemoryDreamDriverOptions, "memoryHttp">): OceanDreamService {
-  return new OceanDreamService({ stateDir: options.stateDir, enabled: options.enabled, allowRealHost: options.allowRealHost, synthesize: dreamSynthesizer(options),
+  return new OceanDreamService({ stateDir: options.stateDir, enabled: options.enabled, allowRealHost: options.allowRealHost, ...(options.allowedRoots ? { allowedRoots: options.allowedRoots } : {}), synthesize: dreamSynthesizer(options),
     async sessions() {
       const rows: { id: string; modifiedMs: number; session: MemoryDreamRow }[] = [];
       for (const name of readdirSync(options.store.directory).filter((item) => /^[a-f0-9]{32}\.json$/.test(item))) {

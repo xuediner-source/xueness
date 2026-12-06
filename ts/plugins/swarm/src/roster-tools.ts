@@ -5,6 +5,7 @@
  */
 import type { CapabilityDeclaration, JsonSchema } from "@xueness/contracts";
 import type { ToolDefinition, ToolEnv, ToolResult } from "@xueness/engine-tools";
+import { CHANNEL_OPS, THREAD_SCHEMA } from "./channels.ts";
 import { PlanError } from "./plan.ts";
 import type { SwarmModelOption } from "./roster.ts";
 import { SwarmServiceError, type SwarmService } from "./service.ts";
@@ -40,6 +41,13 @@ const ADD_PROPERTIES: Record<string, JsonSchema> = {
   channels: { type: "array", items: { type: "string" } },
   fork: { type: "string", description: "Optional existing member name (or \"coordinator\") to warm-fork context from." },
   model: { description: "Optional \"inherit\" or {provider_id, model} from approved models." },
+};
+
+const CHANNEL_PROPERTIES: Record<string, JsonSchema> = {
+  op: { type: "string", enum: [...CHANNEL_OPS], description: "Channel operation: create, archive, subscribe, or unsubscribe." },
+  channel: { type: "string", description: "Channel name (leading # optional)." },
+  topic: { type: "string", maxLength: 200, description: "Optional channel topic when creating." },
+  member: { type: "string", description: "Target member name for subscribe/unsubscribe." },
 };
 
 function formatModels(configured: readonly SwarmModelOption[], approved?: readonly { providerId: string; model: string | null }[]): Row {
@@ -104,6 +112,33 @@ export function parentRosterTools(binding: SwarmBinding, owned: (env: ToolEnv, i
         return ok(`Swarm ${updated.id} now has ${updated.members.length} members.`, swarmSummary(updated));
       }),
     },
+    {
+      name: "swarm_channel",
+      description: "Create, archive, subscribe or unsubscribe a swarm channel on the board.",
+      inputSchema: { type: "object", additionalProperties: false, required: ["swarm_id", "op", "channel"], properties: { swarm_id: { type: "string" }, ...CHANNEL_PROPERTIES } },
+      gate: "planning", mutating: false, readOnly: false, concurrencySafe: false, requires: STATE,
+      run: (input: Row, env: ToolEnv) => guarded(() => {
+        const record = owned(env, input.swarm_id);
+        const updated = binding.service()!.manageChannel(record.id, {
+          op: text(input.op),
+          channel: text(input.channel),
+          topic: typeof input.topic === "string" ? input.topic : undefined,
+          member: text(input.member) || undefined,
+        }, "parent");
+        return ok(`Swarm ${updated.id} channel "${text(input.op)}" updated.`, { id: updated.id, channels: updated.channels ?? [] });
+      }),
+    },
+    {
+      name: "swarm_threads",
+      description: "Set or update the workstream threads grouping swarm members.",
+      inputSchema: { type: "object", additionalProperties: false, required: ["swarm_id", "threads"], properties: { swarm_id: { type: "string" }, threads: { type: "array", maxItems: 8, items: THREAD_SCHEMA } } },
+      gate: "planning", mutating: false, readOnly: false, concurrencySafe: false, requires: STATE,
+      run: (input: Row, env: ToolEnv) => guarded(() => {
+        const record = owned(env, input.swarm_id);
+        const updated = binding.service()!.setThreads(record.id, input.threads, "parent");
+        return ok(`Updated ${updated.threads?.length ?? 0} thread(s) on swarm ${updated.id}.`, { id: updated.id, threads: updated.threads ?? [] });
+      }),
+    },
   ] as unknown as ToolDefinition[];
 }
 
@@ -153,6 +188,29 @@ export function memberRosterTools(binding: SwarmBinding): ToolDefinition[] {
         }, me.name);
         const created = updated.members.filter((m) => !before.has(m.name)).map((m) => `@${m.name}`);
         return ok(`Added ${created.join(", ")} and posted assignment on the board.`);
+      }),
+    },
+    {
+      ...base, name: "swarm_channel",
+      description: "Manage swarm channels: coordinator may create, archive, subscribe or unsubscribe any member; workers may subscribe or unsubscribe themselves or helpers they added (member defaults to yourself).",
+      inputSchema: { type: "object", additionalProperties: false, required: ["op", "channel"], properties: CHANNEL_PROPERTIES },
+      run: (input: Row) => guarded(() => {
+        const updated = service().manageChannel(me.swarmId, {
+          op: text(input.op),
+          channel: text(input.channel),
+          topic: typeof input.topic === "string" ? input.topic : undefined,
+          member: text(input.member) || undefined,
+        }, me.name);
+        return ok(`Channel operation "${text(input.op)}" applied.`, { channels: updated.channels ?? [] });
+      }),
+    },
+    {
+      ...base, name: "swarm_threads",
+      description: "Coordinator only: define or update the workstream threads grouping swarm members.",
+      inputSchema: { type: "object", additionalProperties: false, required: ["threads"], properties: { threads: { type: "array", maxItems: 8, items: THREAD_SCHEMA } } },
+      run: (input: Row) => guarded(() => {
+        const updated = service().setThreads(me.swarmId, input.threads, me.name);
+        return ok(`Updated ${updated.threads?.length ?? 0} thread(s).`, { threads: updated.threads ?? [] });
       }),
     },
   ] as unknown as ToolDefinition[];

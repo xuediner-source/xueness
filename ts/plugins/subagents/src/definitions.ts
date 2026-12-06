@@ -13,8 +13,19 @@ export const PROMPT_MAX_CHARS = 4000;
 export const TASK_TOOL_NAME = "task";
 export const TRUNCATION_SUFFIX = "\n…(truncated)";
 export const PROMPT_KEYS = ["systemPrompt", "prompt", "description"] as const;
-/** Python's child-only exclusions (durable workflow writes). */
-export const SUBAGENT_DENIED_TOOL_NAMES: readonly string[] = Object.freeze(["workflow_create", "workflow_amend"]);
+/** Child-only exclusions: mutating workflow, memory, and sibling task-control planning tools. */
+export const SUBAGENT_DENIED_TOOL_NAMES: readonly string[] = Object.freeze([
+  "workflow_create",
+  "workflow_amend",
+  "save_workflow",
+  "workflow_script_create",
+  "workflow_script_amend",
+  "memory_remember",
+  "task_collect",
+  "task_resume",
+  "task_send_message",
+  "task_cancel",
+]);
 const MAX_RESOURCE_BYTES = 16 * 1024 * 1024;
 
 /** Python `str` ordering (code points, not UTF-16 units). */

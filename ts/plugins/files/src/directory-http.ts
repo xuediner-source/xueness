@@ -11,6 +11,7 @@ import { homedir } from "node:os";
 import { isDict, pyGet, pyStr, pyStrip, PyValueError } from "@xueness/contracts";
 import { isPyKeyError, isPyOSError, isPyValueError, pyExceptionName, pyOSErrorText, realish } from "@xueness/sessions";
 import { DEFAULT_MAX_ENTRIES, DirectoryError, fence, fullyQualified, isWithin, listLevel, resolveRoots } from "./directory-level.ts";
+import { windowsPathAlias } from "./preview.ts";
 
 export const DIRECTORY_EXISTS = "directory-exists";
 export const DIRECTORY_CREATE_FAILED = "directory-create-failed";
@@ -66,7 +67,7 @@ export function createChild(roots: readonly string[], path: unknown, name: unkno
     throw new DirectoryError(DIRECTORY_CREATE_FAILED, pyStr(path), `cannot create under "${pyStr(path)}": not a fully qualified path`);
   }
   const parent = fence(path, permitted);
-  if (typeof name !== "string" || pyStrip(name) === "" || name === "." || name === ".." || name.includes("/") || name.includes("\\")) {
+  if (typeof name !== "string" || pyStrip(name) === "" || name === "." || name === ".." || name.includes("/") || name.includes("\\") || name.includes("\0") || windowsPathAlias(name) !== null) {
     const shown = pyStr(name);
     throw new DirectoryError(DIRECTORY_CREATE_FAILED, pathlibChild(parent, shown), `"${shown}" is not a single path segment`);
   }

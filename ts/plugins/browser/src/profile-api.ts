@@ -45,7 +45,7 @@ export async function dispatchProfiles(options: BrowserHttpOptions, method: stri
       await shutdown(options.stateDir);
       const profileId = body.profileId;
       if (typeof profileId !== "string") throw new ProfileError("profile_not_found");
-      return [200, importChrome(options.stateDir, profileId, { recheck, chromeRoot: options.chromeRoot, ...(options.chromeRunning ? { chromeRunning: options.chromeRunning } : {}) })];
+      return [200, await importChrome(options.stateDir, profileId, { recheck, chromeRoot: options.chromeRoot, ...(options.chromeRunning ? { chromeRunning: options.chromeRunning } : {}) })];
     } catch (error) { return refused(error); }
   });
 }

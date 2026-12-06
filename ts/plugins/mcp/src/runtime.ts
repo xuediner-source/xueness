@@ -165,7 +165,7 @@ export class McpConnectionPool implements McpRuntimePort {
           return false;
         }
         current.tools = await client.listTools();
-        if (!client.active) {
+        if (!client.active || client.error) {
           current.status = "failed";
           this.#publish(current);
           this.#activity({ type: "mcp_activity", phase: "failed", serverId, connectionId, generation });

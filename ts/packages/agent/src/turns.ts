@@ -5,7 +5,7 @@ export interface TurnOptions { attachments?: readonly Attachment[]; preserveWhit
 export class SessionStateError extends Error { override name = "LookupError"; }
 export async function appendUserTurn(session: Session, store: SessionStore, text: string, options: TurnOptions = {}): Promise<Session> {
   if (typeof text !== "string" || !text.trim() || pyLen(text) > 5000) throw new PyValueError("message must be 1..5000 characters");
-  if (!["pending", "completed", "needs_review", "paused", "stopped"].includes(session.status as string)) throw new SessionStateError("session is not ready for a new turn");
+  if (!["pending", "completed", "needs_review", "paused", "stopped", "provider_error"].includes(session.status as string)) throw new SessionStateError("session is not ready for a new turn");
   if (session.pending_question) throw new SessionStateError("answer the pending question first");
   if (options.queueMessageId !== undefined && !/^[0-9a-f]{32}$/.test(options.queueMessageId)) throw new PyValueError("invalid queued message id");
   if (!Array.isArray(session.messages)) session.messages = [];

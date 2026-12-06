@@ -15,7 +15,7 @@ export interface DiagnosticsHttpOptions {
 }
 
 const on = (enabled: DiagnosticsHttpOptions["enabled"]): boolean => typeof enabled === "function" ? enabled("diagnostics") : enabled;
-const disabled = (): [number, { error: string; plugin: string }] => [403, { error: "plugin disabled or dependency unavailable: diagnostics", plugin: "diagnostics" }];
+const disabled = (): [number, { error: string; plugin: string; code: string }] => [403, { error: "plugin disabled or dependency unavailable: diagnostics", plugin: "diagnostics", code: "plugin_disabled" }];
 const method = (): [number, { error: string }] => [405, { error: "method not allowed" }];
 
 function prefix(parts: readonly string[]): boolean {
@@ -37,13 +37,9 @@ export function createDiagnosticsHttp(options: DiagnosticsHttpOptions) {
         return [200, await diagnosticReport(options)];
       }
       if (methodName === "POST" && parts.length === 3 && parts[2] === "cleanup") {
-        if (data == null || typeof data !== "object") {
-          const error = new Error("attribute");
-          error.name = "AttributeError";
-          throw error;
-        }
-        const days = isDict(data) ? data.olderThanDays : undefined;
-        if (!isDict(data) || data.confirmed !== true || !isPyIntValue(days) || typeof days !== "number" || days < 1 || days > 3650) {
+        if (!isDict(data)) return [400, { error: "request body must be an object" }];
+        const days = data.olderThanDays;
+        if (data.confirmed !== true || !isPyIntValue(days) || typeof days !== "number" || days < 1 || days > 3650) {
           return [400, { error: "confirmed cutoff required" }];
         }
         return [200, { removedLogs: await removeSettledLogs(options.stateDir, days, options.now?.()) }];

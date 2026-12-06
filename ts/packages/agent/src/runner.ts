@@ -4,6 +4,7 @@ import { ensureMessageIdentity, foldHostPath, preserveInterruptedPartial, realis
 import { turnId } from "./completion.ts";
 import { agentSupport, UnsupportedAgentConfiguration } from "./capabilities.ts";
 import { driveRun } from "./driver.ts";
+import { orderExtensions } from "./extensions.ts";
 import { effectiveExtensions } from "./finalize.ts";
 import { installExecutionModel, restoreExecutionModel } from "./execution-selection.ts";
 import { appendUserTurn } from "./turns.ts";
@@ -15,7 +16,8 @@ export class AgentRunner {
   readonly #active = new Map<string, AbortController>();
   constructor(options: AgentRunnerOptions) {
     if (!options.hooks || typeof options.hooks.enabled !== "function" || typeof options.hooks.toolOwner !== "function") throw new TypeError("agent execution requires persisted plugin policy and tool ownership");
-    this.#options = options;
+    const extensions = options.hooks.extensions ? orderExtensions(options.hooks.extensions) : undefined;
+    this.#options = extensions ? { ...options, hooks: { ...options.hooks, extensions } } : options;
   }
   isRunning(sessionId: string): boolean { return this.#active.has(sessionId); }
   supports(session: Session): { supported: boolean; missingCapabilities: string[] } { return agentSupport(session, this.#options); }

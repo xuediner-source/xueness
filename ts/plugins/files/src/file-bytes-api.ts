@@ -1,6 +1,8 @@
 /** Read-only, bounded binary range API for a session's authorized workspace. */
+import { createHash } from "node:crypto";
+import { open } from "node:fs/promises";
 import { isPyOSError, isPyValueError, pyExceptionName, type Session, type SessionStore } from "@xueness/sessions";
-import { NodeWorkspaceFileSystem } from "@xueness/engine-tools";
+import { resolveWorkspacePath } from "@xueness/engine-tools";
 
 const SID = /^[0-9a-f]{32}$/u;
 export const FILE_BYTES_DEFAULT_LIMIT = 4096;
@@ -71,20 +73,34 @@ export function createFileBytesApi(options: FileBytesOptions) {
       if (session.remote_connection) return [409, { error: "Remote file bytes are unavailable" }];
       if (typeof session.root !== "string" || !session.root) return [403, { error: "workspace root not permitted" }];
 
-      const fs = new NodeWorkspaceFileSystem({ cwd: session.root, roots: [session.root] });
       try {
-        const target = await fs.stat(path);
-        if (!target.info) return [404, { error: "file not found" }];
-        if (!target.info.isFile()) return [400, { error: "path is not a file" }];
-        const range = await fs.readBinaryRange(path, offset, limit, FILE_BYTES_MAX_LIMIT);
-        return [200, {
-          path: range.path,
-          base64: range.bytes.toString("base64"),
-          offset: range.offset,
-          nextOffset: range.nextOffset,
-          totalBytes: range.totalBytes,
-          hash: range.sha256,
-        }];
+        const resolved = await resolveWorkspacePath(path, session.root, [session.root]);
+        const handle = await open(resolved.absolute, "r");
+        try {
+          const info = await handle.stat();
+          if (!info.isFile()) return [400, { error: "path is not a file" }];
+          const want = Math.min(limit, Math.max(0, info.size - offset));
+          const buf = Buffer.allocUnsafe(want);
+          let total = 0;
+          while (total < want) {
+            const { bytesRead } = await handle.read(buf, total, want - total, offset + total);
+            if (bytesRead === 0) break;
+            total += bytesRead;
+          }
+          const bytes = total === want ? buf : buf.subarray(0, total);
+          const nextOffset = offset + bytes.length < info.size ? offset + bytes.length : null;
+          const hash = createHash("sha256").update(bytes).digest("hex");
+          return [200, {
+            path: resolved.display,
+            base64: bytes.toString("base64"),
+            offset,
+            nextOffset,
+            totalBytes: info.size,
+            hash,
+          }];
+        } finally {
+          await handle.close();
+        }
       } catch (error) {
         if (pyExceptionName(error) === "PermissionError") return [400, { error: "path outside workspace" }];
         return readError(error);

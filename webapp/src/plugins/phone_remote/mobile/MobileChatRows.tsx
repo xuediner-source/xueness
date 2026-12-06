@@ -1,0 +1,72 @@
+/**
+ * Work-chat timeline row & approval card components for MobileChat.
+ */
+import React from "react";
+import { t as tr, tf } from "../../../i18n";
+import type { TimelineRow } from "../../../xuenessWorkbench";
+import type { PendingApproval } from "../../sessions/approvalTypes";
+import { completionPresentation, isDuplicateCompletionAnswer, shouldHideCompletionCard } from "../../sessions/completionPresentation";
+import { cachedMarkdownElements } from "../../sessions/markdownRenderer";
+
+const TOOL_STATUS: Record<string, string> = {
+  queued: "…", running: "…", pending: "…", completed: "✓", ok: "✓",
+  failed: "✗", error: "✗", denied: "⊘", rejected: "⊘", cancelled: "⊘", stopped: "■",
+};
+const APPROVAL_LABELS: Record<string, string> = { exec: "执行命令", write: "写入文件", edit: "修改文件" };
+
+export function MobileChatRow({
+  row, pendingToolIds, turnAnswer,
+}: {
+  row: TimelineRow; pendingToolIds: ReadonlySet<string>; turnAnswer: string;
+}): React.JSX.Element | null {
+  if (row.kind === "user") return <div className="xn-m-msg xn-m-msg--user">{row.displayText ?? row.text}</div>;
+  if (row.kind === "assistant") {
+    const content = row.displayText ?? row.text;
+    if (!content.trim() && !row.reasoning) return null;
+    return <div className="xn-m-msg xn-m-msg--assistant">
+      {row.reasoning && <details className="xn-m-reasoning"><summary>{tr("思考过程")}</summary><div>{row.reasoning}</div></details>}
+      {content.trim() && <div className="xn-md xn-markdown">{cachedMarkdownElements(content, !row.streaming, !!row.streaming)}</div>}
+      {row.interrupted && <p className="xn-m-note">{tr("这次回复已中断，收到的内容已保留。")}</p>}
+    </div>;
+  }
+  if (row.kind === "tool") {
+    const waitingApproval = pendingToolIds.has(row.toolCallId);
+    const displayStatus = waitingApproval ? "pending" : row.status;
+    return <div className="xn-m-tool" data-status={displayStatus}>
+      <span>{TOOL_STATUS[displayStatus] ?? "·"}</span><strong>{row.name}</strong><span className="xn-m-tool__subject">{row.subject}</span>
+      {waitingApproval ? <span className="xn-m-tool__waiting">{tr("等待批准")}</span> : row.error && <em>{row.error}</em>}
+    </div>;
+  }
+  if (row.kind === "subagent") {
+    return <div className="xn-m-tool"><span>⧉</span><strong>{row.agent || tr("子代理")}</strong><span className="xn-m-tool__subject">{row.label}</span></div>;
+  }
+  if (row.kind === "completion") {
+    const hasAssistant = Boolean(turnAnswer.trim());
+    if (hasAssistant && (shouldHideCompletionCard(row, turnAnswer, false) || isDuplicateCompletionAnswer(row.summary, turnAnswer, false))) return null;
+    const view = completionPresentation(row, false);
+    if (hasAssistant) {
+      return row.status === "incomplete" || row.deliveryStatus === "failed" || row.toolExecutionStatus === "failed"
+        ? <p className="xn-m-note">{view.title}</p> : null;
+    }
+    return view.summary ? <p className="xn-m-note">{view.summary}</p> : null;
+  }
+  return null;
+}
+
+export function MobileApprovalCard({
+  item, busy, onAnswer,
+}: {
+  item: PendingApproval; busy: boolean; onAnswer(decision: "approve" | "reject", scope?: "session"): void;
+}): React.JSX.Element {
+  const canAllowSession = Boolean(item.waiting && !item.oneShot);
+  const label = APPROVAL_LABELS[item.name] ? tr(APPROVAL_LABELS[item.name]) : item.name;
+  return <section className="xn-m-card xn-m-card--approval" aria-label={tr("需要你批准")}>
+    <strong>{tf("需要批准：{0}", [label])}</strong>
+    <pre>{item.preview || item.subject}</pre>
+    <div className="xn-m-card__actions">
+      <button type="button" className="xn-m-primary" disabled={busy} onClick={() => onAnswer("approve")}>{tr("允许这一次")}</button>
+      {canAllowSession && <button type="button" disabled={busy} onClick={() => onAnswer("approve", "session")}>{tr("本会话都允许")}</button>}
+      <button type="button" disabled={busy} onClick={() => onAnswer("reject")}>{tr("拒绝")}</button>
+    </div>
+  </section>;
+}

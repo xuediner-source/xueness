@@ -8,7 +8,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { BUNDLED_PLUGIN_IDS, isDict, JsonFloat, pyJsonLoadsBytes, PyKeyError, PyValueError } from "@xueness/contracts";
-import { isLink, isPyOSError, isPyValueError, pyCodeCompare } from "@xueness/sessions";
+import { isLink, isPyOSError, isPyValueError, pyCodeCompare, withFileLockSync } from "@xueness/sessions";
 import { BoundedReadError, readLimited, atomicWriteJson } from "./io.ts";
 import { loadManifests } from "./sdk.ts";
 import { OPTIONAL_IDS, optionalInstalled } from "@xueness/kernel";
@@ -214,7 +214,9 @@ export function setProfile(stateDir: string, name: string | null, overlay: Recor
   const unknown = Object.keys(overlay).filter((pid) => !PLUGIN_IDS.includes(pid)).sort(pyCodeCompare);
   if (unknown.length) throw new PyValueError(`unknown plugin: ${unknown.join(", ")}`);
   switchMap(overlay, "profile switch must be a boolean");
-  const state = readState(stateDir);
-  writeState(stateDir, state.enabled, { name, overlay: { ...overlay } });
+  withFileLockSync(join(stateDir, ".plugin-state.lock"), { timeoutSeconds: 10 }, () => {
+    const state = readState(stateDir);
+    writeState(stateDir, state.enabled, { name, overlay: { ...overlay } });
+  });
   return catalog(stateDir);
 }
