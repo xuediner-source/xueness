@@ -366,7 +366,7 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
         </> : currentExternal ? <ExternalProviderDetail provider={currentExternal}
           isDefault={defaultId === currentExternal.id}
           onSelect={() => chooseForRun(currentExternal.id, currentExternal.name)}
-          onSetDefault={() => void saveDefaultModelSelection({ providerId: currentExternal.id, model: currentExternal.model, reasoningEffort: null }).then(saved => { if (mountedRef.current && saved) { setDefaultId(saved.providerId ?? null); setNotice(tf('已将 {0} 设为默认模型', [currentExternal.name.replace(/^Magpie · /, '')])); } }).catch(r => { if (mountedRef.current) setError(errorText(r)); })}
+          onSetDefault={() => void saveDefaultModelSelection({ providerId: currentExternal.id, model: currentExternal.model, reasoningEffort: null }).then(saved => { if (mountedRef.current && saved) { setDefaultId(saved.providerId ?? null); setNotice(tf('已将 {0} 设为默认模型', [currentExternal.name.replace(/^(?:Magpie|Colab) · /, '')])); } }).catch(r => { if (mountedRef.current) setError(errorText(r)); })}
           onManage={onManageSource && currentExternal.subscriptionId ? () => onManageSource(currentExternal.subscriptionId!) : undefined} />
         : <ProviderEditor
           key={selectedKey}

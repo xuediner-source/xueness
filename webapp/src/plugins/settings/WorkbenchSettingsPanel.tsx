@@ -17,7 +17,7 @@ import { RegionBoundary } from "../../ui/primitives";
 import { ToolExecutionSettings } from "../tools/ToolExecutionSettings";
 import type { ComposerCatalogState } from "../sessions/useComposerCatalog";
 import type { WorkbenchSettings } from "./useWorkbenchSettings";
-import { CapabilitiesPanel, DesktopUpdates, MagpiePanel, ModelManager, ModelMonitorPanel, RemoteConnections, TavernPanel,
+import { CapabilitiesPanel, ColabPanel, DesktopUpdates, MagpiePanel, ModelManager, ModelMonitorPanel, RemoteConnections, TavernPanel,
   XuenessAutomationsPanel, XuenessDiagnosticsPanel, XuenessMarketplace, XuenessMcpTools, XuenessPluginManager,
   XuenessPluginSettingsPanel, XuenessUsageSettings } from "./workbenchSettingsViews";
 
@@ -120,7 +120,7 @@ function settingsContent({ settings, isPluginEffective, capabilityKinds, capSect
       await handleUpdateSetting("browserControlEnabled", enabled);
     }} />;
   const pluginId = ({
-    providers: "providers", magpie: "magpie", "model-monitor": "model_monitor", tavern: "tavern",
+    providers: "providers", magpie: "magpie", colab: "colab", "model-monitor": "model_monitor", tavern: "tavern",
     browser: "browser", memory: "memory", subagents: "subagents", mcp: "mcp", skills: "skills",
     commands: "commands", hooks: "hooks", usage: "usage", "package-imports": "extensions",
     marketplace: "extensions", automations: "automation", diagnostics: "diagnostics", remote: "remote", workspace: "files",
@@ -143,7 +143,7 @@ function settingsContent({ settings, isPluginEffective, capabilityKinds, capSect
     <PluginProfilePicker enabled={isPluginEffective("extensions")} onCatalogChanged={() => void refreshPluginCatalog()} />
     <ModelManager focusProviderId={providerFocusId} runtimeMonitorEnabled={isPluginEffective("providers") && isPluginEffective("diagnostics")} onSelect={selectProviderForCurrentRun}
       onRefreshExternal={isPluginEffective("magpie") ? async () => { const s = await get<{ state?: string }>("/api/magpie/status").catch(() => null); if (s?.state === "running") await get("/api/magpie/models").catch(() => null); } : undefined}
-      onManageSource={isPluginEffective("magpie") ? source => { if (source === "magpie") setSettingsSection("magpie"); } : undefined} />
+      onManageSource={isPluginEffective("magpie") || isPluginEffective("colab") ? source => { if (source === "magpie" && isPluginEffective("magpie")) setSettingsSection("magpie"); if (source === "colab" && isPluginEffective("colab")) setSettingsSection("colab"); } : undefined} />
   </>;
   if (settingsSection === "mcp") return <><CapabilitiesPanel sections={capSections.filter(section => section.kind === "mcp")} /><XuenessMcpTools /></>;
   if (settingsSection === "plugins") return <XuenessPluginSettingsPanel
@@ -171,6 +171,7 @@ function settingsContent({ settings, isPluginEffective, capabilityKinds, capSect
   if (capabilityKinds.includes(settingsSection as CapabilityKind)) return <CapabilitiesPanel scopeLabel={settingsSection === 'skills' ? tr('内置与用户技能') : undefined} sections={capSections.filter(section => section.kind === settingsSection)} />;
   if (settingsSection === "modules") return <XuenessPluginManager embedded plugins={pluginCatalog} loading={pluginCatalogLoading} error={pluginCatalogError} onRefresh={refreshPluginCatalog} onToggle={togglePlugin} />;
   if (settingsSection === 'magpie') return <MagpiePanel embedded onModelsChanged={() => void refreshComposerCatalog()} onSelectModel={id => { selectProviderForCurrentRun(id); setPanel('chat'); }} />;
+  if (settingsSection === 'colab') return <ColabPanel embedded onModelsChanged={() => void refreshComposerCatalog()} onSelectModel={id => { selectProviderForCurrentRun(id); setPanel('chat'); }} />;
   if (settingsSection === 'model-monitor') return <ModelMonitorPanel embedded />;
   if (settingsSection === 'tavern') return <TavernPanel onStart={text => { startNewTask(); appendTextToComposer(null, text); }} onOpenPanel={() => setPanel('tavern')} />;
   if (settingsSection === 'package-imports') return <PackageImports onManagePlugins={() => setSettingsSection('modules')} />;

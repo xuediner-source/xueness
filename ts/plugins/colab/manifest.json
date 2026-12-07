@@ -1,0 +1,55 @@
+{
+  "apiVersion": 2,
+  "id": "colab",
+  "name": "Google Colab 模型部署",
+  "description": "通过官方 Google Colab CLI 创建远程 GPU/TPU 运行时、一键部署 Ollama / vLLM / llama-server OpenAI 兼容模型服务，并经由本机回环 SSH 隧道安全接入 Xueness 会话模型。",
+  "version": "1.0.0",
+  "defaultEnabled": false,
+  "installPackage": "xueness-colab",
+  "dependencies": ["providers"],
+  "capabilities": {
+    "fs": { "read": ["state"], "write": ["state"] },
+    "net": { "connect": ["loopback"] },
+    "exec": ["colab", "ssh", "ssh-keygen"]
+  },
+  "httpFamilies": ["colab"],
+  "tools": [],
+  "commands": [],
+  "panels": ["colab"],
+  "modules": ["types", "store", "cli", "auth", "recipes", "tunnel", "provider", "http", "api", "index"],
+  "frontendModules": [],
+  "backendAssets": [],
+  "dataFiles": [],
+  "features": [
+    {
+      "id": "colab.cli",
+      "name": "Google Colab CLI 自动发现、版本检测与自定义路径配置",
+      "nameEn": "Colab CLI auto-discovery, version check and custom binary path"
+    },
+    {
+      "id": "colab.auth",
+      "name": "Google Colab OAuth2 引导登录、账号状态检查与退出登录",
+      "nameEn": "Guided Google Colab OAuth2 sign-in, account status check and logout"
+    },
+    {
+      "id": "colab.runtimes",
+      "name": "创建、列举、查看配额并停止 Colab GPU/TPU 运行时",
+      "nameEn": "Create, list, check compute-unit usage and stop Colab GPU/TPU runtimes"
+    },
+    {
+      "id": "colab.deploy",
+      "name": "一键部署 Ollama / vLLM / llama-server OpenAI 兼容服务（严格回环绑定）",
+      "nameEn": "One-click loopback-only deployment for Ollama, vLLM and llama-server"
+    },
+    {
+      "id": "colab.tunnel",
+      "name": "独立 Ed25519 密钥与本机回环 SSH 端口转发隧道（禁用即停）",
+      "nameEn": "Dedicated Ed25519 key and loopback SSH port-forwarding tunnels (stopped on disable)"
+    },
+    {
+      "id": "colab.models",
+      "name": "将已部署的 Colab 模型自动接入 Xueness 会话模型选择器",
+      "nameEn": "Expose deployed Colab models directly in Xueness conversation model selection"
+    }
+  ]
+}

@@ -43,6 +43,7 @@ const definitions: readonly SectionDefinition[] = [
   ['marketplace', '扩展市场', '查看并安装可信扩展资源。', 'extensions', 'extensions'],
   ['package-imports', '扩展包导入', '从本机导入声明式扩展包，包类型由各插件提供。', 'extensions', 'extensions'],
   ['magpie', 'Magpie 模型网关', '管理 API 密钥、订阅登录账号与路由组，查看额度与用量。', 'extensions', 'magpie'],
+  ['colab', 'Google Colab 模型部署', '用 Colab 远程 GPU/TPU 部署开源模型，经本机 SSH 隧道接入会话。', 'extensions', 'colab'],
   ['model-monitor', '返回模型监测', '对比请求型号与上游返回型号。', 'extensions', 'model_monitor'],
   ['tavern', '酒馆', '角色卡、世界书、预设与人设；在酒馆面板中开始角色扮演对话。', 'extensions', 'tavern'],
   ['remote', 'SSH 工作区', '管理远程工作区连接。', 'extensions', 'remote'],

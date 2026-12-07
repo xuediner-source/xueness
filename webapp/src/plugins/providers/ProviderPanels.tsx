@@ -6,6 +6,7 @@ import { ENVIRONMENT_KEY } from './providerDraft';
 
 /** Display name of a plugin that supplies model profiles (`source: "subscription"`); its id when unknown. */
 export function externalSourceName(subscriptionId: string | undefined): string {
+  if (subscriptionId === 'colab') return tr('Google Colab');
   return subscriptionId === 'magpie' ? tr('Magpie 模型网关') : subscriptionId ?? tr('插件提供');
 }
 
@@ -95,7 +96,7 @@ export function ModelProviderNavigation({
         >
           <Route size={16} aria-hidden="true" />
           <span className="xn-provider-nav__provider-copy">
-            <span className="xn-provider-nav__label">{provider.name.replace(/^Magpie · /, '')}</span>
+            <span className="xn-provider-nav__label">{provider.name.replace(/^(?:Magpie|Colab) · /, '')}</span>
             <span className="xn-provider-nav__model">{provider.model}</span>
           </span>
         </button>)}
@@ -115,7 +116,7 @@ export function ExternalProviderDetail({ provider, isDefault, onSelect, onSetDef
   const source = externalSourceName(provider.subscriptionId);
   return <div className="xn-provider-environment" data-testid="model-provider-external-detail">
     <div className="xn-provider-detail__eyebrow"><Route size={15} aria-hidden="true" />{tf('由 {0} 提供', [source])}</div>
-    <h3>{provider.name.replace(/^Magpie · /, '')}</h3>
+    <h3>{provider.name.replace(/^(?:Magpie|Colab) · /, '')}</h3>
     <p><code>{provider.model}</code>{provider.contextWindow ? ` · ${tf('上下文 {0}K', [Math.round(provider.contextWindow / 1000)])}` : ''}</p>
     <div className="xn-provider-environment__note">
       <ShieldCheck size={18} aria-hidden="true" />

@@ -16,7 +16,7 @@ import type { WorkbenchSettings } from "./useWorkbenchSettings";
 import type { resolvePaneSidePanelBinding } from "../sessions/paneSidePanelBinding";
 import {
   BrowserPanel, CapabilitiesPanel, ContextLensPanel, DiffView, DirectoryBrowser, FileBrowser,
-  MagpiePanel, MemoryOcean, ModelManager, ModelMonitorPanel, RemoteConnections, SubagentSidePane,
+  ColabPanel, MagpiePanel, MemoryOcean, ModelManager, ModelMonitorPanel, RemoteConnections, SubagentSidePane,
   SwarmPanel, TavernPanel, TerminalPanel, WorkbenchSettingsPanel, WorkflowPanel,
   XuenessAutomationsPanel, XuenessDiagnosticsPanel, XuenessGitView, XuenessMarketplace, XuenessMcpTools,
   XuenessPluginManager, XuenessUsageSettings,
@@ -109,6 +109,8 @@ function renderSecondaryPanel({
       return <XuenessMarketplace onInstalled={() => void refreshPluginCatalog()} onManagePlugins={() => setPanel("plugins")} />;
     case "magpie":
       return <MagpiePanel onModelsChanged={() => void refreshComposerCatalog()} onSelectModel={id => { composer.selectProviderForCurrentRun(id); setPanel("chat"); }} />;
+    case "colab":
+      return <ColabPanel onModelsChanged={() => void refreshComposerCatalog()} onSelectModel={id => { composer.selectProviderForCurrentRun(id); setPanel("chat"); }} />;
     case "model-monitor":
       return <ModelMonitorPanel />;
     case "diagnostics":
@@ -161,7 +163,7 @@ function renderSecondaryPanel({
       return (
         <ModelManager focusProviderId={defaultModel.providerFocusId} runtimeMonitorEnabled={isPluginEffective("providers") && isPluginEffective("diagnostics")} onSelect={id => { composer.selectProviderForCurrentRun(id); setPanel("chat"); }}
           onRefreshExternal={isPluginEffective("magpie") ? async () => { const s = await get<{ state?: string }>("/api/magpie/status").catch(() => null); if (s?.state === "running") await get("/api/magpie/models").catch(() => null); } : undefined}
-          onManageSource={isPluginEffective("magpie") ? source => { if (source === "magpie") setPanel("magpie"); } : undefined} />
+          onManageSource={isPluginEffective("magpie") || isPluginEffective("colab") ? source => { if (source === "magpie" && isPluginEffective("magpie")) setPanel("magpie"); if (source === "colab" && isPluginEffective("colab")) setPanel("colab"); } : undefined} />
       );
     case "context-lens":
       return <ContextLensPanel enabled={isPluginEffective("context_lens")} settingsEnabled={isPluginEffective("settings")} sessionId={activeId} onOpenSession={selectSession} onSelectSession={id => { selectSession(id); setPanel("context-lens"); }} />;
