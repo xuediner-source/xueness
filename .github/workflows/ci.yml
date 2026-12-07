@@ -1,5 +1,8 @@
 name: CI
 on:
+  # Direct pushes to main are checked too: the 2026-12 work reached main without a pull request.
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
