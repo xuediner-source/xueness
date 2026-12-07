@@ -297,8 +297,9 @@ export class OpenAICompatible implements ChatProvider {
       attempts, deadline, clock: this.clock, signal: options.signal,
       run: (context) => this.#streamAttempt(body, deadline, context, observers, options.signal, options.streamIdleTimeoutMs),
     });
-    // The lightweight budget is calibrated from reported usage, so streams ask for it unless the profile says otherwise.
-    // A local server that rejects the field is asked once more without it and remembered for this process.
+    // Every profile's streams ask for usage (budget calibration and usage reporting) unless the profile says otherwise.
+    // A server that answers 400/422 is asked once more without the field; it is remembered as rejecting the field
+    // only when that retry succeeds, so an unrelated bad request costs one extra request and is not misrecorded.
     const endpoint = `${this.base}\n${this.model}`;
     const usageProbe = !this.#responses && !Object.hasOwn(this.compatibility, "streamUsage") && STREAM_USAGE.get(endpoint) !== "rejected";
     // JSON tool mode also asks for constrained output, under the same rule: a server that rejects the
