@@ -60,15 +60,15 @@
   "tavern": {
     "id": "tavern",
     "packageId": "xueness-tavern",
-    "version": "2.5.6",
-    "sha256": "eb2f5d6925e0b3d2ff257eeabe82008f3d6ba6756364d9bfdd14ec6e333f321d",
-    "bytes": 398950,
-    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-tavern-2.5.6-eb2f5d6925e0b3d2.json.gz",
+    "version": "2.6.0",
+    "sha256": "1234f40cff7a8d32fea9dd09fe87efade3e63b46be715b7dc7fcec5aa5d09a23",
+    "bytes": 546078,
+    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-tavern-2.6.0-1234f40cff7a8d32.json.gz",
     "files": [
       {
         "path": "backend/manifest.json",
-        "bytes": 4804,
-        "sha256": "6c1a26b6c9dc39f5b256471b1e979bb3c38894dfdb0f47982048e46b422f5860",
+        "bytes": 5331,
+        "sha256": "7f0545b835450b8ae0d466bb4b0eab226741e2178b5f4cca6acb523ed6f5dc4e",
         "executable": false
       },
       {
@@ -139,14 +139,14 @@
       },
       {
         "path": "frontend/optional-tavern.css",
-        "bytes": 36640,
-        "sha256": "46f2ed9f88e7490fd7f09d63efff94566de49b152c34b65f2858bd256de9eade",
+        "bytes": 59364,
+        "sha256": "00b84a75ab2519fd999677a40666a52fd7654c55a9eb95ef75f39864a16c0231",
         "executable": false
       },
       {
         "path": "frontend/optional-tavern.js",
-        "bytes": 136299,
-        "sha256": "03ab11625d87b7360601bf8005af2eff456aa70f5056ff92eae467401c10141d",
+        "bytes": 223397,
+        "sha256": "908184e3e52b6eb6f33adaa003f66cdc2843419c3f6bdd79724e4281367cd506",
         "executable": false
       }
     ]
@@ -783,6 +783,100 @@
         "path": "frontend/optional-magpie.js",
         "bytes": 18838,
         "sha256": "f82259d0dd594e5591feafe3499b58f7a7e708d5c7ed6cdcfa0765058386924e",
+        "executable": false
+      }
+    ]
+  },
+  "colab": {
+    "id": "colab",
+    "packageId": "xueness-colab",
+    "version": "1.0.0",
+    "sha256": "65204f153025f6fe7776024ddfd0efe26d3b9b2ad8ff3229d9180d3b13e62551",
+    "bytes": 247442,
+    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-colab-1.0.0-65204f153025f6fe.json.gz",
+    "files": [
+      {
+        "path": "backend/manifest.json",
+        "bytes": 2180,
+        "sha256": "c3c01faddc7bc40e6c25b49b74432c333a24c1dc0b8c6d3b43cf1e8eb1708a4a",
+        "executable": false
+      },
+      {
+        "path": "backend/package.json",
+        "bytes": 385,
+        "sha256": "493bacbb6805268b720d457c90e6ae29c1ca7e39a6288c1fdb30f3b4bf324ced",
+        "executable": false
+      },
+      {
+        "path": "backend/src/api.ts",
+        "bytes": 18035,
+        "sha256": "640ddc9858cb1ab7681b03dfafd10d0e62d9a2264ae7bd408dafb22811dddc41",
+        "executable": false
+      },
+      {
+        "path": "backend/src/auth.ts",
+        "bytes": 8695,
+        "sha256": "a98e767c0595e3b047e40839dc0b9eef76fe28c7ab1541b65ec7935eccf53d62",
+        "executable": false
+      },
+      {
+        "path": "backend/src/cli.ts",
+        "bytes": 16373,
+        "sha256": "59fc55a24b1b7f6017874709a449dbf8beb89a762bb296c2036bcbe11caf33bd",
+        "executable": false
+      },
+      {
+        "path": "backend/src/http.ts",
+        "bytes": 11303,
+        "sha256": "a1eddd235d521ecdba66b5e8417f3480b47b7b3e43c23edeb566883bbc973d2b",
+        "executable": false
+      },
+      {
+        "path": "backend/src/index.ts",
+        "bytes": 2319,
+        "sha256": "f7630c8a349885c495ada3643af22a06a6fbf23e3d15188c187f26feedfc242b",
+        "executable": false
+      },
+      {
+        "path": "backend/src/provider.ts",
+        "bytes": 7726,
+        "sha256": "9fb573b0508f60b1d417ac1b679c9509f9f24af31006455c1f94319e8a79571c",
+        "executable": false
+      },
+      {
+        "path": "backend/src/recipes.ts",
+        "bytes": 12376,
+        "sha256": "d4f1ddb118ddc08e5903ced4267debd069ee6b96d1288e07a86dfb51287abeea",
+        "executable": false
+      },
+      {
+        "path": "backend/src/store.ts",
+        "bytes": 10328,
+        "sha256": "0da9144eaad6ca9de18ba8ba46867070c28b53f2c312d35d210ee68f8ed60887",
+        "executable": false
+      },
+      {
+        "path": "backend/src/tunnel.ts",
+        "bytes": 15712,
+        "sha256": "debeb95554197294463981aa0bbd24919a9c208fb6597f0bb1a1e73e501a82c1",
+        "executable": false
+      },
+      {
+        "path": "backend/src/types.ts",
+        "bytes": 8401,
+        "sha256": "235f8243ce2e9698e1607835c3b5dea7993d7e0f5d33d55d0fe53043d25fd17e",
+        "executable": false
+      },
+      {
+        "path": "frontend/optional-colab.css",
+        "bytes": 17851,
+        "sha256": "ca64ca013ea1f87c305535d66f010342f3655a47215c67b7366c99dee5bc1c6b",
+        "executable": false
+      },
+      {
+        "path": "frontend/optional-colab.js",
+        "bytes": 53364,
+        "sha256": "40f83f393b99ab6072594315a135c722ce39e51b37717f8469aa2276baadea14",
         "executable": false
       }
     ]
