@@ -3,7 +3,7 @@
   "id": "tavern",
   "name": "酒馆",
   "description": "角色扮演：SillyTavern 兼容的角色卡、世界书、预设与人设，在酒馆自己的界面中开始与继续角色扮演对话，并为每个故事保留单独的故事记忆。",
-  "version": "2.5.6",
+  "version": "2.6.0",
   "defaultEnabled": false,
   "installPackage": "xueness-tavern",
   "dependencies": [
@@ -70,6 +70,11 @@
       "id": "tavern.prompt_preview",
       "name": "预览提示词、各段占比与被激活的世界书条目内容",
       "nameEn": "Preview the prompt, the share of each part and the text of activated world entries"
+    },
+    {
+      "id": "tavern.mobile",
+      "name": "手机端酒馆：经手机远程打开的酒馆空间（故事列表、大厅、导入导出）与故事舞台（分支、故事记忆、对话设置、常用语与状态栏），界面随酒馆插件下载",
+      "nameEn": "Tavern on the phone: the Tavern space opened through phone remote (stories, lobby, import and export) and the story stage (branches, story memory, chat settings, quick phrases and the status panel); its interface ships with the Tavern plugin"
     }
   ],
   "frontendModules": []

@@ -22,11 +22,15 @@ export const OPTIONAL_FRONTEND_HOST_VERSION = 1;
 export type OptionalFrontendId = "magpie" | "colab" | "model_monitor" | "tavern";
 type HostGlobals = { __xnHostReact?: unknown; __xnHostJsx?: unknown; __xnHost?: unknown } & Record<string, unknown>;
 
+const hostExtensions: { phone?: object } = {};
+/** Page-specific APIs lent to plugin interfaces (the phone page's, for example). Install before the plugin calls them. */
+export function extendOptionalHost(name: "phone", api: object): void { hostExtensions[name] = api; }
+
 function installHost(): HostGlobals {
   const scope = globalThis as unknown as HostGlobals;
   scope.__xnHostReact ??= React;
   scope.__xnHostJsx ??= jsxRuntime;
-  scope.__xnHost ??= Object.freeze({ version: OPTIONAL_FRONTEND_HOST_VERSION, t, tf, useLocale, get, post, del, EmptyState });
+  scope.__xnHost ??= Object.freeze({ version: OPTIONAL_FRONTEND_HOST_VERSION, t, tf, useLocale, get, post, del, EmptyState, get phone() { return hostExtensions.phone ?? null; } });
   return scope;
 }
 
