@@ -640,6 +640,7 @@ Object.assign(messages, {
   "消息操作": "Message actions",
   "纯文本": "Plain text",
   "基础设置": "Basic settings",
+  "已拦截远程图片：{0}": "Remote image blocked: {0}",
   "常规": "General",
   "模型设置": "Model settings",
   "浏览器控制": "Browser control",

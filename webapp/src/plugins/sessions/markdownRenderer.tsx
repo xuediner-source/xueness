@@ -6,8 +6,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Check, Copy, X } from "lucide-react";
-import { t as tr } from "../../i18n";
+import { Check, Copy, ImageOff, X } from "lucide-react";
+import { t as tr, tf } from "../../i18n";
 import { CodeContent } from "../../ui/CodeContent";
 import type { CodeLanguage } from "../../ui/CodePreview";
 import { prepareStreamingMarkdown } from "../../ui/StreamingCommitGate";
@@ -112,6 +112,40 @@ function safeMarkdownUrl(url: string): string {
   return safe;
 }
 
+/** True while rendering inside a markdown link, where a blocked image must not become a second, nested link. */
+const MarkdownLinkContext = React.createContext(false);
+
+type MarkdownImageSource = { kind: "inline"; src: string } | { kind: "remote"; href: string; host: string };
+
+/**
+ * Both doors serve pages with `img-src 'self' data: blob:`, so an image from another origin would never load and
+ * would tell that server the reader's address. Same-origin images render inline; http(s) images elsewhere are
+ * offered as a link the reader can open in the system browser.
+ */
+function markdownImageSource(raw: string): MarkdownImageSource | null {
+  const safe = safeMarkdownUrl(raw);
+  if (!safe) return null;
+  let url: URL;
+  try { url = new URL(safe, window.location.href); } catch { return null; }
+  if (url.origin === window.location.origin) return { kind: "inline", src: safe };
+  if (url.protocol === "http:" || url.protocol === "https:") return { kind: "remote", href: url.href, host: url.host };
+  return null;
+}
+
+function MarkdownImage({ src, alt, ...props }: React.ImgHTMLAttributes<HTMLImageElement>): React.JSX.Element | null {
+  const insideLink = React.useContext(MarkdownLinkContext);
+  const source = typeof src === "string" ? markdownImageSource(src) : null;
+  // An image that cannot be shown (a data: or script URL, say) still leaves its description in the text.
+  if (!source) return alt?.trim() ? <span className="xn-md__image-alt">{alt}</span> : null;
+  if (source.kind === "inline") return <img src={source.src} alt={alt ?? ""} loading="lazy" className="xn-md__image" {...props} />;
+  const title = tf("已拦截远程图片：{0}", [source.host]);
+  const content = <><ImageOff size={14} aria-hidden="true" /><span>{alt?.trim() || source.host}</span></>;
+  // Inside a link (a badge, say) the surrounding link stays the one thing to click.
+  return insideLink
+    ? <span className="xn-md__image-link" title={title}>{content}</span>
+    : <a href={source.href} target="_blank" rel="noopener noreferrer" className="xn-md__image-link" title={title}>{content}</a>;
+}
+
 const markdownComponents: Components = {
   h1: ({ node: _node, children, ...props }) => <h1 className="xn-md__heading xn-md__heading--1" {...props}>{children}</h1>,
   h2: ({ node: _node, children, ...props }) => <h2 className="xn-md__heading xn-md__heading--2" {...props}>{children}</h2>,
@@ -134,12 +168,13 @@ const markdownComponents: Components = {
     const safeHref = href ? safeMarkdownUrl(href) : "";
     if (!safeHref) return <span>{children}</span>;
     const external = /^https?:\/\//iu.test(safeHref);
-    return <a href={safeHref} {...props} {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}>{children}</a>;
+    return (
+      <a href={safeHref} {...props} {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
+        <MarkdownLinkContext.Provider value>{children}</MarkdownLinkContext.Provider>
+      </a>
+    );
   },
-  img: ({ node: _node, src, alt, ...props }) => {
-    const safeSrc = src ? safeMarkdownUrl(src) : "";
-    return safeSrc ? <img src={safeSrc} alt={alt ?? ""} loading="lazy" className="xn-md__image" {...props} /> : null;
-  },
+  img: ({ node: _node, ...props }) => <MarkdownImage {...props} />,
   code: ({ node: _node, children, className, ...props }) => <code className={`xn-md__inline-code ${className ?? ""}`.trim()} {...props}>{children}</code>,
   strong: ({ node: _node, children, ...props }) => <strong className="xn-md__bold" {...props}>{children}</strong>,
   em: ({ node: _node, children, ...props }) => <em className="xn-md__italic" {...props}>{children}</em>,
