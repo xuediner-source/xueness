@@ -84,6 +84,10 @@ export function composerModels(store: ProfileStore, env: NodeJS.ProcessEnv = pro
     catch { configured = false; capabilities = Array.isArray(record.capabilities) ? mediaOf(record.capabilities) : []; }
     const option: Dict = { id: pid, name: safeLabel(record.name, pid), model: safeLabel(model, "", 200), configured, protocol, capabilities, reasoningLevels: safeLevels(item.reasoningLevels) };
     for (const key of RUNTIME_FIELDS) if (Object.hasOwn(item, key)) option[key] = item[key];
+    // A provider plugin's record may declare the runtime profiles it resolves (only the two known names pass).
+    if (record.source === "subscription" && Array.isArray(record.runtimeProfiles)) {
+      option.runtimeProfiles = record.runtimeProfiles.filter((mode, index, all) => (mode === "standard" || mode === "lightweight") && all.indexOf(mode) === index);
+    }
     Object.assign(option, (record.source === "subscription" ? store.external?.supplier(record) : null) ?? supplierMetadata(record));
     options.push(option); choices.set(pid, option);
   }

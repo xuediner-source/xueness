@@ -1,15 +1,24 @@
 {
   "id": "colab",
   "name": "Google Colab 模型部署",
-  "description": "通过官方 Google Colab CLI 创建远程 GPU/TPU 运行时、一键部署 Ollama / vLLM / llama-server OpenAI 兼容模型服务，并经由本机回环 SSH 隧道安全接入 Xueness 会话模型。",
-  "version": "1.0.0",
+  "description": "直接连接 Google Colab 服务（不需要 Colab CLI，Windows / macOS / Linux 通用）：Agent 可创建 GPU/TPU 运行时、运行 Python 或 Shell、上传下载文件，并一键部署 Ollama / vLLM / llama-server 模型，经本机回环 SSH 隧道接入 Xueness 会话模型。使用 Colab 内部接口，Google 可能随时更改。",
+  "version": "2.0.0",
   "apiVersion": 1,
   "defaultEnabled": false,
   "installPackage": "xueness-colab",
   "dependencies": [
     "providers"
   ],
-  "tools": [],
+  "tools": [
+    "colab_status",
+    "colab_runtime_start",
+    "colab_runtime_stop",
+    "colab_run",
+    "colab_upload",
+    "colab_download",
+    "colab_deploy",
+    "colab_undeploy"
+  ],
   "commands": [],
   "panels": [
     "colab"
@@ -22,11 +31,15 @@
   "modules": [
     "types",
     "store",
-    "cli",
     "auth",
+    "colab-api",
+    "ws",
+    "kernel",
+    "contents",
     "recipes",
     "tunnel",
     "provider",
+    "tools",
     "http",
     "api",
     "index"
@@ -36,19 +49,19 @@
   "frontendModules": [],
   "features": [
     {
-      "id": "colab.cli",
-      "name": "Google Colab CLI 自动发现、版本检测与自定义路径配置",
-      "nameEn": "Colab CLI auto-discovery, version check and custom binary path"
-    },
-    {
       "id": "colab.auth",
-      "name": "Google Colab OAuth2 引导登录、账号状态检查与退出登录",
-      "nameEn": "Guided Google Colab OAuth2 sign-in, account status check and logout"
+      "name": "Google 账号登录：读取 gcloud 应用默认凭据（ADC）或使用自有 OAuth 客户端（本机回环 + PKCE），自动刷新令牌，可退出登录",
+      "nameEn": "Google sign-in through gcloud Application Default Credentials or an own OAuth client (loopback + PKCE), with token refresh and sign-out"
     },
     {
       "id": "colab.runtimes",
       "name": "创建、列举、查看配额并停止 Colab GPU/TPU 运行时",
       "nameEn": "Create, list, check compute-unit usage and stop Colab GPU/TPU runtimes"
+    },
+    {
+      "id": "colab.agent_tools",
+      "name": "Agent 工具：在 Colab 运行时执行 Python / Shell、上传下载文件、管理运行时与模型部署",
+      "nameEn": "Agent tools: run Python or shell on Colab runtimes, transfer files, manage runtimes and model deployments"
     },
     {
       "id": "colab.deploy",
@@ -57,8 +70,8 @@
     },
     {
       "id": "colab.tunnel",
-      "name": "独立 Ed25519 密钥与本机回环 SSH 端口转发隧道（禁用即停）",
-      "nameEn": "Dedicated Ed25519 key and loopback SSH port-forwarding tunnels (stopped on disable)"
+      "name": "独立 Ed25519 密钥与本机回环 SSH 端口转发隧道（内置 WebSocket 桥接，禁用即停）",
+      "nameEn": "Dedicated Ed25519 key and loopback SSH port-forwarding tunnels over a built-in WebSocket bridge (stopped on disable)"
     },
     {
       "id": "colab.models",

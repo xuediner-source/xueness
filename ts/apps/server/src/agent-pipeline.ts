@@ -67,8 +67,11 @@ import { judgeToolRegistry, toolJudgeFor } from "./tool-judge-host.ts";
 export const RECONCILED_AGENT_PLUGINS = [
   "providers", "files", "shell", "sessions", "context_lens", "workflows", "automation", "planning",
   "git", "skills", "hooks", "subagents", "office", "browser", "network", "remote", "native_ops",
-  "desktop", "os_cua", "memory", "swarm", "tools",
+  "desktop", "os_cua", "memory", "swarm", "tools", "colab",
 ] as const;
+
+// "colab" is effective only while enabled AND its downloaded package is installed: `enabled` already requires
+// the install (its manifest names `installPackage`), and the tool bridge checks it again on every call.
 
 export type ReconciledAgentPluginId = (typeof RECONCILED_AGENT_PLUGINS)[number];
 

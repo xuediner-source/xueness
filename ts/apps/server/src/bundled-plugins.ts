@@ -50,6 +50,7 @@ import colabManifest from "../../../plugins/colab/manifest.json" with { type: "j
 const modelMonitor: BundledPlugin = { manifest: modelMonitorManifest, plugin: definePlugin({ name: "model_monitor", apply() {} }) };
 const magpie: BundledPlugin = { manifest: magpieManifest, plugin: definePlugin({ name: "magpie", apply() {} }) };
 const tavern: BundledPlugin = { manifest: tavernManifest, plugin: definePlugin({ name: "tavern", apply() {} }) };
+// Descriptor only; the per-session host registers colab's agent tools through `createColabTools` (colab-tools.ts).
 const colab: BundledPlugin = { manifest: colabManifest, plugin: definePlugin({ name: "colab", apply() {} }) };
 
 export const BUNDLED_TS_PLUGINS: readonly BundledPlugin[] = Object.freeze([files, shell, providers, sessions, commands, settings, planning, git, mcp, skills, hooks, subagents, memory, network, remote, workflows, office, browser, extensions, diagnostics, tools, terminal, updates, desktop, usage, modelMonitor, onboarding, bots, automation, magpie, nativeOps, batchCalls, osCua, deepseekHarness, contextLens, tavern, toolJudge, swarm, phoneRemote, colab]);

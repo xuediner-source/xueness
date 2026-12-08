@@ -26,6 +26,8 @@ export type ComposerModel = {
   supplierName?: string;
   supplierNameEn?: string;
   runtimeProfile?: "standard" | "lightweight";
+  /** Runtime profiles a provider plugin's model resolves (absent for saved profiles, which support both). */
+  runtimeProfiles?: ("standard" | "lightweight")[];
   contextWindow?: number;
   maxOutputTokens?: number;
   toolCalling?: "native" | "json";
@@ -76,10 +78,10 @@ export function runtimeProfileFromSession(value: unknown): RuntimeProfile | unde
 }
 
 export function canUseRuntimeProfile(
-  model: Pick<ComposerModel, "toolCalling" | "supplierId"> | undefined,
+  model: Pick<ComposerModel, "toolCalling" | "supplierId" | "runtimeProfiles"> | undefined,
   requested: RuntimeProfile,
 ): boolean {
-  if (requested === "lightweight" && model?.supplierId?.startsWith("subscription:")) return false;
+  if (requested === "lightweight" && model?.supplierId?.startsWith("subscription:")) return model.runtimeProfiles?.includes("lightweight") === true;
   return requested !== "standard" || model?.toolCalling !== "json";
 }
 export type ComposerCatalog = {

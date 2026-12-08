@@ -1,5 +1,5 @@
 /** Wiring for the host's reviewed optional ports. No implementation is shipped here. */
-import { createOptionalHttpPort, createOptionalSlot, loadOptionalModule, optionalInstalled, type HttpReply, type OptionalHttpPort, type PluginSwitchBus } from "@xueness/kernel";
+import { createOptionalHttpPort, createOptionalSlot, loadOptionalModule, optionalInstalled, type HttpReply, type OptionalAgentTool, type OptionalHttpPort, type PluginSwitchBus } from "@xueness/kernel";
 import type { AgentExtension, AgentProvider, ModelRequest } from "@xueness/agent";
 import type { ChatProvider } from "@xueness/providers";
 import type { ExternalProfiles } from "@xueness/plugin-providers";
@@ -12,9 +12,14 @@ type AccountPlugin = { http: HttpPort; profiles: ExternalProfiles; close?(): voi
 type MagpieModule = {
   createMagpie(options: { stateDir: string; enabled(): boolean; installed(): boolean; env: NodeJS.ProcessEnv }): AccountPlugin;
 };
-/** The colab package drives the official Colab CLI; its models reach the host through loopback SSH tunnels it owns. */
+/**
+ * The colab package talks to Google Colab directly (no Colab CLI); its models reach the host through loopback SSH
+ * tunnels it owns. `createAgentTools` (Colab 2+) offers the agent tools that `optionalAgentTools` registers; it shares
+ * one service per state directory with `createColab`. Absent in older packages.
+ */
 type ColabModule = {
   createColab(options: { stateDir: string; enabled(): boolean; installed(): boolean; env: NodeJS.ProcessEnv }): AccountPlugin;
+  createAgentTools?(options: { stateDir: string; enabled(): boolean; installed(): boolean; env: NodeJS.ProcessEnv }): OptionalAgentTool[];
 };
 type MonitorModule = {
   createModelMonitorHttp(options: OptionalContext): HttpPort;
