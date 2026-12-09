@@ -20,3 +20,19 @@ Adapted from Plinth:
 
 Changes: rewritten in TypeScript; extended to further engines, placement rules and hardware;
 messages turned into codes for translation.
+
+## Strata
+
+`strata-qwen4.ts` follows the Qwen4-35B-A3B memory rule of **Strata**
+(https://github.com/Niko1221/Strata, `control/strata_control/qwen4_fit.py` and `qwen4_family.py`),
+Copyright the Strata authors, licensed under the MIT License. The build sizes, per-token KV bytes,
+reserves and context steps are taken from those files; the code here is a TypeScript rewrite.
+
+## Quality data
+
+`data/quality.json` holds numbers read from public pages, each row naming its source: the
+Artificial Analysis Intelligence Index (capability anchors), the Qwen model cards (benchmark rows
+used to bridge models without an anchor) and the quantisation publishers' own tables (measured
+retention). Strata's three builds have only the vendor's closeness figures, so their retention is
+an estimate from bits per weight, marked as such. The bits-per-weight curve is Xueness's own
+estimate. None of these are Xueness measurements.

@@ -80,9 +80,9 @@ export function shapeFromGguf(meta: GgufMeta, notes: Note[]): Omit<ModelProfile,
 }
 
 /** Weight split from tensor tables; layers of shards that were not read take the mean and scale to the file total. */
-export function weightsFromTensors(headers: GgufHeader[], nRun: number, totalFileBytes: number, complete: boolean): { split: WeightSplit; mtpBytes: number; types: Record<string, number>; elements: number; expertElements: number } {
+export function weightsFromTensors(headers: GgufHeader[], nRun: number, totalFileBytes: number, complete: boolean): { split: WeightSplit; mtpBytes: number; types: Record<string, number>; elements: number; expertElements: number; lookupElements: number } {
   const dense = new Array(nRun).fill(0), experts = new Array(nRun).fill(0), seen = new Array(nRun).fill(false);
-  let ramOnly = 0, nonLayer = 0, tokenEmbd = 0, hasOutput = false, mtpBytes = 0, elements = 0, expertElements = 0;
+  let ramOnly = 0, nonLayer = 0, tokenEmbd = 0, hasOutput = false, mtpBytes = 0, elements = 0, expertElements = 0, lookupElements = 0;
   const types: Record<string, number> = {};
   for (const t of headers.flatMap((h) => h.tensors)) {
     const typeName = ggmlTypeName(t.type);
@@ -95,8 +95,8 @@ export function weightsFromTensors(headers: GgufHeader[], nRun: number, totalFil
       if (isExpert) expertElements += t.elements;
       if (i < nRun) { seen[i] = true; if (isExpert) experts[i] += t.bytes; else dense[i] += t.bytes; }
       else mtpBytes += t.bytes;
-    } else if (t.name === "token_embd.weight") { tokenEmbd += t.bytes; ramOnly += t.bytes; }
-    else if (t.name.includes("per_layer_token_embd") || t.name.includes("tok_embd")) ramOnly += t.bytes;
+    } else if (t.name === "token_embd.weight") { tokenEmbd += t.bytes; ramOnly += t.bytes; lookupElements += t.elements; }
+    else if (t.name.includes("per_layer_token_embd") || t.name.includes("tok_embd")) { ramOnly += t.bytes; lookupElements += t.elements; }
     else { if (t.name === "output.weight") hasOutput = true; nonLayer += t.bytes; }
   }
   if (!hasOutput) nonLayer += tokenEmbd;
@@ -112,14 +112,26 @@ export function weightsFromTensors(headers: GgufHeader[], nRun: number, totalFil
     if (layers > 0 && target > layers * 1.01) { const f = target / layers; for (let i = 0; i < nRun; i += 1) { dense[i] *= f; experts[i] *= f; } }
   }
   const split: WeightSplit = { total: totalFileBytes, ramOnly, nonLayerGpu: nonLayer, dense: dense.map(Math.round), experts: experts.map(Math.round), basis: complete ? "all-tensors" : "first-shard-scaled" };
-  return { split, mtpBytes, types, elements, expertElements };
+  return { split, mtpBytes, types, elements, expertElements, lookupElements };
 }
 
-/** The same structure at another total size (another quantisation of the same model). */
+/**
+ * The same structure at another total size (another quantisation of the same model). Lookup tables
+ * (token and per-layer embeddings) keep their size: quantisers leave them alone or nearly so, and on
+ * models with a large per-layer table (Qwen4, Gemma 3n) scaling it would misplace gigabytes.
+ */
 export function scaleSplit(split: WeightSplit, total: number): WeightSplit {
   if (!split.total) return { ...split, total };
-  const f = total / split.total, s = (v: number) => Math.round(v * f);
-  return { total, ramOnly: s(split.ramOnly), nonLayerGpu: s(split.nonLayerGpu), dense: split.dense.map(s), experts: split.experts.map(s), basis: split.basis === "all-tensors" ? "first-shard-scaled" : split.basis };
+  const fixed = split.ramOnly < total && split.ramOnly < split.total ? split.ramOnly : 0;
+  const f = (total - fixed) / (split.total - fixed), s = (v: number) => Math.round(v * f);
+  return { total, ramOnly: fixed || s(split.ramOnly), nonLayerGpu: s(split.nonLayerGpu), dense: split.dense.map(s), experts: split.experts.map(s), basis: split.basis === "all-tensors" ? "first-shard-scaled" : split.basis };
+}
+
+/** Bits per weight of the model body: lookup tables (embeddings) are left out, as quantisers report it. */
+export function bodyBpw(totalBytes: number, lookupBytes: number, params: number | null, lookupElements: number): number | null {
+  if (!params) return null;
+  const body = params - lookupElements, bytes = totalBytes - lookupBytes;
+  return body > 0 && bytes > 0 ? (bytes * 8) / body : (totalBytes * 8) / params;
 }
 
 export function mmprojExtra(file: FileRef): ExtraModel {
@@ -152,7 +164,7 @@ export function profileFromGguf(input: GgufInput): ModelProfile {
   const unknownTypes = Object.keys(w.types).filter((n) => /^type\d+$/.test(n));
   return {
     container: "gguf", arch: shape.arch, hfModelType: null, kind: shape.kind, label: input.label,
-    quant: { label, bpw: paramsTotal ? (totalFileBytes * 8) / paramsTotal : null, method: null, tensorTypes: w.types },
+    quant: { label, bpw: bodyBpw(totalFileBytes, w.split.ramOnly, paramsTotal, w.lookupElements), method: null, tensorTypes: w.types },
     params: { total: paramsTotal, active },
     nLayer: shape.nLayer, nEmbd: shape.nEmbd, nHead: shape.nHead, nFf: shape.nFf, nVocab: shape.nVocab, ctxTrain: shape.ctxTrain,
     kv: shape.kv, stateBytes: shape.stateBytes, experts: shape.experts, weights: w.split, extras, unknownTypes,

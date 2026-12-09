@@ -1,5 +1,5 @@
 import { getLocale, t, tf } from "../../../i18n";
-import type { FitNote, FitSpeed, FitStatus } from "./modelFitApi";
+import type { FitNote, FitRetentionBasis, FitSpeed, FitStatus } from "./modelFitApi";
 
 /** Byte counts in GiB (MiB below 1 GiB), the unit video memory is sold in. */
 export function fitBytes(value: number | null | undefined): string {
@@ -99,7 +99,18 @@ const MESSAGES: Record<string, [string, string[]]> = {
   // recommendation reasons
   needs_conversion: ["需要先转换格式", []],
   verified: ["Xueness 实测跑通过", []],
+  quality_measured: ["保留率是发布者实测的", []],
 };
+
+export const RETENTION_LABEL: Record<FitRetentionBasis, string> = {
+  measured: "实测", vendor_estimate: "厂商估计", estimate: "按位数估计", unknown: "未知",
+};
+
+/** "保留 97%（实测）" for a quantisation; a dash when nothing is known. */
+export function retentionText(value: number | null | undefined, basis: FitRetentionBasis | undefined): string {
+  if (value === null || value === undefined || !basis || basis === "unknown") return "—";
+  return tf("{0}%（{1}）", [Math.round(value * 100), t(RETENTION_LABEL[basis])]);
+}
 
 export function fitMessage(note: FitNote): string {
   if (note.code === "preset_note") return String((getLocale() === "en" ? note.params?.textEn : undefined) ?? note.params?.text ?? "");

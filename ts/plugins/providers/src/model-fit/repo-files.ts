@@ -16,7 +16,8 @@ export interface RepoLayout {
   onnx: FileRef[];
   openvino: FileRef[];
   has: Set<string>;
-  skipped: Array<{ path: string; reason: "draft" | "imatrix" | "adapter" }>;
+  /** lookup: a model's separate embedding / n-gram table (Qwen4's `ngram/` files), not a variant. */
+  skipped: Array<{ path: string; reason: "draft" | "imatrix" | "adapter" | "lookup" }>;
 }
 
 const SHARD = /-(\d{5})-of-(\d{5})(\.[a-z]+)$/i;
@@ -40,6 +41,7 @@ export function layoutOf(files: FileRef[]): RepoLayout {
       if (base.includes("imatrix")) { out.skipped.push({ path: f.path, reason: "imatrix" }); continue; }
       if (/(^|[-_.])lora([-_.]|$)/.test(base)) { out.skipped.push({ path: f.path, reason: "adapter" }); continue; }
       if (DRAFT.test(base)) { out.skipped.push({ path: f.path, reason: "draft" }); continue; }
+      if (/(^|[-_.\/])ngram([-_.\/]|$)/.test(lower)) { out.skipped.push({ path: f.path, reason: "lookup" }); continue; }
       const key = f.path.replace(SHARD, "$3");
       groups.set(key, [...groups.get(key) ?? [], f]);
     } else if (lower.endsWith(".imatrix") || base === "imatrix.dat") out.skipped.push({ path: f.path, reason: "imatrix" });
