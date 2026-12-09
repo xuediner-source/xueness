@@ -1,0 +1,1 @@
+import{j as s}from"./react-vendor-Cf5_sXED.js";import{a as e}from"./i18n-CsJaM4tO.js";import"./_commonjsHelpers-Cpj98o6Y.js";function o({steps:t}){return s.jsx("span",{className:"xn-zc-subagent__steps","data-testid":"subagent-row-steps",children:e("已进行 {0} 步",[t])})}export{o as SubagentStepProgress};

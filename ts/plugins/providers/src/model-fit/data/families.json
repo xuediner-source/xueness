@@ -1,0 +1,23 @@
+{
+  "note": "Which model families (llama.cpp general.architecture names) the family-scoped engines read. Rows for Strata, PolyStrata and Basalt are copied from Scorp1o117/plinth crates/plinth-engines/src/families.rs (Apache-2.0), which cites each project's README and docs and lists the engines whose Windows package covers the family. Other rows are prior knowledge, not re-read.",
+  "rows": [
+    { "arch": "qwen4exp", "label": "Qwen4-35B-A3B, Qwen3.8-Flash-Next", "engines": ["strata", "polystrata", "basalt"], "source": "plinth" },
+    { "arch": "qwen35moe", "label": "Qwen3.6-35B-A3B, Ornith 1.5, Tiel Coder, MiniCPM-V 4.7", "engines": ["strata", "polystrata", "basalt"], "source": "plinth" },
+    { "arch": "hy_v4_flash", "label": "Hy4-Flash", "engines": ["strata", "polystrata", "basalt"], "source": "plinth" },
+    { "arch": "inkling2", "label": "Inkling 2 Mini", "engines": ["strata", "polystrata", "basalt"], "source": "plinth" },
+    { "arch": "gemma4", "label": "Gemma 4", "engines": ["polystrata", "basalt"], "source": "plinth" },
+    { "arch": "glm5-next", "label": "GLM-5.3-Flash", "engines": ["basalt"], "source": "plinth" },
+    { "arch": "deepseek41", "label": "DeepSeek-V4.1-Flash", "engines": ["basalt"], "source": "plinth" },
+    { "arch": "lfm2moe", "label": "LFM2.5-24B-A2B", "engines": ["polystrata"], "source": "plinth" },
+    { "arch": "flint", "label": "Flint 40B-A2.5B", "engines": ["polystrata"], "source": "plinth" },
+    { "arch": "clover_moe", "label": "Clover-35B-A3B-Preview", "engines": ["polystrata"], "source": "plinth" },
+    { "arch": "kolibri1", "label": "Kolibri 1", "engines": ["polystrata"], "source": "plinth" },
+    { "arch": "qwen35", "label": "Qwen3.8-27B", "engines": ["basalt"], "source": "plinth" },
+    { "arch": "ernie4_5-moe", "label": "ERNIE-5.5-Flash", "engines": ["basalt"], "source": "plinth" },
+    { "arch": "deepseek2", "label": "DeepSeek V2/V3/R1", "engines": ["ktransformers"], "source": "knowledge" },
+    { "arch": "qwen3moe", "label": "Qwen3 MoE", "engines": ["ktransformers"], "source": "knowledge" },
+    { "arch": "qwen2moe", "label": "Qwen2 MoE", "engines": ["ktransformers"], "source": "knowledge" },
+    { "arch": "bitnet", "label": "BitNet b1.58", "engines": ["bitnet_cpp"], "source": "knowledge" },
+    { "arch": "smallthinker", "label": "SmallThinker", "engines": ["powerinfer"], "source": "knowledge" }
+  ]
+}

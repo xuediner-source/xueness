@@ -1,8 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, ChevronDown, Cpu, HardDrive, MemoryStick, Pause, Play, RefreshCw } from 'lucide-react';
 import { startRuntimeSampling } from './runtimeSampling';
 import { t } from '../../i18n';
 import '../../styles/local-runtime-monitor.css';
+
+/** providers.model_fit: GPU card and the entry to the model fit check, loaded when the details open. */
+const ModelFitGpuCard = lazy(() => import('./modelFit/ModelFitGpuCard'));
 
 export type RuntimeActivity = {
   phase: string;
@@ -404,7 +407,7 @@ export function RuntimeMonitorDetails({ lightweight, session }: {
         value={`${formatRuntimeBytes(diskUsed)} / ${formatRuntimeBytes(disk?.totalBytes)}`}
         detail={`${t('可用')} ${formatRuntimeBytes(disk?.availableBytes)}`} percent={diskPercent} />
     </div>
-    <div className="xn-runtime-monitor__gpu"><span>{t('GPU / 模型显存遥测不可用')}</span><small>{t('GPU 内存遥测不可用于本地运行时采样。')}</small></div>
+    <Suspense fallback={<div className="xn-runtime-monitor__gpu"><span>{t('加载中…')}</span></div>}><ModelFitGpuCard /></Suspense>
     <RuntimeActivityView session={session} />
   </section>;
 }

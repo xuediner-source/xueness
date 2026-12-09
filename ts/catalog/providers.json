@@ -54,7 +54,8 @@
     "result_budget",
     "result_tool",
     "tool_search",
-    "deferred_call"
+    "deferred_call",
+    "model_fit"
   ],
   "features": [
     {"id": "providers.usage_calibration", "name": "基于真实用量的双向预算校准", "nameEn": "Bidirectional budget calibration from reported usage"},
@@ -100,7 +101,8 @@
     {"id": "providers.compatibility_checks", "name": "本地接口对话、工具与流式兼容诊断", "nameEn": "Local endpoint conversation, tool and streaming diagnostics"},
     {"id": "providers.custom_empty", "name": "自定义模型空状态", "nameEn": "Custom model empty state"},
     {"id": "providers.durable_media_input", "name": "授权持久媒体输入与请求期物化", "nameEn": "Authorized durable media input and request-time materialization"},
-    {"id": "providers.tool_outcomes", "name": "主会话、子代理及工作流角色的工具调用结果与失败耗时", "nameEn": "Tool outcomes and failure time for conversations, subagents and workflow actors"}
+    {"id": "providers.tool_outcomes", "name": "主会话、子代理及工作流角色的工具调用结果与失败耗时", "nameEn": "Tool outcomes and failure time for conversations, subagents and workflow actors"},
+    {"id": "providers.model_fit", "name": "模型适配评估：只读 HF 文件头，按显存与内存判断各推理引擎能否运行及量化选择", "nameEn": "Model fit check: read Hugging Face headers only and judge, per inference engine, whether video memory and RAM can run a model and which quantisation to pick"}
   ],
   "frontendModules": [
     "plugins/providers/LocalRuntimeMonitor.tsx",
@@ -116,6 +118,13 @@
     "plugins/providers/LightweightWorkbench.tsx",
     "plugins/providers/lightweightGlobalKeys.ts",
     "plugins/providers/useDefaultModelSelection.ts",
-    "plugins/providers/useLightweightWorkbench.ts"
+    "plugins/providers/useLightweightWorkbench.ts",
+    "plugins/providers/modelFit/modelFitApi.ts",
+    "plugins/providers/modelFit/modelFitText.ts",
+    "plugins/providers/modelFit/modelFitEnglish.ts",
+    "plugins/providers/modelFit/ModelFitGpuCard.tsx",
+    "plugins/providers/modelFit/ModelFitPanel.tsx",
+    "plugins/providers/modelFit/ModelFitResults.tsx",
+    "plugins/providers/modelFit/ModelFitPlan.tsx"
   ]
 }
