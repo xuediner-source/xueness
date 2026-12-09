@@ -1,7 +1,7 @@
 /**
  * One conversation on the phone: the live transcript (the desktop's own snapshot stream), approvals and
- * questions the run waits on, and the composer. Tavern stories lazy-load MobileStage with full desktop
- * roleplay parity (ZCodeConversation + ChatStage) while work chats stay lightweight.
+ * questions the run waits on, and the composer. Tavern stories lazy-load the Tavern package's MobileChatStage
+ * (full desktop roleplay parity) while work chats stay lightweight.
  */
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronLeft, Copy } from "lucide-react";
@@ -29,7 +29,8 @@ import { MobileApprovalCard, MobileChatRow } from "./MobileChatRows";
 import { MobileComposer } from "./MobileComposer";
 import { MobileErrorBoundary } from "./MobileControls";
 
-const MobileStage = lazy(() => import("./MobileStage").then(module => ({ default: module.MobileStage })));
+// The Tavern package draws the story; the host module (conversation renderer included) loads with it, not with the phone's first chunk.
+const MobileChatStage = lazy(() => import("./phonePluginHost").then(host => host.loadMobileChatStage()).then(component => ({ default: component })));
 
 type Props = {
   space: "work" | "tavern";
@@ -364,8 +365,8 @@ export function MobileChat({
 
   if (isTavernView) {
     if (!session || !presentation || presentation.plugin !== "tavern") {
-      return <div className="xn-m-tavern xn-m-tavern-space" data-testid="mobile-tavern-loading">
-        <header className="xn-m-bar xn-m-tavern-bar">
+      return <div className="xn-m-chat" data-testid="mobile-tavern-loading">
+        <header className="xn-m-bar">
           <button type="button" className="xn-m-icon" onClick={handleBack} aria-label={tr("返回")}><ChevronLeft size={22} aria-hidden="true" /></button>
           <strong className="xn-m-bar__title">{tr("酒馆")}</strong>
         </header>
@@ -373,8 +374,8 @@ export function MobileChat({
       </div>;
     }
     return <MobileErrorBoundary resetKey={sessionId!} onBack={handleBack}>
-      <Suspense fallback={<div className="xn-m-tavern xn-m-tavern-space"><p className="xn-m-muted" role="status">{tr("正在加载酒馆…")}</p></div>}>
-        <MobileStage
+      <Suspense fallback={<div className="xn-m-chat"><p className="xn-m-muted" role="status">{tr("正在加载酒馆…")}</p></div>}>
+        <MobileChatStage
           session={session} rows={rows} presentation={presentation} notices={notices}
           effectivePluginIds={effectivePluginIds} pendingToolIds={pendingToolIds}
           running={running} stopping={stopping} disabled={busy} sendDisabled={!effectiveChoicesForRun}

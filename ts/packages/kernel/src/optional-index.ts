@@ -1,5 +1,5 @@
 /**
- * The signed index of official plugin packages (`plugin-index.json` in xueness-marketplace): every released version
+ * The signed index of official plugin packages (`plugin-index-2.json` in xueness-marketplace): every released version
  * of every official plugin, with the oldest host each one runs on, signed with the marketplace's release key.
  *
  * A host trusts a package when its own build pins it or when an index it verified lists it, so plugins can update
@@ -12,7 +12,12 @@
 import { createPublicKey, verify } from "node:crypto";
 
 export const OFFICIAL_PACKAGE_ORIGIN = "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/";
-export const OPTIONAL_INDEX_URL = "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/plugin-index.json";
+/**
+ * Hosts up to 0.2.5 read `plugin-index.json` and refuse the whole index over a plugin id they do not know, so that
+ * file only ever lists the plugins they know. Later hosts read `plugin-index-2.json`, which lists every plugin;
+ * they skip entries for plugins added after their release.
+ */
+export const OPTIONAL_INDEX_URL = "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/plugin-index-2.json";
 export const MAX_INDEX_BYTES = 4 * 1024 * 1024;
 /** Ed25519 public keys allowed to sign the index, by key id (the first 16 hex digits of the key's SPKI SHA-256). */
 export const OPTIONAL_INDEX_KEYS: Readonly<Record<string, string>> = {
@@ -71,6 +76,8 @@ export function parseOptionalIndex(text: string, ids: readonly string[], keys: R
     || typeof payload.issuedAt !== "string" || !Array.isArray(payload.artifacts) || payload.artifacts.length > 2000) return null;
   const artifacts: IndexedArtifact[] = [];
   for (const raw of payload.artifacts) {
+    // A plugin released after this host is not one it can load: skip its entries rather than refuse the index.
+    if (isRow(raw) && typeof raw.id === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(raw.id) && !ids.includes(raw.id)) continue;
     const artifact = artifactOf(raw, ids);
     if (!artifact) return null;
     artifacts.push(artifact);

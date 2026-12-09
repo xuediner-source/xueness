@@ -17,7 +17,7 @@ import { compareVersions, parseOptionalIndex, type OptionalIndex } from "./optio
 export type OptionalFile = { path: string; bytes: number; sha256: string; executable: boolean };
 /** `minHost`: the oldest host version the package runs on (index entries; a build's own pins always fit it). */
 export type OptionalArtifact = { id: string; packageId: string; version: string; sha256: string; bytes: number; url: string; files: OptionalFile[]; minHost?: string };
-export const OPTIONAL_IDS = ["model_monitor", "tavern", "magpie"] as const;
+export const OPTIONAL_IDS = ["model_monitor", "tavern", "magpie", "colab"] as const;
 export type OptionalId = typeof OPTIONAL_IDS[number];
 const registry = pins as Record<string, OptionalArtifact>;
 const requireModule = createRequire(import.meta.url);

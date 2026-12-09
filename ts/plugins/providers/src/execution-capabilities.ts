@@ -89,12 +89,16 @@ function lightweightAnnouncement(record: Dict): ModeAnnouncement {
 function ticketPath(record: Dict, flags: CapabilityFlags): { ticketPath: boolean; reasons: CapabilityReason[] } {
   const subscription = record.source === "subscription";
   const magpie = subscription && record.subscriptionId === "magpie";
+  const colab = subscription && record.subscriptionId === "colab";
   const pending = (flags.pendingEntitlements ?? []).includes(String(record.subscriptionId ?? ""));
   if (!subscription) {
     return { ticketPath: false, reasons: [{ code: "entitlements.not_account_backed", detail: "saved provider profiles authenticate with their own API key; no entitlement ticket is involved" }] };
   }
   if (magpie) {
     return { ticketPath: false, reasons: [{ code: "magpie.gateway", detail: "magpie models go through the local magpie gateway, which manages its own accounts and has no ticket interface" }] };
+  }
+  if (colab) {
+    return { ticketPath: false, reasons: [{ code: "colab.tunnel", detail: "Colab models are the user's own deployments reached through a loopback SSH tunnel; no ticket interface is involved" }] };
   }
   if (!flags.subscriptionsAvailable) {
     return { ticketPath: false, reasons: [{ code: "entitlements.unavailable", detail: "no account-backed provider plugin with an entitlement interface is installed and enabled" }] };

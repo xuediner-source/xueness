@@ -12,11 +12,15 @@ import { isDict, normalizeError, PROTOCOL_ERRORS, pyJsonDumps } from "@xueness/c
 export const SERVER_HEADER = "XuenessWeb/0.1 (front door)";
 export const DEFAULT_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-src 'self' http://127.0.0.1:* http://localhost:* https: blob: data:; worker-src 'self' blob:; object-src 'self' data: blob:; base-uri 'self'; frame-ancestors 'none'";
 
-/** Defense-in-depth headers applied to every response served by the LAN/Tailscale phone door. */
+/**
+ * Defense-in-depth headers applied to every response served by the LAN/Tailscale phone door. Images are limited
+ * to the door itself, as on the desktop: a remote image in a reply would otherwise report the phone's address to
+ * that server. Markdown shows such images as links instead.
+ */
 export const PHONE_SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
   "X-Frame-Options": "DENY",
   "Referrer-Policy": "no-referrer",
-  "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; connect-src 'self'; form-action 'self'",
+  "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; connect-src 'self'; form-action 'self'; img-src 'self' data: blob:",
 });
 
 export interface SendOptions {

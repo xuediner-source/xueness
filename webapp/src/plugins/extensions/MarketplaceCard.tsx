@@ -24,6 +24,7 @@ export function marketplaceDisplayCopy(item: MarketplaceItem): { name: string; d
     mcp: ['MCP 连接器', '连接外部工具和服务，拓展任务能力。'],
     subagents: ['协作代理', '让多个代理分工处理任务，并汇总进度和结果。'],
     magpie: ['Magpie 模型网关', '原版 magpie 本机网关：统一管理 API 密钥、订阅登录账号与路由组，查看额度与用量，并在会话中使用它的模型。'],
+    colab: ['Google Colab 模型部署', '官方 Google Colab CLI：创建远程 GPU/TPU 运行时，一键部署 Ollama / vLLM / llama-server，并经本机回环 SSH 隧道在会话中使用这些模型。'],
     model_monitor: ['返回模型监测', '随会话显示请求型号与上游返回型号，判断一致或不同；不自动发送额外请求。'],
     tavern: ['酒馆', '导入 SillyTavern 兼容的角色卡与世界书，从角色设定开始一段角色扮演对话。'],
   };

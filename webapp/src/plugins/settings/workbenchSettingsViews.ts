@@ -12,6 +12,7 @@ export const DesktopUpdates = lazy(() => import("../updates/DesktopUpdates").the
 export const ModelManager = lazy(() => import("../providers").then(module => ({ default: module.ModelManager })));
 // Marketplace plugins: their interface comes from the package the user downloaded (see optionalFrontend.ts).
 export const MagpiePanel = optionalComponent<{ embedded?: boolean; onModelsChanged?: () => void; onSelectModel?: (profileId: string) => void }>('magpie', 'MagpiePanel');
+export const ColabPanel = optionalComponent<{ embedded?: boolean; onModelsChanged?: () => void; onSelectModel?: (profileId: string) => void }>('colab', 'ColabPanel');
 export const ModelMonitorPanel = optionalComponent<{ embedded?: boolean }>('model_monitor', 'ModelMonitorPanel');
 export type TavernSessionRef = { plugin: 'tavern'; id: string };
 export const TavernPanel = optionalComponent<{ onStart(text: string): void; onStartSession?(text: string, ref: TavernSessionRef, modelId?: string | null): Promise<boolean>; onOpenSession?(id: string, modelId?: string | null): void; onOpenPanel?(): void; onExit?(): void }>('tavern', 'TavernPanel');

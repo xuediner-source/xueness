@@ -76,6 +76,7 @@ jobs:
       - name: Validate application structure and compile UI
         run: |
           npm --prefix ts run check:lines
+          npm --prefix ts run check:plugins
           npm --prefix ts run check:version
           npm --prefix webapp run typecheck
           npm --prefix webapp run build

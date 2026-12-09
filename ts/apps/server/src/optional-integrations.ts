@@ -12,6 +12,10 @@ type AccountPlugin = { http: HttpPort; profiles: ExternalProfiles; close?(): voi
 type MagpieModule = {
   createMagpie(options: { stateDir: string; enabled(): boolean; installed(): boolean; env: NodeJS.ProcessEnv }): AccountPlugin;
 };
+/** The colab package drives the official Colab CLI; its models reach the host through loopback SSH tunnels it owns. */
+type ColabModule = {
+  createColab(options: { stateDir: string; enabled(): boolean; installed(): boolean; env: NodeJS.ProcessEnv }): AccountPlugin;
+};
 type MonitorModule = {
   createModelMonitorHttp(options: OptionalContext): HttpPort;
   observeProvider(provider: ChatProvider, options: { stateDir: string; sessionId: string; providerId: unknown; enabled(): boolean }): ChatProvider;
@@ -45,45 +49,57 @@ export const MAGPIE_ROUTES = [
   "GET /api/magpie/models", "GET /api/magpie/usage",
 ] as const;
 
+/** Routes the colab package answers; documented here for the route catalog. */
+export const COLAB_ROUTES = [
+  "GET /api/colab/status", "POST /api/colab/settings", "POST /api/colab/auth/start", "POST /api/colab/auth/submit",
+  "POST /api/colab/auth/cancel", "POST /api/colab/logout", "GET /api/colab/sessions", "POST /api/colab/sessions",
+  "DELETE /api/colab/sessions/:name", "GET /api/colab/presets", "POST /api/colab/deploy", "GET /api/colab/jobs/:id",
+  "POST /api/colab/deployments/:id/reconnect", "POST /api/colab/deployments/:id/probe", "DELETE /api/colab/deployments/:id",
+] as const;
+
 const MONITOR_ROUTES = ["GET /api/model_monitor", "POST /api/model_monitor/clear"] as const;
 // The Tavern package owns everything under /api/tavern; the list documents its families for the route catalog.
 const TAVERN_ROUTES = ["GET /api/tavern", "POST /api/tavern/:kind", "POST /api/tavern/:kind/:id", "POST /api/tavern/:kind/:id/:action", "DELETE /api/tavern/:kind/:id"] as const;
 
 /**
  * Account-backed models come from the downloadable magpie gateway (it replaced the Subscription Center and the
- * WorkBuddy pool, owner decision 2026-11-22). The slot drops the adapter, which stops the magpie process, as
- * soon as the plugin is disabled or removed.
+ * WorkBuddy pool, owner decision 2026-11-22) and from the downloadable Google Colab plugin (its deployments,
+ * `subscriptionId: "colab"`, profile ids `colab.<deployment>`). Each slot drops its adapter, which stops the
+ * magpie process or closes every Colab tunnel, as soon as that plugin is disabled or removed.
  */
 export function createOptionalAccounts(o: Context) {
-  const magpie = createOptionalSlot<MagpieModule, AccountPlugin>(
-    o,
-    "magpie",
-    (mod) => mod.createMagpie({
-      stateDir: o.stateDir,
-      enabled: () => o.enabled("magpie"),
-      installed: () => optionalInstalled(o.stateDir, "magpie"),
-      env: o.env,
-    }),
-    slotOptions(o),
-  );
-  const handlers = [createOptionalHttpPort("magpie", MAGPIE_ROUTES, () => magpie.get())];
+  const account = (id: "magpie" | "colab", create: (options: { stateDir: string; enabled(): boolean; installed(): boolean; env: NodeJS.ProcessEnv }) => AccountPlugin) => create({
+    stateDir: o.stateDir,
+    enabled: () => o.enabled(id),
+    installed: () => optionalInstalled(o.stateDir, id),
+    env: o.env,
+  });
+  const magpie = createOptionalSlot<MagpieModule, AccountPlugin>(o, "magpie", (mod) => account("magpie", mod.createMagpie), slotOptions(o));
+  const colab = createOptionalSlot<ColabModule, AccountPlugin>(o, "colab", (mod) => account("colab", mod.createColab), slotOptions(o));
+  const handlers = [
+    createOptionalHttpPort("magpie", MAGPIE_ROUTES, () => magpie.get()),
+    createOptionalHttpPort("colab", COLAB_ROUTES, () => colab.get()),
+  ];
+  const owners = (): AccountPlugin[] => [magpie.get(), colab.get()].filter((owner): owner is AccountPlugin => owner !== null);
+  const ownerOf = (record: Record<string, unknown>): AccountPlugin | null => record.subscriptionId === "colab" ? colab.get() : magpie.get();
   const profiles: ExternalProfiles = {
-    list: () => magpie.get()?.profiles.list() ?? [],
-    record: id => magpie.get()?.profiles.record(id) ?? null,
+    list: () => owners().flatMap(owner => owner.profiles.list()),
+    record: id => owners().map(owner => owner.profiles.record(id)).find(found => found !== null) ?? null,
     resolve: (record, selection) => {
-      const owner = magpie.get();
+      const owner = ownerOf(record);
       if (!owner) throw new Error("Optional provider plugin is unavailable");
       return owner.profiles.resolve(record, selection);
     },
-    supplier: record => magpie.get()?.profiles.supplier(record) ?? null,
+    supplier: record => ownerOf(record)?.profiles.supplier(record) ?? null,
   };
-  const watcher = o.switchBus ? null : setInterval(() => { void magpie.sync().catch(() => undefined); }, 5000);
+  const sync = async (): Promise<void> => { await Promise.all([magpie.sync(), colab.sync()]); };
+  const watcher = o.switchBus ? null : setInterval(() => { void sync().catch(() => undefined); }, 5000);
   watcher?.unref();
   return {
-    handlers, profiles, sync: magpie.sync,
-    /** magpie identifies sessions itself; nothing to bind. */
+    handlers, profiles, sync,
+    /** magpie and colab identify sessions themselves; nothing to bind. */
     bindSession(_provider: ChatProvider, _sid: string) {},
-    async close(): Promise<void> { if (watcher) clearInterval(watcher); await magpie.close(); },
+    async close(): Promise<void> { if (watcher) clearInterval(watcher); await Promise.all([magpie.close(), colab.close()]); },
   };
 }
 

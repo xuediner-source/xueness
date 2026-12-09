@@ -2,7 +2,7 @@
  * The phone page: cleanly separates Work conversations and the Tavern space into two distinct
  * top-level areas (when the Tavern plugin is enabled). Every action uses the desktop's own API.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Briefcase, Sparkles } from "lucide-react";
 import { t as tr, useLocale } from "../../../i18n";
 import type { SessionSummary } from "../../sessions/workbenchTypes";
@@ -14,7 +14,10 @@ import {
 import { MobileChat } from "./MobileChat";
 import { MobileControls, MobileErrorBoundary } from "./MobileControls";
 import { installMobileBackBridge, useBackHandler } from "./mobileBackStack";
-import { MobileTavern, type TavernTab } from "./MobileTavern";
+import type { TavernTab } from "./phonePluginHost";
+
+// The Tavern package draws the Tavern space; its host module (conversation renderer included) loads with it.
+const MobileTavern = lazy(() => import("./phonePluginHost").then(host => host.loadMobileTavern()).then(component => ({ default: component })));
 
 type Route =
   | { view: "list" }
@@ -392,10 +395,12 @@ export function MobileApp({
     </MobileErrorBoundary>}
 
     {route.view === "tavern" && tavernEffective && <MobileErrorBoundary resetKey="tavern-space" onBack={switchToWorkSpace}>
+      <Suspense fallback={<div className="xn-m-chat"><p className="xn-m-muted" role="status">{tr("正在加载酒馆…")}</p></div>}>
       <MobileTavern tab={route.tab} onTabChange={nextTab => replaceNav({ view: "tavern", tab: nextTab }, false)}
         sessions={tavernSessions} sessionsLoaded={sessionsLoaded} catalog={catalog} choices={scopedChoices}
         onExitWork={switchToWorkSpace} onOpenSession={openTavernChat} onRefreshSessions={() => void refreshSessions()}
         onAuthBlock={handleAuthBlock} />
+      </Suspense>
     </MobileErrorBoundary>}
 
     {tavernEffective && onTopList && <nav className="xn-m-space-nav" aria-label={tr("空间切换")} data-testid="mobile-space-nav">

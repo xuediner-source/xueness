@@ -5,6 +5,7 @@
  * on the same address is refused by the phone.
  */
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, sign, X509Certificate } from "node:crypto";
+import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { ensurePrivateDir, readPrivateText, writePrivateFile } from "./storage.ts";
 
@@ -96,11 +97,24 @@ export function fingerprintOf(certPem: string): string {
   return createHash("sha256").update(new X509Certificate(certPem).raw).digest("hex");
 }
 
-/** The stored identity, made on first use. A corrupt, mismatched or expired pair is replaced (phones then pair again). */
+/** False only when nothing is at `path`; any other stat failure counts as present (it may be locked, not gone). */
+function present(path: string): boolean {
+  try { lstatSync(path); return true; } catch (error) { return (error as NodeJS.ErrnoException).code !== "ENOENT"; }
+}
+
+/**
+ * The stored identity, made on first use. A corrupt, mismatched or expired pair is replaced (phones then pair
+ * again). A file that exists but cannot be read right now (locked by a scanner, a permission hiccup) is an error,
+ * not a reason to mint a new certificate: replacing it would silently unpair every phone. The door retries later.
+ */
 export function loadIdentity(stateDir: string, now: () => number = Date.now): DoorIdentity {
   const dir = join(stateDir, "phone-remote", "tls");
-  const cert = readPrivateText(join(dir, "door-cert.pem"), 64 * 1024);
-  const key = readPrivateText(join(dir, "door-key.pem"), 64 * 1024);
+  const certPath = join(dir, "door-cert.pem"), keyPath = join(dir, "door-key.pem");
+  const cert = readPrivateText(certPath, 64 * 1024);
+  const key = readPrivateText(keyPath, 64 * 1024);
+  if ((cert === null && present(certPath)) || (key === null && present(keyPath))) {
+    throw new Error("the phone door certificate could not be read; try again shortly");
+  }
   if (cert !== null && key !== null) {
     try {
       return validateIdentity(cert, key, now());
