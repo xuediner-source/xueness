@@ -110,3 +110,15 @@ planning 从“交付”“保存”“deliverables”等明确指令登记输�
 变动的步骤、剩余时间、缺项和诊断都在请求尾部。修正后，模型先重跑原检查。报告专用视图保留固定写作指令，目标路径和证据在末尾用户消息中。关闭规划插件的对照请求中，规划开销为 0。
 
 轻量系统和工具协议本身为原生 1,327、JSON 2,254 字符，另计工具目录。共享内核在连续三次相同 `read` 时另发 269 字符，在输出达到上限后续写时另发 183 字符。标准档的 `budget-wrapup.ts` 在轻量请求中贡献 0 字符。需要独立核验目标时，核验器另发携带证据和 711 字符系统指令的请求。这些统计均为请求文字长度。
+
+## 2026-12-09：模型适配评估（`providers.model_fit`）
+
+「本机资源」面板的 GPU 卡片显示本机探测到的显卡、显存与内存，「评估模型」打开评估面板。输入 Hugging Face 仓库（或链接）、可选的文件名或量化名（例如 `PTQ1_0`），或本机 GGUF 路径；硬件可用本机探测、预设（Colab、Kaggle、常见显卡、Apple 统一内存）或手动填写。
+
+- **只读文件头**：GGUF 按 HTTP Range 读取每个分片的头部和张量表（通常几百 KB，词表很大的模型约十几 MB），不下载权重；safetensors、MLX、EXL 读 `config.json` 与索引。同一提交的结果缓存在状态目录。
+- **令牌**：只在本次请求中发往 `https://huggingface.co`，每一跳重定向都检查主机，不保存，也不发往镜像。默认先连 huggingface.co，勾选后失败时才改用 hf-mirror.com。
+- **引擎**：目录 33 个推理引擎，分六组（GGUF：llama.cpp 及其分支与包装器；MoE 混合：Strata、PolyStrata、Basalt、KTransformers；GPU 服务端：vLLM、SGLang、LMDeploy、TensorRT-LLM、ExLlama 等；Apple 统一内存：MLX；NPU；CPU 专用：BitNet、PowerInfer）。每个引擎先判兼容（格式、量化、架构范围、加速器、系统），再按各自的显存方式求解：逐层卸载、MoE 专家卸载、Strata 专家缓存、Basalt 双卡、vLLM 类预分配、Apple 统一内存、系统内存。每条结论给出原因、显存与内存分项、可用上限、最大可用上下文和启动命令提示；只有文档链接的引擎不编造命令。
+- **推荐**：按目标（质量、速度、长上下文、并发服务）综合量化损失与速度级别排序，同一底层运行时只推荐一次，包装器列在“也可用”。
+- **限制**：数值是估算，不是实测。llama.cpp 的开销系数来自 Plinth 的实测校准，其它引擎的系数为文档值；NPU 只做粗估；`.strata`/`.basalt` 打包文件结构未公开，标为“未估算”。2026-12-09 用 Bonsai 2.5 27B PTQ1_0 的真实文件头核对：T4、64K 上下文、不含视觉投影器时估算约 10.6 GB，此前 Colab T4 实测约 10.1 GB。
+
+方法参考 [Plinth](https://github.com/Scorp1o117/plinth)（Apache-2.0），归属见 `ts/plugins/providers/src/model-fit/NOTICE.md`。

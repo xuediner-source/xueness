@@ -47,7 +47,7 @@ export const XUENESS_PLUGIN_REGISTRY = {
   sessions: { name: "会话与聊天", description: "CLI/Web 会话选择、管理、输入及聊天入口。", panels: ["chat"] },
   files: { name: "工作区文件", description: "工作区文件工具：读取、列目录、glob、grep、写入、编辑与结构化补丁。", panels: ["files", "changes", "directory"] },
   git: { name: "Git 审查", description: "只读仓库状态、工作树 diff 与提交记录，并把远程仓库克隆到已授权目录。", panels: ["git"] },
-  providers: { name: "模型供应商", description: "保存模型配置，发现 OpenAI 兼容服务模型，设置轻量参数并诊断本地接口兼容性。", panels: ["providers"] },
+  providers: { name: "模型供应商", description: "保存模型配置，发现 OpenAI 兼容服务模型，设置轻量参数并诊断本地接口兼容性；模型适配评估只读 Hugging Face 文件头，按显存与内存判断各推理引擎能否运行及量化选择。", panels: ["providers"] },
   magpie: { name: "Magpie 模型网关", description: "可选下载的 magpie 本机模型网关（yetone/magpie 原版程序，MIT）。统一管理 API 密钥、订阅登录账号与路由组，查看额度与用量，并在会话中使用它的模型。取代订阅中心与 WorkBuddy 号池。", panels: ["magpie"] },
   colab: { name: "Google Colab 模型部署", description: "直接连接 Google Colab 服务（不需要 Colab CLI，Windows / macOS / Linux 通用）：Agent 可创建 GPU/TPU 运行时、运行 Python 或 Shell、上传下载文件，并一键部署 Ollama / vLLM / llama-server 模型，经本机回环 SSH 隧道接入 Xueness 会话模型。使用 Colab 内部接口，Google 可能随时更改。", panels: ["colab"] },
   tavern: { name: "酒馆", description: "角色扮演：SillyTavern 兼容的角色卡、世界书、预设与人设，在酒馆自己的界面中开始与继续角色扮演对话，并为每个故事保留单独的故事记忆。", panels: ["tavern"] },

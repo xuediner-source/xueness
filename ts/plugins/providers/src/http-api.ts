@@ -9,6 +9,7 @@ import { probeLocalRuntime } from "./local-runtime-probe.ts";
 import { configurationError, resolveSavedProvider, type ResolvedProvider, type Selection } from "./provider-config.ts";
 import { ProfileStore, publicProfile, validId, type Dict, type Reply } from "./profile-store.ts";
 import { hasProof, optionsHash, publicCheck, requiredModes, safeError, storedCheck, TEST_MODES } from "./verification.ts";
+import { createModelFitApi, MODEL_FIT_ROUTES, ownsModelFitRoute, type ModelFitOptions } from "./model-fit/http.ts";
 
 export interface ProvidersApiOptions {
   stateDir: string;
@@ -18,13 +19,17 @@ export interface ProvidersApiOptions {
   /** Availability flags the front door owns (optional plugins, entitlement config). */
   capabilityFlags?: (record: Dict) => CapabilityFlags;
   now?: () => string;
+  /** Test seams of the model fit check (fake Hub fetch, fixed hardware). */
+  modelFit?: Omit<ModelFitOptions, "stateDir">;
 }
-export const PROVIDER_ROUTES = ["GET /api/providers", "POST /api/providers", "DELETE /api/providers/:id", "GET /api/providers/default", "GET /api/providers/execution", "GET /api/providers/capabilities", "POST /api/providers/default", "POST /api/providers/test", "POST /api/providers/probe", "POST /api/providers/discover", "POST /api/providers/compatibility-test", "POST /api/providers/compatibility-adopt"];
+export const PROVIDER_ROUTES = ["GET /api/providers", "POST /api/providers", "DELETE /api/providers/:id", "GET /api/providers/default", "GET /api/providers/execution", "GET /api/providers/capabilities", "POST /api/providers/default", "POST /api/providers/test", "POST /api/providers/probe", "POST /api/providers/discover", "POST /api/providers/compatibility-test", "POST /api/providers/compatibility-adopt", ...MODEL_FIT_ROUTES];
 export function ownsProviderRoute(method: string, parts: readonly string[]): boolean {
-  return parts[0] === "api" && parts[1] === "providers" && (parts.length === 2 && ["GET", "POST"].includes(method) || parts.length === 3 && (method === "DELETE" || method === "POST" && ["default", "test", "probe", "discover", "compatibility-test", "compatibility-adopt"].includes(parts[2]!) || method === "GET" && ["default", "execution", "capabilities"].includes(parts[2]!)));
+  if (ownsModelFitRoute(method, parts)) return true;
+  return parts[0] === "api" && parts[1] === "providers" && (parts.length === 2 && ["GET", "POST"].includes(method) || parts.length === 3 && parts[2] !== "model-fit" && (method === "DELETE" || method === "POST" && ["default", "test", "probe", "discover", "compatibility-test", "compatibility-adopt"].includes(parts[2]!) || method === "GET" && ["default", "execution", "capabilities"].includes(parts[2]!)));
 }
 export function createProvidersApi(options: ProvidersApiOptions) {
   const store = new ProfileStore(options.stateDir);
+  const modelFit = createModelFitApi({ ...options.modelFit, stateDir: options.stateDir });
   const now = options.now ?? (() => new Date().toISOString().replace(/\.(\d{3})Z$/, ".$1000+00:00"));
   const allProfiles = (): Dict[] => store.listAll();
   const resolveProvider = (id: string) => options.resolveProvider?.(id) ?? resolveSavedProvider(store, { providerId: id });
@@ -142,6 +147,7 @@ export function createProvidersApi(options: ProvidersApiOptions) {
       if (!ownsProviderRoute(method, parts)) return null;
       if (!options.enabled("providers")) return [403, { error: "plugin disabled or dependency unavailable: providers", plugin: "providers", code: "plugin_disabled" }];
       try {
+        if (ownsModelFitRoute(method, parts)) return (await modelFit.dispatch(method, parts, query, data)) as Reply | null;
         if (parts.length === 2) return method === "GET" ? [200, { providers: allProfiles() }] : store.save(data);
         const action = parts[2]!;
         if (method === "GET" && action === "execution") return [200, providerExecutionSnapshot(options.stateDir)];
