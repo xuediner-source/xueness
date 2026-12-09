@@ -790,15 +790,15 @@
   "colab": {
     "id": "colab",
     "packageId": "xueness-colab",
-    "version": "2.0.0",
-    "sha256": "5c91d86e739b4823a4c4c205d97204b9ccd78d89cacef65350ad1fb741dc08b0",
-    "bytes": 383465,
-    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-colab-2.0.0-5c91d86e739b4823.json.gz",
+    "version": "2.1.0",
+    "sha256": "baceb64e61fcec7d0d768e4ae6cc6db07ca8e3a75212642ab9f668ee9e670d6b",
+    "bytes": 446488,
+    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-colab-2.1.0-baceb64e61fcec7d.json.gz",
     "files": [
       {
         "path": "backend/manifest.json",
-        "bytes": 3564,
-        "sha256": "2598b00c1d9dd3eb05ab9fe0390b3c0df4a7f667a5540ae853d90059bc1fe3a3",
+        "bytes": 3690,
+        "sha256": "f6d6c02d21818ef8a303495426af8d14b14902e2320936931cc2068fb432a6e7",
         "executable": false
       },
       {
@@ -809,8 +809,8 @@
       },
       {
         "path": "backend/src/api.ts",
-        "bytes": 30274,
-        "sha256": "9543bc16eae7cc4a042ef5124d174def6184c9186e78c58e199b293981f241cd",
+        "bytes": 30644,
+        "sha256": "a8dad3f6384ea9f6f4c52838289288b192cbdf4a28dfd5a2392157cb2dd2908e",
         "executable": false
       },
       {
@@ -839,14 +839,20 @@
       },
       {
         "path": "backend/src/index.ts",
-        "bytes": 3211,
-        "sha256": "fd8fcb0437acfec47bea8804cba65a13c6418351be147cdc346d0ebe4fa943b6",
+        "bytes": 3366,
+        "sha256": "f4759dbcc21198b1dfc0f3cdf17df72228beb746565b9567b3ea2740e99bff90",
         "executable": false
       },
       {
         "path": "backend/src/kernel.ts",
         "bytes": 15269,
         "sha256": "b6c7389a897cdc531351e89ca6c493a61776cd90acbe6a1d89bbc0a804db1949",
+        "executable": false
+      },
+      {
+        "path": "backend/src/model-picks.ts",
+        "bytes": 34864,
+        "sha256": "0010abec2a55e7e8d08509bf052835ee0fba0715a1850c5c89fd048f20d96570",
         "executable": false
       },
       {
@@ -857,8 +863,8 @@
       },
       {
         "path": "backend/src/recipes.ts",
-        "bytes": 17225,
-        "sha256": "c543bf4ea545ba871ebecf7433eda6fb9e65efe96f1b0b96fe4a8e518f839e02",
+        "bytes": 19647,
+        "sha256": "bd72fa18a224db16d4bc4b95d608f7593d4e83d3b258e518a857b9af7c5a0abb",
         "executable": false
       },
       {
@@ -869,8 +875,8 @@
       },
       {
         "path": "backend/src/tools.ts",
-        "bytes": 24074,
-        "sha256": "04701c966631a6478448c5a56d0b700ebdf13f0060740fe43ba555fa08057ac3",
+        "bytes": 24310,
+        "sha256": "7d84ba0a2190fc1138cf8f05c0d0827f158cf78cf69ca726554aeae72a6c5566",
         "executable": false
       },
       {
@@ -881,8 +887,8 @@
       },
       {
         "path": "backend/src/types.ts",
-        "bytes": 10121,
-        "sha256": "7ca1af253c39615814c38ca09c617d9386d8b713413ca02a4b3dea7567d4fa84",
+        "bytes": 12062,
+        "sha256": "29a039149cba3f048c36647de401cb87ba85266067ee6e1b689805a89bc36cbb",
         "executable": false
       },
       {
@@ -893,14 +899,14 @@
       },
       {
         "path": "frontend/optional-colab.css",
-        "bytes": 18217,
-        "sha256": "102dc2ac8f00361b535facfcde66b4e957028094a87b5fad98f4118f98158bcb",
+        "bytes": 19501,
+        "sha256": "53688b89e8d9fd7716e959dcf6a0a409055021ec886ec1fe67e42a4b3a6a949f",
         "executable": false
       },
       {
         "path": "frontend/optional-colab.js",
-        "bytes": 52127,
-        "sha256": "276890e51bca191c70cac6a9583f9458840a8240dc565a9d5b19ebb8d8a4e344",
+        "bytes": 57958,
+        "sha256": "7d6309b742eba417736291d2a31fc2a2e3068cf73dbb4b612266e8a32e1b7a6b",
         "executable": false
       }
     ]
