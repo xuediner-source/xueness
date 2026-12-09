@@ -119,6 +119,7 @@ planning 从“交付”“保存”“deliverables”等明确指令登记输�
 - **令牌**：只在本次请求中发往 `https://huggingface.co`，每一跳重定向都检查主机，不保存，也不发往镜像。默认先连 huggingface.co，勾选后失败时才改用 hf-mirror.com。
 - **引擎**：目录 33 个推理引擎，分六组（GGUF：llama.cpp 及其分支与包装器；MoE 混合：Strata、PolyStrata、Basalt、KTransformers；GPU 服务端：vLLM、SGLang、LMDeploy、TensorRT-LLM、ExLlama 等；Apple 统一内存：MLX；NPU；CPU 专用：BitNet、PowerInfer）。每个引擎先判兼容（格式、量化、架构范围、加速器、系统），再按各自的显存方式求解：逐层卸载、MoE 专家卸载、Strata 专家缓存、Basalt 双卡、vLLM 类预分配、Apple 统一内存、系统内存。每条结论给出原因、显存与内存分项、可用上限、最大可用上下文和启动命令提示；只有文档链接的引擎不编造命令。
 - **推荐**：按目标（质量、速度、长上下文、并发服务）综合量化损失与速度级别排序，同一底层运行时只推荐一次，包装器列在“也可用”。
+- **质量分**（2026-12-09 起）：质量 = 底模能力 × 量化保留率，用来在不同模型、不同量化之间比较（例如 9B 的 Q8 和 27B 的 3 位量化）。能力取 Artificial Analysis Intelligence Index v5.0.2 的公开分数，没有收录的模型按模型卡跑分换算并标“按模型卡换算”；保留率优先用量化发布者的实测表（标“实测”），其次是厂商数据，否则按每参数位数估计（不计词嵌入等查找表）。排序时再乘放置系数（部分专家放内存按比例扣分）和上下文系数（低于 256K 每减半扣 2%，最低 0.9）。数据与来源在 `model-fit/data/quality.json`，都不是 Xueness 的实测。Colab 插件的一键部署推荐按同一套算法预先生成。
 - **限制**：数值是估算，不是实测。llama.cpp 的开销系数来自 Plinth 的实测校准，其它引擎的系数为文档值；NPU 只做粗估；`.strata`/`.basalt` 打包文件结构未公开，标为“未估算”。2026-12-09 用 Bonsai 2.5 27B PTQ1_0 的真实文件头核对：T4、64K 上下文、不含视觉投影器时估算约 10.6 GB，此前 Colab T4 实测约 10.1 GB。
 
 方法参考 [Plinth](https://github.com/Scorp1o117/plinth)（Apache-2.0），归属见 `ts/plugins/providers/src/model-fit/NOTICE.md`。
