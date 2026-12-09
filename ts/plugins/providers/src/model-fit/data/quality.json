@@ -1,0 +1,95 @@
+{
+  "note": "How good a model is, and how much of it a quantisation keeps. capability: one score per base model on the Artificial Analysis Intelligence Index v5.0.2 scale (an anchor read from the site, or a bridge: the median ratio of the two models' scores on the benchmarks one model card reports for both, times the other model's capability). retention: the share of the base model's benchmark average a file keeps, measured by its publisher where a table exists (each domain is quant score / full-precision score from one table), else estimated from bits per weight with the curve below. Nothing here is a Xueness measurement.",
+  "checkedAt": "2026-12-09",
+  "scale": { "id": "aa-ii-v5", "label": "Artificial Analysis Intelligence Index v5.0.2", "url": "https://artificialanalysis.ai/models/open-source" },
+  "sources": {
+    "aa": { "title": "Artificial Analysis open-weights leaderboard (Intelligence Index v5.0.2)", "url": "https://artificialanalysis.ai/models/open-source" },
+    "qwen38_27b": { "title": "Qwen/Qwen3.8-27B model card", "url": "https://huggingface.co/Qwen/Qwen3.8-27B" },
+    "qwen36_27b": { "title": "Qwen/Qwen3.6-27B model card", "url": "https://huggingface.co/Qwen/Qwen3.6-27B" },
+    "qwen35_27b": { "title": "Qwen/Qwen3.5-27B model card", "url": "https://huggingface.co/Qwen/Qwen3.5-27B" },
+    "qwen35_9b": { "title": "Qwen/Qwen3.5-9B model card", "url": "https://huggingface.co/Qwen/Qwen3.5-9B" },
+    "bonsai25": { "title": "prism-ml/Ternary-Bonsai-2.5-27B-GGUF model card (PrismML's evaluation)", "url": "https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF" },
+    "ista_qwen4": { "title": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF model card (IST Austria's evaluation)", "url": "https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF" },
+    "strata_qwen4": { "title": "strata-engine/Qwen4-35B-A3B-Strata model card (Strata's measurements of 4 December 2026)", "url": "https://huggingface.co/strata-engine/Qwen4-35B-A3B-Strata" }
+  },
+  "models": [
+    { "id": "qwen3.8-flash-next", "label": "Qwen3.8-Flash-Next", "paramsB": 176, "activeB": 6, "moe": true, "match": ["qwen3\\.8-flash-next"],
+      "anchor": { "value": 28, "source": "aa" } },
+    { "id": "qwen4-35b-a3b", "label": "Qwen4-35B-A3B", "paramsB": 35, "activeB": 3, "moe": true, "match": ["qwen4-35b-a3b"],
+      "anchor": { "value": 25, "setting": "xhigh", "source": "aa" } },
+    { "id": "qwen3.8-27b", "label": "Qwen3.8-27B", "paramsB": 27, "activeB": 27, "moe": false, "match": ["qwen3\\.8-27b", "ternary-bonsai-2\\.5-27b"],
+      "anchor": { "value": 20, "setting": "xhigh", "source": "aa" } },
+    { "id": "qwen3.6-35b-a3b", "label": "Qwen3.6-35B-A3B", "paramsB": 35, "activeB": 3, "moe": true, "match": ["qwen3\\.6-35b-a3b"],
+      "bridge": { "to": "qwen3.6-27b", "source": "qwen36_27b", "pairs": [
+        ["SWE-bench Verified", 73.4, 77.2], ["SWE-bench Pro", 49.5, 53.5], ["MMLU-Pro", 85.2, 86.2], ["SuperGPQA", 64.7, 66.0],
+        ["GPQA Diamond", 86.0, 87.8], ["HLE", 21.4, 24.0], ["LiveCodeBench v6", 80.4, 83.9], ["HMMT Feb 25", 90.7, 93.8],
+        ["HMMT Nov 25", 89.1, 90.7], ["HMMT Feb 26", 83.6, 84.3], ["AIME26", 92.7, 94.1]] } },
+    { "id": "qwen3.6-27b", "label": "Qwen3.6-27B", "paramsB": 27, "activeB": 27, "moe": false, "match": ["qwen3\\.6-27b"],
+      "bridge": { "to": "qwen3.8-27b", "source": "qwen38_27b", "pairs": [
+        ["Terminal Bench 2.1", 63.4, 73.0], ["SWE-bench Pro", 53.5, 61.7], ["NL2Repo-Bench", 36.2, 42.3], ["DeepSWE 1.1", 13.3, 42.2],
+        ["QwenSWEBench", 49.3, 79.0], ["CoWorkBench", 61.0, 70.7], ["JobBench", 21.8, 33.4], ["Agents' Last Exam (score)", 27.3, 42.9],
+        ["IFBench", 69.1, 79.5], ["GPQA Diamond", 87.8, 89.2], ["HLE", 24.0, 30.8], ["LiveCodeBench v6", 83.9, 90.3]] } },
+    { "id": "qwen3.5-35b-a3b", "label": "Qwen3.5-35B-A3B", "paramsB": 35, "activeB": 3, "moe": true, "match": ["qwen3\\.5-35b-a3b"],
+      "bridge": { "to": "qwen3.5-27b", "source": "qwen35_27b", "pairs": [
+        ["MMLU-Pro", 85.3, 86.1], ["SuperGPQA", 63.4, 65.6], ["IFEval", 91.9, 95.0], ["IFBench", 70.2, 76.5], ["HLE w/ CoT", 22.4, 24.3],
+        ["GPQA Diamond", 84.2, 85.5], ["HMMT Feb 25", 89.0, 92.0], ["HMMT Nov 25", 89.2, 89.8], ["SWE-bench Verified", 69.2, 72.4],
+        ["Terminal Bench 2", 40.5, 41.6], ["LiveCodeBench v6", 74.6, 80.7], ["BFCL-V4", 67.3, 68.5], ["TAU2-Bench", 81.2, 79.0],
+        ["HLE w/ tool", 47.4, 48.5], ["MMLU-ProX", 81.0, 82.2]] } },
+    { "id": "qwen3.5-27b", "label": "Qwen3.5-27B", "paramsB": 27, "activeB": 27, "moe": false, "match": ["qwen3\\.5-27b"],
+      "bridge": { "to": "qwen3.6-27b", "source": "qwen36_27b", "pairs": [
+        ["SWE-bench Verified", 75.0, 77.2], ["SWE-bench Pro", 51.2, 53.5], ["MMLU-Pro", 86.1, 86.2], ["SuperGPQA", 65.6, 66.0],
+        ["GPQA Diamond", 85.5, 87.8], ["HLE", 24.3, 24.0], ["LiveCodeBench v6", 80.7, 83.9], ["HMMT Feb 25", 92.0, 93.8],
+        ["HMMT Nov 25", 89.8, 90.7], ["HMMT Feb 26", 84.3, 84.3], ["AIME26", 92.6, 94.1]] } },
+    { "id": "qwen3.5-9b", "label": "Qwen3.5-9B", "paramsB": 9, "activeB": 9, "moe": false, "match": ["qwen3\\.5-9b"],
+      "bridge": { "to": "qwen3.5-27b", "source": ["qwen35_9b", "qwen35_27b"], "pairs": [
+        ["MMLU-Pro", 82.5, 86.1], ["SuperGPQA", 58.2, 65.6], ["GPQA Diamond", 81.7, 85.5], ["IFEval", 91.5, 95.0], ["IFBench", 64.5, 76.5],
+        ["HMMT Feb 25", 83.2, 92.0], ["HMMT Nov 25", 82.9, 89.8], ["LiveCodeBench v6", 65.6, 80.7], ["BFCL-V4", 66.1, 68.5],
+        ["TAU2-Bench", 79.1, 79.0], ["MMLU-ProX", 76.3, 82.2]] } },
+    { "id": "qwen3.5-4b", "label": "Qwen3.5-4B", "paramsB": 4.7, "activeB": 4.7, "moe": false, "match": ["qwen3\\.5-4b"],
+      "bridge": { "to": "qwen3.5-27b", "source": ["qwen35_9b", "qwen35_27b"], "pairs": [
+        ["MMLU-Pro", 79.1, 86.1], ["SuperGPQA", 52.9, 65.6], ["GPQA Diamond", 76.2, 85.5], ["IFEval", 89.8, 95.0], ["IFBench", 59.2, 76.5],
+        ["HMMT Feb 25", 74.0, 92.0], ["HMMT Nov 25", 76.8, 89.8], ["LiveCodeBench v6", 55.8, 80.7], ["BFCL-V4", 50.3, 68.5],
+        ["TAU2-Bench", 79.9, 79.0], ["MMLU-ProX", 71.5, 82.2]] } }
+  ],
+  "domains": {
+    "general": "knowledge, maths, coding, instruction following and vision (the publisher's five-category average)",
+    "tools": "tool use and agent tasks (tau2, tau3, BFCL v3/v4, AppWorld)",
+    "coding_agent": "agentic coding (Terminal-Bench 2.1, SWE-bench Verified, DeepSWE)",
+    "task": "the publisher's task average (AIME25, GPQA Diamond, LiveCodeBench v6, Terminal-Bench 2.1, DeepSWE 1.1)"
+  },
+  "measured": [
+    { "model": "qwen3.8-27b", "id": "bonsai-2.5-ptq1_0", "label": "Ternary Bonsai 2.5 (PTQ1_0)", "match": ["ternary-bonsai-2\\.5-27b[^/]*ptq1_0"], "bpw": 1.76, "bytes": 5930000000, "source": "bonsai25",
+      "domains": { "general": [82.12, 84.32], "tools": [77.2, 77.7], "coding_agent": [54.2, 60.5] } },
+    { "model": "qwen3.8-27b", "id": "gsq-rco-iq3_xxs", "label": "GSQ-RCO IQ3_XXS", "match": ["qwen3\\.8-27b[^/]*gsq-rco.*iq3_xxs"], "bpw": 3.0, "bytes": 10100000000, "source": "bonsai25",
+      "domains": { "general": [81.72, 84.32], "tools": [75.3, 77.7], "coding_agent": [55.5, 60.5] } },
+    { "model": "qwen3.8-27b", "id": "gsq-rco-iq2_s", "label": "GSQ-RCO IQ2_S", "match": ["qwen3\\.8-27b[^/]*gsq-rco.*iq2_s\\b"], "bpw": 2.75, "bytes": 9300000000, "source": "bonsai25",
+      "domains": { "general": [80.58, 84.32], "tools": [74.1, 77.7], "coding_agent": [52.5, 60.5] } },
+    { "model": "qwen3.8-27b", "id": "gsq-rco-iq2_xs", "label": "GSQ-RCO IQ2_XS", "match": ["qwen3\\.8-27b[^/]*gsq-rco.*iq2_xs"], "bpw": 2.5, "bytes": 8400000000, "source": "bonsai25",
+      "domains": { "general": [78.68, 84.32], "tools": [65.6, 77.7], "coding_agent": [48.5, 60.5] } },
+    { "model": "qwen3.8-27b", "id": "unsloth-ud-iq2_xs", "label": "Unsloth UD-IQ2_XS", "match": ["qwen3\\.8-27b(?![^/]*gsq-rco).*ud-iq2_xs"], "bpw": 2.27, "bytes": 7600000000, "source": "bonsai25",
+      "domains": { "general": [77.45, 84.32], "tools": [75.3, 77.7], "coding_agent": [47.8, 60.5] } },
+    { "model": "qwen4-35b-a3b", "id": "gsq-rco-iq2_s", "label": "GSQ-RCO IQ2_S", "match": ["qwen4-35b-a3b[^/]*gsq-rco.*iq2_s\\b"], "bpw": 2.75, "bytes": 13390000000, "source": "ista_qwen4",
+      "domains": { "task": [72.31, 75.91] } },
+    { "model": "qwen4-35b-a3b", "id": "gsq-rco-q2_k_xl", "label": "GSQ-RCO Q2_K_XL", "match": ["qwen4-35b-a3b[^/]*gsq-rco.*q2_k_xl"], "bpw": 3.0, "bytes": 14460000000, "source": "ista_qwen4",
+      "domains": { "task": [72.88, 75.91] } },
+    { "model": "qwen4-35b-a3b", "id": "gsq-rco-iq3_xxs", "label": "GSQ-RCO IQ3_XXS", "match": ["qwen4-35b-a3b[^/]*gsq-rco.*iq3_xxs"], "bpw": 3.25, "bytes": 15540000000, "source": "ista_qwen4",
+      "domains": { "task": [76.08, 75.91] } },
+    { "model": "qwen4-35b-a3b", "id": "gsq-rco-iq3_s", "label": "GSQ-RCO IQ3_S", "match": ["qwen4-35b-a3b[^/]*gsq-rco.*iq3_s\\b"], "bpw": 3.5, "bytes": 16610000000, "source": "ista_qwen4",
+      "domains": { "task": [74.67, 75.91] } }
+  ],
+  "vendorEstimates": [
+    { "model": "qwen4-35b-a3b", "id": "strata-compact", "label": "Strata Compact", "match": ["qwen4-35b-a3b-compact\\.strata", "strata-compact"], "bpw": 2.13, "bytes": 11489329152, "source": "strata_qwen4",
+      "evidence": { "sameNextToken": 0.89288, "kl": 0.213052, "sureWordChanged": 0.0369 } },
+    { "model": "qwen4-35b-a3b", "id": "strata-balanced", "label": "Strata Balanced", "match": ["qwen4-35b-a3b-balanced\\.strata", "strata-balanced"], "bpw": 4.85, "bytes": 22636199936, "source": "strata_qwen4",
+      "evidence": { "sameNextToken": 0.96788, "kl": 0.026649, "sureWordChanged": 0.0013 } },
+    { "model": "qwen4-35b-a3b", "id": "strata-ultra", "label": "Strata Ultra", "match": ["qwen4-35b-a3b-ultra\\.strata", "strata-ultra"], "bpw": 6.21, "bytes": 28078309376, "source": "strata_qwen4",
+      "evidence": { "sameNextToken": 0.97622, "kl": 0.013379, "sureWordChanged": 0.0004 } }
+  ],
+  "curve": {
+    "note": "ESTIMATE for ordinary post-training quantisation (llama.cpp k / i / dynamic quants) of a 27B dense model: the share of the full-precision average kept at a given bits per weight. Below 3 bits it follows the measured Qwen3.8-27B points above (Unsloth UD-IQ2_XS at 2.27 bpw keeps 89%); from 4 bits up it is the usual near-lossless assumption, not a measurement. The loss scales with (refParamsB / params)^sizeExponent, and a mixture-of-experts model loses moeLossFactor of it.",
+    "refParamsB": 27,
+    "sizeExponent": 0.3,
+    "moeLossFactor": 0.8,
+    "points": [[1.0, 0.5], [1.5, 0.74], [2.0, 0.85], [2.25, 0.89], [2.5, 0.91], [2.75, 0.93], [3.0, 0.945], [3.5, 0.962], [4.0, 0.975], [4.5, 0.984], [5.0, 0.99], [6.0, 0.995], [7.0, 0.998], [8.0, 1.0]]
+  }
+}

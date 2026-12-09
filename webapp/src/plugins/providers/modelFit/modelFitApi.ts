@@ -52,8 +52,16 @@ export type FitInspection = {
   bytesRead: number; requests: number; notes: FitNote[];
 };
 
-export type FitPick = { variant: string; engine: string; score: number; alsoWith: string[]; reasons: string[] };
-export type FitVariantSummary = { variant: string; bpw: number | null; bytes: number; best: { engine: string; status: FitStatus; speed: FitSpeed | null } | null; runnableEngines: number };
+export type FitRetentionBasis = "measured" | "vendor_estimate" | "estimate" | "unknown";
+/** capability (third-party scale, or bridged from model cards) × the share this quantisation keeps. */
+export type FitPickQuality = {
+  model: string | null; label: string | null;
+  capability: number | null; capabilityBasis: "third_party" | "derived" | null;
+  retention: number | null; retentionBasis: FitRetentionBasis;
+  score: number | null; codingDrop: number | null;
+};
+export type FitPick = { variant: string; engine: string; score: number; alsoWith: string[]; reasons: string[]; quality?: FitPickQuality };
+export type FitVariantSummary = { variant: string; bpw: number | null; bytes: number; best: { engine: string; status: FitStatus; speed: FitSpeed | null } | null; runnableEngines: number; retention?: number | null; retentionBasis?: FitRetentionBasis };
 export type FitGoal = "quality" | "speed" | "long_context" | "serving";
 
 export type FitEvaluation = {

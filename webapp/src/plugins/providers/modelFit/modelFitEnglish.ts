@@ -83,6 +83,14 @@ const english: Readonly<Record<string, string>> = {
   '隐藏不适用的引擎': 'Hide engines that do not apply',
   '显示不适用的 {0} 个引擎': 'Show {0} engines that do not apply',
   '实测过': 'verified',
+  '保留质量': 'Quality kept',
+  '{0}%（{1}）': '{0}% ({1})',
+  '厂商估计': 'vendor estimate',
+  '按位数估计': 'estimated from bits',
+  '未知': 'unknown',
+  '质量 {0} = 能力 {1} × 保留 {2}': 'Quality {0} = capability {1} × kept {2}',
+  '{0}（按模型卡换算）': '{0} (bridged from model cards)',
+  '编程代理任务损失 {0}%，高于平均': 'Agentic coding loses {0}%, more than average',
   '能跑': 'Runs',
   '能跑（部分卸载）': 'Runs with offload',
   '能跑但很慢': 'Runs, very slowly',
@@ -221,6 +229,7 @@ const english: Readonly<Record<string, string>> = {
   '只按系统内存粗算，没有计入 NPU 编译限制。': 'Coarse estimate from system memory; NPU compile limits are not modelled.',
   '需要先转换格式': 'needs conversion first',
   'Xueness 实测跑通过': 'run end to end by Xueness',
+  '保留率是发布者实测的': 'the publisher measured how much quality this file keeps',
 };
 
 export default english;

@@ -38,7 +38,7 @@ const OFFICIAL_ROWS = [
   { manifest: MAGPIE_MARKET_MANIFEST, name: "Magpie 模型网关", description: "可选安装。原版 magpie 本机网关：统一管理 API 密钥、订阅登录账号与路由组，查看额度与用量，并在会话中使用它的模型；按平台下载，压缩包约 55 MB，解压安装约 100–140 MB。安装后还需在插件管理中启用。" },
   { manifest: MONITOR_MARKET_MANIFEST, name: "返回模型监测", description: "可选安装。随会话显示请求型号与上游返回型号，判断一致或不同；不自动发送额外请求。" },
   { manifest: TAVERN_MARKET_MANIFEST, name: "酒馆", description: "可选安装。SillyTavern 兼容的角色卡、世界书、预设与人设，在酒馆面板中进行角色扮演对话；安装后还需在插件管理中启用。" },
-  { manifest: COLAB_MARKET_MANIFEST, name: "Google Colab 模型部署", description: "可选安装。直接连接 Google Colab（不需要 Colab CLI）：Agent 可创建 GPU/TPU 运行时、运行代码、传文件，并一键部署 Ollama / vLLM / llama-server，经本机回环 SSH 隧道在会话中使用这些模型；需要本机已安装 ssh。使用 Colab 内部接口，Google 可能随时更改。安装后还需在插件管理中启用。" },
+  { manifest: COLAB_MARKET_MANIFEST, name: "Google Colab 模型部署", description: "可选安装。直接连接 Google Colab（不需要 Colab CLI）：Agent 可创建 GPU/TPU 运行时、运行代码、传文件，按 GPU 档位排序推荐模型并一键部署 Ollama / vLLM / llama-server / Strata，经本机回环 SSH 隧道在会话中使用这些模型；需要本机已安装 ssh。使用 Colab 内部接口，Google 可能随时更改。安装后还需在插件管理中启用。" },
 ];
 
 const CORE_PACKAGES = new Set(["xueness-skills", "xueness-hooks", "xueness-mcp", "xueness-subagents"]);

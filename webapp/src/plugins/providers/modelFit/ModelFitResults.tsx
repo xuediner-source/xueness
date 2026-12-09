@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { t, tf } from '../../../i18n';
-import type { FitEngineInfo, FitEngineResult, FitEvaluation } from './modelFitApi';
-import { fitBytes, fitMessage, fitTokens, GROUP_LABEL, PLACEMENT_LABEL, SPEED_LABEL, STATUS_LABEL } from './modelFitText';
+import type { FitEngineInfo, FitEngineResult, FitEvaluation, FitPickQuality } from './modelFitApi';
+import { fitBytes, fitMessage, fitTokens, GROUP_LABEL, PLACEMENT_LABEL, retentionText, SPEED_LABEL, STATUS_LABEL } from './modelFitText';
 import { ModelFitPlan } from './ModelFitPlan';
 
 const GROUP_ORDER = ['gguf', 'moe-hybrid', 'gpu-serving', 'unified', 'npu', 'cpu'];
@@ -20,6 +20,17 @@ function placementText(r: FitEngineResult): string {
   if ((p.mode === 'expert_cache' || p.mode === 'peer_expert') && p.totalExperts) return tf('{0}（显卡放 {1}/{2} 个专家）', [base, (p.cachedExperts ?? 0) + (p.peerExperts ?? 0), p.totalExperts]);
   if (p.mode === 'prealloc' && p.concurrency !== undefined) return tf('{0}（可同时 {1} 个请求）', [base, p.concurrency]);
   return base;
+}
+
+/** "质量 17.9 = 能力 20 × 保留 89%（实测）", plus a warning when agentic coding kept clearly less. */
+function QualityLine({ q }: { q: FitPickQuality | undefined }) {
+  if (!q || q.score === null || q.capability === null) return null;
+  const capValue = Number(q.capability.toFixed(1));
+  const cap = q.capabilityBasis === 'derived' ? tf('{0}（按模型卡换算）', [capValue]) : String(capValue);
+  return <small className="xn-fit-pick__quality">
+    {tf('质量 {0} = 能力 {1} × 保留 {2}', [q.score.toFixed(1), cap, retentionText(q.retention, q.retentionBasis)])}
+    {q.codingDrop !== null && <span className="xn-fit-note">{tf('编程代理任务损失 {0}%，高于平均', [Math.round(q.codingDrop * 100)])}</span>}
+  </small>;
 }
 
 /** The variant shown first: the file the user named, else the suggested one. */
@@ -71,6 +82,7 @@ export function ModelFitResults({ result, engines, askedFile = false }: { result
             <span className="xn-fit-pick__rank">{['α', 'β', 'γ'][i]}</span>
             <span className="xn-fit-pick__main"><strong>{name(p.engine)}</strong><span>{p.variant}</span></span>
             {r?.plan && <span className="xn-fit-pick__meta">{t(STATUS_LABEL[r.status])} · {t(SPEED_LABEL[r.plan.speed])} · {fitTokens(r.maxCtx ?? r.plan.ctx)} · {fitBytes(r.plan.vramTotal)}</span>}
+            <QualityLine q={p.quality} />
             {!!p.alsoWith.length && <small>{tf('同样适用：{0}', [p.alsoWith.map(name).join('、')])}</small>}
           </button>
         </li>;
@@ -79,10 +91,10 @@ export function ModelFitResults({ result, engines, askedFile = false }: { result
 
     {result.results.length > 1 && <section className="xn-fit-variants" aria-label={t('选哪个量化')}>
       <h3>{t('选哪个量化')}</h3>
-      <table><thead><tr><th>{t('量化')}</th><th>{t('每参数位数')}</th><th>{t('文件大小')}</th><th>{t('最好的结果')}</th></tr></thead>
+      <table><thead><tr><th>{t('量化')}</th><th>{t('每参数位数')}</th><th>{t('文件大小')}</th><th>{t('保留质量')}</th><th>{t('最好的结果')}</th></tr></thead>
         <tbody>{recommendation.variants.map((v) => <tr key={v.variant} data-active={v.variant === variant} onClick={() => { setVariant(v.variant); setEngine(firstEngine(result, v.variant)); }} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') { setVariant(v.variant); setEngine(firstEngine(result, v.variant)); } }}>
           <td>{v.variant}{v.variant === recommendation.suggestedVariant ? <span className="xn-fit-tag">{t('推荐')}</span> : null}</td>
-          <td>{v.bpw ? v.bpw.toFixed(2) : '—'}</td><td>{fitBytes(v.bytes)}</td>
+          <td>{v.bpw ? v.bpw.toFixed(2) : '—'}</td><td>{fitBytes(v.bytes)}</td><td>{retentionText(v.retention, v.retentionBasis)}</td>
           <td>{v.best ? <span className={`xn-fit-status xn-fit-status--${v.best.status}`}>{name(v.best.engine)} · {t(STATUS_LABEL[v.best.status])}{v.best.speed ? ` · ${t(SPEED_LABEL[v.best.speed])}` : ''}</span> : <span className="xn-fit-status xn-fit-status--unsupported">{t('都跑不了')}</span>}</td>
         </tr>)}</tbody></table>
     </section>}

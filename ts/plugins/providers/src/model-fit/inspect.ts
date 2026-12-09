@@ -13,7 +13,8 @@ import { containerOf, parseHfConfig, profileFromConfig, profileFromPack } from "
 import { layoutOf, pickMmproj, referenceVariant, shardInfo, type GgufVariant } from "./repo-files.ts";
 import type { FileRef, ModelProfile, Note } from "./types.ts";
 
-export const INSPECTION_SCHEMA = 3;
+/** 4: bits per weight leave lookup tables out; variants keep the reference's lookup tables. */
+export const INSPECTION_SCHEMA = 4;
 const MAX_SHARD_TABLES = 64;
 
 export interface Inspection {
@@ -50,10 +51,14 @@ function writeCache(stateDir: string | null, key: string, value: Inspection): vo
 
 /** Other variants of the same model reuse the reference's structure at their own size. */
 function scaledVariant(reference: ModelProfile, v: GgufVariant): ModelProfile {
-  const params = reference.params.total;
+  // The body's parameter count from the reference's own body bpw; lookup tables keep their size (scaleSplit).
+  const lookup = reference.weights.ramOnly, refBody = reference.weights.total - lookup;
+  const bodyParams = reference.quant.bpw && refBody > 0 ? (refBody * 8) / reference.quant.bpw : null;
+  const bpw = bodyParams && v.bytes > lookup ? ((v.bytes - lookup) * 8) / bodyParams
+    : reference.params.total ? (v.bytes * 8) / reference.params.total : null;
   return {
     ...reference, label: v.key, files: v.files,
-    quant: { label: v.quant, bpw: params ? (v.bytes * 8) / params : null, method: null, tensorTypes: {} },
+    quant: { label: v.quant, bpw, method: null, tensorTypes: {} },
     weights: scaleSplit(reference.weights, v.bytes),
     extras: reference.extras.map((x) => x.kind === "mtp" && reference.weights.total ? { ...x, weights: Math.round(x.weights * v.bytes / reference.weights.total) } : x),
     unknownTypes: [], notes: [...reference.notes, { code: "variant_scaled", params: { from: reference.quant.label ?? "" } }],

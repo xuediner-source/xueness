@@ -24,7 +24,7 @@ magpie 默认会读取用户自己已登录的命令行工具（如 `~/.claude`�
 
 ## Google Colab 模型部署
 
-2.0 起插件直接连接 Google Colab 服务，不需要 Colab 命令行工具（官方命令行工具不能在 Windows 上运行），Windows、macOS、Linux 通用；SSH 隧道仍需要本机 OpenSSH（`ssh`、`ssh-keygen`）。登录有两种方式：读取 gcloud 的应用默认凭据（用户自己运行 `gcloud auth application-default login` 并带上 Colab 权限范围，面板显示完整命令），或使用自己注册的 Xueness OAuth 桌面客户端（本机回环地址加 PKCE），令牌自动刷新、可退出登录；不借用 gcloud 或其它软件的客户端 ID。登录后可以创建、查看和停止 Colab GPU/TPU 运行时并查看计算单元用量，或用预设一键部署 Ollama、vLLM、llama-server 的 OpenAI 兼容服务。服务在远端只监听回环地址；插件用自己生成的 Ed25519 密钥，经内置的 WebSocket 桥接建立本机 `127.0.0.1` 端口转发，部署好的模型以 `colab.<部署 ID>` 进入会话模型选择（标准运行档；部署上下文不少于 16K 时也可选轻量模式）。停止运行时会一并移除其上的部署；Colab 自行回收的运行时，其部署在确认消失约一分钟后自动移除。
+2.0 起插件直接连接 Google Colab 服务，不需要 Colab 命令行工具（官方命令行工具不能在 Windows 上运行），Windows、macOS、Linux 通用；SSH 隧道仍需要本机 OpenSSH（`ssh`、`ssh-keygen`）。登录有两种方式：读取 gcloud 的应用默认凭据（用户自己运行 `gcloud auth application-default login` 并带上 Colab 权限范围，面板显示完整命令），或使用自己注册的 Xueness OAuth 桌面客户端（本机回环地址加 PKCE），令牌自动刷新、可退出登录；不借用 gcloud 或其它软件的客户端 ID。登录后可以创建、查看和停止 Colab GPU/TPU 运行时并查看计算单元用量，或一键部署 Ollama、vLLM、llama-server、Strata 的 OpenAI 兼容服务。一键部署的推荐按 Colab GPU 档位（T4、T4 高内存、L4、A100、H100）排序，算法与模型适配评估的质量分相同（能力 × 量化保留率，再按放置位置和上下文折算），每张卡片标明是否实测；2.1.0 起新增 Strata 引擎（Qwen4-35B-A3B，部分专家可放内存），它在 Colab 上尚未实测。服务在远端只监听回环地址；插件用自己生成的 Ed25519 密钥，经内置的 WebSocket 桥接建立本机 `127.0.0.1` 端口转发，部署好的模型以 `colab.<部署 ID>` 进入会话模型选择（标准运行档；部署上下文不少于 16K 时也可选轻量模式）。停止运行时会一并移除其上的部署；Colab 自行回收的运行时，其部署在确认消失约一分钟后自动移除。
 
 插件还向 Agent 提供 8 个工具：`colab_status`、`colab_runtime_start`、`colab_runtime_stop`、`colab_run`（在运行时执行 Python 或 Shell）、`colab_upload`、`colab_download`、`colab_deploy`、`colab_undeploy`。它们的权限档位（Gate）与是否修改工作区文件由核心里的 manifest 固定，下载的插件包无法放宽；上传下载只能访问工作区内的文件，启用插件不代表授权，每次调用仍按所选权限模式审批。这些工具通过内核的通用「可选插件工具桥」（`optionalAgentTools`）注册：只有插件已启用且已下载安装时才出现，每次调用前再次检查，旧版插件包没有这个入口时不提供工具。
 

@@ -2,8 +2,8 @@
   "apiVersion": 2,
   "id": "colab",
   "name": "Google Colab 模型部署",
-  "description": "直接连接 Google Colab 服务（不需要 Colab CLI，Windows / macOS / Linux 通用）：Agent 可创建 GPU/TPU 运行时、运行 Python 或 Shell、上传下载文件，并一键部署 Ollama / vLLM / llama-server 模型，经本机回环 SSH 隧道接入 Xueness 会话模型。使用 Colab 内部接口，Google 可能随时更改。",
-  "version": "2.0.0",
+  "description": "直接连接 Google Colab 服务（不需要 Colab CLI，Windows / macOS / Linux 通用）：Agent 可创建 GPU/TPU 运行时、运行 Python 或 Shell、上传下载文件，按 GPU 档位排序推荐模型并一键部署 Ollama / vLLM / llama-server / Strata，经本机回环 SSH 隧道接入 Xueness 会话模型。使用 Colab 内部接口，Google 可能随时更改。",
+  "version": "2.1.0",
   "defaultEnabled": false,
   "installPackage": "xueness-colab",
   "dependencies": ["providers"],
@@ -47,8 +47,8 @@
     },
     {
       "id": "colab.deploy",
-      "name": "一键部署 Ollama / vLLM / llama-server OpenAI 兼容服务（严格回环绑定）",
-      "nameEn": "One-click loopback-only deployment for Ollama, vLLM and llama-server"
+      "name": "按 GPU 档位排序推荐模型，一键部署 Ollama / vLLM / llama-server / Strata OpenAI 兼容服务（严格回环绑定）",
+      "nameEn": "Models ranked for each Colab GPU shape; one-click loopback-only deployment for Ollama, vLLM, llama-server and Strata"
     },
     {
       "id": "colab.tunnel",

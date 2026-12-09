@@ -6,32 +6,50 @@ import { engineById } from "./catalog.ts";
 import { evaluateAll, type EstimateOptions } from "./estimate.ts";
 import type { LaunchSource } from "./launch-hints.ts";
 import { nativeLowBit } from "./profile-gguf.ts";
+import { codingDrop, estimateQuality, type CapabilityBasis, type QualityEstimate, type RetentionBasis } from "./quality.ts";
 import type { EngineResult, Goal, Hardware, ModelProfile, SpeedClass } from "./types.ts";
 
-export interface Pick { variant: string; engine: string; score: number; alsoWith: string[]; reasons: string[] }
-export interface VariantSummary { variant: string; bpw: number | null; bytes: number; best: { engine: string; status: EngineResult["status"]; speed: SpeedClass | null } | null; runnableEngines: number }
+/** The quality behind a pick: base-model capability × the share this file keeps (see quality.ts). */
+export interface PickQuality {
+  model: string | null; label: string | null;
+  capability: number | null; capabilityBasis: CapabilityBasis | null;
+  retention: number | null; retentionBasis: RetentionBasis;
+  score: number | null; codingDrop: number | null;
+}
+export interface Pick { variant: string; engine: string; score: number; alsoWith: string[]; reasons: string[]; quality: PickQuality }
+export interface VariantSummary { variant: string; bpw: number | null; bytes: number; best: { engine: string; status: EngineResult["status"]; speed: SpeedClass | null } | null; runnableEngines: number; retention: number | null; retentionBasis: RetentionBasis }
 export interface Recommendation { goal: Goal; top: Pick[]; variants: VariantSummary[]; suggestedVariant: string | null }
 export interface VariantResults { variant: string; results: EngineResult[] }
 
 const SPEED_RANK: Record<SpeedClass, number> = { fast: 0, medium: 1, slow: 2, very_slow: 3 };
 const RANKED = new Set(["runnable", "runnable_with_offload", "runnable_slow", "needs_conversion"]);
 
-/** Quality lost to quantisation, in speed-class units. Natively trained low-bit models lose little. */
-export function qualityLoss(p: ModelProfile): number {
-  if (nativeLowBit(p)) return 0.5;
-  const bpw = p.quant.bpw;
-  if (bpw === null) return 0.5;
-  if (bpw >= 7.5) return 0;
-  if (bpw >= 5.5) return 0.25;
-  if (bpw >= 4.5) return 0.5;
-  if (bpw >= 3.5) return 1;
-  if (bpw >= 2.5) return 2.5;
-  return 4;
+/** Text the quality table matches against: repository or path, variant label and file names. */
+function qualityText(p: ModelProfile, source: LaunchSource | null): string {
+  return [source ? (source.kind === "hf" ? source.repo : source.path) : "", p.label, ...p.files.map((f) => f.path)].join(" ");
 }
 
-function score(goal: Goal, p: ModelProfile, r: EngineResult, reasons: string[]): number {
+export function profileQuality(p: ModelProfile, source: LaunchSource | null = null): QualityEstimate {
+  return estimateQuality({ text: qualityText(p, source), bpw: p.quant.bpw, paramsTotal: p.params.total, moe: !!p.experts, nativeLowBit: nativeLowBit(p) });
+}
+
+/** Quality lost to quantisation, in speed-class units: 3 % of the full-precision average is one unit. */
+export function qualityLoss(q: QualityEstimate): number {
+  if (q.retention.value === null) return 0.5;
+  return Math.min(4, Math.round(((1 - q.retention.value) / 0.03) * 100) / 100);
+}
+
+function pickQuality(q: QualityEstimate): PickQuality {
+  return {
+    model: q.model, label: q.capability?.label ?? null, capability: q.capability?.value ?? null, capabilityBasis: q.capability?.basis ?? null,
+    retention: q.retention.value, retentionBasis: q.retention.basis, score: q.score, codingDrop: codingDrop(q.retention),
+  };
+}
+
+function score(goal: Goal, q: QualityEstimate, r: EngineResult, reasons: string[]): number {
   const plan = r.plan!, e = engineById(r.engine)!;
-  const speed = SPEED_RANK[plan.speed], quality = qualityLoss(p);
+  const speed = SPEED_RANK[plan.speed], quality = qualityLoss(q);
+  if (q.retention.basis === "measured") reasons.push("quality_measured");
   let s = goal === "quality" ? 2 * quality + speed : goal === "speed" ? quality + 2 * speed : quality + speed;
   if (goal === "long_context") s -= 0.5 * Math.log2(Math.max(1, (r.maxCtx ?? plan.ctx) / 4096));
   if (goal === "serving") s += plan.placement.mode === "prealloc" ? -Math.log2(Math.max(1, plan.placement.concurrency ?? 1)) * 0.5 : 1.5;
@@ -47,16 +65,17 @@ function score(goal: Goal, p: ModelProfile, r: EngineResult, reasons: string[]):
 /** Engines that run the same runtime give the same plan; the pick names them instead of repeating it. */
 const runtimeOf = (id: string): string => engineById(id)?.wraps ?? id;
 
-export function recommend(goal: Goal, profiles: ModelProfile[], all: VariantResults[]): Recommendation {
+export function recommend(goal: Goal, profiles: ModelProfile[], all: VariantResults[], source: LaunchSource | null = null): Recommendation {
   const byKey = new Map(profiles.map((p) => [p.label, p]));
+  const qualities = new Map(profiles.map((p) => [p.label, profileQuality(p, source)]));
   const scored: Pick[] = [];
   for (const { variant, results } of all) {
-    const p = byKey.get(variant);
-    if (!p) continue;
+    const q = qualities.get(variant);
+    if (!q) continue;
     for (const r of results) {
       if (!RANKED.has(r.status) || !r.plan || engineById(r.engine)?.status === "maintenance") continue;
       const reasons: string[] = [];
-      scored.push({ variant, engine: r.engine, score: score(goal, p, r, reasons), alsoWith: [], reasons });
+      scored.push({ variant, engine: r.engine, score: score(goal, q, r, reasons), alsoWith: [], reasons, quality: pickQuality(q) });
     }
   }
   scored.sort((a, b) => a.score - b.score || (byKey.get(b.variant)?.quant.bpw ?? 0) - (byKey.get(a.variant)?.quant.bpw ?? 0));
@@ -72,7 +91,8 @@ export function recommend(goal: Goal, profiles: ModelProfile[], all: VariantResu
     const ok = results.filter((r) => RANKED.has(r.status) && r.plan);
     const best = scored.find((s) => s.variant === variant);
     const r = best ? results.find((x) => x.engine === best.engine) ?? null : null;
-    return { variant, bpw: p?.quant.bpw ?? null, bytes: p?.weights.total ?? 0, best: r ? { engine: r.engine, status: r.status, speed: r.plan?.speed ?? null } : null, runnableEngines: ok.length };
+    const q = qualities.get(variant);
+    return { variant, bpw: p?.quant.bpw ?? null, bytes: p?.weights.total ?? 0, best: r ? { engine: r.engine, status: r.status, speed: r.plan?.speed ?? null } : null, runnableEngines: ok.length, retention: q?.retention.value ?? null, retentionBasis: q?.retention.basis ?? "unknown" };
   });
   return { goal, top, variants, suggestedVariant: top[0]?.variant ?? null };
 }
@@ -81,5 +101,5 @@ export interface EvaluateModelOptions extends EstimateOptions { goal?: Goal; eng
 
 export function evaluateModel(profiles: ModelProfile[], hw: Hardware, o: EvaluateModelOptions, source: LaunchSource | null): { results: VariantResults[]; recommendation: Recommendation } {
   const results = profiles.map((p) => ({ variant: p.label, results: evaluateAll(p, hw, o, o.engines ?? null, source) }));
-  return { results, recommendation: recommend(o.goal ?? "quality", profiles, results) };
+  return { results, recommendation: recommend(o.goal ?? "quality", profiles, results, source) };
 }

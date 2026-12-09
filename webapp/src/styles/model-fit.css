@@ -53,6 +53,7 @@
 .xn-fit-pick__rank { font-family: Georgia, serif; font-style: italic; color: var(--accent-brand, var(--fg)); }
 .xn-fit-pick__main { display: flex; flex-direction: column; }
 .xn-fit-pick__main span, .xn-fit-pick__meta, .xn-fit-pick small { color: var(--fg-muted); font-size: 10px; overflow-wrap: anywhere; }
+.xn-fit-pick__quality { display: flex; flex-direction: column; gap: 2px; font-variant-numeric: tabular-nums; }
 
 .xn-fit-variants table { width: 100%; border-collapse: collapse; font-size: 11px; }
 .xn-fit-variants th, .xn-fit-variants td { padding: 5px 8px; border-bottom: 1px solid var(--border); text-align: start; font-variant-numeric: tabular-nums; }
