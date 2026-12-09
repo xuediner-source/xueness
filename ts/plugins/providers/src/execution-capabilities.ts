@@ -68,13 +68,18 @@ function standardAnnouncement(): ModeAnnouncement {
 }
 
 /**
- * Account-backed records (`source: "subscription"`, today the magpie
- * gateway's models) resolve only on the standard runtime — the account view
- * rejects anything else — so lightweight is announced unavailable with the
- * exact reason instead of failing a run later.
+ * Account-backed records (`source: "subscription"`) resolve only on the
+ * standard runtime unless the plugin's record lists `lightweight` in its
+ * `runtimeProfiles` (Colab deployments do: they are the user's own model
+ * servers on a loopback tunnel). Otherwise lightweight is announced
+ * unavailable with the exact reason instead of failing a run later.
  */
+export function declaresRuntimeProfile(record: Dict, mode: ExecutionMode): boolean {
+  return Array.isArray(record.runtimeProfiles) && record.runtimeProfiles.includes(mode);
+}
+
 function lightweightAnnouncement(record: Dict): ModeAnnouncement {
-  if (record.source !== "subscription") return { mode: "lightweight", available: true, ticketPath: false, reasons: [] };
+  if (record.source !== "subscription" || declaresRuntimeProfile(record, "lightweight")) return { mode: "lightweight", available: true, ticketPath: false, reasons: [] };
   return {
     mode: "lightweight", available: false, ticketPath: false,
     reasons: [{ code: "subscriptions.standard_only", detail: "subscription-backed models run on the standard runtime profile only" }],

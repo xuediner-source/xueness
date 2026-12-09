@@ -12,6 +12,7 @@ export * from "./plugin-host.ts";
 export * from "./optional-packages.ts";
 export * from "./optional-index.ts";
 export * from "./optional-slots.ts";
+export * from "./optional-tools.ts";
 export * from "./switch-bus.ts";
 export * from "./http-router.ts";
 export * from "./host-version.ts";

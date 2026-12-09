@@ -1,7 +1,7 @@
 {
   "name": "xueness-ts",
   "private": true,
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Xueness TypeScript backend workspace: kernel packages, plugins and the server/CLI app.",
   "type": "module",
   "engines": {
