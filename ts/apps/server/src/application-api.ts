@@ -160,7 +160,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
       return agent.resolveProvider(choice ? { providerId: choice.providerId, model: choice.model, reasoningEffort: null } : { providerId: text(saved.provider_id), model: text(saved.model), reasoningEffort: text(saved.reasoning_effort) }, parentId) as never;
     } }) : null });
   swarms.recoverInterrupted();
-  const workflowsAutomation = createWorkflowsAutomation({ projectRoot: options.projectRoot, projectDir, stateDir: options.stateDir, webRuns: options.webRuns, enabled, store, allowedRoots, allowReal: options.allowReal === true, env, ...(options.scheduler === false ? { scheduler: false } : {}) });
+  const workflowsAutomation = createWorkflowsAutomation({ subscribe: sync => switchBus.subscribe(sync), projectRoot: options.projectRoot, projectDir, stateDir: options.stateDir, webRuns: options.webRuns, enabled, store, allowedRoots, allowReal: options.allowReal === true, env, ...(options.scheduler === false ? { scheduler: false } : {}) });
   // The Tavern's story memory asks the chat's own model in the background, only where real model calls are allowed.
   const tavernRoleplay = createOptionalTavernRoleplay({ stateDir: options.stateDir, enabled, env: process.env, ...options.allowReal === true ? {
     text: (provider, prompt, signal, maxOutputTokens) => requestAuxiliaryText(provider, prompt, signal, { admission: auxiliaryModelAdmission(options.stateDir), maxOutputTokens, timeoutMs: 180_000, maxChars: 40_000 }) } : {} });
@@ -275,7 +275,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
     const page = await fetchPage(catalogNet, url);
     return { output: typeof page.output === "string" ? page.output : "", truncated: page.truncated === true };
   } });
-  const hostServices = createHostServices({ stateDir: options.stateDir, enabled, store, allowedRoots, resolveAllowed: (value) => workspaces.resolveAllowed(value), taskRegistry, sessionsRunning: () => running.size > 0, switchBus, ...(options.desktopBridge ? { desktopBridge: options.desktopBridge } : {}), ...(options.desktopToken ? { desktopToken: options.desktopToken } : {}), ...(options.webappDir ? { webappDir: options.webappDir } : {}) });
+  const hostServices = createHostServices({ schedulerStatus: workflowsAutomation.schedulerStatus, stateDir: options.stateDir, enabled, store, allowedRoots, resolveAllowed: (value) => workspaces.resolveAllowed(value), taskRegistry, sessionsRunning: () => running.size > 0, switchBus, ...(options.desktopBridge ? { desktopBridge: options.desktopBridge } : {}), ...(options.desktopToken ? { desktopToken: options.desktopToken } : {}), ...(options.webappDir ? { webappDir: options.webappDir } : {}) });
   const phoneRemote = createPhoneRemote({ stateDir: options.stateDir, enabled, ...(options.phoneDoor ? { door: options.phoneDoor } : {}) });
   const pluginManager = createPluginManager({
     projectRoot: options.projectRoot, stateDir: options.stateDir, locks, enabled,

@@ -5,9 +5,9 @@
  * the log), under the same locks as a save, so a client cursor always refers
  * to a durable chain.
  */
-import { isPyIntValue, pyDeepCopy, PyValueError } from "@xueness/contracts";
+import { isPyIntValue, PyValueError } from "@xueness/contracts";
 import { compareInts } from "./history-ops.ts";
-import { commit, current, historyPath, prepare, SCHEMA, type HistoryRecord } from "./history.ts";
+import { commit, readHistoryRange, historyPath, prepare, SCHEMA, type HistoryRecord } from "./history.ts";
 import type { SessionStore } from "./store.ts";
 
 export interface HistoryPage {
@@ -32,16 +32,14 @@ export async function historyPage(store: SessionStore, sid: string, cursor: unkn
       store.writeJournal(session);
       commit(token);
     }
-    const { records } = current(historyPath(store, sid));
-    const head = records.length ? records[records.length - 1]!.seq : 0;
-    const selected = records.filter((row) => compareInts(row.seq, cursor) > 0).slice(0, Number(limit));
+    const { head, selected } = readHistoryRange(historyPath(store, sid), cursor, Number(limit));
     const first = selected[0];
     const last = selected[selected.length - 1];
     return {
       schema: SCHEMA, sessionId: sid, cursor, head,
       nextCursor: last ? last.seq : head,
       resync: compareInts(cursor, head) > 0 || Boolean(first && compareInts(cursor, 0) !== 0 && compareInts(first.seq, BigInt(cursor) + 1n) !== 0),
-      records: pyDeepCopy(selected),
+      records: selected,
       hasMore: Boolean(last && compareInts(last.seq, head) < 0),
     };
   });

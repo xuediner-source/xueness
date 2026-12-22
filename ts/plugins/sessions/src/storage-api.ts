@@ -85,8 +85,8 @@ export function createSessionStorageApi(options: SessionStorageApiOptions) {
       if (!storageEnabled) return [404, { error: "SQLite session library is disabled", code: "session_sqlite_disabled" }];
       if (parts[3] === "reindex") {
         try {
-          await reindexJsonSessions(options.store, { validate: async (session) => { await checkRoot(options, typeof session.root === "string" ? session.root : ""); } });
-          return [200, { ok: true }];
+          const { indexed, skipped } = await reindexJsonSessions(options.store, { validate: async (session) => { await checkRoot(options, typeof session.root === "string" ? session.root : ""); } });
+          return [200, { ok: skipped === 0, indexed, skipped }];
         } catch { return [500, { error: "cannot reindex sessions into SQLite" }]; }
       }
       const rawRoot = queryString(query.root);

@@ -24,6 +24,7 @@
     "diagnostics"
   ],
   "features": [
+    { "id": "diagnostics.scheduler", "name": "自动化调度状态与最近成功检查", "nameEn": "Automation scheduler health and last successful check" },
     {
       "id": "diagnostics.export",
       "name": "脱敏支持诊断导出",

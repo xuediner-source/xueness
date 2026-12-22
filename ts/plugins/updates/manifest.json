@@ -14,5 +14,9 @@
     { "id": "updates.desktop", "name": "客户端更新检查、下载与重启安装", "nameEn": "Desktop update checks, downloads and restart installation" }
   ],
   "frontendModules": ["plugins/updates/DesktopUpdates.tsx", "plugins/updates/updateLifecycle.ts"],
-  "desktopModules": ["src/update-coordinator.cjs", "src/electron-net-asset.cjs"]
+  "desktopModules": ["src/update-coordinator.cjs",
+    "src/update-common.cjs",
+    "src/update-state.cjs",
+    "src/update-mac.cjs",
+    "src/update-download.cjs", "src/electron-net-asset.cjs"]
 }

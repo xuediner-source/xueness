@@ -13,66 +13,69 @@ import { loadUsage, type UsageSummary } from "../../xuenessWorkspace";
 import { shouldDismissModalOnEscape } from "../shared";
 import "../../styles/usage-quick-card.css";
 
-/** 一次完整报告的 Token 汇总；requests 是报告完整的请求次数。 */
 export type UsageQuickTotals = {
-  inputTokens: number;
-  outputTokens: number;
-  totalTokens: number;
-  requests: number;
+  inputTokens: number; outputTokens: number; totalTokens: number; requests: number;
+  missingInput?: number; missingOutput?: number; missingTotal?: number; unknownRequests?: number;
 };
 
-/**
- * 累加 provider_usage 记录中服务商完整报告的输入/输出 Token。
- * 缺少任一侧或数值非法的记录不参与求和（与用量面板的口径一致）。
- * 没有完整报告时返回 null，而不是编造 0。
- */
+const valid = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0;
+
+/** Match usage.build: keep independently reported sides and prefer provider totals. */
 export function sumSessionProviderUsage(records: unknown): UsageQuickTotals | null {
   if (!Array.isArray(records)) return null;
-  let inputTokens = 0;
-  let outputTokens = 0;
-  let requests = 0;
+  const totals: UsageQuickTotals = {inputTokens: 0, outputTokens: 0, totalTokens: 0, requests: 0};
   for (const record of records) {
     if (!record || typeof record !== "object" || Array.isArray(record)) continue;
-    const usage = (record as Record<string, unknown>).usage;
-    if (!usage || typeof usage !== "object" || Array.isArray(usage)) continue;
-    const bucket = usage as Record<string, unknown>;
-    const input = bucket.prompt_tokens ?? bucket.input_tokens;
-    const output = bucket.completion_tokens ?? bucket.output_tokens;
-    if (typeof input !== "number" || !Number.isInteger(input) || input < 0) continue;
-    if (typeof output !== "number" || !Number.isInteger(output) || output < 0) continue;
-    inputTokens += input;
-    outputTokens += output;
-    requests += 1;
+    totals.requests++;
+    const raw = (record as Record<string, unknown>).usage;
+    const row = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+    const input = Object.hasOwn(row, "prompt_tokens") ? row.prompt_tokens : row.input_tokens;
+    const output = Object.hasOwn(row, "completion_tokens") ? row.completion_tokens : row.output_tokens;
+    if (valid(input)) totals.inputTokens += input;
+    else totals.missingInput = (totals.missingInput ?? 0) + 1;
+    if (valid(output)) totals.outputTokens += output;
+    else totals.missingOutput = (totals.missingOutput ?? 0) + 1;
+    if (!valid(input) || !valid(output)) totals.unknownRequests = (totals.unknownRequests ?? 0) + 1;
+    if (valid(row.total_tokens)) totals.totalTokens += row.total_tokens;
+    else if (valid(input) && valid(output)) totals.totalTokens += input + output;
+    else totals.missingTotal = (totals.missingTotal ?? 0) + 1;
   }
-  return requests > 0 ? { inputTokens, outputTokens, totalTokens: inputTokens + outputTokens, requests } : null;
+  return totals.requests ? totals : null;
 }
 
 function localDateKey(now: Date): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
-/** 今日服务商实际报告的 Token；按日汇总里没有今天或为 0 时返回 null。 */
+/** 今日服务商实际报告的 Token；按日汇总里没有今天或没有请求 时返回 null。 */
 export function todayUsageFromSummary(
   usage: UsageSummary | null | undefined,
   now = new Date(),
 ): UsageQuickTotals | null {
   const today = localDateKey(now);
   const day = (usage?.dailyUsage ?? []).find((entry) => entry?.date === today);
-  if (!day || !(day.totalTokens > 0)) return null;
+  if (!day || !day.requestCount) return null;
   return {
     inputTokens: day.inputTokens,
     outputTokens: day.outputTokens,
     totalTokens: day.totalTokens,
     requests: day.requestCount,
+    ...(day.missingInput ? { missingInput: day.missingInput } : {}),
+    ...(day.missingOutput ? { missingOutput: day.missingOutput } : {}),
+    ...(day.missingTotal ? { missingTotal: day.missingTotal } : {}),
+    ...(day.unknownRequests ? { unknownRequests: day.unknownRequests } : {}),
   };
 }
 
 export function UsageQuickTotalsRow({ usage }: { usage: UsageQuickTotals | null }): React.JSX.Element {
   if (!usage) return <p className="xn-usage-quick__empty">{tr("暂无实际用量")}</p>;
+  const show = (value: number, missing = 0) => missing === usage.requests ? "—" : value.toLocaleString();
   return (
     <p className="xn-usage-quick__totals" data-reported={usage.totalTokens > 0 ? "true" : undefined}>
-      <span>{tr("输入 Token")} <strong>{usage.inputTokens.toLocaleString()}</strong></span>
-      <span>{tr("输出 Token")} <strong>{usage.outputTokens.toLocaleString()}</strong></span>
+      <span>{tr("输入 Token")} <strong>{show(usage.inputTokens, usage.missingInput)}</strong></span>
+      <span>{tr("输出 Token")} <strong>{show(usage.outputTokens, usage.missingOutput)}</strong></span>
+      <span>{tr("已报告总量")} <strong>{show(usage.totalTokens, usage.missingTotal)}</strong></span>
+      {!!usage.unknownRequests && <span>{usage.unknownRequests} {tr("次请求用量不完整")}</span>}
       <span className="xn-usage-quick__requests">{usage.requests.toLocaleString()} {tr("次请求")}</span>
     </p>
   );

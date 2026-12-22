@@ -172,7 +172,7 @@ export async function loadMobileSessions(previous: SessionSummary[], signal?: Ab
 }
 
 export async function loadMobileSnapshot(sessionId: string, signal?: AbortSignal): Promise<ConversationSnapshot> {
-  const payload = await requestGet<unknown>(sessionPath(sessionId, "/conversation"), signal);
+  const payload = await requestGet<unknown>(sessionPath(sessionId, "/conversation?tail=80"), signal);
   return parseConversationSnapshot(sessionId, payload);
 }
 

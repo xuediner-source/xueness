@@ -183,6 +183,26 @@ export class SqliteSessionLibrary {
     } finally { db.close(); }
   }
 
+  /** Iterate one consistent snapshot without materializing the entire library. */
+  visitExport(visit: (entry: SessionLibraryEntry) => void): number {
+    if (!existsSync(this.databasePath)) throw new PyValueError("SQLite session library missing; import JSON sessions first");
+    if (lstatSync(this.databasePath).isSymbolicLink()) throw new PyValueError("session library database is a symbolic link");
+    const db = new DatabaseSync(this.databasePath, { readOnly: true, timeout: 5000 });
+    try {
+      db.exec("begin");
+      this.validateCurrentSchema(db);
+      const total = Number(db.prepare("select count(*) as n from session_snapshot").get()!.n);
+      const query = db.prepare("select * from session_snapshot order by updated_at desc, id desc");
+      let visited = 0;
+      for (const row of query.iterate()) {
+        visit(this.decodeEntry(row));
+        visited++;
+      }
+      if (visited !== total) throw new PyValueError("incomplete session export");
+      return total;
+    } finally { db.close(); }
+  }
+
   upsert(snapshot: SerializedSessionSnapshot, updatedAt: number): void {
     this.upsertMany([{ snapshot, updatedAt }]);
   }
@@ -358,17 +378,20 @@ export class SqliteSessionLibrary {
       ? db.prepare("select * from session_snapshot order by updated_at desc, id desc limit ?")
       : db.prepare(`select * from session_snapshot where root = ?${ROOT_COLLATE} order by updated_at desc, id desc limit ?`);
     const rows = (root === undefined ? statement.all(limit) : statement.all(realish(root), limit)) as unknown as Record<string, unknown>[];
-    return rows.map((row) => {
-      const session = pyJsonLoads(String(row.payload), { lossless: true });
-      if (!isDict(session) || session.id !== row.id) throw new PyValueError("session library snapshot is invalid");
-      return {
-        id: String(row.id), root: String(row.root),
-        title: row.title == null ? null : String(row.title), task: row.task == null ? null : String(row.task),
-        status: row.status == null ? null : String(row.status), payload: String(row.payload),
-        history_revision: row.history_revision == null ? null : String(row.history_revision),
-        history_hash: row.history_hash == null ? null : String(row.history_hash),
-        updated_at: Number(row.updated_at), session: session as Session,
-      };
-    });
+    return rows.map((row) => this.decodeEntry(row));
+  }
+
+  private decodeEntry(row: Record<string, unknown>): SessionLibraryEntry {
+    if (typeof row.id !== 'string' || !SESSION_ID.test(row.id)) throw new PyValueError('invalid session library id');
+    const session = pyJsonLoads(String(row.payload), { lossless: true });
+    if (!isDict(session) || session.id !== row.id) throw new PyValueError("session library snapshot is invalid");
+    return {
+      id: String(row.id), root: String(row.root),
+      title: row.title == null ? null : String(row.title), task: row.task == null ? null : String(row.task),
+      status: row.status == null ? null : String(row.status), payload: String(row.payload),
+      history_revision: row.history_revision == null ? null : String(row.history_revision),
+      history_hash: row.history_hash == null ? null : String(row.history_hash),
+      updated_at: Number(row.updated_at), session: session as Session,
+    };
   }
 }

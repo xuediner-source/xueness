@@ -60,6 +60,7 @@
     "plugins/phone_remote/mobile/MobileComposer.tsx",
     "plugins/phone_remote/mobile/MobileControls.tsx",
     "plugins/phone_remote/mobile/mobileApi.ts",
+    "plugins/phone_remote/mobile/useMobileConversation.ts",
     "plugins/phone_remote/mobile/mobileBackStack.ts",
     "plugins/phone_remote/mobile/mobileDownload.ts",
     "plugins/phone_remote/mobile/phonePluginHost.ts"

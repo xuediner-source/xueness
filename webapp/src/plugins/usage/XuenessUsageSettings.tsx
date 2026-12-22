@@ -77,6 +77,10 @@ export function usageModelColor(model: Pick<UsageModelSummary, 'model' | 'protoc
   return MODEL_COLORS[hash % MODEL_COLORS.length];
 }
 
+function hasKnownTotal(tokens: UsageSummary["tokens"]): tokens is NonNullable<UsageSummary["tokens"]> & {total:number} {
+  return tokens?.total !== undefined && (!tokens.missingTotal || tokens.missingTotal < tokens.reportedRequests + tokens.unknownRequests);
+}
+
 export function usageDaySegments(day: Pick<UsageChartDay, 'totalTokens' | 'models'>) {
   // Missing attribution stays a neutral remainder; it is never allocated to
   // another model. A malformed over-count cannot grow beyond the day total.
@@ -251,7 +255,7 @@ export function XuenessUsageSettingsView({
   return (
     <section className="xn-usage-settings" data-testid="xn-usage-settings">
       <div className="xn-usage-settings__lifetime" data-testid="xn-usage-lifetime-stats">
-        <UsageStat label={tr("已留存 Token 总量")} value={all?.tokens?.total === undefined ? "—" : formatCompact(all.tokens.total, locale)} />
+        <UsageStat label={tr("已留存 Token 总量")} value={hasKnownTotal(all?.tokens) ? formatCompact(all.tokens.total, locale) : "—"} />
         <UsageStat label={tr("单日峰值")} value={activity ? formatCompact(activity.peakDayTokens, locale) : "—"} />
         <UsageStat label={tr("有用量日期")} value={activity ? formatCount(activity.activeDays, locale) : "—"} />
         <UsageStat label={tr("当前连续天数")} value={activity ? formatCount(activity.currentStreakDays, locale) : "—"} />
@@ -328,7 +332,7 @@ export function XuenessUsageSettingsView({
                 <p>{tr("仅累加服务商明确报告的总量或完整输入/输出用量")}</p>
               </div>
               <div className="xn-usage-settings__period-totals">
-                <strong>{usage.tokens?.total === undefined ? "—" : formatCompact(usage.tokens.total, locale)}</strong>
+                <strong>{hasKnownTotal(usage.tokens) ? formatCompact(usage.tokens.total, locale) : "—"}</strong>
                 <span>{tr("Token")}</span>
               </div>
             </div>

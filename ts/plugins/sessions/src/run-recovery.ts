@@ -1,5 +1,7 @@
+import { closeSync, lstatSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
 import { isDict, pyUtcNow, PyValueError } from "@xueness/contracts";
-import { pyExceptionName, recordInterruptedPartial, recoverCompactTimelines, type Session, type SessionStore } from "@xueness/sessions";
+import { mkstemp, protectPrivateFile, readRegularBytes, replaceFile, writeAll, pyExceptionName, recordInterruptedPartial, recoverCompactTimelines, type Session, type SessionStore } from "@xueness/sessions";
 import { INTERRUPTED_APPROVAL_REASON, pendingDenials } from "./public-session.ts";
 import { closeToolActivity } from "./tool-activity.ts";
 
@@ -47,17 +49,56 @@ export async function recoverInterruptedRun(store: SessionStore, sid: string, ex
   } finally { await lease.release(); }
 }
 
+// Only signatures of journals confirmed inactive are persisted. Missing or stale entries
+// take the normal locked read path. No conversation text or permission data is cached.
+function journalStamp(path: string): string {
+  const s = lstatSync(path, { bigint: true });
+  if (!s.isFile()) throw new PyValueError("invalid journal");
+  return [s.dev, s.ino, s.size, s.ctimeNs, s.mtimeNs].join(":");
+}
+
+function saveInactive(directory: string, path: string, entries: Record<string, string>): void {
+  const tmp = mkstemp(directory, ".session-cache-");
+  try {
+    try { protectPrivateFile(tmp.fd); writeAll(tmp.fd, Buffer.from(JSON.stringify(entries))); }
+    finally { closeSync(tmp.fd); }
+    replaceFile(tmp.path, path);
+  } catch (error) { try { unlinkSync(tmp.path); } catch { /* already replaced */ } throw error; }
+}
+
 export async function recoverInterruptedSessions(store: SessionStore, enabled: (id: string) => boolean): Promise<void> {
   if (!enabled("sessions")) return;
-  for (const { id, status } of await store.list()) {
-    if (status !== "running") continue;
+  const path = join(store.directory, ".inactive-journals-v1");
+  let previous: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(readRegularBytes(path).toString("utf8"));
+    if (isDict(parsed)) previous = parsed;
+  } catch { /* disposable cache */ }
+  const inactive: Record<string, string> = {};
+  let dirty = false;
+  for (const id of store.journalIds()) {
     if (!enabled("sessions")) return;
-    try { await recoverInterruptedRun(store, String(id)); }
+    try {
+      const file = store.pathFor(id);
+      const stamp = journalStamp(file);
+      if (previous[id] === stamp) { inactive[id] = stamp; continue; }
+      const row = await store.load(id);
+      if (!isDict(row) || row.id !== id || typeof row.status !== "string") continue;
+      if (row.status !== "running") {
+        if (journalStamp(file) === stamp) { inactive[id] = stamp; dirty = true; }
+        continue;
+      }
+      if (!enabled("sessions")) return;
+      await recoverInterruptedRun(store, id);
+    }
     catch (error) {
       const name = pyExceptionName(error);
       if (name !== "BlockingIOError" && name !== "FileNotFoundError") {
         console.warn(`Could not recover interrupted session ${id} (${name})`);
       }
     }
+  }
+  if (enabled("sessions") && (dirty || Object.keys(previous).length !== Object.keys(inactive).length)) {
+    try { saveInactive(store.directory, path, inactive); } catch { /* safe to rebuild next time */ }
   }
 }

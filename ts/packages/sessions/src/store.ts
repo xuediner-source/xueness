@@ -290,20 +290,20 @@ export class SessionStore implements HistoryHost {
     }
   }
 
+  /** File identities only. Consumers must still load and validate any selected journal. */
+  journalIds(): string[] {
+    if (isLink(this.directory)) return [];
+    try {
+      return readdirSync(this.directory, { withFileTypes: true })
+        .filter(file => file.isFile() && /^[0-9a-f]{32}\.json$/.test(file.name))
+        .map(file => file.name.slice(0, -5)).sort();
+    } catch { return []; }
+  }
+
   /** `list`: `{id, task, status}` for every readable journal, sorted by id. */
   async list(): Promise<{ id: unknown; task: unknown; status: unknown }[]> {
-    if (isLink(this.directory)) return [];
-    let names: string[];
-    try {
-      names = readdirSync(this.directory).filter((name) => /^[0-9a-f]{32}\.json$/.test(name)).sort();
-    } catch {
-      return [];
-    }
     const result: { id: unknown; task: unknown; status: unknown }[] = [];
-    for (const name of names) {
-      const path = join(this.directory, name);
-      if (isLink(path) || !isFile(path)) continue;
-      const sid = name.slice(0, -5);
+    for (const sid of this.journalIds()) {
       try {
         const session = await this.load(sid);
         if (!isDict(session) || pyGet(session, "id") !== sid) continue;

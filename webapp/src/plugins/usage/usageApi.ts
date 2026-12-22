@@ -15,7 +15,8 @@ export type UsageToolOutcomes = {
   models: (UsageToolOutcomeTotals & { model: string })[];
 };
 
-export type UsageModelSummary = {
+type UsageGaps = {missingInput?: number; missingOutput?: number; missingTotal?: number};
+export type UsageModelSummary = UsageGaps & {
   model: string | null;
   protocol: "openai" | "anthropic" | null;
   inputTokens: number;
@@ -26,7 +27,7 @@ export type UsageModelSummary = {
   costs: Record<string, number>;
 };
 
-export type UsageDailySummary = {
+export type UsageDailySummary = UsageGaps & {
   date: string;
   inputTokens: number;
   outputTokens: number;
@@ -43,7 +44,7 @@ export type UsageSummary = {
   totals: { sessions: number; steps: number; completed: number };
   series: { date: string; sessions: number; steps: number }[];
   updatedAt: string;
-  tokens?: { input: number; output: number; total?: number; reportedRequests: number; unknownRequests: number };
+  tokens?: UsageGaps & { input: number; output: number; total?: number; reportedRequests: number; unknownRequests: number };
   costs?: Record<string, number>;
   costSource?: string;
   dailyUsage?: UsageDailySummary[];

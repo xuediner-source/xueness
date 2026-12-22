@@ -14,7 +14,7 @@
 - macOS Apple Silicon：arm64 DMG 与应用 ZIP。
 - macOS Intel：x64 DMG 与应用 ZIP。两个 Mac 版本分别构建，不能混用内置后端架构。
 
-打开 DMG 后将 Xueness 拖到 Applications。当前构建没有开发者证书签名或 Apple 公证，首次运行需按系统安全提示批准；Windows 也可能显示未验证发布者。构建不关闭系统安全设置。
+打开 DMG 后将 Xueness 拖到 Applications。未签名的本地构建首次运行可能出现系统提示，Windows 也可能显示未验证发布者。正式发布的签名和公证要求见[运行维护与桌面发布](xueness-runtime-maintenance.md)。构建不关闭系统安全设置。
 
 首次启动在模型设置中填写自己的模型连接，可选择本地轻量档位。Git、SSH、ffmpeg 等外部工具仍按所用插件安装。浏览器插件内置 Playwright 驱动，并复用 Electron 的 Node 运行时；无需另装 Node/Playwright。浏览器自动化使用已安装的 Chrome/Edge，Windows 自动检测常见安装路径；也可通过 `XUENESS_BROWSER_EXECUTABLE` 指定 Chromium 浏览器。“内置运行时”不表示打包了每种外部开发工具。
 
@@ -37,7 +37,7 @@
 
 ## Windows 桌面计算机使用
 
-Windows 10/11 上同一个 **OS Computer Use** 插件提供同样的工具（`os_windows`、`os_screenshot`、`os_snapshot`、`os_input`），另有只在 Windows 上可用的 `os_apps`。同样默认关闭、依赖「桌面端」插件，审批和取消规则与 macOS 一致。实现是随插件发布的 PowerShell 脚本 `native/windows-worker.ps1` 和它编译的 `native/windows-cua.cs`，由系统自带的 Windows PowerShell 5.1 运行，不需要另装运行时。辅助进程在第一次调用时启动，并编译一次互操作层（约 1.5 秒）；之后每个动作一行请求、一行回复，读窗口和输入通常在百毫秒级。每个动作有 20 秒期限，一次只执行一个动作。超时、取消、闲置 5 分钟或关闭插件都会结束这个进程，下次调用重新启动。
+Windows 10/11 上同一个 **OS Computer Use** 插件提供同样的工具（`os_windows`、`os_screenshot`、`os_snapshot`、`os_input`），另有只在 Windows 上可用的 `os_apps`。同样默认关闭、依赖「桌面端」插件，审批和取消规则与 macOS 一致。Windows x64 优先使用随包的原生 N-API 辅助进程，满足回退条件时才使用 PowerShell 5.1 与 C# 互操作层。具体选择规则见下文的双引擎适配器说明。每个动作有 20 秒期限，一次只执行一个动作。超时、取消、闲置 5 分钟或关闭插件都会结束这个进程，下次调用重新启动。
 
 2026-12-03 起，下面几项设计参照 ZCode 开源的 Computer Use 设计文档与模型行为指南（[zai-org/ZCode](https://github.com/zai-org/ZCode)，Apache-2.0；代码由 Xueness 自行实现）。ZCode 开源版不含它的 Computer Use 执行引擎（Windows helper 与原生插件）：那部分不开源，Xueness 不使用从安装包里提取出来的版本。
 
@@ -90,7 +90,7 @@ Windows 10/11 上同一个 **OS Computer Use** 插件提供同样的工具（`os
   - 滑块：1/2 → 2/2。
 - 2026-12-04 进一步补齐 **Xueness Computer Use（`os_cua`）** 的全链路能力，参照开源 [zai-org/ZCode](https://github.com/zai-org/ZCode)（Apache-2.0）与 `A8Cl233395/zcode-computer-use-mcp-windows`（仅限非商用参考优化，未重复造轮子）：
   - 工具扩展为 `os_control`、`os_windows`、`os_apps`、`os_snapshot`、`os_screenshot`、`os_input`、`os_clipboard` 共 7 个工具。
-  - Windows x64 采用双引擎适配器（`ts/plugins/os_cua/src/windows.ts`）：优先加载轻量原生 N-API 进程 `native/windows-ax-worker.mjs`（驱动随包 `native/ax_native.node` 与纯 `node:zlib` 的 `native/windows-ax-png.mjs`）；当处于非交互桌面工作站或 WGC 不可用时，透明自动切换并回退至 `native/windows-worker.ps1` + `native/windows-cua.cs`（可通过 `XUENESS_OS_CUA_BACKEND=powershell|native` 覆盖）。
+  - Windows x64 采用双引擎适配器（`ts/plugins/os_cua/src/windows.ts`）：优先加载轻量原生 N-API 进程 `native/windows-ax-worker.mjs`（驱动随包 `native/ax_native.node` 与纯 `node:zlib` 的 `native/windows-ax-png.mjs`）；原生引擎报告不可用且具备备用环境时，可以回退至 `native/windows-worker.ps1` + `native/windows-cua.cs`（可通过 `XUENESS_OS_CUA_BACKEND=powershell|native` 覆盖）。
   - `os_windows` 支持 `appFilter` 与 `includeMinimized`；`os_apps` 新增 `action: "running"` 列出当前运行中的应用及进程/窗口状态；`os_clipboard` 支持纯文本读写并标注外部剪贴板不可信边界。
   - `os_screenshot` 支持 `windowId`、`displayId` 多显示器切换与 `region` 像素裁剪局部放大，自动缩放至模型预算内。
   - `os_control` 提供统一急停/恢复、权限/后端探测与显示器/光标位置读取（`stop` / `resume` / `access` / `displays` / `cursor`）；同时通过会话级控制器锁（`ControllerSessionGuard`）阻止另一并发会话抢占操控（`controller_busy`）。
@@ -184,7 +184,7 @@ Xueness 没有复制上游桌面源码、品牌或图标，也没有加入上游
 
 2026-10-06 界面整理已通过 714 项前端测试、类型检查、构建与插件结构门禁（含 26 项架构回归）。真实 production Web 构建在隔离数据目录验证了中英文、浅深色、1280px/420px 布局、真实数据位置、隐藏入口继续轮询、新版各阶段红点和插件关闭后停止请求。更新状态使用测试响应，不下载或安装更新；此验证不代表桌面安装包已重新发布。
 
-0.1.1 加入 updates 插件的应用内更新入口。稳定更新源固定为本仓库 GitHub Releases，支持自动检查、自动下载开关、手动下载及取消，安装前检查活动任务。Windows 安装版提供「重启并更新」；便携版不能原地更新。当前无签名 Mac 版本在客户端校验并下载对应架构 DMG，打开后仍需在 Finder 中替换。0.1.0 未内置更新器，首次迁移需要手动升级一次。完整行为和边界见[客户端更新说明](xueness-reliability-and-updates.md#桌面更新)。版本源码与客户端发布状态分别以仓库和 Releases 为准。
+0.1.1 加入 updates 插件的应用内更新入口。稳定更新源固定为本仓库 GitHub Releases，支持自动检查、自动下载开关、手动下载及取消，安装前检查活动任务。Windows 安装版提供「重启并更新」；便携版不能原地更新。未签名的 Mac 版本在客户端校验并下载对应架构 DMG，打开后仍需在 Finder 中替换。0.1.0 未内置更新器，首次迁移需要手动升级一次。完整行为和边界见[客户端更新说明](xueness-reliability-and-updates.md#桌面更新)。版本源码与客户端发布状态分别以仓库和 Releases 为准。
 
 ## 0.1.4 更新下载修复
 

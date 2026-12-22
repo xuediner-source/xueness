@@ -21,7 +21,8 @@ jobs:
         shell: bash
     env:
       XUENESS_ALLOW_REAL: '0'
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      XUENESS_SIGN_DESKTOP: ${{ vars.XUENESS_SIGN_DESKTOP || '0' }}
+      CSC_IDENTITY_AUTO_DISCOVERY: ${{ vars.XUENESS_SIGN_DESKTOP == '1' && 'true' || 'false' }}
       XUENESS_BUILD_PLATFORM: ${{ matrix.platform }}
       XUENESS_BUILD_ARCH: ${{ matrix.arch }}
     steps:
@@ -82,9 +83,18 @@ jobs:
           npm --prefix webapp run build
       - name: Build Windows installer and portable ZIP
         if: runner.os == 'Windows'
+        env:
+          CSC_LINK: ${{ vars.XUENESS_SIGN_DESKTOP == '1' && secrets.WINDOWS_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
         run: npm --prefix desktop run dist:win -- --x64 --config.electronDist="$RUNNER_TEMP/xueness-electron"
       - name: Build native Mac disk image and ZIP
         if: runner.os == 'macOS'
+        env:
+          CSC_LINK: ${{ vars.XUENESS_SIGN_DESKTOP == '1' && secrets.MAC_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: npm --prefix desktop run dist:mac -- --${{ matrix.arch }} --config.electronDist="$RUNNER_TEMP/xueness-electron"
       - name: Generate installer checksums
         run: |
@@ -110,6 +120,18 @@ jobs:
           });
           writeFileSync(join(root, 'SHA256SUMS.txt'), lines.join(''), 'utf8');
           NODE
+      - name: Load private package verification
+        if: vars.XUENESS_SIGN_DESKTOP == '1'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: xuediner-source/xueness-private-tests
+          token: ${{ secrets.XUENESS_QA_READ_TOKEN }}
+          path: private-qa
+          persist-credentials: false
+          sparse-checkout: overlay/desktop/tests
+      - name: Require native package verification before upload
+        if: vars.XUENESS_SIGN_DESKTOP == '1'
+        run: node private-qa/overlay/desktop/tests/verify-release.cjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: Xueness-${{ matrix.target }}
@@ -123,6 +145,7 @@ jobs:
             desktop/release/latest*.yml
             desktop/release/*.blockmap
             desktop/release/SHA256SUMS.txt
+            desktop/release/verified-package.json
 
   # A desktop version with no published release yet goes out once all three installers built: installed apps
   # find it in their next update check. Pushes that keep the version publish nothing.

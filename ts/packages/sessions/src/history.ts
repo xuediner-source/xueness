@@ -15,7 +15,7 @@
  * this port uses key order (equivalent on replay).
  */
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, fstatSync, ftruncateSync, fsyncSync, lstatSync, openSync, statSync } from "node:fs";
+import { closeSync, constants, fstatSync, ftruncateSync, fsyncSync, lstatSync, openSync, readSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   isDict, isPyIntValue, pyDecodeUtf8, pyDeepCopy, pyDictGet, pyEncodeUtf8, pyEquals, PyJsonDecodeError, pyJsonDumps, pyJsonLoads,
@@ -36,6 +36,8 @@ export interface HistoryRecordHeader {
   recordHash: string;
   stateHash: string;
   reset: boolean;
+  offset: number;
+  length: number;
 }
 
 /** What history needs from the store: id validation and the journal directory. */
@@ -125,8 +127,8 @@ export function quarantineCorruptHistory(path: string): string | null {
   return quarantine;
 }
 
-function toHeader(row: HistoryRecord): HistoryRecordHeader {
-  return { seq: row.seq, recordHash: row.recordHash, stateHash: row.stateHash, reset: row.reset === true };
+function toHeader(row: HistoryRecord, offset: number, length: number): HistoryRecordHeader {
+  return { offset, length, seq: row.seq, recordHash: row.recordHash, stateHash: row.stateHash, reset: row.reset === true };
 }
 
 function scanInternal(path: string, keepRecords: boolean): { state: unknown; records: HistoryRecord[]; headers: HistoryRecordHeader[]; size: number } {
@@ -164,7 +166,7 @@ function scanInternal(path: string, keepRecords: boolean): { state: unknown; rec
     state = apply(state, getItem(row, "operations"));
     if (digest(state) !== getItem(row, "stateHash")) throw new PyValueError("session history state is invalid");
     const typed = row as HistoryRecord;
-    headers.push(toHeader(typed));
+    headers.push(toHeader(typed, offset, raw.length));
     if (keepRecords) records.push(typed);
     size += raw.length;
     offset = newline + 1;
@@ -202,6 +204,40 @@ export function currentHead(path: string): HeadSnapshot {
 /** `_current`: full replay without retaining full historical record arrays in RAM. */
 export function current(path: string): Snapshot {
   return scan(path);
+}
+
+/** Read only the requested range of a verified chain under the journal lock.
+ * A changed file signature forces currentHead to replay and validate the chain. */
+export function readHistoryRange(path: string, cursor: number | bigint, limit: number) {
+  const { headers, last } = currentHead(path);
+  let lo = 0, hi = headers.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (compareInts(headers[mid]!.seq, cursor) <= 0) lo = mid + 1;
+    else hi = mid;
+  }
+  const head = last?.seq ?? 0;
+  const selected: HistoryRecord[] = [];
+  if (lo === headers.length) return { head, selected };
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    if (!fstatSync(fd).isFile() || isLink(path)) throw new PyValueError("session history is not a regular file");
+    for (const header of headers.slice(lo, lo + limit)) {
+      const raw = Buffer.allocUnsafe(header.length);
+      let n = 0;
+      while (n < raw.length) {
+        const count = readSync(fd, raw, n, raw.length - n, header.offset + n);
+        if (!count) throw new PyValueError("session history chain is invalid");
+        n += count;
+      }
+      const row = rowItems(pyJsonLoads(pyDecodeUtf8(raw), { lossless: true }));
+      const { recordHash, ...unsigned } = row;
+      if (recordHash !== header.recordHash || digest(unsigned) !== recordHash) throw new PyValueError("session history chain is invalid");
+      selected.push(row as HistoryRecord);
+    }
+    if (signature(path) !== HEAD_CACHE.get(path)?.signature) throw new PyValueError("session history changed during read");
+    return { head, selected };
+  } finally { closeSync(fd); }
 }
 
 function encodeRow(row: Record<string, unknown>): string {
@@ -270,7 +306,7 @@ export function commit(token: HistoryToken | null): void {
   } finally {
     closeSync(fd);
   }
-  const nextHeader = toHeader(row as HistoryRecord);
+  const nextHeader = toHeader(row as HistoryRecord, goodSize, raw.length);
   const nextHeaders = [...headers, nextHeader];
   setHeadCache(path, { state: value, last: nextHeader, headers: nextHeaders, size: goodSize + raw.length, signature: signature(path) });
   for (const listener of [...listeners]) listener();

@@ -2129,3 +2129,5 @@ body { -webkit-font-smoothing:auto; }
 *::-webkit-scrollbar-track,*::-webkit-scrollbar-corner { background:transparent; }
 *::-webkit-scrollbar-thumb { min-height:32px; min-width:32px; border:2px solid transparent; border-radius:9999px; background:var(--border-strong); background-clip:padding-box; }
 }
+
+.xn-language-retry { position: fixed; inset: auto 1rem 1rem auto; z-index: var(--z-select); padding: var(--space-3) var(--space-4); border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-card); color: var(--fg); cursor: pointer; }

@@ -99,6 +99,18 @@
     "plugins/browser/BrowserToolStep.tsx"
   ],
   "desktopModules": [
-    "src/in-app-browser.cjs"
+    "src/in-app-browser.cjs",
+    "src/iab-shared.cjs",
+    "src/iab-policy.cjs",
+    "src/iab-helpers.cjs",
+    "src/iab-cache.cjs",
+    "src/iab-presentation.cjs",
+    "src/iab-session.cjs",
+    "src/iab-debugger.cjs",
+    "src/iab-tabs.cjs",
+    "src/iab-navigation.cjs",
+    "src/iab-interaction.cjs",
+    "src/iab-controls.cjs",
+    "src/iab-bridge.cjs"
   ]
 }

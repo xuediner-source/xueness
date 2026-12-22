@@ -35,6 +35,7 @@ export interface WorkflowsAutomationOptions {
   env: NodeJS.ProcessEnv;
   /** False for a one-shot CLI host: the serving process owns the cron and off-peak scheduler. */
   scheduler?: boolean;
+  subscribe?: (sync: () => void) => () => void;
 }
 
 const here = fileURLToPath(import.meta.url);
@@ -135,9 +136,10 @@ export function createWorkflowsAutomation(o: WorkflowsAutomationOptions) {
   });
   const bridge = { ...workflowBridge(stateDir, { launcher: workers.launch }), validatePlan: (value: unknown, root: string) => validatePlan(value, root, { allowedRoots: roots() }) };
   const automationHttp = createAutomationHttp({ stateDir, allowRealHost: o.allowReal, enabled: () => enabled("automation"), bridge, allowedRoots: roots });
-  const scheduler = o.scheduler === false ? null : new Scheduler(stateDir, { allowReal: o.allowReal, bridge });
+  const scheduler = o.scheduler === false ? null : new Scheduler(stateDir, { allowReal: o.allowReal, bridge, subscribe: o.subscribe });
   const owns = (method: string, parts: readonly string[]): boolean => workflowsHttp.owns(method, parts) || automationHttp.owns(method, parts);
   return {
+    schedulerStatus: () => scheduler?.status(),
     routes: [...workflowsHttp.routes, ...automationHttp.routes],
     owns,
     /** Plans carry Python ints and floats (`concurrency`, `timeout`, cron times). */

@@ -4,7 +4,7 @@
  * directory. Launches go through the workflow bridge, so each run is a
  * detached workflow worker that outlives this command.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, watch } from "node:fs";
 import { pyJsonLoadsBytes } from "@xueness/contracts";
 import { Automations, bindPluginEnabled, OffPeakQueue, Scheduler } from "@xueness/plugin-automation";
 import { setWorkerLauncher, validatePlan, workflowBridge } from "@xueness/plugin-workflows";
@@ -85,12 +85,13 @@ export async function execute(cli: Cli): Promise<number | null> {
     if (!cli.enabled("automation")) throw new Error("plugin disabled or dependency unavailable: automation");
     if (cli.args.automation_action === "daemon") {
       const service = new Scheduler(cli.state, { allowReal: Boolean(cli.args.allow_real_provider), bridge: bridge as never });
+      const watcher = watch(cli.state, (_, name) => { if (!name || String(name).includes("plugin-state")) service.sync(); });
       await new Promise<void>((done) => {
         const stop = (): void => { process.off("SIGINT", stop); process.off("SIGTERM", stop); done(); };
         process.once("SIGINT", stop);
         process.once("SIGTERM", stop);
       });
-      service.close();
+      watcher.close(); service.close();
       return 0;
     }
     out(dumps(await run(cli, bridge), 2));

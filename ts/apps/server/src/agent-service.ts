@@ -354,7 +354,7 @@ export function createAgentService(options: AgentServiceOptions) {
     onFallbackTick: () => evictIdle(),
   });
   let unsubscribeSwitch: (() => void) | null = options.switchBus
-    ? options.switchBus.subscribe(() => { observer.notify(true); })
+    ? options.switchBus.subscribe(({ reason }) => { observer.notify(reason !== "poll"); })
     : null;
   return service;
 }

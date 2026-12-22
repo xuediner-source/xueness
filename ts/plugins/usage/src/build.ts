@@ -1,5 +1,5 @@
 /** Session collection and provider-reported tokens (`usage_api.build_usage`). Read-only. */
-import { statSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { isPyIntValue, isPyNumeric, numericValue, pySlice, pyStrip } from "@xueness/contracts";
 import { aggregate, coerceMtime, coerceNow, isoUtc, localDay, normalizeRange } from "./aggregate.ts";
@@ -10,14 +10,14 @@ const RANGE_SECONDS: Record<string, number> = { "7d": 7 * 86400, "30d": 30 * 864
 const MAX_CACHE_ENTRIES = 2000;
 
 interface CachedSession {
-  mtimeMs: number;
-  size: number;
+  signature: string;
   summary: Record<string, unknown>;
 }
 const SESSION_CACHE = new Map<string, CachedSession>();
 
 export interface UsageStore {
   directory?: unknown;
+  journalIds?(): string[];
   list(): unknown;
   load(sid: string): unknown;
 }
@@ -34,6 +34,7 @@ interface Bucket {
   cachedTokens: number;
   reasoningTokens: number;
   requestCount: number;
+  missingInput?: number; missingOutput?: number; missingTotal?: number;
   unknownRequests: number;
   costs: Record<string, number>;
   model?: string | null;
@@ -59,11 +60,13 @@ function entryMtime(entry: unknown): number | null {
   return null;
 }
 
-function fileStat(directory: unknown, sid: string): { mtimeMs: number; size: number; mtime: number | null } | null {
+function fileStat(directory: unknown, sid: string): { signature: string; mtime: number | null } | null {
   if (typeof directory !== "string" || !SID.test(sid)) return null;
   try {
-    const info = statSync(join(directory, `${sid}.json`));
-    return { mtimeMs: info.mtimeMs, size: info.size, mtime: coerceMtime(info.mtimeMs / 1000) };
+    const info = lstatSync(join(directory, `${sid}.json`), { bigint: true });
+    if (!info.isFile()) return null;
+    const signature = [info.dev, info.ino, info.size, info.ctimeNs, info.mtimeNs].join(":");
+    return { signature, mtime: coerceMtime(Number(info.mtimeNs) / 1e9) };
   } catch {
     return null;
   }
@@ -89,9 +92,11 @@ function cacheSet(key: string, entry: CachedSession): void {
 export async function collectSessions(store: UsageStore | null | undefined): Promise<Record<string, unknown>[]> {
   if (store == null) return [];
   let entries: unknown;
-  try { entries = await store.list(); } catch { return []; }
+  try { entries = store.journalIds ? store.journalIds().map(id => ({ id })) : await store.list(); } catch { return []; }
   if (!Array.isArray(entries)) return [];
   const sessions: Record<string, unknown>[] = [];
+  // Delay eviction until all hits have been read, even for libraries larger than the cache.
+  const pending: [string, CachedSession][] = [];
   for (const entry of entries) {
     const sid = entryId(entry);
     if (sid === null) continue;
@@ -99,7 +104,7 @@ export async function collectSessions(store: UsageStore | null | undefined): Pro
     const cacheKey = stat && typeof store.directory === "string" ? `${store.directory}\0${sid}` : null;
     if (cacheKey && stat) {
       const cached = SESSION_CACHE.get(cacheKey);
-      if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      if (cached && cached.signature === stat.signature) {
         cacheSet(cacheKey, cached);
         sessions.push(cached.summary);
         continue;
@@ -109,15 +114,17 @@ export async function collectSessions(store: UsageStore | null | undefined): Pro
     try { session = await store.load(sid); } catch { continue; }
     if (session === null || typeof session !== "object" || Array.isArray(session)) continue;
     const row = session as Record<string, unknown>;
+    if (store.journalIds && (row.id !== sid || !Object.hasOwn(row, "task") || !Object.hasOwn(row, "status"))) continue;
     const mtime = stat?.mtime ?? sessionMtime(row) ?? entryMtime(entry) ?? Date.now() / 1000;
     const summary: Record<string, unknown> = {
       id: sid, status: row.status, steps: row.steps ?? 0, mtime,
       provider_usage: Array.isArray(row.provider_usage) ? row.provider_usage : [],
       tool_outcomes: row.tool_outcomes ?? null,
     };
-    if (cacheKey && stat) cacheSet(cacheKey, { mtimeMs: stat.mtimeMs, size: stat.size, summary });
+    if (cacheKey && stat) pending.push([cacheKey, { signature: stat.signature, summary }]);
     sessions.push(summary);
   }
+  for (const [key, value] of pending.slice(-MAX_CACHE_ENTRIES)) cacheSet(key, value);
   return sessions;
 }
 
@@ -171,6 +178,14 @@ function detailCounter(usage: Record<string, unknown>, directKeys: readonly stri
   return 0;
 }
 
+type Gaps = { missingInput?: number; missingOutput?: number; missingTotal?: number };
+function markMissing(bucket: Gaps,
+  incoming: number | null, outgoing: number | null, total: number | null) {
+  if (incoming === null) bucket.missingInput = (bucket.missingInput ?? 0) + 1;
+  if (outgoing === null) bucket.missingOutput = (bucket.missingOutput ?? 0) + 1;
+  if (total === null) bucket.missingTotal = (bucket.missingTotal ?? 0) + 1;
+}
+
 function applyTokens(
   bucket: Bucket,
   incoming: number | null,
@@ -181,6 +196,7 @@ function applyTokens(
   cost: unknown,
 ): void {
   bucket.requestCount += 1;
+  markMissing(bucket, incoming, outgoing, total);
   if (incoming !== null) bucket.inputTokens += incoming;
   if (outgoing !== null) bucket.outputTokens += outgoing;
   if (total !== null) bucket.totalTokens += total;
@@ -197,7 +213,8 @@ export async function buildUsage(ctx: UsageSources, rangeKey?: unknown, now?: un
   const reference = coerceNow(now);
   const key = normalizeRange(rangeKey);
   const cutoff = key === "all" ? null : reference - (RANGE_SECONDS[key] ?? 0);
-  const tokens = { input: 0, output: 0, total: 0, cached: 0, reasoning: 0, reportedRequests: 0, unknownRequests: 0 };
+  const counts = { input: 0, output: 0, total: 0, cached: 0, reasoning: 0, reportedRequests: 0, unknownRequests: 0 };
+  const tokens: typeof counts & Gaps = counts;
   const costs: Record<string, number> = {};
   const daily = new Map<string, Bucket>();
   const models = new Map<string, Bucket>();
@@ -217,6 +234,7 @@ export async function buildUsage(ctx: UsageSources, rangeKey?: unknown, now?: un
       const reasoning = detailCounter(usage, ["reasoning_tokens"], "completion_tokens_details", "reasoning_tokens");
       let total = isPyIntValue(usage.total_tokens) && typeof usage.total_tokens === "number" && usage.total_tokens >= 0 ? usage.total_tokens : null;
       if (total === null && incoming !== null && outgoing !== null) total = incoming + outgoing;
+      markMissing(tokens, incoming, outgoing, total);
       if (incoming !== null) tokens.input += incoming;
       if (outgoing !== null) tokens.output += outgoing;
       if (total !== null) tokens.total += total;
@@ -295,6 +313,9 @@ function publicBucket(bucket: Bucket): Record<string, unknown> {
     ...(Object.hasOwn(bucket, "protocol") ? { protocol: bucket.protocol ?? null } : {}),
     inputTokens: bucket.inputTokens, outputTokens: bucket.outputTokens, totalTokens: bucket.totalTokens,
     cachedTokens: bucket.cachedTokens, reasoningTokens: bucket.reasoningTokens,
+    ...(bucket.missingInput ? {missingInput: bucket.missingInput} : {}),
+    ...(bucket.missingOutput ? {missingOutput: bucket.missingOutput} : {}),
+    ...(bucket.missingTotal ? {missingTotal: bucket.missingTotal} : {}),
     requestCount: bucket.requestCount, unknownRequests: bucket.unknownRequests, costs: bucket.costs,
   };
 }

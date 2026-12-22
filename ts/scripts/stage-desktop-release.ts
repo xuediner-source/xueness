@@ -159,6 +159,20 @@ export function collectAssets(downloads: string, yaml: Yaml, out: string): { ass
   return { assets, sums };
 }
 
+/** Native builders run the private verifier against the exact release assets. */
+export function verifyNativePackages(downloads: string, commit: string, version: string): void {
+  for (const target of ["windows-x64", "macos-x64", "macos-arm64"]) {
+    const dir = join(downloads, "Xueness-" + target);
+    const result = JSON.parse(readFileSync(join(dir, "verified-package.json"), "utf8"));
+    const prefix = "Xueness-" + version + "-" + target;
+    const names = target === "windows-x64" ? [prefix + "-setup.exe", prefix + "-portable.zip"] : [prefix + ".dmg", prefix + ".zip"];
+    if (result.commit !== commit || result.target !== target || result.passed !== true || result.signed !== true ||
+        names.some(name => result.sha256?.[name] !== digest("sha256", join(dir, name)))) {
+      fail(target + ": missing signed package verification for this commit or asset");
+    }
+  }
+}
+
 export interface StageOptions { env?: NodeJS.ProcessEnv; root?: string; yaml?: Yaml; gh?: (args: string[]) => string }
 export function stage(options: StageOptions = {}): { tag: string; files: string[]; created: boolean; published: boolean; skipped?: boolean } {
   const env = options.env ?? process.env, root = options.root ?? join(import.meta.dirname, "..", "..");
@@ -184,6 +198,7 @@ export function stage(options: StageOptions = {}): { tag: string; files: string[
     checkRun(JSON.parse(gh(["run", "view", runId, "--json", "status,conclusion,headSha,workflowName"])), commit);
     gh(["run", "download", runId, "--dir", downloads]);
   }
+  verifyNativePackages(downloads, commit, version);
   const yaml = options.yaml ?? loadDefaultYaml(root);
   const { assets, sums } = collectAssets(downloads, yaml, join(work, "release"));
   for (const file of assets.keys()) if (/\d+\.\d+\.\d+/.test(file) && !file.includes(version)) fail(`${file} is not version ${version}`);

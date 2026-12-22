@@ -83,13 +83,13 @@ export async function performModelRequest(context: AgentContext, runner: AgentRu
         }
         try { validateMessage(response, Object.keys(context.session.results as Row)); }
         catch { throw new ProviderRequestError({ category: "invalid_response", stage: "parse", exceptionType: "ValueError" }); }
-        stream?.accept(response);
-        await retry.completed(context, response, active());
         if (isSuspiciousEmptyCompletion(response)) {
           recorded = true;
           await retry.next(context, new EmptyModelCompletionError(), signal, stopped, active(), { empty: true, committed: true });
           throw new EmptyModelCompletionError();
         }
+        stream?.accept(response);
+        await retry.completed(context, response, active());
         if (retry.retries) response = { ...response, _request_attempts: (typeof response._request_attempts === "number" ? response._request_attempts : 1) + retry.retries };
         if (stream) await stream.flush();
         return { response, stream, request };

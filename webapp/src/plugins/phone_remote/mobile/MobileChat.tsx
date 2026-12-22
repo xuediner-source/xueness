@@ -7,14 +7,13 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useStat
 import { Check, ChevronLeft, Copy } from "lucide-react";
 import { t as tr, useLocale } from "../../../i18n";
 import {
-  loadOlderConversationPage, mergeTimelineRowsByIdentity, parseConversationSnapshot, withAssistantStream,
-  type ConversationSnapshot, type TimelineRow,
+  loadOlderConversationPage, mergeTimelineRowsByIdentity, withAssistantStream,
+  type TimelineRow,
 } from "../../../xuenessWorkbench";
 import type { SessionSummary } from "../../sessions/workbenchTypes";
-import { startConversationUpdates } from "../../sessions/LiveConversation";
+import { useMobileConversation } from "./useMobileConversation";
 import { projectSnapshotTimelineRows } from "../../sessions/paneConversation";
 import { PendingQuestion, QuestionResume } from "../../sessions/PendingQuestion";
-import { SessionRequestError } from "../../sessions/sessionRequestErrors";
 import {
   approvePending, createSession, rewindConversation, runSession, sendTurn, stopSession,
   updateConversationMessage, updateReplyVersion,
@@ -22,7 +21,7 @@ import {
 import type { ReplyAction } from "../../sessions/conversationTypes";
 import { isPermissionMode, type PermissionMode } from "../../sessions/permissionModes";
 import {
-  createMobileQuestionTransport, detectPhoneAuthBlock, loadMobileSnapshot, localizeMobileError, preparePhotos, runChoices,
+  createMobileQuestionTransport, detectPhoneAuthBlock, localizeMobileError, preparePhotos, runChoices,
   type ComposerCatalog, type MobileChoices, type PhoneAuthBlock,
 } from "./mobileApi";
 import { MobileApprovalCard, MobileChatRow } from "./MobileChatRows";
@@ -52,14 +51,13 @@ export function MobileChat({
   useLocale();
   const tavernEffective = effectivePluginIds.has("tavern");
   const filesEffective = effectivePluginIds.has("files");
-  const [snapshot, setSnapshot] = useState<ConversationSnapshot | null>(null);
+  const { snapshot, live, pollStopped, networkError, fetchSnapshot } = useMobileConversation(
+    effectivePluginIds.has("sessions") ? sessionId : null, onSessionPermission, onAuthBlock);
   const [olderPrefix, setOlderPrefix] = useState<{ sessionId: string; rows: TimelineRow[]; before: number; hasOlder: boolean } | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState("");
-  const [live, setLive] = useState(false);
-  const [sseEpoch, setSseEpoch] = useState(0);
-  const [pollStopped, setPollStopped] = useState(false);
-  const [error, setError] = useState("");
+  const [actionError, setError] = useState("");
+  const error = actionError || networkError;
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [copiedSeq, setCopiedSeq] = useState<number | null>(null);
@@ -75,55 +73,6 @@ export function MobileChat({
   }, []);
 
   useEffect(() => { setOlderPrefix(null); setOlderError(""); setLoadingOlder(false); }, [sessionId]);
-
-  const applySnapshot = useCallback((next: ConversationSnapshot) => {
-    if (!mountedRef.current) return;
-    setSnapshot(next); setPollStopped(false);
-    const mode = next.session.permission_mode;
-    if (isPermissionMode(mode)) onSessionPermission(next.session.id, mode);
-  }, [onSessionPermission]);
-
-  const fetchSnapshot = useCallback(async (sid: string, signal?: AbortSignal) => {
-    try {
-      const parsed = await loadMobileSnapshot(sid, signal);
-      if (!signal?.aborted && mountedRef.current) applySnapshot(parsed);
-    } catch (cause) {
-      if (signal?.aborted || !mountedRef.current) return;
-      const block = detectPhoneAuthBlock(cause);
-      if (block) { onAuthBlock(block); return; }
-      if (cause instanceof SessionRequestError && cause.status === 404) { setPollStopped(true); setError(tr("找不到这个会话，可能已被删除。")); return; }
-      if (cause instanceof SessionRequestError && (cause.status === 401 || cause.status === 403 || cause.status === 429)) setPollStopped(true);
-      setError(localizeMobileError(cause));
-    }
-  }, [applySnapshot, onAuthBlock]);
-
-  useEffect(() => {
-    setLive(false);
-    if (!sessionId) { setSnapshot(null); setPollStopped(false); return undefined; }
-    const controller = new AbortController();
-    void fetchSnapshot(sessionId, controller.signal);
-    const stopSse = typeof EventSource === "undefined" ? undefined : startConversationUpdates(
-      sessionId, value => applySnapshot(parseConversationSnapshot(sessionId, value)), connected => { if (mountedRef.current) setLive(connected); },
-    );
-    return () => { controller.abort(); stopSse?.(); };
-  }, [sessionId, sseEpoch, fetchSnapshot, applySnapshot]);
-
-  useEffect(() => {
-    if (!sessionId || pollStopped) return undefined;
-    const onResume = () => {
-      if (document.visibilityState !== "visible") return;
-      if (!live) setSseEpoch(current => current + 1); else void fetchSnapshot(sessionId);
-    };
-    window.addEventListener("online", onResume); document.addEventListener("visibilitychange", onResume);
-    if (live) return () => { window.removeEventListener("online", onResume); document.removeEventListener("visibilitychange", onResume); };
-    const controller = new AbortController();
-    let inFlight = false;
-    const timer = setInterval(() => {
-      if (inFlight || document.visibilityState !== "visible") return;
-      inFlight = true; void fetchSnapshot(sessionId, controller.signal).finally(() => { inFlight = false; });
-    }, 2500);
-    return () => { clearInterval(timer); controller.abort(); window.removeEventListener("online", onResume); document.removeEventListener("visibilitychange", onResume); };
-  }, [sessionId, live, pollStopped, fetchSnapshot]);
 
   const rows = useMemo(() => {
     if (!snapshot) return [];

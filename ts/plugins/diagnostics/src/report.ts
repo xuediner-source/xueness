@@ -45,6 +45,7 @@ function scan(root: string, directory: string, jsonOnly: boolean): { files: numb
 }
 
 export async function diagnosticReport(options: {
+  schedulerStatus?: () => { running: boolean; lastSuccess: number | null; failed: boolean; cleanupPending: boolean } | undefined;
   stateDir: string;
   store: { list(): unknown };
   catalog?: () => readonly CatalogRow[];
@@ -70,6 +71,7 @@ export async function diagnosticReport(options: {
     plugins: (options.catalog?.() ?? []).map((item) => ({ id: item.id, effective: item.effective, version: item.version ?? null })),
     sessions,
     storage,
+    ...(options.schedulerStatus ? { scheduler: options.schedulerStatus() } : {}),
     redacted: true,
   };
 }

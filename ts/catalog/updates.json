@@ -42,6 +42,10 @@
   ],
   "desktopModules": [
     "src/update-coordinator.cjs",
+    "src/update-common.cjs",
+    "src/update-state.cjs",
+    "src/update-mac.cjs",
+    "src/update-download.cjs",
     "src/electron-net-asset.cjs"
   ]
 }

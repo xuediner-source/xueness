@@ -2,7 +2,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, statSync, writeFileSync 
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDict, pyJsonDumps, pyJsonLoads, PyValueError } from "@xueness/contracts";
 import {
-  foldHostPath, historyPath, isLink, quarantineCorruptHistory, readRegularBytes, realish, scan, SessionStore, SESSIONS_SAVE_HOOK,
+  content, digest, foldHostPath, historyPath, isLink, quarantineCorruptHistory, readRegularBytes, realish, scan, SessionStore, SESSIONS_SAVE_HOOK,
   type SaveHook, type Session, type SessionStoreOptions,
 } from "@xueness/sessions";
 import {
@@ -79,13 +79,16 @@ export interface ReindexResult {
 export async function reindexJsonSessions(store: SessionStore, options: ReindexOptions = {}): Promise<ReindexResult> {
   const pending: { snapshot: SerializedSessionSnapshot; updatedAt: number }[] = [];
   let skipped = 0;
-  for (const item of await store.list()) {
+  for (const id of store.journalIds()) {
+    let visible = !options.validate;
     try {
-      const session = await store.load(String(item.id));
+      const session = await store.load(id);
+      if (session.id !== id) throw new PyValueError("session identity mismatch");
       await options.validate?.(session);
+      visible = true;
       pending.push({ snapshot: captureSessionSnapshot(session), updatedAt: statSync(store.pathFor(session.id)).mtimeMs });
     } catch {
-      skipped += 1;
+      if (visible) skipped += 1;
     }
   }
   new SqliteSessionLibrary(store.directory).upsertMany(pending);
@@ -93,6 +96,9 @@ export async function reindexJsonSessions(store: SessionStore, options: ReindexO
 }
 
 export interface ExportResult {
+  source: string;
+  total: number;
+  skipped: number;
   exported: number;
   copiedHistoryLogs: number;
   outputDirectory: string;
@@ -106,6 +112,7 @@ export function exportSessionLibrary(stateDirectory: string, outputDirectory: st
   if (sourceInfo.isSymbolicLink() || !sourceInfo.isDirectory()) throw new PyValueError("source state directory is invalid");
   const source = new SessionStore(stateDirectory);
   const sourcePath = resolve(source.directory);
+  if (!existsSync(sessionLibraryPath(sourcePath))) throw new PyValueError("SQLite session library missing; import JSON sessions first");
   const requestedOutput = resolve(outputDirectory);
   if (existsSync(requestedOutput) && lstatSync(requestedOutput).isSymbolicLink()) throw new PyValueError("export output directory cannot be a symbolic link");
   const outputPath = realish(requestedOutput);
@@ -123,19 +130,29 @@ export function exportSessionLibrary(stateDirectory: string, outputDirectory: st
     }
   } else mkdirSync(outputPath, { recursive: true });
 
-  const entries = new SqliteSessionLibrary(source.directory).listReadOnly(undefined, 10_000);
+  const library = new SqliteSessionLibrary(source.directory);
   const output = new SessionStore(outputPath);
   let copiedHistoryLogs = 0;
-  for (const entry of entries) {
-    output.writeJournal(entry.session);
+  const total = library.visitExport((entry) => {
     const sourceHistory = historyPath(source, entry.id);
     if (existsSync(sourceHistory)) {
       const bytes = readRegularBytes(sourceHistory);
       writeFileSync(join(output.directory, `${entry.id}.history.jsonl`), bytes, { flag: "wx", mode: 0o600 });
+      const copied = scan(historyPath(output, entry.id));
+      const head = copied.records.at(-1);
+      if (copied.size !== bytes.length || !head || head.sessionId !== entry.id ||
+          String(head.seq) !== String(entry.session.history_revision) || head.stateHash !== entry.session.history_hash ||
+          digest(content(entry.session)) !== head.stateHash) {
+        throw new PyValueError("incomplete export: history does not match SQLite snapshot " + entry.id);
+      }
       copiedHistoryLogs += 1;
     }
-  }
-  return { exported: entries.length, copiedHistoryLogs, outputDirectory: output.directory };
+    else if (entry.session.history_revision || entry.session.history_hash) {
+      throw new PyValueError("incomplete export: missing revision log for " + entry.id);
+    }
+    output.writeJournal(entry.session);
+  });
+  return { source: SESSION_LIBRARY_DB_NAME, total, exported: total, skipped: 0, copiedHistoryLogs, outputDirectory: output.directory };
 }
 
 export type SessionStorageCommand = "import" | "list" | "export" | "repair";
@@ -334,11 +351,13 @@ export async function runSessionStorageCommand(args: readonly string[], enabled?
   let result: unknown;
   if (parsed.command === "import") result = await reindexJsonSessions(store);
   else if (parsed.command === "list") {
-    result = { sessions: new SqliteSessionLibrary(store.directory).list(undefined, 10_000).map(({ id, root, title, task, status, history_revision, history_hash, updated_at }) => ({
+    const sessions: Record<string, unknown>[] = [];
+    const total = new SqliteSessionLibrary(store.directory).visitExport(({ id, root, title, task, status, history_revision, history_hash, updated_at }) => sessions.push({
       id, root, title, task, status,
       history_revision: history_revision === null ? null : pyJsonLoads(history_revision, { lossless: true }),
       history_hash, updated_at,
-    })) };
+    }));
+    result = { total, sessions };
   } else result = parsed.command === "repair"
     ? await repairSessions(store, { relocations: parsed.relocations, dryRun: parsed.dryRun })
     : exportSessionLibrary(store.directory, parsed.output!);

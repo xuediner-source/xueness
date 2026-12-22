@@ -1,7 +1,7 @@
 /** The phone remote's page (`mobile.html`, served at `/` on the phone door): a phone-sized client of this desktop. */
 import React, { useCallback, useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
-import { getLocale, loadEnglish, setLocale } from "../../../i18n";
+import { loadStartupLocale, setLocale } from "../../../i18n";
 import { CodeDisplayProvider } from "../../../ui/codeDisplaySettings";
 import {
   applyDocumentColorPalette,
@@ -72,7 +72,7 @@ function MobileRoot(): React.JSX.Element {
 async function mount(): Promise<void> {
   installNativeDownloadBridge();
   installMobileBackBridge();
-  if (getLocale() === "en") await loadEnglish();
+  await loadStartupLocale();
   const rootElement = document.getElementById("root");
   if (!rootElement) return;
   ReactDOM.createRoot(rootElement).render(<React.StrictMode><MobileRoot /></React.StrictMode>);

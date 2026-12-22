@@ -7,6 +7,7 @@ import { diagnosticReport, type CatalogRow } from "./report.ts";
 export const DIAGNOSTICS_ROUTES = ["GET /api/diagnostics", "GET /api/diagnostics/runtime", "POST /api/diagnostics/cleanup"] as const;
 
 export interface DiagnosticsHttpOptions {
+  schedulerStatus?: () => { running: boolean; lastSuccess: number | null; failed: boolean; cleanupPending: boolean } | undefined;
   stateDir: string;
   enabled: boolean | ((id: string) => boolean);
   store: { list(): unknown };

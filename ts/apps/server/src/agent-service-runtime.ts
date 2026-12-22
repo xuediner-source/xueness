@@ -2,6 +2,7 @@
 import { lstatSync, mkdirSync, realpathSync, rmSync, watch, type FSWatcher } from "node:fs";
 import { join } from "node:path";
 import { visualizationDirectory } from "@xueness/plugin-skills";
+import { OPTIONAL_IDS } from "@xueness/kernel";
 import { isLink } from "@xueness/sessions";
 
 export const ENV_IDLE_TTL_MS = 10 * 60 * 1000;
@@ -40,7 +41,7 @@ export function evictIdleEnvironments<T extends DisposableEnvironment>(
 }
 
 export function stateConfigSignature(stateDir: string): string {
-  return ["plugin-state.json", "settings.json", "runtime-config.json"].map((name) => {
+  return ["plugin-state.json", "settings.json", "runtime-config.json", "optional-plugins", "shell.json", ...OPTIONAL_IDS.map(id => join("optional-plugins", id, "active.json"))].map((name) => {
     try {
       const s = lstatSync(join(stateDir, name), { bigint: true });
       return `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;

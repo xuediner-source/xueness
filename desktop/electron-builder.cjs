@@ -7,7 +7,19 @@ const backendNodeModules = (extraExcludes) => ({
   filter: ['**/*', '!**/*.map', '!**/*.pdb', ...extraExcludes],
 });
 
+const signed = process.env.XUENESS_SIGN_DESKTOP === '1';
+if (!signed && (process.env.CSC_LINK || process.env.WIN_CSC_LINK)) {
+  throw new Error('Set XUENESS_SIGN_DESKTOP=1 when providing a desktop signing certificate.');
+}
+if (signed && process.platform === 'darwin' && !(
+  process.env.APPLE_API_KEY && process.env.APPLE_API_KEY_ID && process.env.APPLE_API_ISSUER ||
+  process.env.APPLE_ID && process.env.APPLE_APP_SPECIFIC_PASSWORD && process.env.APPLE_TEAM_ID ||
+  process.env.APPLE_KEYCHAIN && process.env.APPLE_KEYCHAIN_PROFILE
+)) throw new Error('A signed Mac release requires notarization credentials.');
+
 module.exports = {
+  forceCodeSigning: signed,
+  extraMetadata: { signedMac: signed && process.platform === 'darwin' },
   appId: 'app.xueness.desktop', productName: 'Xueness', asar: true,
   electronLanguages: ['en-US', 'zh-CN', 'zh_CN'],
   directories: { output: 'release', buildResources: 'build' },
@@ -23,7 +35,7 @@ module.exports = {
     { from: '../NOTICE.md', to: 'NOTICE.md' },
   ],
   mac: { target: ['dmg', 'zip'], category: 'public.app-category.developer-tools',
-    icon: '../webapp/public/icon_512@2x.png', identity: null,
+    icon: '../webapp/public/icon_512@2x.png', ...(signed ? { notarize: true, hardenedRuntime: true } : { identity: null, notarize: false }),
     extendInfo: { NSMicrophoneUsageDescription: 'Xueness requests microphone access only when you choose Allow in its permission guide. No recording starts during setup.' },
     extraResources: [backendNodeModules([
       '!@xueness/plugin-native_ops/assets/runtime/win32-*{,/**}',

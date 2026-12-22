@@ -125,6 +125,24 @@ export function loadEnglish(): Promise<void> {
   return slices.length === 0 ? base : Promise.all([base, ...slices]).then(() => undefined);
 }
 
+/** Keep the stored preference when a cached English chunk is temporarily unavailable. */
+export async function loadStartupLocale(): Promise<void> {
+  if (locale !== 'en') return;
+  try { await loadEnglish(); }
+  catch {
+    locale = 'zh';
+    document.documentElement.lang = 'zh-CN';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.textContent = 'English unavailable · Retry / 重试加载英文';
+    retry.className = 'xn-language-retry';
+    retry.onclick = () => location.reload();
+    const remove = () => { if (locale === 'en' || requestedLocale === 'zh') { retry.remove(); listeners.delete(remove); } };
+    listeners.add(remove);
+    document.body.appendChild(retry);
+  }
+}
+
 export function getLocale(): Locale { return locale; }
 function getTranslationVersion(): number { return translationVersion; }
 function applyLocale(value: Locale): void {

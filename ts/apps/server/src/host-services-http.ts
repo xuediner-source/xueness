@@ -17,6 +17,7 @@ import { modelMonitorEnabled } from "./model-monitor-enabled.ts";
 import { createOptionalMonitor, createOptionalTavern } from "./optional-integrations.ts";
 
 export interface HostServicesOptions {
+  schedulerStatus?: () => { running: boolean; lastSuccess: number | null; failed: boolean; cleanupPending: boolean } | undefined;
   stateDir: string;
   enabled(id: string): boolean;
   store: SessionStore;
@@ -54,7 +55,7 @@ export function createHostServices(options: HostServicesOptions) {
   const modelMonitorHttp = createOptionalMonitor({ stateDir, enabled: monitorOn, env: process.env, ...(options.switchBus ? { switchBus: options.switchBus } : {}) });
   const tavernHttp = createOptionalTavern({ stateDir, enabled, env: process.env, ...(options.switchBus ? { switchBus: options.switchBus } : {}) });
   const onboardingHttp = createOnboardingHttp({ stateDir, enabled, desktop: !!options.desktopToken });
-  const diagnosticsHttp = createDiagnosticsHttp({ stateDir, enabled, store, catalog: () => catalog(enabled) });
+  const diagnosticsHttp = createDiagnosticsHttp({ schedulerStatus: options.schedulerStatus, stateDir, enabled, store, catalog: () => catalog(enabled) });
   const toolsHttp = createToolsHttp({ stateDir, enabled, store, allowedRoots: options.allowedRoots });
   const terminalHttp = createTerminalHttp({ enabled, store, broker: terminalBroker, allowedRoot: (root) => options.resolveAllowed(root), defaultShell: () => defaultShell(stateDir) });
   const updatesHttp = createUpdatesHttp({

@@ -282,7 +282,7 @@ function scanTemplateBody(
   return i;
 }
 
-function* typescriptFiles(dir: string, includeTsx = false): Generator<string> {
+function* productionFiles(dir: string, includeTsx = false): Generator<string> {
   let entries;
   try {
     entries = readdirSync(dir, { withFileTypes: true });
@@ -292,8 +292,8 @@ function* typescriptFiles(dir: string, includeTsx = false): Generator<string> {
   for (const entry of entries) {
     if (SKIPPED.has(entry.name)) continue;
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) yield* typescriptFiles(path, includeTsx);
-    else if (entry.isFile() && (entry.name.endsWith(".ts") || (includeTsx && entry.name.endsWith(".tsx")))) yield path;
+    if (entry.isDirectory()) yield* productionFiles(path, includeTsx);
+    else if (entry.isFile() && (entry.name.endsWith(".ts") || entry.name.endsWith(".cjs") || (includeTsx && entry.name.endsWith(".tsx")))) yield path;
   }
 }
 
@@ -307,9 +307,10 @@ export function checkLines(root: string, maxLines: number, baseline: LineBaselin
   const groups = [
     ...SCANNED.map((top) => ({ dir: join(root, top), web: false })),
     { dir: join(root, "..", "webapp", "src"), web: true },
+    { dir: join(root, "..", "desktop", "src"), web: false },
   ];
   for (const group of groups) {
-    for (const file of typescriptFiles(group.dir, group.web)) {
+    for (const file of productionFiles(group.dir, group.web)) {
       const rel = relative(root, file).replaceAll("\\", "/");
       if (isExemptFile(rel) || (group.web && /(?:^|\/)i18n\.[^.]+\.ts$/.test(rel))) continue;
       count += 1;
@@ -331,5 +332,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.stderr.write(`Files over their effective-line limit (skipBlankLines + skipComments):\n${tooLong.map((line) => `  ${line}`).join("\n")}\n`);
     process.exit(1);
   }
-  process.stdout.write(`check:lines ok: ${count} prod files, largest ${largest.file} (${largest.lines} effective lines; backend max ${MAX_LINES}; frontend max 400 or baseline; tests/comments/blanks exempt)\n`);
+  process.stdout.write(`check:lines ok: ${count} prod files, largest ${largest.file} (${largest.lines} effective lines; backend/desktop max ${MAX_LINES}; frontend max 400 or baseline; tests/comments/blanks exempt)\n`);
 }
