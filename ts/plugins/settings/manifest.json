@@ -53,6 +53,11 @@
       "id": "settings.workspace_config_trust",
       "name": "项目配置摘要信任与撤销",
       "nameEn": "Workspace configuration digest trust and revocation"
+    },
+    {
+      "id": "settings.reply_language",
+      "name": "回复语言：固定模型回复使用的语言，酒馆故事除外",
+      "nameEn": "Reply language: a fixed language for replies, Tavern stories excepted"
     }
   ],
   "panels": [

@@ -27,6 +27,7 @@ import { ComposerContextChips } from './ComposerContextChips';
 import { ComposerStatusMessages } from './ComposerStatusMessages';
 import { ComposerInputSurface } from './ComposerInputSurface';
 import { ComposerPlusMenu } from './ComposerPlusMenu';
+import { PromptRefine } from "./PromptRefine";
 import { ComposerSubmitActions } from './ComposerSubmitActions';
 
 
@@ -387,6 +388,8 @@ function ComposerInner({
                 : sendShortcut === "mod-enter" ? tf("{0} 排队 · Enter 换行", [displayBinding("Mod+Enter")]) : tr("Enter 排队 · Shift+Enter 换行")
               : sendShortcut === "mod-enter" ? tf("{0} 发送 · Enter 换行", [displayBinding("Mod+Enter")]) : tr("Enter 发送 · Shift+Enter 换行")}
           </span>}
+          {!minimal && <PromptRefine text={text} scope={scopedDraftKey} sessionId={attachmentSessionId} onReplace={setText}
+            disabled={disabled || sendDisabled || Boolean(draft.pendingSubmission) || Boolean(tokenEditor) || Boolean(attachmentRemoteOwner)} />}
         </div>
         <ComposerSubmitActions showQueueControl={showQueueControl} isSendDisabled={isSendDisabled}
           pointerDeliveryRef={pointerDeliveryRef} effectiveFollowupMode={effectiveFollowupMode} platform={platform}

@@ -1,8 +1,8 @@
 import { t as tr } from '../../i18n';
 import React from "react";
 import type { WorkbenchSession } from "../../xuenessWorkbench";
-import { IconPencil, IconPin, IconRefresh, IconTrash } from "../../ui/icons";
-import { Folder, Users, ListOrdered } from 'lucide-react';
+import { IconPencil, IconPin, IconRefresh } from "../../ui/icons";
+import { Archive, Folder, Users, ListOrdered } from 'lucide-react';
 import { permissionChoices } from './permissionChoices';
 import './session-header.css';
 
@@ -148,9 +148,9 @@ export function WorkbenchHeader({
                 )}
                 {menuItems}
                 {onDelete && (
-                  <button type="button" className="xn-conv-header__action xn-conv-header__action--danger" aria-label={tr("删除任务")} title={tr("删除")} onClick={onDelete}>
-                    <IconTrash size={14} />
-                    <span>{tr("删除任务")}</span>
+                  <button type="button" className="xn-conv-header__action xn-conv-header__action--danger" aria-label={tr("归档任务")} title={tr("归档")} onClick={onDelete}>
+                    <Archive size={14} aria-hidden="true" />
+                    <span>{tr("归档任务")}</span>
                   </button>
                 )}
               </div>

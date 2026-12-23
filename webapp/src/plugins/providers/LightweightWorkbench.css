@@ -444,7 +444,7 @@
 
 .xn-lightweight-statusbar__sep {
   color: var(--border-strong);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 /* 只给屏幕阅读器的文字：↑↓ 字形读不出「输入 / 输出」，紧凑档不画署名也得上报作者 */
@@ -649,11 +649,11 @@
     flex-wrap: wrap;
     padding: 4px 8px;
     gap: 4px;
-    font-size: 10px;
+    font-size: 11px;
   }
   .xn-lightweight-statusbar--narrow {
     flex-wrap: wrap;
-    font-size: 10px;
+    font-size: 11px;
   }
   .xn-lightweight-composer {
     padding: 6px 8px;
@@ -663,6 +663,6 @@
 .xn-lightweight-statusbar--narrow {
   flex-wrap: wrap;
   gap: 4px;
-  font-size: 10px;
+  font-size: 11px;
 }
 }

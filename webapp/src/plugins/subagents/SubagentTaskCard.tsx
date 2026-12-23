@@ -2,7 +2,7 @@ import React, { useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { subagentSymbol } from "../sessions/subagentRows";
 import { newSubagentRequestId } from "../../xuenessApi";
-import { t as tr, tf } from "../../i18n";
+import { dateText, t as tr, tf } from "../../i18n";
 import { isImeComposingEvent } from "../../xuenessShortcutDisplay";
 import { SubagentTranscript } from "./SubagentTranscript";
 import type { SubagentTaskItem } from "./SubagentTaskTypes";
@@ -239,13 +239,13 @@ export function TaskCard({
             {task.startedAt && (
               <div>
                 <strong>{tr("开始时间")}:</strong>{" "}
-                {new Date(task.startedAt * 1000).toLocaleTimeString()}
+                {dateText(task.startedAt * 1000, 'time')}
               </div>
             )}
             {task.endedAt && (
               <div>
                 <strong>{tr("结束时间")}:</strong>{" "}
-                {new Date(task.endedAt * 1000).toLocaleTimeString()}
+                {dateText(task.endedAt * 1000, 'time')}
               </div>
             )}
           </div>

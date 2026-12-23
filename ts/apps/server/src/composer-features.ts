@@ -6,6 +6,7 @@
 import { createCommandsApi, expandCommand, loadCommands } from "@xueness/plugin-commands";
 import { BUNDLED_SKILLS_DIR, listAll, pythonCatalog, readSkill } from "@xueness/plugin-skills";
 import { branchCatalog, GitError, switchBranch } from "@xueness/plugin-git";
+import type { AuxText } from "./aux-text.ts";
 import { composerModels, CONFIGURATION_GUIDANCE, resolveSavedProvider, type ProfileStore } from "@xueness/plugin-providers";
 import { expandUser } from "@xueness/plugin-settings";
 import { ComposerError, createComposerApi, type ComposerRemotePort } from "@xueness/plugin-sessions";
@@ -24,6 +25,8 @@ export interface ComposerFeatureOptions {
   allowedRoots(): readonly string[];
   defaultRoot(): string;
   allowReal: boolean;
+  /** One text request with the model selected in the composer; undefined where no model calls are made. */
+  refineText?(): AuxText | undefined;
   env: NodeJS.ProcessEnv;
   /** Skills shipped with the TypeScript skills plugin; `null` lists none, as Python does. */
   bundledSkills?: string | null;
@@ -47,6 +50,7 @@ export function createComposerFeatures(o: ComposerFeatureOptions) {
     models: () => composerModels(o.providers, o.env),
     resolveModel: (providerId, model, effort) => resolveSavedProvider(o.providers, { providerId, model, reasoningEffort: effort }),
     configurationGuidance: CONFIGURATION_GUIDANCE,
+    refineText: o.refineText,
     ...o.remote ? { remote: o.remote } : {},
     expand(text, root, language) {
       const [expanded, invocation] = expandCommand(loadCommands({ stateDir: o.stateDir, root, language, manifestCommands, env: o.env }), text, o.env);

@@ -4,8 +4,8 @@
  * (full desktop roleplay parity) while work chats stay lightweight.
  */
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronLeft, Copy } from "lucide-react";
-import { t as tr, useLocale } from "../../../i18n";
+import { ChevronLeft } from "lucide-react";
+import { t as tr, tf, useLocale } from "../../../i18n";
 import {
   loadOlderConversationPage, mergeTimelineRowsByIdentity, withAssistantStream,
   type TimelineRow,
@@ -24,7 +24,9 @@ import {
   createMobileQuestionTransport, detectPhoneAuthBlock, localizeMobileError, preparePhotos, runChoices,
   type ComposerCatalog, type MobileChoices, type PhoneAuthBlock,
 } from "./mobileApi";
-import { MobileApprovalCard, MobileChatRow } from "./MobileChatRows";
+import { MobileApprovalCard } from "./MobileChatRows";
+import { MobileTurns } from "./MobileTurns";
+import { projectOf } from "./mobileOverview";
 import { MobileComposer } from "./MobileComposer";
 import { MobileErrorBoundary } from "./MobileControls";
 
@@ -139,7 +141,7 @@ export function MobileChat({
   }, [effectiveChoicesForRun]);
 
   const send = async (text: string, photos: File[], isTavern = false): Promise<boolean> => {
-    if (!effectiveChoicesForRun) { setError(tr("电脑上还没有可用的模型，请先在电脑上配置模型。")); return false; }
+    if (!effectiveChoicesForRun) { setError(tr(catalog ? "电脑上还没有可用的模型，请先在电脑上配置模型。" : "还在读取电脑上的模型，稍等一下再发。")); return false; }
     const root = session?.root ?? catalog?.root ?? undefined;
     if (!root) { setError(tr("电脑上还没有选择工作区。")); return false; }
     let cleared = false;
@@ -267,19 +269,9 @@ export function MobileChat({
   const showFailureBanner = Boolean(sessionId && !running && !pending.length && !session?.pending_question
     && (session?.pause_reason || session?.status === "failed" || session?.status === "provider_error"));
 
-  const timeline = <>{rows.map(row => {
-    const copyText = row.kind === "assistant" && !row.streaming ? (row.displayText ?? row.text).trim() : "";
-    return <React.Fragment key={`${row.kind}-${row.seq}`}>
-      <MobileChatRow row={row} pendingToolIds={pendingToolIds}
-        turnAnswer={row.kind === "completion" ? (row.turnId ? turnAnswers.map.get(row.turnId) ?? "" : turnAnswers.lastAssistantText) : ""} />
-      {copyText && <div className="xn-m-msg__foot">
-        <button type="button" className="xn-m-copy-btn" onClick={() => copyAssistant(row.seq, copyText)}>
-          {copiedSeq === row.seq ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-          <span>{tr(copiedSeq === row.seq ? "已复制" : "复制")}</span>
-        </button>
-      </div>}
-    </React.Fragment>;
-  })}</>;
+  const timeline = <MobileTurns rows={rows} sessionId={sessionId} root={session?.root} running={running} waiting={pending.length > 0 || Boolean(session?.pending_question)} files={filesEffective}
+    pending={pending} pendingToolIds={pendingToolIds} copied={copiedSeq} onCopy={copyAssistant}
+    answerOf={row => row.kind === "completion" ? (row.turnId ? turnAnswers.map.get(row.turnId) ?? "" : turnAnswers.lastAssistantText) : ""} />;
 
   const notices = <>
     {pending.map(item => <MobileApprovalCard key={item.tool_call_id} item={item} busy={busy}
@@ -346,8 +338,8 @@ export function MobileChat({
     <header className="xn-m-bar">
       <button type="button" className="xn-m-icon" onClick={handleBack} aria-label={tr("返回")}><ChevronLeft size={22} aria-hidden="true" /></button>
       <div className="xn-m-bar__title">
-        <strong>{session?.title || session?.task || tr("新对话")}</strong>
-        <small>{[stopping ? tr("正在停止…") : running ? tr("运行中") : "", modelLabel ?? "", sessionId && !live && !pollStopped ? tr("正在重连…") : ""].filter(Boolean).join(" · ")}</small>
+        <strong>{session?.title || session?.task || tr("新任务")}</strong>
+        <small>{[session?.root ? projectOf({ id: session.id, task: "", status: "", root: session.root }).name : "", stopping ? tr("正在停止…") : pending.length || session?.pending_question ? tr("等待你") : running ? tr("运行中") : "", modelLabel ?? "", sessionId && !live && !pollStopped ? tr("正在重连…") : ""].filter(Boolean).join(" · ")}</small>
       </div>
       <div className="xn-m-bar__actions">
         {yoloActive && <span className="xn-m-yolo-badge" role="status">{tr("完全访问")}</span>}
@@ -355,7 +347,7 @@ export function MobileChat({
       </div>
     </header>
     <div className="xn-m-scroll" ref={scroller}>
-      {!sessionId && <p className="xn-m-muted">{tr("说说你想让电脑上的 Xueness 做什么。可以附上照片。")}</p>}
+      {!sessionId && <section className="xn-m-first"><strong>{tr("让电脑做什么？")}</strong><p>{tr("说说你想让电脑上的 Xueness 做什么。可以附上照片。")}</p>{catalog?.root && <small>{tf("在 {0} 里进行", [projectOf({ id: "", task: "", status: "", root: catalog.root }).name])}</small>}</section>}
       {hasOlder && <div className="xn-m-stage__older">
         <button type="button" className="xn-m-chip" disabled={loadingOlder} onClick={() => void handleLoadOlder()}>
           {tr(loadingOlder ? "正在加载更早的消息…" : "加载更早的消息")}

@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isDict, pyDecodeUtf8, pyGet, pyJsonLoads, PyKeyError, pyLen, pyStrip, pyUtcIsoformat, pyUtcNow, PyValueError } from "@xueness/contracts";
-import { isFile, isLink, isPyKeyError, isPyOSError, isPyValueError, readRegularBytes, type Session, type SessionStore } from "@xueness/sessions";
+import { isLink, isPyKeyError, isPyOSError, isPyValueError, readRegularBytes, type Session, type SessionStore } from "@xueness/sessions";
+import { pauses, RowCache, sessionFiles, type SessionFile } from "./session-rows.ts";
 import { subSessionLink } from "./sub-sessions.ts";
 type Dict = Record<string, unknown>;
 export const isoTimestamp = pyUtcNow;
@@ -35,35 +36,36 @@ export async function pinSession(store: SessionStore, sid: string, pinned: boole
     return true;
   });
 }
-export async function listSummaries(store: SessionStore): Promise<Dict[]> {
-  if (isLink(store.directory)) return [];
-  let names: string[];
+const SUMMARIES = new RowCache("summaries");
+/** The list row of one conversation, read only when its file is new; `null` when it cannot be listed. */
+export async function sessionSummary(store: SessionStore, file: SessionFile, pause: () => Promise<void>): Promise<Dict | null> {
   try {
-    names = readdirSync(store.directory).filter((name) => /^[0-9a-f]{32}\.json$/.test(name)).sort();
-  } catch {
-    return [];
-  }
-  const result: Dict[] = [];
-  for (const name of names) {
-    const path = join(store.directory, name);
-    if (isLink(path) || !isFile(path)) continue;
-    const sid = name.slice(0, -5);
-    try {
-      const session = await store.load(sid);
-      if (!isDict(session) || pyGet(session, "id") !== sid) continue;
+    return await SUMMARIES.read(store, file, "", async () => {
+      await pause();
+      const session = await store.load(file.sid);
+      if (!isDict(session) || pyGet(session, "id") !== file.sid) return null;
       for (const key of ["task", "status"]) if (!Object.hasOwn(session, key)) throw new PyKeyError(`'${key}'`);
-      const updatedAt = fileTimestamp(path);
+      const updatedAt = fileTimestamp(join(store.directory, file.name));
       // `plugin`: the plugin that started this chat (its `plugin_refs` key), so its own interface can list it apart.
       const refs = isDict(session.plugin_refs) ? Object.keys(session.plugin_refs).filter((key) => /^[a-z][a-z0-9_]{0,40}$/.test(key)) : [];
-      result.push({
+      return {
         id: session.id, task: session.task, status: session.status,
         title: session.title || session.task, pinned: session.pinned === true, root: session.root ?? "",
         updatedAt, plugin: refs[0] ?? null, parentSessionId: subSessionLink(session)?.parentId ?? null,
-      });
-    } catch (error) {
-      if (isPyOSError(error) || isPyValueError(error) || isPyKeyError(error)) continue;
-      throw error;
-    }
+      };
+    });
+  } catch (error) {
+    if (isPyOSError(error) || isPyValueError(error) || isPyKeyError(error)) return null;
+    throw error;
+  }
+}
+export const knownSummary = (store: SessionStore, file: SessionFile): Dict | undefined => SUMMARIES.known(store, file);
+export async function listSummaries(store: SessionStore): Promise<Dict[]> {
+  const files = sessionFiles(store), pause = pauses(), result: Dict[] = [];
+  SUMMARIES.keepOnly(store, files);
+  for (const file of files) {
+    const row = await sessionSummary(store, file, pause);
+    if (row) result.push({ ...row });
   }
   return result;
 }

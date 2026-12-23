@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { t as tr, tf, useLocale } from "../../i18n";
-import { listProviders, type ProviderSummary } from "../../xuenessApi";
-import { Select } from "../../ui/Select";
+import { ModelField, useModelOptions } from "../providers/ModelField";
 import { readJudgeSettings, readJudgeStats, saveJudgeSettings, type JudgeRange, type JudgeStats, type JudgeSettings } from "./toolJudgeApi";
 import "./tool-judge.css";
 
@@ -76,7 +75,7 @@ type Props = { enabled: boolean; disabled?: boolean };
 
 export function ToolJudgeSettings({ enabled, disabled = false }: Props): React.JSX.Element {
   useLocale();
-  const [providers, setProviders] = useState<ProviderSummary[]>([]);
+  const { options, setOptions, error: optionsError } = useModelOptions(enabled);
   const [loading, setLoading] = useState(enabled);
   const [saving, setSaving] = useState(false);
   const [providerId, setProviderId] = useState("");
@@ -101,9 +100,8 @@ export function ToolJudgeSettings({ enabled, disabled = false }: Props): React.J
     if (!enabled) { setLoading(false); return undefined; }
     let disposed = false;
     setLoading(true);
-    void Promise.all([readJudgeSettings(), listProviders().catch(() => ({ providers: [] as ProviderSummary[] }))]).then(([settings, list]) => {
+    void readJudgeSettings().then(settings => {
       if (disposed) return;
-      setProviders(list.providers);
       apply(settings);
       setError("");
     }).catch(cause => { if (!disposed) setError(message(cause)); })
@@ -118,7 +116,7 @@ export function ToolJudgeSettings({ enabled, disabled = false }: Props): React.J
     if (!Number.isFinite(seconds) || seconds < 1 || seconds > 60) { setError(tr("超时必须在 1 到 60 秒之间。")); setNotice(""); return; }
     setSaving(true); setError(""); setNotice("");
     try {
-      const chosen = providers.find(item => item.id === providerId);
+      const chosen = options.find(item => item.providerId === providerId);
       const profile = providerId ? { providerId, model: model.trim() || chosen?.model || "" } : null;
       const saved = await saveJudgeSettings({ profile, preflightEnabled, applyRepairs, applyRejects, timeoutMs: Math.round(seconds * 1000) });
       apply(saved);
@@ -134,7 +132,7 @@ export function ToolJudgeSettings({ enabled, disabled = false }: Props): React.J
     }
   };
 
-  const known = providers.some(item => item.id === providerId);
+  const chosenOption = options.find(item => item.providerId === providerId);
   return <section className="xn-judge-settings" data-testid="tool-judge-settings">
     {!enabled ? <p>{tr("工具调用判定已关闭；保存的设置仍会保留。")}</p> : <>
       <p>{tr("零模型前置检查默认开启，会在审批与执行前拦下无效参数、缺失路径、过期读取、PowerShell 不兼容语法、缺席命令及连续重复失败。可选的判定模型还可继续审阅高风险工具调用，默认只给出建议；它不是权限闸门，判定慢或不可用时调用照常执行。")}</p>
@@ -143,16 +141,13 @@ export function ToolJudgeSettings({ enabled, disabled = false }: Props): React.J
       {loading ? <p role="status">{tr("正在读取判定设置…")}</p> : <form className="xn-judge-settings__form" onSubmit={event => void save(event)}>
         <label className="is-check"><input type="checkbox" checked={preflightEnabled} disabled={disabled || saving}
           onChange={event => setPreflightEnabled(event.currentTarget.checked)} /><span>{tr("启用零模型前置检查（无需选择判定模型，执行前快速拦截明显错误）")}</span></label>
-        <label><span>{tr("判定模型")}</span>
-          <Select value={providerId} disabled={disabled || saving} onChange={event => setProviderId(event.currentTarget.value)}>
-            <option value="">{tr("关闭")}</option>
-            {providers.map(item => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}
-            {providerId && !known && <option value={providerId}>{providerId}</option>}
-          </Select>
-        </label>
-        {providerId && <label><span>{tr("模型名（可选）")}</span>
+        <div className="xn-judge-settings__model"><span>{tr("判定模型")}</span>
+          <ModelField aria-label={tr("判定模型")} value={providerId} options={options} loadError={optionsError} onOptions={setOptions} disabled={disabled || saving} inheritLabel={tr("关闭")}
+            onChange={option => { setProviderId(option?.providerId ?? ""); setModel(option?.model ?? ""); }} />
+        </div>
+        {providerId && (!chosenOption || chosenOption.source === "saved") && <label><span>{tr("模型名（可选）")}</span>
           <input type="text" maxLength={200} value={model} disabled={disabled || saving} autoComplete="off"
-            placeholder={providers.find(item => item.id === providerId)?.model ?? ""} onChange={event => setModel(event.currentTarget.value)} />
+            placeholder={chosenOption?.model ?? ""} onChange={event => setModel(event.currentTarget.value)} />
         </label>}
         <label className="is-check"><input type="checkbox" checked={applyRepairs} disabled={disabled || saving || !providerId}
           onChange={event => setApplyRepairs(event.currentTarget.checked)} /><span>{tr("允许修正参数后再执行")}</span></label>

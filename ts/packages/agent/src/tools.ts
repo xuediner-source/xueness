@@ -4,6 +4,7 @@ import { awaitingApprovalResult, planBatches, turnControlOf, type ApprovalReques
 import { toolExposure } from "@xueness/engine-tools";
 import { evidenceAliases } from "./completion.ts";
 import { internalToolName } from "./tool-contract/names.ts";
+import { similarToolNames } from "./tool-suggest.ts";
 import { effectiveExtensions } from "./finalize.ts";
 import { saveToolMedia } from "./tool-media.ts";
 import type { AgentContext, AgentRunnerOptions, Row } from "./types.ts";
@@ -26,7 +27,15 @@ export async function runTools(context: AgentContext, runner: AgentRunnerOptions
   const results = session.results as Row;
   const extensions = runner.hooks.extensions ?? [];
   // The model sees ZCode names for the core tools; the journal holds the Xueness names.
-  const active = new Set(activeTools.map((tool) => isDict(tool.function) && typeof tool.function.name === "string" ? internalToolName(tool.function.name) : null));
+  const visible = new Map(activeTools.map((tool) => isDict(tool.function) && typeof tool.function.name === "string" ? [internalToolName(tool.function.name), tool.function.name] as const : [null, ""] as const));
+  const active = new Set(visible.keys());
+  /** A mistyped or borrowed name gets the names it probably meant. */
+  const unknownTool = (name: string): Row => {
+    const near = similarToolNames(name, active, (item) => visible.get(item) || item).map((item) => `\`${item}\``);
+    const hint = near.length ? `unknown tool: there is no \`${name}\`. Did you mean ${near.join(" or ")}? ` : "unknown tool: ";
+    return { ok: false, error: `${hint}${near.length ? "Use" : "use"} a tool from the current request schemas. If a long tool call was truncated, retry with smaller arguments.`, error_code: "unknown_tool", retryable: false,
+      user_reason: "模型请求的工具未注册；请使用当前可用工具。过长调用应拆小后重试。" };
+  };
   let halt: Row | null = null;
   let stopTurn: Row | null = null;
   let awaitingUser: string | null = null;
@@ -98,8 +107,7 @@ export async function runTools(context: AgentContext, runner: AgentRunnerOptions
       admittedInput = resolved.input as Row;
     }
     const owner = runner.hooks.toolOwner(bridgeCall.name);
-    if (!owner) return { call: bridgeCall, result: { ok: false, error: "unknown tool: use a tool from the current request schemas. If a long tool call was truncated, retry with smaller arguments.", error_code: "unknown_tool", retryable: false,
-      user_reason: "模型请求的工具未注册；请使用当前可用工具。过长调用应拆小后重试。" } };
+    if (!owner) return { call: bridgeCall, result: unknownTool(bridgeCall.name) };
     if (!context.enabled(owner)) return { call: bridgeCall, result: { ok: false, error: "plugin disabled", error_code: "plugin_disabled", retryable: false,
       user_reason: "工具所属插件已关闭；请在插件管理中启用后继续。" } };
     // A deferred target never sits in the request's tool view; its admission above

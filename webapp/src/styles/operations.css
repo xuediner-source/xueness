@@ -76,7 +76,7 @@
 .xn-node-result { display:flex; gap:14px; justify-content:space-between; align-items:flex-start; }
 .xn-node-result span { min-width:0; overflow-wrap:anywhere; color:var(--fg-subtle); }
 .xn-node-result button { flex-shrink:0; padding:5px 9px; font-size:11px; }
-.xn-node-reused { display:block; color:var(--info-fg); font-size:10px; }
+.xn-node-reused { display:block; color:var(--info-fg); font-size:11px; }
 .xn-operation-status { display:inline-flex; flex-shrink:0; align-items:center; gap:6px; padding:4px 8px; border-radius:20px; background:var(--bg-hover); color:var(--fg-subtle); white-space:nowrap; font:11px/1.4 var(--font-sans); }
 .xn-operation-status > span { width:5px; height:5px; border-radius:50%; background:currentColor; }
 .xn-operation-status[data-status=completed] { color:var(--ok-fg); background:color-mix(in srgb,var(--ok-bg) 65%,transparent); }
@@ -124,7 +124,7 @@
 .xn-terminal-empty h3 { color:#b6b6b6; }
 .xn-terminal-empty p { color:#8a8a8a; }
 .xn-terminal-footer { display:flex; justify-content:space-between; gap:16px; padding:11px 16px; color:var(--fg-muted); font-size:11px; border-top:1px solid var(--border); }
-.xn-terminal-footer kbd { white-space:nowrap; font:10px var(--font-mono); color:var(--fg-subtle); }
+.xn-terminal-footer kbd { white-space:nowrap; font:11px var(--font-mono); color:var(--fg-subtle); }
 .xn-office { overflow:auto; max-height:70vh; padding:24px; }
 .xn-office table { border-collapse:collapse; white-space:pre-wrap; }
 .xn-office td { border:1px solid var(--border); padding:8px; min-width:50px; max-width:400px; overflow-wrap:anywhere; }
@@ -149,13 +149,13 @@
   .xn-run-card__heading { flex-wrap:wrap; }
   .xn-run-metrics > div { padding-left:10px; }
   .xn-run-metrics strong { font-size:22px; }
-  .xn-run-metrics span { font-size:10px; }
+  .xn-run-metrics span { font-size:11px; }
   .xn-plan-review summary span { display:block; margin:8px 0 0 16px; }
   .xn-operation-card__body label { flex-direction:column; align-items:stretch; }
   .xn-operation-heading p { font-size:12px; }
   .xn-terminal-toolbar { padding:12px; }
   .xn-terminal-toolbar .xn-operations-actions { margin-left:0; flex-basis:100%; }
-  .xn-terminal-footer { font-size:10px; padding:11px 12px; }
+  .xn-terminal-footer { font-size:11px; padding:11px 12px; }
   .xn-secondary-view__bar { flex-wrap:wrap; gap:10px; }
   .xn-secondary-view__title { display:none; }
   .xn-secondary-view__switcher select { max-width:160px; }

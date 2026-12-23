@@ -92,7 +92,7 @@
 
 .xn-context-usage-ring__tooltip small {
   color: var(--fg-muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .xn-context-usage-ring:hover .xn-context-usage-ring__tooltip,

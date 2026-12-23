@@ -42,7 +42,8 @@
     { "id": "swarm.graph_replay", "name": "提及关系图与回放", "nameEn": "Mention graph with replay" },
     { "id": "swarm.judge_per_swarm", "name": "每个蜂群可选工具调用判定模型", "nameEn": "Tool-call judge selectable per swarm" },
     { "id": "swarm.dynamic_roster", "name": "运行中动态增员、分片扩容、助手归属与温上下文分叉", "nameEn": "Mid-flight worker/shard addition, worker-owned helpers, and warm context forking" },
-    { "id": "swarm.threads_and_channels", "name": "工作线程分组与频道管理（创建、归档、订阅）", "nameEn": "Workstream threads and channel management (create, archive, subscribe)" }
+    { "id": "swarm.threads_and_channels", "name": "工作线程分组与频道管理（创建、归档、订阅）", "nameEn": "Workstream threads and channel management (create, archive, subscribe)" },
+    {"id": "swarm.diagram", "name": "概览里的费曼图：成员是线、帖子是事件、提及是两条线之间的连线，点一下跳到那条帖子", "nameEn": "Feynman diagram in the overview: members are lines, posts are events, mentions pass between them; click one to open its post"}
   ],
   "panels": ["swarm"],
   "httpFamilies": ["sessions/*/swarms", "swarm"],
@@ -51,12 +52,14 @@
     "plugins/swarm/SwarmOverview.tsx",
     "plugins/swarm/SwarmBoard.tsx",
     "plugins/swarm/SwarmMembers.tsx",
-    "plugins/swarm/SwarmGraph.tsx",
+    "plugins/swarm/SwarmGraph.tsx", "plugins/swarm/SwarmEmpty.tsx",
     "plugins/swarm/swarmGraphScene.ts",
     "plugins/swarm/swarmOrbitalScene.ts",
     "plugins/swarm/swarmGlyphs.ts",
     "plugins/swarm/swarmMarkdown.tsx",
     "plugins/swarm/swarmApi.ts",
-    "plugins/swarm/SwarmSettings.tsx"
+    "plugins/swarm/SwarmSettings.tsx",
+    "plugins/swarm/SwarmDiagram.tsx",
+    "plugins/swarm/swarmTimeline.ts"
   ]
 }

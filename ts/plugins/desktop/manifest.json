@@ -19,7 +19,9 @@
     { "id": "desktop.permissions", "name": "系统权限真实状态与受限原生授权入口", "nameEn": "Actual system permission status and fixed native authorization actions" },
     { "id": "desktop.host_capability", "name": "宿主平台与一次性能力票据（实验，默认关闭）", "nameEn": "Host platform probe and one-time capability ticket (experimental, off by default)" },
     { "id": "desktop.notifications", "name": "等待审批、提问与运行结果的系统通知", "nameEn": "System notifications for approvals, questions and run results" },
-    { "id": "desktop.project_explorer", "name": "在系统资源管理器中打开已授权项目目录", "nameEn": "Open an authorized project directory in the system file manager" }
+    { "id": "desktop.project_explorer", "name": "在系统资源管理器中打开已授权项目目录", "nameEn": "Open an authorized project directory in the system file manager" },
+    {"id": "desktop.resilience", "name": "界面崩溃自动恢复、后端停止后一键重启、有任务运行时退出先确认", "nameEn": "Restores a crashed window, offers a restart when the backend stops, and asks before quitting with tasks running"},
+    {"id": "desktop.reveal_file", "name": "在系统文件管理器里显示工作区文件（不打开它）", "nameEn": "Show a workspace file in the system file manager without opening it"}
   ],
   "frontendModules": [
     "plugins/desktop/DesktopAbout.tsx",
@@ -51,6 +53,6 @@
     "src/permissions.cjs",
     "src/native-labels.cjs",
     "src/notifications.cjs",
-    "src/project-explorer.cjs"
+    "src/project-explorer.cjs", "src/resilience.cjs"
   ]
 }

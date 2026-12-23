@@ -163,7 +163,10 @@ export function collectAssets(downloads: string, yaml: Yaml, out: string): { ass
 export function verifyNativePackages(downloads: string, commit: string, version: string): void {
   for (const target of ["windows-x64", "macos-x64", "macos-arm64"]) {
     const dir = join(downloads, "Xueness-" + target);
-    const result = JSON.parse(readFileSync(join(dir, "verified-package.json"), "utf8"));
+    const receipt = join(dir, "verified-package.json");
+    // Unsigned builds write no receipt, so say what is missing instead of "no such file".
+    if (!existsSync(receipt)) fail(target + ": this build was not signed. Releases need the repository variable XUENESS_SIGN_DESKTOP=1 and the signing secrets.");
+    const result = JSON.parse(readFileSync(receipt, "utf8"));
     const prefix = "Xueness-" + version + "-" + target;
     const names = target === "windows-x64" ? [prefix + "-setup.exe", prefix + "-portable.zip"] : [prefix + ".dmg", prefix + ".zip"];
     if (result.commit !== commit || result.target !== target || result.passed !== true || result.signed !== true ||

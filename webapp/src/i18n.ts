@@ -23,6 +23,8 @@ let englishLoaded = false;
 let englishLoad: Promise<void> | undefined;
 let requestedLocale = locale;
 let translationVersion = 0;
+/** Arrives with the English texts: puts what stands behind a one in the singular. */
+let fitCounts: ((template: string, values: readonly unknown[]) => string) | undefined;
 
 function notifyListeners(): void {
   listeners.forEach(fn => fn());
@@ -111,7 +113,8 @@ export function installTranslations(install: TranslationInstaller): void {
 
 function loadBaseEnglish(): Promise<void> {
   if (englishLoaded) return Promise.resolve();
-  return englishLoad ??= import('./i18n.en').then(({ installEnglish }) => {
+  return englishLoad ??= import('./i18n.en').then(({ installEnglish, fitCounts: fit }) => {
+    fitCounts = fit;
     installTranslations(installEnglish);
   }).catch(error => { englishLoad = undefined; throw error; });
 }
@@ -163,11 +166,22 @@ export function useLocale(): Locale {
   useSyncExternalStore(subscribe, getTranslationVersion, () => 0);
   return useSyncExternalStore(subscribe, getLocale, () => 'zh' as Locale);
 }
+const DATE_PARTS = {
+  full: { dateStyle: 'medium', timeStyle: 'short' },
+  date: { dateStyle: 'medium' },
+  time: { timeStyle: 'medium' },
+} as const satisfies Record<string, Intl.DateTimeFormatOptions>;
+/** A date in the interface language; the browser's own language may differ. Empty for an invalid date. */
+export function dateText(value: number | string | Date, parts: keyof typeof DATE_PARTS = 'full'): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'zh-CN', DATE_PARTS[parts]).format(date);
+}
 export function t(text: string, context?: string): string {
   if (locale !== 'en') return text;
   const key = text.trim();
   return (context ? messages[`${context}\u0004${key}`] : undefined) ?? messages[key] ?? text;
 }
 export function tf(text: string, values: unknown[]): string {
-  return t(text).replace(/\{(\d+)\}/g, (placeholder, n) => Number(n) < values.length ? String(values[Number(n)]) : placeholder);
+  const template = locale === 'en' && fitCounts ? fitCounts(t(text), values) : t(text);
+  return template.replace(/\{(\d+)\}/g, (placeholder, n) => Number(n) < values.length ? String(values[Number(n)]) : placeholder);
 }

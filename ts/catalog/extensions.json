@@ -75,6 +75,7 @@
     "plugins/extensions/MarketplaceCard.tsx",
     "plugins/extensions/extensionsApi.ts",
     "plugins/extensions/PluginProfilePicker.tsx",
-    "plugins/extensions/PackageImports.tsx", "plugins/extensions/optionalFrontend.ts"
+    "plugins/extensions/PackageImports.tsx", "plugins/extensions/optionalFrontend.ts",
+    "plugins/extensions/PluginPoster.tsx"
   ]
 }

@@ -1,6 +1,6 @@
 // sessions.scoped_commands: actions resolve only inside the focused, visible leaf.
 import { useEffect, useRef, type RefObject } from 'react';
-import { isImeComposingEvent, resolveHostPlatform } from '../../xuenessShortcutDisplay';
+import { isImeComposingEvent, popupShown, resolveHostPlatform } from '../../xuenessShortcutDisplay';
 import { SHORTCUT_COMMANDS, composerOwnsShortcutEvent, hasGlobalShortcutConflict, isReservedShortcut, isTerminalTarget, matchesShortcut, resolveShortcutBinding, type ShortcutCommandDefinition, type ShortcutEventLike } from '../../xuenessShortcutCommands';
 export const PANE_CONTROL_COMMANDS: readonly ShortcutCommandDefinition[] = [
   { id: 'find-in-task', label: '任务内查找', description: '查找当前聚焦窗格的对话。', scope: 'pane', defaultBinding: 'Alt+Shift+F' },
@@ -42,7 +42,7 @@ export function usePaneControlShortcuts(input: { enabled: boolean; focusedPaneId
     const handle = (event: KeyboardEvent) => {
       const current = latest.current;
       const command = evaluatePaneControlKey(event, { enabled: current.enabled, bindings: current.bindings, target: event.target, platform: resolveHostPlatform(),
-        blocked: !!document.querySelector("[aria-modal='true'], [role='dialog'], [role='menu'], .xn-shortcuts__recording") });
+        blocked: popupShown("[aria-modal='true'], [role='dialog'], [role='menu'], .xn-shortcuts__recording") });
       if (!command) return;
       const target = paneControlTarget(current.root.current, current.focusedPaneId, command);
       if (!target) return;

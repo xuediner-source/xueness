@@ -1,4 +1,5 @@
 import { post, readJsonResponse } from "./xuenessApi";
+import { reach } from "./xuenessBridge";
 import { getLocale } from "./i18n";
 
 export type ComposerInput = {
@@ -107,7 +108,7 @@ export async function loadComposerCatalog(root?: string, sessionId?: string, sig
   const query = new URLSearchParams();
   if (root) query.set("root", root);
   if (sessionId) query.set("session_id", sessionId);
-  const response = await fetch(`/api/composer${query.size ? `?${query}` : ""}`, {
+  const response = await reach(`/api/composer${query.size ? `?${query}` : ""}`, {
     credentials: "same-origin", cache: "no-store", signal,
   });
   return readJsonResponse<ComposerCatalog>(response);

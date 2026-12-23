@@ -1,11 +1,10 @@
 import React from 'react';
-import { Archive, ArrowDownWideNarrow, BriefcaseBusiness, Check, ChevronsDownUp, Clock, Folder, Hash, MoreHorizontal, Plus, Sparkles } from 'lucide-react';
+import { Archive, BriefcaseBusiness, Check, ChevronsDownUp, Clock, Folder, Hash, MoreHorizontal, Plus, Sparkles } from 'lucide-react';
 import { t as tr } from '../../i18n';
 import { isImeComposingEvent } from '../../xuenessShortcutDisplay';
 import type { SidebarPreferences, SidebarView } from './taskListModel';
 
 export interface XuenessTaskListToolbarProps {
-  compact: boolean;
   view: SidebarView;
   busy: boolean;
   preferences: SidebarPreferences;
@@ -25,11 +24,10 @@ export interface XuenessTaskListToolbarProps {
 }
 
 export function XuenessTaskListToolbar({
-  compact, view, busy, preferences, viewCollapsedCount, optionsOpen, optionsMenuId, optionsRef, optionsTriggerRef,
+  view, busy, preferences, viewCollapsedCount, optionsOpen, optionsMenuId, optionsRef, optionsTriggerRef,
   setOptionsOpen, closeOptions, handleOptionsKeyDown, save, toggleAll, beginGroupEditor, onAddProject, onOpenArchived,
 }: XuenessTaskListToolbarProps) {
-  return <>
-    {compact ? <div className="xn-task-list__toolbar xn-task-list__toolbar--compact">
+  return <div className="xn-task-list__toolbar xn-task-list__toolbar--compact" data-section-label={tr('任务')}>
       <span className="xn-task-list__toolbar-label">{tr(view === 'projects' ? '项目' : view === 'workspace' ? '工作区' : view === 'purpose' ? '用途' : view === 'timeline' ? '时间线' : '分组')}</span>
       {view === 'projects' && onAddProject && <button type="button" className="xn-task-list__toolbar-add-project"
         data-testid="xn-task-add-project" title={tr('添加项目')} aria-label={tr('添加项目')} disabled={busy}
@@ -73,18 +71,5 @@ export function XuenessTaskListToolbar({
           <button type="button" role="menuitem" onClick={() => { onOpenArchived(); closeOptions(true); }}><Archive size={14} /><span>{tr('已归档')}</span></button>
         </div>}
       </div>
-    </div> : <div className="xn-task-list__toolbar" data-section-label={tr('任务')}>
-      <div className="xn-task-list__segments" role="group" aria-label={tr('列表分组方式')}>
-        <button aria-pressed={view==='groups'} onClick={()=>save({view:'groups'})}><Hash size={12}/>{tr('分组')}</button>
-        <button aria-pressed={view==='projects'} onClick={()=>save({view:'projects'})}><Folder size={12}/>{tr('项目')}</button>
-        <button aria-pressed={view==='workspace'} onClick={()=>save({view:'workspace'})}><BriefcaseBusiness size={12}/>{tr('工作区')}</button>
-        <button aria-pressed={view==='purpose'} onClick={()=>save({view:'purpose'})}><Sparkles size={12}/>{tr('用途')}</button>
-        <button aria-pressed={view==='timeline'} onClick={()=>save({view:'timeline'})}><Clock size={12}/>{tr('时间线')}</button>
-      </div>
-      {view==='projects'&&onAddProject&&<button type="button" className="xn-task-list__toolbar-add-project" data-testid="xn-task-add-project" title={tr('添加项目')} aria-label={tr('添加项目')} disabled={busy} onClick={e=>onAddProject(e.currentTarget)}><Plus size={14}/></button>}
-      <button title={tr(viewCollapsedCount?'展开全部':'折叠全部')} aria-label={tr(viewCollapsedCount?'展开全部':'折叠全部')} onClick={toggleAll}><ChevronsDownUp size={14}/></button>
-      {view!=='timeline'&&<details className="xn-task-list__sort"><summary aria-label={tr('排序')}><ArrowDownWideNarrow size={14}/></summary><div>{(['recent','oldest','name'] as const).map(v=><button key={v} aria-pressed={(preferences.sort??'recent')===v} onClick={e=>{save({sort:v});e.currentTarget.closest('details')!.open=false;}}>{tr(v==='recent'?'最新':v==='oldest'?'最早':'名称')}</button>)}</div></details>}
-      <button title={tr('已归档')} aria-label={tr('已归档')} onClick={onOpenArchived}><Archive size={14}/></button>
-    </div>}
-  </>;
+  </div>;
 }

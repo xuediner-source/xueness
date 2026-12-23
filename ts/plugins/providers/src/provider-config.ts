@@ -2,7 +2,7 @@
 import { PyValueError } from "@xueness/contracts";
 import { AnthropicMessages, isLoopbackLiteral, OpenAICompatible, pyUrlSplit, resolveRuntimeOptions, type ChatProvider } from "@xueness/providers";
 import { ProfileStore, REASONING_LEVELS, reasoningLevels, type Dict } from "./profile-store.ts";
-import { loadDefault } from "./default-selection.ts";
+import { effectiveDefault } from "./default-selection.ts";
 
 export const CONFIGURATION_GUIDANCE = "Configure a model with `xueness providers save ID --base-url URL --model MODEL --key-env ENV`, or set XUENESS_API_BASE, XUENESS_MODEL, and XUENESS_API_KEY (Anthropic also accepts ANTHROPIC_API_KEY with XUENESS_PROVIDER=anthropic).";
 export function configurationError(error: unknown): string {
@@ -21,8 +21,8 @@ export interface Selection { providerId?: string | null; model?: string | null; 
 export type ResolvedProvider = OpenAICompatible | AnthropicMessages | ChatProvider;
 export function resolveSavedProvider(store: ProfileStore, selection: Selection = {}): ResolvedProvider {
   if (selection.providerId == null && selection.model == null && selection.reasoningEffort == null) {
-    const saved = loadDefault(store);
-    selection = { ...selection, providerId: saved.providerId as string | null, model: saved.model as string | null, reasoningEffort: saved.reasoningEffort as string | null };
+    const usual = effectiveDefault(store);
+    selection = { ...selection, providerId: usual.providerId as string | null, model: usual.model as string | null, reasoningEffort: usual.reasoningEffort as string | null };
   }
   const { providerId, model, reasoningEffort, runtimeProfile } = selection;
   if (!providerId) {

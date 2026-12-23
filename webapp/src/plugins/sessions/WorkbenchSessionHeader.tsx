@@ -4,7 +4,7 @@
  * when no session is open. Moved unchanged out of XuenessWorkbenchContainer.
  */
 import React from "react";
-import { GitBranch, PanelRight, Share2 } from "lucide-react";
+import { GitBranch, ListChecks, PanelRight, Share2 } from "lucide-react";
 import { t as tr } from "../../i18n";
 import type { SessionSummary, WorkbenchSession } from "../../xuenessWorkbench";
 import type { WorkbenchPanel } from "../../xuenessPluginRegistry";
@@ -60,7 +60,7 @@ export function WorkbenchSessionHeader({ splitControls, groupSwitcher, session, 
               {isPluginEffective('planning') && <button type="button" className="xn-conv-header__action"
                 disabled={busy || activeSessionRunning}
                 onClick={() => setDeliveryEditorRequest(previous => ({id: session.id, version: (previous?.version ?? 0) + 1}))}>
-                {tr('编辑交付清单')}</button>}
+                <ListChecks size={14} aria-hidden="true" /><span>{tr('编辑交付清单')}</span></button>}
               {isPluginEffective('sessions') && <button type="button" className="xn-conv-header__action"
                 disabled={busy || activeSessionRunning}
                 onClick={() => setShareDialogOpen(true)}>

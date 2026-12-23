@@ -14,7 +14,7 @@ import {
   type UsageModelSummary,
   type UsageSummary,
 } from "./usageApi";
-import { t as tr, tf, useLocale } from "../../i18n";
+import { dateText, t as tr, tf, useLocale } from "../../i18n";
 import { UsageToolOutcomes } from "./UsageToolOutcomes";
 import "../../styles/usage-settings.css";
 
@@ -399,7 +399,7 @@ export function XuenessUsageSettingsView({
 
           <div className="xn-usage-settings__footer">
             {tr("统计周期")}: {usage.range === "7d" ? tr("最近 7 天") : usage.range === "30d" ? tr("最近 30 天") : tr("全部留存记录")}
-            {usage.updatedAt && <span>{tr("更新时间:")} {usage.updatedAt}</span>}
+            {usage.updatedAt && <span>{tr("更新时间:")} {dateText(usage.updatedAt) || usage.updatedAt}</span>}
           </div>
         </>
       )}

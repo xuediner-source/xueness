@@ -29,6 +29,7 @@ import { ConversationTimelineViewport } from "./ConversationTimelineViewport";
 import { TaskTodos } from "./XuenessTimeline";
 import { ZCodeConversation } from "./ZCodeConversation";
 import { ConversationSelectionActions, type ConversationTextSelection } from './ConversationSelectionActions';
+import { FileReferences } from "../files/FilePeek";
 import { CommandReceiptRecovery } from './CommandReceiptRecovery';
 import type { useLivePermissionMode } from "./useLivePermissionMode";
 import type { SessionActivity } from "./workbenchSessionState";
@@ -80,6 +81,9 @@ type WorkbenchConversationProps = {
   selectSession: (id: string) => void;
   handleRefreshAll: () => Promise<void>;
   handleSelectFile: (path: string) => Promise<void>;
+  /** The workspace listing, to recognise file names in replies. */
+  workspaceFiles: readonly { path: string }[];
+  loadWorkspaceFiles: (sessionId: string) => Promise<void>;
   beginFork: (turn?: number) => void;
   onAddSelection: (selection: ConversationTextSelection) => void;
   onAskSelection: (selection: ConversationTextSelection) => void;
@@ -103,7 +107,7 @@ type WorkbenchConversationProps = {
 /** Body of `.xn-conversation-container` for the active session. */
 export function WorkbenchConversation({ session, activeId, isPluginEffective, effectivePluginIds, isSessionsEffective, settingsValues, lightweightLayout, activeRuntimeProfile,
   runtimeMonitorSession, choices, selectedComposerModel, activeSessionRunning, activity, data, runActions, queue, livePermissions, setPanel, selectSession,
-  handleRefreshAll, handleSelectFile, beginFork, onAddSelection, onAskSelection, appendTextToComposer, shareDialogOpen, setShareDialogOpen, goalEditorOpen,
+  handleRefreshAll, handleSelectFile, workspaceFiles, loadWorkspaceFiles, beginFork, onAddSelection, onAskSelection, appendTextToComposer, shareDialogOpen, setShareDialogOpen, goalEditorOpen,
   setGoalEditorOpen, deliveryEditorRequest, contextSidepaneOpen, setContextSidepaneOpen, commandRoot, workspaceRoot, composer, composerDisabled, sendDisabled,
   modelRecovery, onSend }: WorkbenchConversationProps) {
   const { busy, runError, runRequestSessions, stoppingSessions, queueError, queueCancelling, queueSubmittingSessions, queueContinuingSessions } = activity;
@@ -123,8 +127,10 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
   ), [selectionActionsDisabled, onAddSelection, onAskSelection]);
   // Delegated children still running in the background, for the bar above the composer.
   const runningSubagents = useMemo(() => displayTimelineRows.flatMap(row => row.kind === 'subagent' && row.status === 'running' ? [{ taskId: row.taskId, label: row.label }] : []), [displayTimelineRows]);
+  const filePaths = useMemo(() => workspaceFiles.map(file => file.path), [workspaceFiles]);
   const { queueWithdrawals, handleWithdrawGuidance, handleCancelQueuedTurn, handleWithdrawQueuedTurn, handleSendNowQueuedTurn, handleEditQueuedMessage, handleReorderQueuedMessages, handleContinueQueuedMessages } = queue;
-  return <>
+  return <FileReferences enabled={isPluginEffective('files') && !session.remote_connection} sessionId={session.id} root={session.root} files={filePaths} loadFiles={loadWorkspaceFiles}
+      onOpenPanel={path => { void handleSelectFile(path); setPanel('files'); }} onQuote={fillSuggestion}>
           <div className="xn-conversation">
           {shareDialogOpen && <Suspense fallback={null}><ConversationShareDialog key={session.id} open session={session}
             onClose={() => setShareDialogOpen(false)} /></Suspense>}
@@ -274,5 +280,5 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
             subagents={isPluginEffective('subagents') && !lightweightLayout ? <Suspense fallback={null}><SubagentSidePane
               sessionId={session.id} mode="summary" activeRuntimeProfile={activeRuntimeProfile} subagentsEnabled={isPluginEffective('subagents')}
               onOpenTasks={() => setPanel('subagents')} /></Suspense> : undefined} /></Suspense>}
-  </>;
+  </FileReferences>;
 }

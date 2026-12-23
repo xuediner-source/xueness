@@ -7,7 +7,7 @@ import { PANE_CONTROL_COMMANDS } from './paneShortcutActions';
 
 import { useEffect, useRef } from "react";
 import { t as tr } from "../../i18n";
-import { isImeComposingEvent, resolveHostPlatform } from "../../xuenessShortcutDisplay";
+import { isImeComposingEvent, popupShown, resolveHostPlatform } from "../../xuenessShortcutDisplay";
 import {
   SHORTCUT_COMMANDS,
   composerOwnsShortcutEvent,
@@ -303,7 +303,7 @@ export { findShortcutConflictIn };
 
 function shortcutSurfaceBlocked(): boolean {
   if (typeof document === "undefined") return false;
-  return Boolean(document.querySelector("[aria-modal='true'], [role='dialog'], [role='menu'], .xn-shortcuts__recording"));
+  return popupShown("[aria-modal='true'], [role='dialog'], [role='menu'], .xn-shortcuts__recording");
 }
 
 /** Listens only while both plugins are effective. Selection history stays in

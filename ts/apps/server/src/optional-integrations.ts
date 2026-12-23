@@ -96,6 +96,15 @@ export function createOptionalAccounts(o: Context) {
       return owner.profiles.resolve(record, selection);
     },
     supplier: record => ownerOf(record)?.profiles.supplier(record) ?? null,
+    async prepare(record) {
+      const owner = ownerOf(record);
+      if (!owner) throw new Error("Optional provider plugin is unavailable");
+      if (owner.profiles.prepare) { await owner.profiles.prepare(record); return; }
+      // Magpie 1.2 and older have no `prepare`; their start route waits until the gateway answers.
+      if (record.subscriptionId !== "magpie") return;
+      const [status, body] = await owner.http.dispatch("POST", ["api", "magpie", "start"], {}, {}) as [number, Record<string, unknown>];
+      if (status !== 200) throw new Error(typeof body?.error === "string" ? body.error : "magpie did not start");
+    },
   };
   const sync = async (): Promise<void> => { await Promise.all([magpie.sync(), colab.sync()]); };
   const watcher = o.switchBus ? null : setInterval(() => { void sync().catch(() => undefined); }, 5000);

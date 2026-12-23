@@ -26,6 +26,8 @@ const PERMISSIONS: [PermissionMode, string, string][] = [
   ["yolo", "完全访问", "跳过全部审批：直接改文件、运行命令"],
 ];
 
+export const permissionLabel = (mode: PermissionMode): string => tr(PERMISSIONS.find(([id]) => id === mode)?.[1] ?? mode);
+
 export class MobileErrorBoundary extends React.Component<{
   children: React.ReactNode;
   resetKey?: string;

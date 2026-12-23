@@ -27,6 +27,10 @@ import { Reasoning, AssistantText, CompletionCheck } from './ConversationAnswerR
 import { CopyAction, UserMessage, FeedbackActions } from './ConversationUserRows';
 import { ReplyEditor, ReplyVersionActions, RewindAction, RoleplayAnswer, SpeakerLabel } from './ConversationRoleplay';
 import { parseRoleplayReply } from './roleplayReply';
+import { TurnClock } from './TurnClock';
+import { spectrumLines } from './spectrumLines';
+import { WorkSpectrum } from './WorkSpectrum';
+import './work-spectrum.css';
 
 /** 上下文压缩边界：归档历史与仍在模型上下文中的消息之间的浅色分隔行。
  * 纯展示、无动画；文案与计数由 sessions 插件的 compaction 记录推导。 */
@@ -83,7 +87,8 @@ function TurnView({ turn, latest, props, activeFindRowKey, compactionMarker }: {
   const waitMs = conversationWaitDuration(facts);
   const factualLabel = conversationWorkLabel(facts, getLocale(), activeMs === undefined ? null : formatConversationWorkDuration(activeMs, getLocale()),
     waitMs >= 1000 ? formatConversationWorkDuration(waitMs, getLocale()) : null);
-  const workLabel = factualLabel ?? (workPending ? tr('等待批准') : interrupted ? tr('已停止') : running || subagentRunning ? tr('工作中') : workFailed ? tr('运行失败') : duration ? (getLocale() === 'en' ? `Elapsed ${duration}` : `经过 ${duration}`) : tr('已完成'));
+  // While a step waits for the user, that is the state of the turn, whatever the last recorded segment says.
+  const workLabel = running && workPending ? tr('等待批准') : factualLabel ?? (workPending ? tr('等待批准') : interrupted ? tr('已停止') : running || subagentRunning ? tr('工作中') : workFailed ? tr('运行失败') : duration ? (getLocale() === 'en' ? `Elapsed ${duration}` : `经过 ${duration}`) : tr('已完成'));
   const answer = final ? assistantTextForDisplay(visibleAssistantText(final), final.streaming, completion?.summary, jsonToolProtocol) : '';
   const latestReply = chat && latest && final !== undefined && !final.streaming && props.replyVersions != null && final.messageIndex === props.replyVersions.messageIndex;
   const replyFormat = chat ? presentation?.reply : null;
@@ -117,7 +122,7 @@ function TurnView({ turn, latest, props, activeFindRowKey, compactionMarker }: {
   const groupable = (row: (typeof work)[number]) => row.kind === 'tool' && READ_ONLY_TOOLS.has(row.name) && row.status === 'ok'
     && !row.inputActivity && !pendingToolIds?.has(row.toolCallId) && props.collapseTools !== false;
   const workRows = groupWorkRows(work, groupable).map(item => item.kind === 'row' ? renderWork(item.row)
-    : <ToolGroup key={`tools:${conversationFindRowKey(item.rows[0]!)}`} groupKey={`${turn.key}:${conversationFindRowKey(item.rows[0]!)}`} rows={item.rows as Tool[]}
+    : <ToolGroup key={`tools:${conversationFindRowKey(item.rows[0]!)}`} rowKeys={item.rows.map(conversationFindRowKey)} groupKey={`${turn.key}:${conversationFindRowKey(item.rows[0]!)}`} rows={item.rows as Tool[]}
       forceOpen={item.rows.some(row => conversationFindRowKey(row) === activeFindRowKey)}>{item.rows.map(renderWork)}</ToolGroup>);
   const stableTurnId = turn.rows.map(timelineRowTurnId).find(Boolean) ?? turn.key;
   // What this turn changed on disk (recorded edits), for the end-of-turn summary with review and undo.
@@ -130,7 +135,11 @@ function TurnView({ turn, latest, props, activeFindRowKey, compactionMarker }: {
   const foldCheck = settled && checkView?.status === 'ok';
   const passedCheck = foldCheck && checkView!.title.includes(' · ') ? checkView!.title.split(' · ').slice(1).join(' · ') : null;
   const finalReasoning = canShowReasoning && final?.reasoning ? <Reasoning row={final} activityPhase={props.activityPhase} findActive={activeFindRowKey === conversationFindRowKey(final)} compact={chat} /> : null;
-  return <section className="xn-zc-turn" data-turn-key={turn.key} data-zcode-turn-id={stableTurnId}>
+  const spectrum = <WorkSpectrum running={running} lines={spectrumLines(settled && finalReasoning ? [...work, final!] : work, { pendingToolIds, showReasoning: canShowReasoning })} />;
+  // The node this turn draws on the worldline: a state that is settled, still open, or waiting to be observed.
+  const turnState = running ? workPending ? 'wait' : 'running' : interrupted && !final ? 'stopped' : 'settled';
+  return <section className="xn-zc-turn" data-turn-key={turn.key} data-zcode-turn-id={stableTurnId} data-state={turnState} data-chat={chat || undefined}>
+    {!chat && <TurnClock at={firstTime} />}
     {compactionMarker && <CompactionBoundary marker={compactionMarker} />}
     <ConversationMarkers facts={props.timelineMarkers} rows={turn.rows} placement="before_user" enabled={effectivePluginIds?.has('sessions') === true} />
     {turn.rows.filter((row): row is User => row.kind === 'user').map(row => <div key={`user:${row.messageId ?? row.messageIndex ?? row.seq}`} {...rowData(row)}><UserMessage editSessionId={props.messageEditSessionId} previewTransport={props.messageEditPreviewTransport} attachmentTransport={props.messageEditTransport} row={row} onEdit={onEdit} enabled={effectivePluginIds?.has('sessions') === true} isSessionsEffective={props.isSessionsEffective}
@@ -138,9 +147,9 @@ function TurnView({ turn, latest, props, activeFindRowKey, compactionMarker }: {
       extraActions={chat && onRewind && row.messageId && row.messageRevision ? <RewindAction onConfirm={() => onRewind(row)} /> : undefined}
       fileRewindAvailable={effectivePluginIds?.has('files') === true} /></div>)}
     {userReferences.map(row => <ReferenceRowView key={`${row.kind}:${row.seq}`} row={row} sessionId={props.sessionId} effectivePluginIds={effectivePluginIds} />)}
-    {(work.length > 0 || facts.length > 0) && (running || !final ? <div className="xn-zc-work"><div className="xn-zc-work-status" role="status" data-running={running && !workPending || undefined}>{workLabel}{facts.length > 1 && <span> · {facts.length} {getLocale() === 'en' ? 'segments' : '段工作'}</span>}{running && !workPending && <LiveElapsed since={firstTime} />}</div><div className="xn-zc-work-content">{workRows}</div></div>
+    {(work.length > 0 || facts.length > 0) && (running || !final ? <div className="xn-zc-work"><div className="xn-zc-work-head"><div className="xn-zc-work-status" role="status" data-running={running && !workPending || undefined}>{workLabel}{facts.length > 1 && <span> · {facts.length} {getLocale() === 'en' ? 'segments' : '段工作'}</span>}{running && !workPending && <LiveElapsed since={firstTime} />}</div>{spectrum}</div><div className="xn-zc-work-content">{workRows}</div></div>
       : <details className="xn-zc-work" open={workOpen} onToggle={workDisclosure.onToggle}><summary className="xn-zc-work-status"><span>{workLabel}{facts.length > 1 && ` · ${facts.length} ${getLocale() === 'en' ? 'segments' : '段工作'}`}</span>
-        {passedCheck && <span className="xn-zc-work-check" data-testid="work-passed-check"><Check size={13} aria-hidden="true" />{passedCheck}</span>}<ChevronRight size={16} className="xn-zc-chevron" /></summary>
+        {passedCheck && <span className="xn-zc-work-check" data-testid="work-passed-check"><Check size={13} aria-hidden="true" />{passedCheck}</span>}{spectrum}<ChevronRight size={16} className="xn-zc-chevron" /></summary>
         {workOpen && <div className="xn-zc-work-content">{workRows}{settled && finalReasoning}</div>}</details>)}
     <ConversationMarkers facts={props.timelineMarkers} rows={turn.rows} placement="work_tail" enabled={effectivePluginIds?.has('sessions') === true} />
     {final && <div className="xn-zc-final">

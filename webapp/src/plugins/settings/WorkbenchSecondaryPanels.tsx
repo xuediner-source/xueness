@@ -6,9 +6,8 @@ import type { CapabilityKind } from "../../xuenessCapabilities";
 import type { CapabilitySectionProps } from "../../XuenessCapabilitiesPanel";
 import type { WorkbenchSession } from "../../xuenessWorkbench";
 import type { RuntimeProfile } from "../../xuenessComposer";
-import { initGitRepository, stageGitPaths, unstageGitPaths, commitGitChanges, switchGitBranch, stashGitChanges, createGitCheckpoint, restoreGitCheckpoint } from "../../xuenessGit";
 import { usePanelResource } from "../shared";
-import type { useGitPanel } from "../git/useGitPanel";
+import { canRevealFiles, revealFile } from "../desktop/projectExplorer";
 import type { useWorkbenchFiles } from "../files/useWorkbenchFiles";
 import type { useDefaultModelSelection } from "../providers/useDefaultModelSelection";
 import type { useComposerCatalog } from "../sessions/useComposerCatalog";
@@ -46,12 +45,13 @@ export type SecondaryPanelsInput = {
   composer: ReturnType<typeof useComposerCatalog>;
   defaultModel: ReturnType<typeof useDefaultModelSelection>;
   filesPanel: ReturnType<typeof useWorkbenchFiles>;
-  gitPanel: ReturnType<typeof useGitPanel>;
   memoryTracks: ReturnType<typeof usePanelResource<MemoryTrack[]>>;
   scopedSidePanel: ReturnType<typeof resolvePaneSidePanelBinding>;
   activeRuntimeProfile: RuntimeProfile | undefined;
   lightweightLayout: boolean;
   startNewTask: () => void;
+  /** Starts a new task in this folder. */
+  openWorkspace: (root: string) => void;
   appendTextToComposer: (targetSessionId: string | null, text: string, workspaceRoot?: string) => void;
   setRemoteDialogOpen: (open: boolean) => void;
   selectSession: (id: string) => void;
@@ -64,19 +64,18 @@ export type SecondaryPanelsInput = {
 function renderSecondaryPanel({
   panel, setPanel, activeId, activeIdRef, session, busy, locale, isPluginEffective, settings, capabilityKinds, capSections,
   loadCapSlot, pluginCatalog, pluginCatalogLoading, pluginCatalogError, refreshPluginCatalog, togglePlugin, composer, defaultModel,
-  filesPanel, gitPanel, memoryTracks, scopedSidePanel, activeRuntimeProfile, lightweightLayout, startNewTask, appendTextToComposer,
+  filesPanel, memoryTracks, scopedSidePanel, activeRuntimeProfile, lightweightLayout, startNewTask, openWorkspace, appendTextToComposer,
   setRemoteDialogOpen, selectSession, handleCreate, handleStop, openTavernSession,
 }: SecondaryPanelsInput): React.ReactNode {
   const { settingsValues } = settings;
   const { refreshComposerCatalog } = composer;
-  const { gitStatus, gitStatusError, gitDiff, gitDiffError, gitLog, gitLogError, gitCheckpoints, gitCheckpointError, gitLoading, gitActionBusy, loadGitPanel, runGitAction } = gitPanel;
 
   switch (panel) {
     case "remote":
       return <RemoteConnections onUse={() => { startNewTask(); setRemoteDialogOpen(true); }} />;
     case "subagents":
       return (
-        <Suspense fallback={<div className="p-4 text-xs text-[var(--fg-muted)]">{tr("正在加载…")}</div>}>
+        <Suspense fallback={<p role="status" className="xn-view-loading">{tr("正在加载界面…")}</p>}>
           <SubagentSidePane
             sessionId={activeId}
             isOpen={true}
@@ -117,7 +116,15 @@ function renderSecondaryPanel({
       return <XuenessDiagnosticsPanel />;
     case "files":
       return (
-        <FileBrowser
+        <FileBrowser key={activeId ?? "none"}
+          sessionId={activeId}
+          remote={!!session?.remote_connection}
+          running={busy}
+          gitEnabled={isPluginEffective("git")}
+          onRefresh={filesPanel.refreshFiles}
+          onQuote={text => { appendTextToComposer(activeId, text); setPanel("chat"); }}
+          onReveal={session?.root && isPluginEffective("desktop") && canRevealFiles() ? path => revealFile(session.root!, path) : undefined}
+          onOpenGit={isPluginEffective("git") ? () => setPanel("git") : undefined}
           files={filesPanel.files}
           truncated={filesPanel.filesTruncated}
           selectedPath={filesPanel.selectedPath}
@@ -128,35 +135,13 @@ function renderSecondaryPanel({
         />
       );
     case "changes":
-      return <DiffView changeSet={filesPanel.changeSet} error={filesPanel.changesError} />;
+      return <DiffView changeSet={filesPanel.changeSet} error={filesPanel.changesError} root={session?.root}
+        onOpenGit={isPluginEffective("git") && !session?.remote_connection ? () => setPanel("git") : undefined}
+        onOpenFile={session?.remote_connection ? undefined : path => { void filesPanel.handleSelectFile(path); setPanel("files"); }} />;
     case "git":
-      return (
-        <XuenessGitView
-          status={gitStatus}
-          statusError={gitStatusError || undefined}
-          statusLoading={gitLoading}
-          diff={gitDiff}
-          diffError={gitDiffError || undefined}
-          diffLoading={gitLoading}
-          log={gitLog}
-          logError={gitLogError || undefined}
-          logLoading={gitLoading}
-          checkpoints={gitCheckpoints}
-          actionError={gitCheckpointError}
-          actionBusy={gitActionBusy}
-          onRefresh={() => void loadGitPanel()}
-          onInit={() => void runGitAction(() => initGitRepository(activeId!))}
-          onStage={paths => void runGitAction(() => stageGitPaths(activeId!, paths))}
-          onUnstage={paths => void runGitAction(() => unstageGitPaths(activeId!, paths))}
-          onCommit={message => void runGitAction(() => commitGitChanges(activeId!, message))}
-          onBranch={(name, create) => void runGitAction(() => switchGitBranch(activeId!, name, create))}
-          onStash={() => void runGitAction(() => stashGitChanges(activeId!))}
-          onCheckpoint={message => void runGitAction(() => createGitCheckpoint(activeId!, message))}
-          onRestore={checkpointId => void runGitAction(() => restoreGitCheckpoint(activeId!, checkpointId))}
-        />
-      );
+      return <XuenessGitView key={activeId ?? "none"} sessionId={activeId} running={busy} onOpenWorkspace={openWorkspace} />;
     case "directory":
-      return <DirectoryBrowser currentPath={filesPanel.dirListing?.path ?? null} entries={filesPanel.dirListing?.entries ?? []}
+      return <DirectoryBrowser currentPath={filesPanel.dirListing?.path ?? null} crumbs={filesPanel.dirListing?.crumbs} entries={filesPanel.dirListing?.entries ?? []}
         error={filesPanel.dirError} truncated={filesPanel.dirListing?.truncated ?? false} loading={filesPanel.dirLoading}
         onNavigate={filesPanel.browseDirectory} onOpenFile={filesPanel.handleSelectFile} onCreateDir={filesPanel.handleCreateDir} />;
     case "providers":

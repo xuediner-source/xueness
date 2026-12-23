@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { NumberInput } from '../../../ui/NumberInput';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { t, tf, useLocale } from '../../../i18n';
@@ -121,7 +122,7 @@ export function ModelFitPanel({ context: initial, onClose }: { context: FitConte
           <div className="xn-fit-grid">
             <label>{t('优先')}<select value={form.goal} onChange={(e) => set('goal', e.target.value as FitGoal)}>{Object.entries(GOAL_LABEL).map(([k, v]) => <option key={k} value={k}>{t(v)}</option>)}</select></label>
             <label>{t('上下文')}<select value={form.ctx} onChange={(e) => set('ctx', Number(e.target.value))}>{CONTEXTS.map((c) => <option key={c} value={c}>{c ? fitTokens(c) : t('自动（尽量长）')}</option>)}</select></label>
-            <label>{t('同时请求数')}<input type="number" min={1} max={256} value={form.parallel} onChange={(e) => set('parallel', Math.max(1, Math.min(256, Number(e.target.value) || 1)))} /></label>
+            <label>{t('同时请求数')}<NumberInput min={1} max={256} value={form.parallel} onChange={(value) => set('parallel', value)} /></label>
           </div>
           {form.sourceKind === 'hf' && <details className="xn-fit-advanced">
             <summary>{t('访问设置')}</summary>

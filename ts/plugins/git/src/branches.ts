@@ -5,7 +5,7 @@
  */
 import { spawn } from "node:child_process";
 import { pyStrip } from "@xueness/contracts";
-import { pyCodeCompare } from "@xueness/sessions";
+import { gitSafeArgs, pyCodeCompare } from "@xueness/sessions";
 import { GIT_NULL_PATH, GitError, killGitTree } from "./actions.ts";
 
 const DEFAULT_MAX_STDOUT_BYTES = 8 * 1024 * 1024;
@@ -70,7 +70,7 @@ export async function runGit(
   options: { timeoutMs?: number; allowed?: readonly number[]; maxStdoutBytes?: number; stopOnCap?: boolean } = {},
 ): Promise<Completed> {
   const timeoutMs = options.timeoutMs ?? 10_000;
-  const result = await run(root, argv, timeoutMs, undefined, options.maxStdoutBytes ?? DEFAULT_MAX_STDOUT_BYTES, options.stopOnCap === true);
+  const result = await run(root, [...await gitSafeArgs(root), ...argv], timeoutMs, undefined, options.maxStdoutBytes ?? DEFAULT_MAX_STDOUT_BYTES, options.stopOnCap === true);
   if ("failure" in result) throw new GitError(result.failure === "missing" ? 501 : 400, result.failure === "missing" ? "git 不可用：运行环境未安装 git" : "git 命令失败");
   if (!(options.allowed ?? [0]).includes(result.code ?? -1)) {
     if (await workTree(root, timeoutMs) === false) throw new GitError(404, "该工作区不是 git 仓库");
@@ -110,8 +110,8 @@ async function localBranches(root: string, timeoutMs?: number): Promise<string[]
 
 /** `_git_branch_catalog`: branch metadata without scanning the working tree. */
 export async function branchCatalog(root: string): Promise<{ branch: string; branches: string[] }> {
-  const head = await runGit(root, ["--no-optional-locks", "symbolic-ref", "--quiet", "--short", "HEAD"], { timeoutMs: 2000, allowed: [0, 1] });
-  const branches = await localBranches(root, 2000);
+  const [head, branches] = await Promise.all([
+    runGit(root, ["--no-optional-locks", "symbolic-ref", "--quiet", "--short", "HEAD"], { timeoutMs: 2000, allowed: [0, 1] }), localBranches(root, 2000)]);
   return { branch: head.code === 0 ? pyStrip(head.stdout) : "HEAD (detached)", branches };
 }
 
@@ -124,7 +124,7 @@ export async function switchBranch(root: string, branch: unknown): Promise<{ bra
   if (status.entries.length) throw new GitError(409, "workspace has uncommitted changes; review them before switching branches");
   if (branch === status.branch) return { branch, branches };
   const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: gitNull };
-  const result = await run(root, ["-c", "core.hooksPath=" + gitNull, "switch", "--", branch], 10_000, env);
+  const result = await run(root, [...await gitSafeArgs(root), "-c", "core.hooksPath=" + gitNull, "switch", "--", branch], 10_000, env);
   if ("failure" in result || result.code !== 0) throw new GitError(409, "cannot switch branch; review repository state");
   return { branch: (await gitStatus(root)).branch, branches };
 }

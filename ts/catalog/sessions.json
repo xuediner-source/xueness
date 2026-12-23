@@ -123,7 +123,9 @@
     "sub_sessions"
   ],
   "features": [
-    {"id": "sessions.header_navigation", "name": "会话顶栏、分屏组与插件标签", "nameEn": "Session header, pane groups and plugin tabs"},
+    {"id": "sessions.run_spectrum", "name": "运行光谱：每一轮的步骤画成谱线，点一条跳到那一步", "nameEn": "Run spectrum: each step of a turn as an emission line; select one to jump to it"},
+{"id": "sessions.orbit_map", "name": "起始页原子图：最近会话画成轨道上的粒子", "nameEn": "Start page atom: recent sessions as particles on their orbits"},
+{"id": "sessions.header_navigation", "name": "会话顶栏、分屏组与插件标签", "nameEn": "Session header, pane groups and plugin tabs"},
     {"id": "sessions.cancel_propagate", "name": "停止时中断正在进行的请求", "nameEn": "Interrupt in-flight requests when stopping"},
     {"id": "sessions.tui", "name": "全屏聊天、草稿与终端中断", "nameEn": "Fullscreen chat, drafts and terminal interruption"},
     {"id": "sessions.auto_title", "name": "自动命名会话", "nameEn": "Automatic conversation titles"},
@@ -226,7 +228,12 @@
     {"id": "sessions.runtime_permissions", "name": "运行中调整权限与重启后保留待审批操作", "nameEn": "Live permission changes and durable pending approvals"},
     {"id": "sessions.sub_sessions", "name": "子会话", "nameEn": "Sub-sessions"},
     {"id": "sessions.sub_session_messaging", "name": "给运行中的子会话排队发消息", "nameEn": "Queue messages for running sub-sessions"},
-    {"id": "sessions.sub_session_continuation", "name": "子会话完成后自动继续父会话", "nameEn": "Automatically continue the parent on a sub-session report"}
+    {"id": "sessions.sub_session_continuation", "name": "子会话完成后自动继续父会话", "nameEn": "Automatically continue the parent on a sub-session report"},
+    {"id": "sessions.selection_notes", "name": "给选中的文字写批注，连同原文加入输入框", "nameEn": "Notes on selected text, added to the message with the quote"},
+    {"id": "sessions.prompt_refine", "name": "发送前用当前模型润色输入内容，可换回原文", "nameEn": "Refine the draft with the selected model before sending, with the original kept"},
+    {"id": "sessions.palette_places", "name": "命令面板可搜索项目文件并跳到任意视图", "nameEn": "The command palette finds project files and goes to any view"},
+    {"id": "sessions.list_undo", "name": "归档、置顶、改名和侧栏整理可以撤销与重做", "nameEn": "Undo and redo for archiving, pinning, renaming and sidebar sorting"},
+    {"id": "sessions.task_filter", "name": "侧栏只看等你处理、未读或运行中的任务", "nameEn": "Show only tasks that wait for you, are unread, or are running"}
   ],
   "frontendModules": [
     "plugins/sessions/ArchivedSessions.tsx",
@@ -417,6 +424,11 @@
     "plugins/sessions/messageEditRestore.ts",
     "plugins/sessions/DisconnectedRemoteStop.tsx",
     "plugins/sessions/StarterIdeas.tsx",
+    "plugins/sessions/spectrumLines.ts", "plugins/sessions/toolLabels.ts",
+    "plugins/sessions/WorkSpectrum.tsx",
+    "plugins/sessions/TurnClock.tsx",
+    "plugins/sessions/OrbitMap.tsx",
+    "plugins/sessions/orbitMapModel.ts",
     "plugins/sessions/sidebarPreference.ts",
     "plugins/sessions/SessionMotion.tsx",
     "plugins/sessions/workbenchSessionState.ts",
@@ -475,6 +487,10 @@
     "plugins/sessions/SubSessionControls.tsx",
     "plugins/sessions/SubSessionDialog.tsx",
     "plugins/sessions/subSessionIds.ts",
-    "plugins/sessions/SubSessionSettings.tsx"
+    "plugins/sessions/SubSessionSettings.tsx",
+    "plugins/sessions/PromptRefine.tsx",
+    "plugins/sessions/ListUndo.tsx",
+    "plugins/sessions/TaskFilter.tsx",
+    "plugins/sessions/orbitalCloud.ts"
   ]
 }

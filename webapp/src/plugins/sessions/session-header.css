@@ -24,13 +24,13 @@ html[data-xn-palette] .xn-shell-layout .xn-session-header.xn-conv-header { heigh
 .xn-session-tabs { display: flex; align-items: center; gap: 14px; min-width: 0; width: 100%; }
 .xn-session-tabs__primary { display: flex; align-items: stretch; gap: 24px; height: 38px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; min-width: 0; }
 .xn-session-tabs__primary::-webkit-scrollbar { display: none; width: 0; height: 0; }
-.xn-session-tabs__primary > button { position: relative; display: inline-flex; align-items: center; box-sizing: border-box; flex: none; height: 38px; min-height: 0; padding: 0 0 2px; border: 0; border-radius: 0; background: transparent; color: var(--fg-muted); font: inherit; font-size: 12px; line-height: 1; cursor: pointer; white-space: nowrap; }
+.xn-session-tabs__primary > button { position: relative; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 24px; flex: none; height: 38px; min-height: 0; padding: 0 0 2px; border: 0; border-radius: 0; background: transparent; color: var(--fg-muted); font: inherit; font-size: 12px; line-height: 1; cursor: pointer; white-space: nowrap; }
 .xn-session-tabs__primary button:hover { color: var(--fg); }
-.xn-session-tabs__primary button[aria-current="page"] { color: #4b78f6; }
+.xn-session-tabs__primary button[aria-current="page"] { color: var(--fg); font-weight: 600; }
 .xn-session-tabs__primary button[aria-current="page"]::after { content: ''; position: absolute; height: 2px; left: 0; right: 0; bottom: 0; background: currentColor; border-radius: 2px 2px 0 0; }
 /* Size, font, border colour and background come from the shared .xn-view-switcher (workbench.css). */
 .xn-session-tabs__more { flex: none; margin-left: auto; border-width: 0; border-style: none; color: var(--fg-muted); }
-.xn-session-header :is(button, select, summary):focus-visible { outline: 2px solid #4b78f6; outline-offset: 2px; }
+.xn-session-header :is(button, select, summary):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .xn-session-header__splits { position: relative; font-size: 11px; color: var(--fg-muted); }
 .xn-session-header__splits > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; padding: 5px; border-radius: 4px; }
 .xn-session-header__splits > summary::-webkit-details-marker { display: none; }
@@ -38,10 +38,22 @@ html[data-xn-palette] .xn-shell-layout .xn-session-header.xn-conv-header { heigh
 .xn-session-header__splits button { display: block; width: 100%; padding: 8px; border: 0; border-radius: 4px; background: transparent; color: var(--fg); cursor: pointer; font: inherit; text-align: start; }
 .xn-session-header__splits button:hover { background: var(--bg-hover); }
 .xn-session-header__splits button:disabled { opacity: .3; cursor: default; }
-.xn-shell-layout--sidebar-collapsed .xn-session-header .xn-conv-header__title { padding-inline-start: 36px; }
+/* The sidebar button floats over this corner, except where the desktop title bar holds it. */
+.xn-shell-layout--sidebar-collapsed:not(.xn-shell-layout--desktop-titlebar) .xn-session-header .xn-conv-header__title { padding-inline-start: 36px; }
 .xn-pane-workbench > .xn-pane-workbench__groups[hidden], .xn-workbench-leaf > .xn-workbench-leaf__toolbar[hidden] { display: none; }
+/* With room for it, the title, the views and the actions share one line. Split panes keep two. */
+@media (min-width: 1240px) {
+  .xn-shell-layout .xn-pane-workbench:not(:has(.xn-workbench-leaf ~ .xn-workbench-leaf)) .xn-session-header.xn-conv-header { flex-wrap: nowrap; min-height: 46px; gap: 0 22px; }
+  .xn-shell-layout .xn-pane-workbench:not(:has(.xn-workbench-leaf ~ .xn-workbench-leaf)) .xn-session-header .xn-conv-header__title { flex: 0 1 auto; max-width: 32%; height: 46px; }
+  .xn-pane-workbench:not(:has(.xn-workbench-leaf ~ .xn-workbench-leaf)) .xn-session-header__navigation { order: 1; flex: 1 1 0; width: auto; }
+  .xn-pane-workbench:not(:has(.xn-workbench-leaf ~ .xn-workbench-leaf)) .xn-session-header :is(.xn-session-header__facts, .xn-conv-header__main) { order: 2; }
+  .xn-pane-workbench:not(:has(.xn-workbench-leaf ~ .xn-workbench-leaf)) .xn-session-tabs__primary { gap: 18px; height: 46px; }
+  .xn-pane-workbench:not(:has(.xn-workbench-leaf ~ .xn-workbench-leaf)) .xn-session-tabs__primary > button { height: 46px; }
+  .xn-pane-workbench:not(:has(.xn-workbench-leaf ~ .xn-workbench-leaf)) .xn-session-tabs__more { margin-left: 0; }
+}
 @media (max-width: 900px) {
   .xn-shell-layout .xn-session-header.xn-conv-header { padding-inline: 14px; gap: 0 8px; }
+  html:not([data-xn-palette]) .xn-shell-layout:not(.xn-shell-layout--desktop-titlebar) .xn-session-header .xn-conv-header__title { padding-inline-start: 36px; }
   .xn-session-header__facts { gap: 8px; }
   .xn-session-header__facts > span:last-child { display: none; }
   .xn-session-header__splits { display: none; }
@@ -50,7 +62,7 @@ html[data-xn-palette] .xn-shell-layout .xn-session-header.xn-conv-header { heigh
 @media (max-width: 580px) {
   .xn-shell-layout .xn-session-header .xn-conv-header__title { flex-basis: 120px; font-size: 12px; }
   .xn-session-header__facts > button { display: none; }
-  .xn-session-header__facts { font-size: 10px; }
+  .xn-session-header__facts { font-size: 11px; }
   .xn-session-tabs { gap: 8px; }
   .xn-session-tabs__primary { gap: 18px; }
   .xn-session-tabs__primary button { font-size: 11px; }

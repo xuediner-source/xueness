@@ -7,7 +7,6 @@
  * they did before cascade layers: revert-layer hands these properties back to
  * the component and plugin layers. Each selector repeats the component rule
  * exactly so its weight is unchanged. */
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__leading:has(.xn-sidebar-status) { position: revert-layer; left: revert-layer; width: revert-layer; }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list .xn-shell-nav__item:hover .xn-shell-nav__link,
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list .xn-shell-nav__item:focus-within .xn-shell-nav__link { padding-right: revert-layer; }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list__recent .xn-shell-nav__link { padding-left: revert-layer; }
@@ -138,7 +137,7 @@ html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__item--active,
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__item--active:hover { background: var(--bg-active); }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__link {
   min-height: var(--claudex-row-height);
-  height: var(--claudex-row-height);
+  height: auto;
   gap: 8px;
   padding: 0 10px 0 12px;
   border-radius: 8px;
@@ -146,7 +145,8 @@ html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__link {
   font-size: var(--xn-ui-font-size, 14px);
   font-weight: 400;
 }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list__group .xn-shell-nav__link { padding-left: 32px; }
+html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list__group .xn-shell-nav__link { padding-left: 20px; }
+html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__link:has(> :is(.xn-sidebar-attention-label, .xn-sidebar-change-summary, .xn-sidebar-remote-summary)) { padding-block: 5px; }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__link--active { font-weight: 400; }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__leading { width: 14px; color: var(--fg-muted); }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__time { color: var(--fg-muted); font-size: 13px; }

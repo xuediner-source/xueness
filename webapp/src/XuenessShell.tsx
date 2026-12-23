@@ -174,7 +174,7 @@ export function Shell({
 
   return (
     <div
-      className={`xn-shell-layout ${titlebar ? "xn-shell-layout--desktop-titlebar" : ""} ${titlebar && !sidebar ? "xn-shell-layout--no-sidebar" : ""} ${narrow && sidebarOpen ? "xn-shell-layout--sidebar-open" : ""} ${!narrow && sidebarCollapsed ? "xn-shell-layout--sidebar-collapsed" : ""}`}
+      className={`xn-shell-layout ${titlebar ? "xn-shell-layout--desktop-titlebar" : ""} ${sidebar ? "" : "xn-shell-layout--no-sidebar"} ${narrow && sidebarOpen ? "xn-shell-layout--sidebar-open" : ""} ${!narrow && sidebarCollapsed ? "xn-shell-layout--sidebar-collapsed" : ""}`}
       data-testid="xn-shell"
       data-sidebar-open={sidebarOpen}
       style={sidebarWidth === undefined ? undefined : { '--xn-shell-sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}

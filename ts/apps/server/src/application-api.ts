@@ -1,9 +1,10 @@
 /** Assemble feature-owned APIs; the front door owns all transport guards. */
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { isDict } from "@xueness/contracts";
 import { createHttpRouter, createPluginSwitchBus, optionalAsset, type HttpRequestContext } from "@xueness/kernel";
-import { createSettingsApi, createRuntimeConfigApi, declaredWorkspaceRoots, loadSettings as loadUserSettings, nativePickerCapability, PickerFailed } from "@xueness/plugin-settings";
+import { createSettingsApi, createRuntimeConfigApi, declaredWorkspaceRoots, loadSettings as loadUserSettings, nativePickerCapability, PickerFailed, within } from "@xueness/plugin-settings";
 import { auxiliaryModelAdmission, configurationError, createProvidersApi, declaredReasoningLevels, loadSettings, requestAuxiliaryText } from "@xueness/plugin-providers";
 import { appendAcceptedQueuedTurn, closeSqliteSessionLibraries, createAttachmentsApi, createSessionRuntimeApi, createSessionsApi, createSessionsStore, createSessionRuntimeEventLog, createSessionStorageApi, recoverInterruptedSessions, validateSessionWorkspace, messageRevision, MediaArtifactStore, type ApprovalBuckets, type LifecycleOptions } from "@xueness/plugin-sessions";
 import { createFilesHttp, createFileRewindApi, createFileBytesApi, listLevel, statWorkspaceReference } from "@xueness/plugin-files";
@@ -35,11 +36,13 @@ import { createExtensionsHttp, downloadIndex, textPackageStore } from "@xueness/
 import { harnessImporter } from "@xueness/plugin-deepseek_harness";
 import { createBrowserHandoff } from "./browser-handoff.ts";
 import { currentWorker, shutdownBrowser } from "@xueness/plugin-browser";
+import { createAuxText } from "./aux-text.ts";
 import { createComposerFeatures } from "./composer-features.ts";
 import { isLoopbackAddress } from "./loopback-url.ts";
 import { createHostServices } from "./host-services-http.ts";
 import { createIntegrations } from "./integrations-http.ts";
 import { createOptionalTavernRoleplay, observeOptionalProvider } from "./optional-integrations.ts";
+import { configuredModelIds, hostModels } from "./model-catalog.ts";
 import { createWorkflowsAutomation } from "./workflows-http.ts";
 import { createPluginManager } from "./plugin-manager-http.ts";
 import { DynamicServiceError, DynamicWorkflowService, createDynamicWorkflowApi } from '@xueness/plugin-workflows';
@@ -110,25 +113,14 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const browseRoots = [...workspaces.options.declaredRoots, projectDir, options.webRuns];
   const integrations = createIntegrations({ stateDir: options.stateDir, projectDir, enabled, store, locks, providers: providers.store, createRoots: () => browseRoots, env, switchBus });
   const { commands, composer } = createComposerFeatures({ projectRoot: options.projectRoot, projectDir, stateDir: options.stateDir, webRuns: options.webRuns, store, providers: providers.store,
-    running, enabled, allowedRoots, defaultRoot, allowReal: options.allowReal === true, env, remote: integrations.composerRemote });
+    running, enabled, allowedRoots, defaultRoot, allowReal: options.allowReal === true, env, remote: integrations.composerRemote, refineText: () => auxText });
   const consumePrepared = (token: string, root: string): Promise<Record<string, unknown>> => composer.consumePrepared(token, root);
   const expandCommands = composer.expandCommands;
   const media = new MediaArtifactStore(options.stateDir, locks);
   const applyGoal = (session: Session, text: string): void => { stageGoal(session, text, { enabled, replace: true, source: "composer" }); };
   const taskRegistry = new TaskRegistry();
-  const listSwarmModels = () => providers.store.list().flatMap((p) => {
-    const pid = String(p.id);
-    const labelBase = typeof p.name === "string" && p.name ? p.name : pid;
-    const source = typeof p.provider === "string" ? p.provider : "saved";
-    const models = Array.isArray((p as Record<string, unknown>).models)
-      ? ((p as Record<string, unknown>).models as unknown[]).filter((m): m is string => typeof m === "string" && m.trim().length > 0)
-      : [];
-    if (models.length > 0) {
-      return models.map((m) => ({ providerId: pid, model: m, name: `${labelBase} · ${m}`, source }));
-    }
-    const single = typeof p.model === "string" && p.model ? p.model : null;
-    return [{ providerId: pid, model: single, name: single ? `${labelBase} · ${single}` : labelBase, source }];
-  });
+  const listSwarmModels = () => hostModels(providers.store);
+  const judgeProvider = (selection: { providerId: string; model: string | null }) => providers.resolve({ ...selection, reasoningEffort: null });
   const dynamicDriver = createDynamicWorkflowDriver({
     stateDir: options.stateDir, store, enabled, listModels: listSwarmModels,
     resolveProvider: (providerId, model) => providers.resolve({ providerId, model, reasoningEffort: null }),
@@ -154,17 +146,17 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   // Swarm members run only where real model calls are allowed; a member without its own model uses its conversation's.
   const swarms: SwarmService = new SwarmService({ stateDir: options.stateDir, enabled, settings: () => readSwarmSettings(options.stateDir),
     foldCase: process.platform === "win32", commandIssue: commandRuleIssue,
-    runner: options.allowReal === true ? createSwarmMemberRunner({ stateDir: options.stateDir, enabled, service: () => swarms, listModels: listSwarmModels, resolveProvider: async (choice, parentId) => {
+    runner: options.allowReal === true ? createSwarmMemberRunner({ stateDir: options.stateDir, enabled, service: () => swarms, listModels: listSwarmModels, judgeProvider, resolveProvider: async (choice, parentId) => {
       const saved = ((await store.load(parentId)).model_selection ?? {}) as Record<string, unknown>;
       const text = (value: unknown): string | null => typeof value === "string" && value ? value : null;
       return agent.resolveProvider(choice ? { providerId: choice.providerId, model: choice.model, reasoningEffort: null } : { providerId: text(saved.provider_id), model: text(saved.model), reasoningEffort: text(saved.reasoning_effort) }, parentId) as never;
     } }) : null });
   swarms.recoverInterrupted();
-  const workflowsAutomation = createWorkflowsAutomation({ subscribe: sync => switchBus.subscribe(sync), projectRoot: options.projectRoot, projectDir, stateDir: options.stateDir, webRuns: options.webRuns, enabled, store, allowedRoots, allowReal: options.allowReal === true, env, ...(options.scheduler === false ? { scheduler: false } : {}) });
+  const workflowsAutomation = createWorkflowsAutomation({ profiles: providers.store, subscribe: sync => switchBus.subscribe(sync), projectRoot: options.projectRoot, projectDir, stateDir: options.stateDir, webRuns: options.webRuns, enabled, store, allowedRoots, allowReal: options.allowReal === true, env, ...(options.scheduler === false ? { scheduler: false } : {}) });
   // The Tavern's story memory asks the chat's own model in the background, only where real model calls are allowed.
   const tavernRoleplay = createOptionalTavernRoleplay({ stateDir: options.stateDir, enabled, env: process.env, ...options.allowReal === true ? {
     text: (provider, prompt, signal, maxOutputTokens) => requestAuxiliaryText(provider, prompt, signal, { admission: auxiliaryModelAdmission(options.stateDir), maxOutputTokens, timeoutMs: 180_000, maxChars: 40_000 }) } : {} });
-  const agent = createAgentService({ ...options.agent, switchBus, extensions: () => [tavernRoleplay.afterViews], viewExtensions: () => [tavernRoleplay.beforeViews], afterRun: (session, provider) => tavernRoleplay.afterRun(session as Record<string, unknown>, provider), store, stateDir: options.stateDir, configEnv: env, enabled, approvals, mediaStore: media, desktopComputerUse: !!options.desktopToken && !!options.desktopBridge, allowModelRequests: options.allowReal, taskRegistry, workflowLauncher: workflowsAutomation.launcher, dynamicWorkflows, swarms, swarmModels: listSwarmModels,
+  const agent = createAgentService({ ...options.agent, switchBus, extensions: () => [tavernRoleplay.afterViews], viewExtensions: () => [tavernRoleplay.beforeViews], afterRun: (session, provider) => tavernRoleplay.afterRun(session as Record<string, unknown>, provider), store, stateDir: options.stateDir, configEnv: env, enabled, approvals, mediaStore: media, desktopComputerUse: !!options.desktopToken && !!options.desktopBridge, allowModelRequests: options.allowReal, taskRegistry, workflowLauncher: workflowsAutomation.launcher, dynamicWorkflows, swarms, swarmModels: listSwarmModels, judgeProvider, configuredModels: () => configuredModelIds(providers.store),
     preparedRemote: integrations.preparedRemote,
     appendQueued: (session, item) => appendAcceptedQueuedTurn({ store, stateDir: options.stateDir, webRuns: options.webRuns, enabled, applyGoal, expandCommands }, session, item),
     resolveProvider(selection, sid) {
@@ -173,6 +165,9 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
       integrations.bindSession(provider, sid);
       return observeOptionalProvider({ stateDir: options.stateDir, enabled, env }, provider, sid, selection.providerId);
     } });
+  const auxText = createAuxText({ stateDir: options.stateDir, allowReal: options.allowReal === true, resolveProvider: agent.resolveProvider });
+  /** A task is running in this folder or below it. */
+  const busyRoot = (root: string): boolean => [...running].some((sid) => { try { const at = store.readJournal(sid).root; return typeof at === "string" && within(resolve(at), resolve(root)); } catch { return false; } });
   const lifecycle: LifecycleOptions = { store, stateDir: options.stateDir, enabled, allowReal: options.allowReal === true,
     approvals, liveApprovals: agent.liveApprovals, running, activeContext, resolveProvider: agent.resolveProvider, createRunner: agent.createRunner, knownTools: agent.knownTools, tasks: (sid) => taskRegistry.list(sid),
     supports: (session, request) => agent.supports(session, request), goalView: publicGoal, presentation: (session) => tavernRoleplay.presentation(session as Record<string, unknown>), settings: () => loadSettings(options.stateDir), runQueue: (session, _policy, run) => run(session), checkRemote: integrations.checkRemote };
@@ -216,7 +211,8 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
       createFileBytesApi({ store, stateDir: options.stateDir, enabled, validateSession: session => validateSessionWorkspace(attachmentOptions, session) }),
       createSessionStorageApi({ ...attachmentOptions, env }),
       createFileRewindApi({ store, stateDir: options.stateDir, enabled, revision: messageRevision, validateSession: session => validateSessionWorkspace(attachmentOptions, session), onApplied: (session, result) => { createSessionRuntimeEventLog(options.stateDir, String(session.id)).append({ type: 'FileRewound', payload: { messageId: result.messageId, paths: result.restored, operationIds: result.operationIds } }); } }),
-      createPlanningApi({ store, enabled, running, interruptSession: agent.interruptSession }), createGitApi({ store, stateDir: options.stateDir, enabled, allowedRoots, validateSession: session => validateSessionWorkspace(attachmentOptions, session as Session), rememberWorkspace: (root) => workspaces.remember(root) })], referenceStat: (root, path) => enabled("files") ? statWorkspaceReference(root, path) : null,
+      createPlanningApi({ store, enabled, running, interruptSession: agent.interruptSession }), createGitApi({ store, stateDir: options.stateDir, enabled, allowedRoots, validateSession: session => validateSessionWorkspace(attachmentOptions, session as Session), rememberWorkspace: (root) => workspaces.remember(root), worktreeDirectory: join(options.webRuns, "worktrees"), busy: busyRoot,
+        ...auxText ? { draftText: (session, prompt, maxOutputTokens) => auxText(isDict(session.model_selection) ? session.model_selection : {}, String(session.id), prompt, maxOutputTokens) } : {} })], referenceStat: (root, path) => enabled("files") ? statWorkspaceReference(root, path) : null,
     defaultRoot, allowedRoots });
   // Tab open reads `workspaceRoots.map` on each request. A Proxy keeps grants
   // remembered after startup (Python `allowed_roots`) without snapshotting them.

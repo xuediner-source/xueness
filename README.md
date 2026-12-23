@@ -123,7 +123,7 @@ node ts/apps/server/src/main.ts --port 8138
 | 工具与频道 | [工具调用判定](docs/xueness-tool-judge.md) · [工具结果统计](docs/xueness-tool-outcomes.md) · [网络工具](docs/xueness-network-tools.md) · [浏览器工具](docs/xueness-browser-tools.md) · [浏览器配置](docs/xueness-browser-profiles.md) · [频道收件箱 (bots)](docs/xueness-bots.md) |
 | 插件与扩展 | [插件架构](docs/xueness-plugin-architecture.md) · [插件 SDK](docs/xueness-plugin-sdk.md) · [插件与技能](docs/optional-plugins-and-folder-skills.md) · [插件适配状态](docs/XUENESS-PLUGIN-ADAPTERS.md) · [Seagull 技能](docs/SEAGULL-SKILLS.md) · [DeepSeek Harness 指南](docs/DEEPSEEK-HARNESS-GUIDE.md) |
 | 远程与协议 | [远程握手](docs/remote-handshake.md) · [宿主能力票据](docs/host-capability.md) |
-| 界面 | [界面设计](docs/xueness-ui-design.md) · [设置与工作区](docs/xueness-settings-workspaces.md) · [起始界面](docs/xueness-start-interface.md) |
+| 界面 | [工作区面板](docs/xueness-workspace-panels.md) · [界面设计](docs/xueness-ui-design.md) · [设置与工作区](docs/xueness-settings-workspaces.md) · [起始界面](docs/xueness-start-interface.md) |
 
 ## 开发
 

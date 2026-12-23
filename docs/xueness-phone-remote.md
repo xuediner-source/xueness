@@ -12,7 +12,18 @@
 4. 在电脑上点「生成配对二维码」，用 App 扫码。二维码 5 分钟内有效，只能用一次；重新生成或点击取消会立即失效此前未使用的配对码。
 5. 出门在外时，让电脑和手机登录同一个 Tailscale 账号；App 先试局域网地址，再试 Tailscale 地址。不要在路由器上把端口映射到公网。
 
-手机界面提供：会话列表、实时对话、审批（允许这一次 / 本会话都允许 / 拒绝）、回答提问、停止、新对话、拍照或从相册发图片、模型与思考强度、权限模式（切到完全访问前会先确认），以及酒馆（大厅、角色、故事舞台）。界面由电脑上的 Xueness 提供，电脑更新后手机界面随之更新。
+## 手机界面
+
+底部是三个页签和一个「新任务」按钮。界面由电脑上的 Xueness 提供，电脑更新后手机界面随之更新；深浅色跟随电脑上的外观设置。
+
+- **现在**：打开先看到这一页。等你批准的请求直接带着按钮（允许这一次 / 本会话都允许 / 拒绝），最多列 3 个，其余在「任务」里；提问给一个「去回答」。下面是运行中和最近的任务。在这里批准后，任务沿用它自己的模型和权限继续；处于完全访问的任务要进到对话里确认。
+- **任务**：按项目分组，可搜索，可只看等你、运行中或未读。
+- **电脑**：新任务用的模型与权限、最近 7 天用量、自动化（已批准的可以立即运行）、插件和连接。**酒馆是这里的一个入口**，它的故事不混进任务列表。Magpie 可以在这里启动，Colab 只显示状态。
+- **对话**：一条线从上到下，每个请求是线上的一个节点；两段回答之间的思考和工具合成一条光谱，点开看每一步；一轮结束时逐个文件列出改动，可以撤销。可以拍照或从相册发图片、停止、换模型与思考强度、换权限模式（切到完全访问前会先确认）。
+
+三个页签共用一条历史记录：返回手势先关掉打开的面板，再退出对话，最后回到「现在」。
+
+App 1.1 起，页面会通过 `XuenessNative.pageShown` 告诉 App 自己的背景色并自己显示连接信息，App 顶部那一条随之收起；旧版 App 仍保留那一条。
 
 ## 安全
 
@@ -28,7 +39,7 @@
 
 - 后端：`ts/plugins/phone_remote/`（证书、私有文件存储、设备与配对码、来源与令牌守卫、网卡地址排序、二维码编码、入口生命周期与 HTTP 路由）。
 - 服务入口：`createFrontDoor` 的 `authorize`（规范化路径 + 自定义认证）、`checkPhoneRequest`（Host/Origin/Sec-Fetch-Site 守卫）、`tls`（HTTPS）、安全响应头、`rootFile`（`/` 返回 `mobile.html`）；`desktop-host.ts` 提供开启入口的能力并在启动及插件开关变更时立即同步。测试时可用环境变量 `XUENESS_PHONE_DOOR_HOST=127.0.0.1` 让入口只监听本机。
-- 前端：设置面板 `webapp/src/plugins/phone_remote/PhoneRemoteSettings.tsx`；手机界面 `webapp/mobile.html` → `webapp/src/plugins/phone_remote/mobile/`。
+- 前端：设置面板 `webapp/src/plugins/phone_remote/PhoneRemoteSettings.tsx`；手机界面 `webapp/mobile.html` → `webapp/src/plugins/phone_remote/mobile/`（导航 `mobileNav.ts`、任务归类 `mobileOverview.ts`、对话分轮 `MobileTurns.tsx`、与 App 的接口 `mobileNative.ts`）。
 
 | 路由 | 说明 |
 | --- | --- |

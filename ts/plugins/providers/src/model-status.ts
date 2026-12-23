@@ -1,7 +1,7 @@
 import type { Row } from "@xueness/agent";
 import { FINISH_REASONS } from "@xueness/providers";
 
-const REASONS = new Set(["auth_failed", "rate_limited", "provider_overloaded", "server_error", "timeout", "stream_idle_timeout", "network_error", "proxy_error", "tls_error", "context_exceeded", "invalid_request", "provider_not_configured", "unknown"]);
+const REASONS = new Set(["auth_failed", "rate_limited", "provider_overloaded", "server_error", "timeout", "stream_idle_timeout", "network_error", "proxy_error", "tls_error", "context_exceeded", "invalid_request", "provider_not_configured", "repetition_loop", "unknown"]);
 const TOKEN = /^[A-Za-z0-9_.:-]{1,128}$/;
 const CODE = /^[a-z_]{1,40}$/;
 const cleanText = (value: unknown, max: number): value is string => typeof value === "string" && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value);
@@ -24,6 +24,7 @@ export function modelFailureMessage(info: Row, language: "zh" | "en" = "zh"): st
     if (reason === "context_exceeded") return "请求内容超过模型的上下文上限，请缩短内容后重试。";
     if (reason === "invalid_request") return "模型服务拒绝了请求，请检查模型和请求设置。";
     if (reason === "provider_not_configured") return "模型服务尚未配置，请检查供应商设置。";
+    if (reason === "repetition_loop") return "模型一直重复同样的内容，请重试或换一个模型。";
     return "模型请求失败，请检查模型配置后重试。";
   }
   if (empty) return "The model returned an empty response. Retry or check the model service.";
@@ -39,6 +40,7 @@ export function modelFailureMessage(info: Row, language: "zh" | "en" = "zh"): st
   if (reason === "context_exceeded") return "The request exceeds the model context limit. Shorten it and try again.";
   if (reason === "invalid_request") return "The model service rejected the request. Check the model and request settings.";
   if (reason === "provider_not_configured") return "The model service is not configured. Check the provider settings.";
+  if (reason === "repetition_loop") return "The model kept repeating itself. Retry or switch to another model.";
   return "The model request failed. Check the model configuration and try again.";
 }
 

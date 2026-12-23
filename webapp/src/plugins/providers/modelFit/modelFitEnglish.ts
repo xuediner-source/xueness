@@ -81,7 +81,7 @@ const english: Readonly<Record<string, string>> = {
   '各推理引擎': 'Inference engines',
   '各推理引擎 · {0}': 'Inference engines · {0}',
   '隐藏不适用的引擎': 'Hide engines that do not apply',
-  '显示不适用的 {0} 个引擎': 'Show {0} engines that do not apply',
+  '显示不适用的 {0} 个引擎': 'Show engines that do not apply ({0})',
   '实测过': 'verified',
   '保留质量': 'Quality kept',
   '{0}%（{1}）': '{0}% ({1})',

@@ -142,8 +142,8 @@ export function emptyAutomationDraft(): AutomationDraft {
   return {
     name: "",
     schedule: { ...DEFAULT_SCHEDULE },
-    timezone: "Asia/Shanghai",
-    enabled: false,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+    enabled: true,
     root: "",
     workflowName: "",
     nodes: [],
@@ -164,6 +164,35 @@ export function newWorkflowNode(id: string): WorkflowNodeDraft {
     model: "",
     writable: false,
     phase: "",
+  };
+}
+
+/** The step of a plan that is just one request to the model. */
+export function quickNode(): WorkflowNodeDraft {
+  return { ...newWorkflowNode("task"), kind: "agent", timeout: 1800 };
+}
+
+/** Whether the short form can show this plan without hiding anything. */
+export function isQuickDraft(draft: AutomationDraft): boolean {
+  const [node, ...rest] = draft.nodes;
+  return !!node && !rest.length && node.kind === "agent" && !node.needs.length && node.cwd === "." && !node.phase && !node.model;
+}
+
+const MAX_NAME = 40;
+/** Names that were left empty come from the task, so nobody has to invent them. */
+export function completeDraft(draft: AutomationDraft): AutomationDraft {
+  const said = draft.nodes.find((node) => node.kind === "agent" && node.prompt.trim())?.prompt.trim().split(/[\n。！？!?；;：:]/u)[0]!.trim() ?? "";
+  const name = draft.name.trim() || (said.length > MAX_NAME ? `${said.slice(0, MAX_NAME - 1)}…` : said);
+  return { ...draft, name, workflowName: draft.workflowName.trim() || name };
+}
+
+type StepRecord = { kind?: unknown; writable?: unknown; argv?: unknown };
+/** What someone approving this plan has to know. */
+export function planPowers(row: AutomationRecord): { model: boolean; writes: boolean; commands: string[][] } {
+  const steps = row.workflow.nodes as StepRecord[], agents = steps.filter((step) => step.kind === "agent");
+  return {
+    model: agents.length > 0, writes: agents.some((step) => step.writable === true),
+    commands: steps.filter((step) => step.kind !== "agent" && Array.isArray(step.argv)).map((step) => (step.argv as unknown[]).map(String)),
   };
 }
 

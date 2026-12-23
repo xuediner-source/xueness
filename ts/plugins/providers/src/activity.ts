@@ -4,7 +4,7 @@ import type { AgentExtension, Row } from "@xueness/agent";
 import { finishReason, incompleteReason, tokenCount } from "@xueness/providers";
 import { modelFailureMessage, recordModelFailure } from "./model-status.ts";
 import { ToolOutcomeRecorder } from "./tool-outcomes.ts";
-export const ACTIVITY_PHASES = new Set(["waiting_model", "queued_model", "retrying", "generating", "thinking", "tools", "repairing", "completed", "needs_review", "paused", "stopped", "stalled", "awaiting_user", "provider_error", "interrupted"]);
+export const ACTIVITY_PHASES = new Set(["waiting_model", "queued_model", "retrying", "restarting", "generating", "thinking", "tools", "repairing", "completed", "needs_review", "paused", "stopped", "stalled", "awaiting_user", "provider_error", "interrupted"]);
 export class RequestActivity {
   readonly session: Row;
   readonly record: Row;
@@ -23,7 +23,8 @@ export class RequestActivity {
   }
   start(info: Row): void {
     const now = this.#now(); this.#tick(now); this.#lastDelta = now;
-    this.phase("waiting_model"); delete this.record.retry; delete this.record.modelRequestDurationMs; delete this.record.finishReason;
+    // A reply dropped for looping: say so until the new one produces its first text.
+    this.phase(isDict(this.record.retry) && this.record.retry.reason === "repetition_loop" ? "restarting" : "waiting_model"); delete this.record.retry; delete this.record.modelRequestDurationMs; delete this.record.finishReason;
     delete this.record.queuedMs;
     if (typeof info.queuedMs === "number" && Number.isFinite(info.queuedMs) && info.queuedMs >= 0) this.record.queuedMs = info.queuedMs;
     this.#requestInfo(info);
@@ -41,7 +42,7 @@ export class RequestActivity {
       ...typeof info.statusCode === "number" ? { statusCode: info.statusCode } : {}, retryAt: new Date(nowMs + delayMs).toISOString().replace(/Z$/, "+00:00") };
   }
   #tick(now: number): void {
-    const key = ({ waiting_model: "waitingSeconds", thinking: "thinkingSeconds", generating: "generatingSeconds" } as Record<string, string>)[String(this.record.phase)];
+    const key = ({ waiting_model: "waitingSeconds", restarting: "waitingSeconds", thinking: "thinkingSeconds", generating: "generatingSeconds" } as Record<string, string>)[String(this.record.phase)];
     if (key) this.record[key] = pyRound(Number(this.record[key] ?? 0) + Math.max(0, now - this.#lastDelta), 4);
   }
   delta(text: string, reasoning = false): void {

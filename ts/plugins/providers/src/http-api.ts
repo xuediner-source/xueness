@@ -137,10 +137,6 @@ export function createProvidersApi(options: ProvidersApiOptions) {
     store, routes: PROVIDER_ROUTES, owns: ownsProviderRoute,
     resolve(selection: Selection = {}): ResolvedProvider {
       if (!options.enabled("providers")) throw new PyValueError("plugin disabled: providers");
-      if (selection.providerId == null && selection.model == null && selection.reasoningEffort == null) {
-        const saved = loadDefault(store);
-        selection = { ...selection, providerId: saved.providerId as string | null, model: saved.model as string | null, reasoningEffort: saved.reasoningEffort as string | null };
-      }
       return resolveSavedProvider(store, selection);
     },
     async dispatch(method: string, parts: string[], query: Dict, data: unknown): Promise<Reply | null> {

@@ -17,6 +17,15 @@ export function resolveHostPlatform(platform?: string): HostPlatform {
   if (normalized.startsWith('win')) return 'windows';
   return 'other';
 }
+/**
+ * Whether something matching `selector` is open on screen. A menu that stays in the page while it is folded away
+ * matches the selector all the time, so it must also be visible to hold the keyboard.
+ */
+export function popupShown(selector: string): boolean {
+  if (typeof document === 'undefined' || typeof document.querySelector !== 'function' || !document.querySelector(selector)) return false;
+  if (typeof document.querySelectorAll !== 'function') return true;
+  return Array.from(document.querySelectorAll<HTMLElement>(selector)).some(popup => typeof popup.checkVisibility !== 'function' || popup.checkVisibility());
+}
 /** Display each modifier/key separately for settings chips. */
 export function displayBindingParts(shortcut: string, platform?: string): string[] {
   const isMac = isMacPlatform(platform);

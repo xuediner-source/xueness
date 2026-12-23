@@ -13,6 +13,7 @@
  * the hook is what stops a shell outliving the server.
  */
 import { createRequire } from "node:module";
+import { endConsoleHost, endThisProcess, ownConsoleHosts } from "./windows-console.ts";
 import { hostWindowsJob } from "./windows-job.ts";
 
 /** The subset of node-pty's `IPty` this runtime uses. */
@@ -23,6 +24,8 @@ interface NodePty {
   write(data: string): void;
   resize(cols: number, rows: number): void;
   kill(signal?: string): void;
+  /** Windows only, and not part of node-pty's typed surface; see `releaseConsole`. */
+  _agent?: { _innerPid?: number };
 }
 
 export interface NodePtyModule {
@@ -61,15 +64,29 @@ let exitHookInstalled = false;
 function installExitHook(): void {
   if (exitHookInstalled) return;
   exitHookInstalled = true;
-  process.once("exit", () => {
-    for (const terminal of live) {
-      try {
-        terminal.kill();
-      } catch {
-        // already gone
+  if (process.platform !== "win32") {
+    process.once("exit", () => {
+      for (const terminal of live) {
+        try {
+          terminal.kill();
+        } catch {
+          // already gone
+        }
       }
+    });
+    return;
+  }
+  // Node's own way out can hang once a terminal was closed: node-pty's thread waits to report the end of the shell to
+  // an event loop that no longer turns, and the exit waits for that thread. So the other listeners get their turn and
+  // this process then ends at once. Windows ends the consoles, and what runs in them, together with their host.
+  const leave = (code: number): void => {
+    const listeners = process.rawListeners("exit");
+    for (const listener of listeners.slice(listeners.indexOf(leave) + 1)) {
+      try { Reflect.apply(listener, process, [code]); } catch { /* the rest still get their turn */ }
     }
-  });
+    endThisProcess(Number(process.exitCode ?? code));
+  };
+  process.on("exit", leave);
 }
 
 /**
@@ -94,11 +111,27 @@ function environment(source: NodeJS.ProcessEnv): Record<string, string> {
   return env;
 }
 
+/**
+ * A shell that ends by itself (`exit`) leaves its pseudo-console open on Windows: node-pty closes only the output
+ * socket, so a worker thread, a conhost.exe and their memory stay until this host ends. `kill` ends the thread. It
+ * would also signal the shell's process id a few seconds later; that id is free for reuse by then, so it is cleared
+ * first, and a node-pty that keeps the id elsewhere is left alone rather than allowed to hit another process.
+ */
+function releaseConsole(child: NodePty, consoleHost: number | undefined): void {
+  if (typeof child._agent?._innerPid === "number") {
+    child._agent._innerPid = 0;
+    try { child.kill(); } catch { /* already gone */ }
+  }
+  endConsoleHost(consoleHost);
+}
+
 /** Spawn `file` on a pseudo-terminal; null when the platform has no backend or spawn fails. */
 export function spawnPty(options: PtySpawnOptions): PtyProcess | null {
   const backend = nodePty();
   if (!backend) return null;
   let child: NodePty;
+  // The console host starts inside `spawn`, so the one that is new afterwards belongs to this terminal.
+  const before = ownConsoleHosts();
   try {
     child = backend.spawn(options.file, [], {
       // A real TERM: programs ask for 256-colour capabilities and size their
@@ -114,14 +147,22 @@ export function spawnPty(options: PtySpawnOptions): PtyProcess | null {
   } catch {
     return null;
   }
-  if (process.platform === "win32" && Number.isInteger(child.pid) && child.pid > 0) {
-    hostWindowsJob()?.assign(child.pid);
+  const consoleHost = [...ownConsoleHosts()].find((pid) => !before.has(pid));
+  if (process.platform === "win32") {
+    // The shell starts only once the console is connected; until its first output there is no process id to assign.
+    let assigned = false;
+    child.onData(() => {
+      if (assigned) return;
+      assigned = true;
+      if (Number.isInteger(child.pid) && child.pid > 0) hostWindowsJob()?.assign(child.pid);
+    });
   }
   let exited = false;
+  let killed = false;
   let exitCode = 0;
   const exitListeners: Array<(code: number) => void> = [];
   const terminal: PtyProcess = {
-    pid: child.pid,
+    get pid() { return child.pid; },
     onData: (listener) => child.onData((data) => listener(typeof data === "string" ? Buffer.from(data, "utf8") : data)),
     onExit: (listener) => {
       if (exited) {
@@ -140,6 +181,8 @@ export function spawnPty(options: PtySpawnOptions): PtyProcess | null {
     },
     kill: () => {
       live.delete(terminal);
+      if (exited || killed) return;
+      killed = true;
       try {
         child.kill();
       } catch {
@@ -151,6 +194,9 @@ export function spawnPty(options: PtySpawnOptions): PtyProcess | null {
     exited = true;
     exitCode = event.exitCode;
     live.delete(terminal);
+    if (process.platform === "win32" && !killed) {
+      releaseConsole(child, consoleHost);
+    }
     for (const listener of exitListeners.splice(0)) listener(event.exitCode);
   });
   installExitHook();

@@ -31,6 +31,7 @@
     "system",
     "sessions/*/file",
     "sessions/*/files",
+    "sessions/*/folder",
     "sessions/*/file-bytes"
   ],
   "modules": [
@@ -45,7 +46,8 @@
     "file_rewind",
     "file_rewind_api",
     "file_bytes_api",
-    "chunk_write"
+    "chunk_write",
+    "listing"
   ],
   "features": [
     {"id": "files.chunked_write", "name": "保留编码与版本检查的分段追加写入", "nameEn": "Chunked append writes preserving encoding and revision checks"},
@@ -61,7 +63,11 @@
     {"id": "files.directory", "name": "目录浏览、新建与本机目录选择", "nameEn": "Directory browsing, creation and host folder selection"},
     {"id": "files.preview", "name": "文本、图像、PDF 与媒体预览", "nameEn": "Text, image, PDF and media previews"},
     {"id": "files.changes", "name": "会话文件改动、逐行差异与上下文折叠", "nameEn": "Session file changes, line diffs and folded context"},
-    {"id": "files.turn_changes", "name": "回合结束的文件变更汇总、逐个审阅与撤销", "nameEn": "End-of-turn file change summary, per-file review and undo"}
+    {"id": "files.turn_changes", "name": "回合结束的文件变更汇总、逐个审阅与撤销", "nameEn": "End-of-turn file change summary, per-file review and undo"},
+    {"id": "files.references", "name": "回复里的「文件:行号」可以点开，在对话旁边速览并标出那几行", "nameEn": "File references in replies open beside the conversation with their lines marked"},
+    {"id": "files.tree", "name": "逐层打开的文件树，附 Git 改动标记、按名查找与改动列表", "nameEn": "File tree opened level by level, with Git change marks, search by name and a list of changes"},
+    {"id": "files.index", "name": "遵守忽略规则的工作区文件索引", "nameEn": "Workspace file index that follows the ignore rules"},
+    {"id": "files.quote_lines", "name": "选中文件里的几行，引用到对话", "nameEn": "Quote selected lines of a file in the conversation"}
   ],
   "frontendModules": [
     "plugins/files/directoryApi.ts",
@@ -71,6 +77,14 @@
     "plugins/files/useWorkbenchFiles.ts",
     "plugins/files/TurnChanges.tsx",
     "plugins/files/turnChangeSummary.ts",
-    "plugins/files/fileRewindApi.ts"
+    "plugins/files/fileRewindApi.ts",
+    "plugins/files/fileReference.ts",
+    "plugins/files/FilePeek.tsx",
+    "plugins/files/fileTree.ts",
+    "plugins/files/FileFinder.tsx",
+    "plugins/files/useFileTree.ts",
+    "plugins/files/useGitMarks.ts",
+    "plugins/files/useSelectedLines.ts",
+    "plugins/files/useWorkspaceRefresh.ts"
   ]
 }

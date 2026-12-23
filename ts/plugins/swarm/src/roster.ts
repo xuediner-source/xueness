@@ -17,7 +17,10 @@ export interface SwarmModelOption {
   providerId: string;
   model: string | null;
   name?: string;
+  /** `saved`, or the plugin that supplies it (`magpie`, `colab`). */
   source?: string;
+  /** A magpie routing group: it moves to another member when one runs out. */
+  group?: boolean;
 }
 
 export interface AddMemberInput {

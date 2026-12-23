@@ -8,7 +8,6 @@ import { useCallback, useRef, useState } from "react";
 import { tf } from "../../i18n";
 import { friendlyModelSetupError } from "./sessionRequestErrors";
 import type { FileChangeSet, FilePreview, Result } from "../../xuenessWorkbench";
-import type { GitCheckpoint, GitCommit, GitDiff, GitStatus } from "../../xuenessGit";
 
 export function trackSessionId(
   ref: React.MutableRefObject<Set<string>>,
@@ -44,21 +43,14 @@ export function createCleanSessionTransientState() {
     previewError: "",
     changeSet: null as FileChangeSet | null,
     changesError: "",
-    gitStatus: null as GitStatus | null,
-    gitStatusError: "",
-    gitDiff: null as GitDiff | null,
-    gitDiffError: "",
-    gitLog: null as GitCommit[] | null,
-    gitLogError: "",
-    gitCheckpoints: [] as GitCheckpoint[],
-    gitCheckpointError: "",
     runError: "",
   };
 }
 
-export function selectedTextPrompt(sourceTitle: string, turnId: string, text: string, sideChat = false): string {
+export function selectedTextPrompt(sourceTitle: string, turnId: string, text: string, sideChat = false, note = ''): string {
   const turnNumber = /^turn-([1-9][0-9]*)$/u.exec(turnId)?.[1] ?? turnId;
   const quote = text.split(/\r?\n/u).map(line => `> ${line}`).join('\n');
+  if (note) return `${tf('对第 {0} 轮这段的批注：', [turnNumber])}\n\n${quote}\n\n${note}`;
   const heading = sideChat
     ? tf('请围绕“{0}”第 {1} 轮中的选段提问：', [sourceTitle, turnNumber])
     : tf('引用自“{0}”第 {1} 轮：', [sourceTitle, turnNumber]);

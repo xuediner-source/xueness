@@ -19,7 +19,7 @@ import type { ComposerCatalogState } from "../sessions/useComposerCatalog";
 import type { WorkbenchSettings } from "./useWorkbenchSettings";
 import { CapabilitiesPanel, ColabPanel, DesktopUpdates, MagpiePanel, ModelManager, ModelMonitorPanel, RemoteConnections, TavernPanel,
   XuenessAutomationsPanel, XuenessDiagnosticsPanel, XuenessMarketplace, XuenessMcpTools, XuenessPluginManager,
-  XuenessPluginSettingsPanel, XuenessUsageSettings } from "./workbenchSettingsViews";
+  XuenessPluginSettingsPanel, XuenessUsageSettings, WhatsNewList } from "./workbenchSettingsViews";
 
 const DesktopNotificationSettings = lazy(() => import('../desktop/DesktopNotificationSettings').then(module => ({ default: module.DesktopNotificationSettings })));
 const SessionExperimentSettings = lazy(() => import('../sessions/SessionExperimentSettings').then(module => ({ default: module.SessionExperimentSettings })));
@@ -65,12 +65,11 @@ type WorkbenchSettingsPanelProps = {
 };
 
 export function WorkbenchSettingsPanel(props: WorkbenchSettingsPanelProps) {
-  const { settings, pluginCatalog, session, composer, setPanel } = props;
+  const { settings, session, composer, setPanel } = props;
   const { settingsSections, settingsSection, setSettingsSection, settingsDirty, settingsSaving, settingsLoading, settingsError, handleSaveSettings, handleLoadAllSettings } = settings;
   const { draftRoot, composerCatalog } = composer;
   // The settings sidebar card reuses data the workbench already loads; no extra request.
   const settingsRoot = session?.root ?? draftRoot ?? composerCatalog.root ?? undefined;
-  const settingsPluginVersion = pluginCatalog.find(plugin => plugin.id === "settings")?.version;
   const settingsAccount = {
     name: settingsRoot
       ? composerCatalog.roots.find(item => item.path === settingsRoot)?.name
@@ -79,10 +78,7 @@ export function WorkbenchSettingsPanel(props: WorkbenchSettingsPanelProps) {
       : tr("未选择工作区"),
     path: settingsRoot,
     subtitle: settingsRoot ? undefined : tr("选择项目目录后显示在这里"),
-    badges: [
-      composerCatalog.git?.branch ? { label: composerCatalog.git.branch, title: tr("当前 Git 分支") } : null,
-      settingsPluginVersion ? { label: `v${settingsPluginVersion}`, title: tr("配置设置插件版本") } : null,
-    ].filter((badge): badge is { label: string; title: string } => badge !== null),
+    badges: composerCatalog.git?.branch ? [{ label: composerCatalog.git.branch, title: tr("当前 Git 分支") }] : [],
   };
   return <XuenessSettingsView sections={settingsSections} activeSection={settingsSection} onSelect={setSettingsSection}
       dirty={settingsDirty} saving={settingsSaving} loading={settingsLoading} error={settingsError} account={settingsAccount}
@@ -112,7 +108,8 @@ function settingsContent({ settings, isPluginEffective, capabilityKinds, capSect
       onManage={() => setSettingsSection("plugins")}
     />;
   }
-  if (settingsSection === 'updates') return <DesktopUpdates embedded enabled={isPluginEffective('updates') && isPluginEffective('desktop')} />;
+  if (settingsSection === 'updates') return <><DesktopUpdates embedded enabled={isPluginEffective('updates') && isPluginEffective('desktop')} />
+    {isPluginEffective('updates') && <section className="xn-desktop-updates" data-embedded><h2>{tr('新增了什么')}</h2><WhatsNewList /></section>}</>;
   if (settingsSection === "browser") return <BrowserSettings enabled={isPluginEffective("browser")} disabled={busy || settingsSaving || pluginCatalogLoading}
     onEnabledChange={async enabled => {
       await togglePlugin("browser", enabled);

@@ -1,3 +1,4 @@
+import { t as tr } from "./i18n";
 import { isPermissionMode, type PermissionMode } from "./plugins/sessions/permissionModes";
 
 /** 后端 session_events() 派生的只读事件尾；payload 都是截断摘要，不含文件正文。 */
@@ -61,6 +62,23 @@ export function setRunChoices(choices: RunChoices): void {
 export function getRunChoices(): RunChoices { return { ...runChoices }; }
 
 /**
+ * `fetch`, except that a service that cannot be reached is reported in words. The browser only says
+ * "Failed to fetch". The error stays a TypeError, so the rules that decide about sending again still apply.
+ */
+export async function reach(path: string, init: RequestInit): Promise<Response> {
+  try { return await fetch(path, init); }
+  catch (error) {
+    if (init.signal?.aborted || !(error instanceof TypeError)) throw error;
+    throw new TypeError(tr("连不上 Xueness 后台服务，请确认它还在运行。"), { cause: error });
+  }
+}
+
+/** A 2xx answer that is not JSON: usually a proxy or sign-in page in between. */
+export function unreadableResponse(): Error {
+  return Object.assign(new Error(tr("后台返回的内容无法读取，可能被代理或登录页拦截了。")), { responseUnreadable: true });
+}
+
+/**
  * 统一解析 JSON 响应。反向代理/网关在后端不可用时常返回 HTML 或空体（502/504），
  * 直接 response.json() 会抛出难懂的 SyntaxError；这里改为给出 HTTP 状态码。
  * 读取被中止（AbortError）时照常向上抛出。
@@ -76,14 +94,16 @@ export async function readJsonResponse<T>(response: Response): Promise<T> {
   }
   if (!response.ok) {
     const detail = (payload as { error?: unknown } | null | undefined)?.error;
-    throw new Error(typeof detail === "string" && detail ? detail : `HTTP ${response.status}`);
+    const code = (payload as { code?: unknown } | null | undefined)?.code;
+    // The reason code and its details let a panel say what to do instead of repeating the message.
+    throw Object.assign(new Error(typeof detail === "string" && detail ? detail : `HTTP ${response.status}`), typeof code === "string" ? { code, payload } : {});
   }
-  if (!parsed) throw new Error("invalid JSON response");
+  if (!parsed) throw unreadableResponse();
   return payload as T;
 }
 
 export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(path, { credentials: "same-origin", cache: "no-store", ...(signal ? { signal } : {}) });
+  const response = await reach(path, { credentials: "same-origin", cache: "no-store", ...(signal ? { signal } : {}) });
   return readJsonResponse<T>(response);
 }
 
@@ -151,7 +171,7 @@ async function send<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string
   const dispatch = async (forceRefresh: boolean): Promise<Response> => {
     const token = await fetchCsrfToken(forceRefresh, signal);
     signal?.throwIfAborted();
-    return fetch(path, {
+    return reach(path, {
       method,
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-CSRF-Token": token },

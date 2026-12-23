@@ -8,12 +8,16 @@ import {
   updateAutomation,
   type AutomationRecord,
 } from "../../xuenessApi";
-import { t as tr } from "../../i18n";
+import { t as tr, tf } from "../../i18n";
 import { OffPeakTasks } from "./OffPeakTasks";
 import {
   automationDraftFromRecord,
+  completeDraft,
   cronFromScheduleDraft,
   emptyAutomationDraft,
+  isQuickDraft,
+  planPowers,
+  quickNode,
   validateAutomationDraft,
   workflowNodesForApi,
   type AutomationDraft,
@@ -21,6 +25,10 @@ import {
 import { AutomationCard } from "./AutomationCard";
 import { AutomationDetail } from "./AutomationDetail";
 import { AutomationForm } from "./AutomationForm";
+import { AutomationQuickForm } from "./AutomationQuickForm";
+import { AUTOMATION_STARTERS, draftFromStarter } from "./automationStarters";
+import { describeCronSchedule } from "./automationModel";
+import { formatCommandArgv } from "../../xuenessWorkbench";
 import "../../styles/automation.css";
 
 import { shouldDismissModalOnEscape, useModalFocusScope } from "../shared";
@@ -31,7 +39,26 @@ export { AutomationDetail } from "./AutomationDetail";
 type ConfirmAction = { kind: "approve" | "delete" | "run"; record: AutomationRecord };
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  const text = error instanceof Error ? error.message : String(error);
+  return text === "real provider disabled by host" ? tr("这台服务器没有开放模型请求，所以不能批准使用模型的计划。") : text;
+}
+
+/** What the plan will be allowed to do, in the words of the person approving it. */
+function ApprovalFacts({ record, allowReal, onAllowReal }: { record: AutomationRecord; allowReal: boolean; onAllowReal: (allowed: boolean) => void }): React.JSX.Element {
+  const { model, writes, commands } = planPowers(record);
+  return <>
+    <ul className="xn-automation__facts">
+      <li>{describeCronSchedule(record.schedule, tr, tf)} · {record.timezone}</li>
+      <li><code>{record.workflow.root}</code></li>
+      {commands.map((argv, index) => <li key={index}>{tr("运行命令：")}<code>{formatCommandArgv(argv)}</code></li>)}
+      {model && <li>{writes ? tr("可以改动这个文件夹里的文件；需要批准的命令不会执行。") : tr("只读取文件，不会改动。")}</li>}
+    </ul>
+    {model && <label className="xn-automation__checkbox">
+      <input type="checkbox" checked={allowReal} onChange={(event) => onAllowReal(event.target.checked)} />
+      {tr("允许使用模型，每次运行都会产生用量")}
+    </label>}
+    {model && !allowReal && <p>{tr("不允许使用模型的话，这个计划每次都会失败。")}</p>}
+  </>;
 }
 
 export function XuenessAutomationsPanel({
@@ -44,7 +71,8 @@ export function XuenessAutomationsPanel({
   const [items, setItems] = useState<AutomationRecord[]>([]);
   const [form, setForm] = useState<AutomationDraft>(() => emptyAutomationDraft());
   const [editing, setEditing] = useState<string | null>(null);
-  const [formOpen, setFormOpen] = useState(false);
+  /** The short form asks for one task; the detailed one shows every step. */
+  const [formOpen, setFormOpen] = useState<"quick" | "detailed" | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -80,15 +108,15 @@ export function XuenessAutomationsPanel({
   };
   useEffect(() => { void refresh(); }, []);
 
-  const mutate = async (operation: () => Promise<unknown>, after?: () => void) => {
+  const mutate = async <T,>(operation: () => Promise<T>, after?: (value: T) => void) => {
     setBusy(true);
     setError("");
     try {
-      await operation();
+      const value = await operation();
       if (!mountedRef.current) return;
       await refresh();
       if (!mountedRef.current) return;
-      after?.();
+      after?.(value);
     } catch (cause) {
       if (mountedRef.current) setError(errorMessage(cause));
     } finally {
@@ -99,47 +127,46 @@ export function XuenessAutomationsPanel({
   const resetForm = () => {
     setForm(emptyAutomationDraft());
     setEditing(null);
-    setFormOpen(false);
+    setFormOpen(null);
   };
 
-  const beginCreate = () => {
-    setForm(emptyAutomationDraft());
-    setEditing(null);
+  const begin = (draft: AutomationDraft, id: string | null) => {
+    setForm(draft);
+    setEditing(id);
     setDetailId(null);
-    setFormOpen(true);
+    setError("");
+    setFormOpen(isQuickDraft(draft) ? "quick" : "detailed");
   };
-
-  const beginEdit = (record: AutomationRecord) => {
-    setForm(automationDraftFromRecord(record));
-    setEditing(record.id);
-    setDetailId(null);
-    setFormOpen(true);
-  };
+  const beginCreate = () => begin({ ...emptyAutomationDraft(), nodes: [quickNode()] }, null);
+  const beginEdit = (record: AutomationRecord) => begin(automationDraftFromRecord(record), record.id);
+  /** A plan runs only after approval, so saving one leads straight to it. */
+  const askApproval = (record: AutomationRecord) => { setAllowReal(planPowers(record).model); setConfirm({ kind: "approve", record }); };
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const validation = validateAutomationDraft(form);
+    const draft = completeDraft(form), validation = validateAutomationDraft(draft);
     if (validation) {
-      setError(validation);
+      setError(tr(validation));
       return;
     }
     const data = {
-      name: form.name.trim(),
-      schedule: cronFromScheduleDraft(form.schedule),
-      timezone: form.timezone.trim(),
-      enabled: form.enabled,
+      name: draft.name.trim(),
+      schedule: cronFromScheduleDraft(draft.schedule),
+      timezone: draft.timezone.trim(),
+      enabled: draft.enabled,
       workflow: {
-        root: form.root.trim(),
-        name: form.workflowName.trim(),
-        nodes: workflowNodesForApi(form.nodes),
-        concurrency: form.concurrency,
+        root: draft.root.trim(),
+        name: draft.workflowName.trim(),
+        nodes: workflowNodesForApi(draft.nodes),
+        concurrency: draft.concurrency,
       },
     };
     await mutate(
       () => editing ? updateAutomation(editing, data) : createAutomation(data),
-      () => {
+      ({ automation }) => {
         resetForm();
         setDetailId(null);
+        if (!automation.approved) askApproval(automation);
       },
     );
   };
@@ -159,7 +186,7 @@ export function XuenessAutomationsPanel({
     } else if (current.kind === "approve") {
       await mutate(() => approveAutomation(current.record.id, allowReal));
     } else {
-      await mutate(() => runAutomation(current.record.id));
+      await mutate(() => runAutomation(current.record.id), () => setDetailId(current.record.id));
     }
   };
 
@@ -179,16 +206,17 @@ export function XuenessAutomationsPanel({
         </div>
       </header>
 
-      <div className="xn-automation__overview" role="group" aria-label={tr("计划概览")} data-testid="automation-overview">
+      {(loading || items.length > 0) && <div className="xn-automation__overview" role="group" aria-label={tr("计划概览")} data-testid="automation-overview">
         <div className="xn-automation__metric"><span>{tr("计划总数")}</span><strong>{loading ? "—" : items.length}</strong></div>
         <div className="xn-automation__metric"><span>{tr("已启用")}</span><strong>{loading ? "—" : enabledCount}</strong></div>
         <div className="xn-automation__metric"><span>{tr("待审批")}</span><strong>{loading ? "—" : approvalCount}</strong></div>
-        <p className="xn-automation__overview-note">{tr("计划按时区运行；执行前仍遵循审批策略。")}</p>
-      </div>
+      </div>}
 
       {error && <p className="xn-automation__error" role="alert">{tr("自动化操作失败：")}{error}</p>}
 
-      {formOpen && (
+      {formOpen === "quick" && <AutomationQuickForm key={editing ?? "new"} draft={form} setDraft={setForm} editing={Boolean(editing)} busy={busy}
+        onSubmit={(event) => void save(event)} onCancel={resetForm} onDetailed={() => setFormOpen("detailed")} />}
+      {formOpen === "detailed" && (
         <AutomationForm
           draft={form}
           setDraft={setForm}
@@ -205,16 +233,15 @@ export function XuenessAutomationsPanel({
           busy={busy}
           onBack={() => setDetailId(null)}
           onEdit={() => beginEdit(selected)}
-          onApprove={() => { setAllowReal(false); setConfirm({ kind: "approve", record: selected }); }}
+          onApprove={() => askApproval(selected)}
           onRun={() => setConfirm({ kind: "run", record: selected })}
           onDelete={() => setConfirm({ kind: "delete", record: selected })}
         />
       ) : (
         <>
-        <section className="xn-automation__list-section" aria-labelledby="xn-automation-list-title">
+        {(items.length > 0 || !formOpen) && <section className="xn-automation__list-section" aria-labelledby="xn-automation-list-title">
           <div className="xn-automation__section-heading">
             <h4 id="xn-automation-list-title">{tr("定时计划")} <span>{loading ? "—" : items.length}</span></h4>
-            <p>{tr("计划按本地时间表执行工作流；每次运行都遵循审批策略。")}</p>
           </div>
           {loading && items.length === 0 ? (
             <div className="xn-automation__empty xn-automation__loading" role="status" aria-live="polite">
@@ -222,10 +249,14 @@ export function XuenessAutomationsPanel({
               <span>{tr("正在加载计划…")}</span>
             </div>
           ) : items.length === 0 ? (
-            <div className="xn-automation__empty">
-              <h4>{tr("没有配置自动化")}</h4>
-              <p>{tr("创建基于 Cron 的本地计划，并为它配置可执行的工作流步骤。")}</p>
-              <button type="button" className="xn-automation__button--primary" onClick={beginCreate}>{tr("新建定时计划")}</button>
+            <div className="xn-automation__starters" data-testid="automation-starters">
+              <p>{tr("让助手按时替你看一眼项目。选一个开始，再改成你要的样子：")}</p>
+              <ul>{AUTOMATION_STARTERS.map((starter) => { const draft = draftFromStarter(starter, tr); return (
+                <li key={starter.id}><button type="button" onClick={() => begin(draft, null)}>
+                  <em>{describeCronSchedule(cronFromScheduleDraft(draft.schedule), tr, tf)}</em>
+                  <strong>{tr(starter.name)}</strong><span>{tr(starter.what)}</span>
+                </button></li>
+              ); })}</ul>
             </div>
           ) : (
             <div className="xn-automation__list">
@@ -236,14 +267,14 @@ export function XuenessAutomationsPanel({
                   busy={busy}
                   onOpen={() => setDetailId(record.id)}
                   onEdit={() => beginEdit(record)}
-                  onApprove={() => { setAllowReal(false); setConfirm({ kind: "approve", record }); }}
+                  onApprove={() => askApproval(record)}
                   onRun={() => setConfirm({ kind: "run", record })}
                   onDelete={() => setConfirm({ kind: "delete", record })}
                 />
               ))}
             </div>
           )}
-        </section>
+        </section>}
         <OffPeakTasks enabled={offPeakEnabled} />
         </>
       )}
@@ -262,19 +293,14 @@ export function XuenessAutomationsPanel({
               {confirm.kind === "delete"
                 ? tr("删除此计划及其保留的运行记录？")
                 : confirm.kind === "approve"
-                  ? tr("批准会绑定当前保存的工作流计划；每次运行仍会记录审批状态。")
+                  ? tr("批准后，到时间就会自动运行，不再逐次询问。计划一改动，就要重新批准。")
                   : tr("这会创建一次运行记录。未经批准的计划会进入待审批状态。")}
             </p>
             <strong>{confirm.record.name}</strong>
-            {confirm.kind === "approve" && (
-              <label className="xn-automation__checkbox">
-                <input type="checkbox" checked={allowReal} onChange={(event) => setAllowReal(event.target.checked)} />
-                {tr("允许计划调用真实网络（需主机启用）")}
-              </label>
-            )}
+            {confirm.kind === "approve" && <ApprovalFacts record={confirm.record} allowReal={allowReal} onAllowReal={setAllowReal} />}
             <div className="xn-automation__dialog-actions">
-              <button ref={confirmCancelRef} type="button" disabled={busy} onClick={() => setConfirm(null)}>{tr("取消")}</button>
-              <button type="button" className={confirm.kind === "delete" ? "xn-automation__button--danger" : "xn-automation__button--primary"} disabled={busy} onClick={() => void confirmAction()}>{tr("确认")}</button>
+              <button ref={confirmCancelRef} type="button" disabled={busy} onClick={() => setConfirm(null)}>{confirm.kind === "approve" ? tr("先不批准") : tr("取消")}</button>
+              <button type="button" className={confirm.kind === "delete" ? "xn-automation__button--danger" : "xn-automation__button--primary"} disabled={busy} onClick={() => void confirmAction()}>{confirm.kind === "delete" ? tr("删除") : confirm.kind === "approve" ? tr("批准") : tr("立即运行")}</button>
             </div>
           </section>
         </div>

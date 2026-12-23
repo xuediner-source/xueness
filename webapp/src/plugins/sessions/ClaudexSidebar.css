@@ -94,7 +94,7 @@ html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list__toolbar--compact
   background: var(--bg-popover); box-shadow: var(--shadow-md); color: var(--fg);
 }
 .xn-task-list__options-menu-label { padding: 7px 8px 3px; font-size: 11px; color: var(--fg-muted); }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list__options-menu button {
+.xn-shell-layout .xn-task-list__options-menu button {
   display: flex; align-items: center; justify-content: flex-start; gap: 8px;
   width: 100%; min-height: 30px; height: auto; padding: 6px 8px;
   font-size: 13px; color: var(--fg); border-radius: 6px;
@@ -111,10 +111,8 @@ html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list__options-menu but
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list .xn-shell-nav { width: 100% !important; padding: 0; }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list { padding: 0 8px 24px; }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list__group { margin-bottom: 12px; }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list__group .xn-shell-nav__link { padding-left: 32px; }
+html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list__group .xn-shell-nav__link { padding-left: 20px; }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__item { position: relative; }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__leading:empty { display: none; }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__leading:has(.xn-sidebar-status) { position: absolute; left: 14px; width: 10px; }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__leading:has(.xn-sidebar-status--warn) .xn-sidebar-status { width: 5px; height: 5px; }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list .xn-shell-nav__item-actions { position: absolute; top: 3px; right: 4px; display: inline-flex; visibility: hidden; opacity: 0; }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list .xn-shell-nav__item:hover .xn-shell-nav__item-actions,
@@ -123,8 +121,8 @@ html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list .xn-shell-nav__it
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list .xn-shell-nav__item:hover .xn-shell-nav__link,
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list .xn-shell-nav__item:focus-within .xn-shell-nav__link { padding-right: 34px; }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list__section-label { margin: 18px 8px 6px; color: var(--fg-muted); font: 400 13px/24px var(--font-sans); }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list__recent .xn-shell-nav__link { padding-left: 8px; }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list__recent .xn-shell-nav__leading:has(.xn-sidebar-status) { position: static; flex: 0 0 10px; }
+html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list__recent .xn-shell-nav__link { padding-left: 4px; }
+html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list .xn-shell-nav__link { height: auto; min-height: var(--claudex-row-height); }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__group { margin: 6px 0 0; padding: 8px; }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list__toolbar--compact { margin: 12px 0 4px; padding: 0 4px 0 8px; }
 @media (hover: none) { html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list .xn-shell-nav__item-actions { visibility: visible; opacity: 1; } html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list .xn-shell-nav__link { padding-right: 34px; } }

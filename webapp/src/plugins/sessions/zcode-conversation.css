@@ -95,7 +95,7 @@
 .xn-zc-ref summary { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; cursor: pointer; }
 .xn-zc-ref pre { flex: 1 0 100%; box-sizing: border-box; max-height: 180px; margin: 4px 0 0; overflow: auto; padding: 8px; border-radius: 6px; background: var(--bg); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--font-mono); }
 .xn-zc-ref__image { display: block; flex: 1 0 100%; max-width: min(100%, 480px); max-height: 240px; margin-top: 4px; object-fit: contain; }
-.xn-zc-work-check { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; color: var(--ok-fg, var(--success)); font-size: .92em; }
+.xn-zc-work-check { display: inline-flex; flex: none; align-items: center; gap: 4px; white-space: nowrap; margin-left: 8px; color: var(--ok-fg, var(--success)); font-size: .92em; }
 .xn-zc-editor-rewind { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; cursor: pointer; }
 .xn-zc-editor-rewind > small { flex-basis: 100%; color: var(--conversation-muted); }
 

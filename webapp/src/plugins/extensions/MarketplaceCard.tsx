@@ -2,16 +2,15 @@ import React from "react";
 import {
   ArrowLeft,
   Check,
-  ChevronRight,
   Download,
   LoaderCircle,
-  Package,
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
 import type { MarketplaceItem } from "../../xuenessApi";
 import { isImeComposingEvent } from "../../xuenessShortcutDisplay";
 import { t as tr, tf } from "../../i18n";
+import { PluginPoster } from "./PluginPoster";
 
 export type MarketplaceFilter = "all" | "installed";
 export type FocusTarget = { isConnected?: boolean; focus(): void };
@@ -188,20 +187,19 @@ export function MarketplaceCard({
       onClick={event => onOpen(item, event.currentTarget)}
       aria-label={`${tr("详情")}：${copy.name}`}
     >
-      <span className="xn-marketplace__avatar" aria-hidden="true"><Package size={19} /></span>
+      <PluginPoster item={item} />
       <span className="xn-marketplace__card-copy">
         <span className="xn-marketplace__card-title-row">
           <span className="xn-marketplace__card-title">{copy.name}</span>
           <span className="xn-marketplace__badge is-version">v{item.version}</span>
-          {installed && <span className="xn-marketplace__badge is-installed"><Check size={11} aria-hidden="true" />{item.delivery === "official" ? tr("已安装") : tr("清单已安装")}</span>}
+          {installed && item.delivery !== "official" && <span className="xn-marketplace__badge is-installed"><Check size={11} aria-hidden="true" />{tr("清单已安装")}</span>}
           {updateAvailable && <span className="xn-marketplace__badge is-update"><RefreshCw size={11} aria-hidden="true" />{tr("更新")}</span>}
         </span>
         <span className="xn-marketplace__description">{copy.description || item.id}</span>
-        <span className="xn-marketplace__source"><span>{tr("来源")}</span><code>{item.source}</code></span>
       </span>
-      <ChevronRight className="xn-marketplace__card-chevron" size={16} aria-hidden="true" />
     </button>
     <div className="xn-marketplace__card-action">
+      <span className="xn-marketplace__source"><span>{tr("来源")}</span><code>{item.source}</code></span>
       <button
         type="button"
         className={`xn-marketplace__action${actionClass}`}
@@ -242,7 +240,7 @@ export function MarketplaceDetail({
       <ArrowLeft size={15} aria-hidden="true" />{tr("返回市场")}
     </button>
     <div className="xn-marketplace__detail-heading">
-      <span className="xn-marketplace__avatar xn-marketplace__avatar--large" aria-hidden="true"><Package size={25} /></span>
+      <PluginPoster item={item} />
       <div className="xn-marketplace__detail-copy">
         <div className="xn-marketplace__detail-title-row"><h2>{copy.name}</h2></div>
         <div className="xn-marketplace__detail-title-row">

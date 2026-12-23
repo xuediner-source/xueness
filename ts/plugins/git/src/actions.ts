@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { closeSync, mkdtempSync, openSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gitSafeArgs } from "@xueness/sessions";
 import { pyDecodeUtf8, pyEncodeUtf8, pyLen, pyStrip, PyValueError, uuid4Hex } from "@xueness/contracts";
 export type Row = Record<string, any>;
 export const GIT_NULL_PATH = process.platform === "win32" ? "nul" : "/dev/null";
@@ -37,9 +38,9 @@ export function killGitTree(child: ReturnType<typeof spawn>): void {
 }
 
 export async function gitCommand(root: string, args: string[], env: NodeJS.ProcessEnv = {}, input?: string, raw = false): Promise<string> {
-  const bytes = input === undefined ? undefined : pyEncodeUtf8(input);
+  const bytes = input === undefined ? undefined : pyEncodeUtf8(input), safe = await gitSafeArgs(root);
   const output = await new Promise<Buffer>((resolve, reject) => {
-    const child = spawn("git", args, { cwd: root, env: { ...process.env, ...env, GIT_TERMINAL_PROMPT: "0" }, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn("git", [...safe, ...args], { cwd: root, env: { ...process.env, ...env, GIT_TERMINAL_PROMPT: "0" }, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
     const chunks: Buffer[] = []; let length = 0, done = false;
     const finish = (error?: Error, bytes?: Buffer) => { if (done) return; done = true; clearTimeout(timer); error ? reject(error) : resolve(bytes!); };
     const timer = setTimeout(() => { killGitTree(child); finish(new GitError(400, "Git operation failed")); }, 15_000);

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FolderOpen } from "lucide-react";
-import { t as tr, tf } from "../../i18n";
+import { dateText, t as tr, tf } from "../../i18n";
 import {
   confirmWorkspaceRoot,
   chooseNativeWorkspace,
@@ -38,10 +38,10 @@ function errorText(error: unknown): string {
 function formatLastUsed(value: string | number): string {
   if (typeof value === "number") {
     const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+    return Number.isNaN(date.getTime()) ? String(value) : dateText(date);
   }
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? value : dateText(date);
 }
 
 export function shouldNavigateOnWorkspaceEnter(

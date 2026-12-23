@@ -62,7 +62,8 @@ export function createSessionHttpError(
 }
 
 /** Network failures can happen after a mutation was accepted; keep TypeError for retry/recovery semantics. */
-export function createSessionNetworkError(cause: TypeError): TypeError {
+export function createSessionNetworkError(cause: TypeError, changes = true): TypeError {
+  if (!changes) return new TypeError(tr('连不上 Xueness 后台服务，正在自动重试。'), { cause });
   return new TypeError(tr('网络连接中断，暂时无法确认这项操作的结果。请先检查会话状态；如果刚发送了内容，请查看回执后再决定是否重试。'), { cause });
 }
 

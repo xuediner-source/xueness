@@ -105,6 +105,12 @@ function SettingsFontSizeInput({
   );
 }
 
+/** Each language in its own name, so it is recognisable whatever the interface language is. */
+const REPLY_LANGUAGE_OPTIONS: readonly (readonly [string, string])[] = [
+  ["zh-Hans", "简体中文"], ["zh-Hant", "繁體中文"], ["en", "English"], ["ja", "日本語"], ["ko", "한국어"], ["ms", "Bahasa Melayu"], ["id", "Bahasa Indonesia"],
+  ["vi", "Tiếng Việt"], ["th", "ไทย"], ["fr", "Français"], ["de", "Deutsch"], ["es", "Español"], ["pt", "Português"], ["ru", "Русский"],
+];
+
 const CAPABILITY_SETTINGS: {
   key: keyof AgentCapabilities;
   label: string;
@@ -195,6 +201,11 @@ export function SettingsSections({
           label={tr("界面语言")}
           description={tr("选择应用 UI 的显示语言。")}
           control={select("界面语言", String(values.language ?? "zh"), <><option value="zh">中文</option><option value="en">English</option></>, (next) => { void update("language", next); })}
+        />
+        <SettingsRow
+          label={tr("回复语言")}
+          description={tr("模型写给你的内容统一使用这种语言；代码、命令和引用的原文保持不变，酒馆故事不受影响。")}
+          control={select("回复语言", String(values.replyLanguage ?? "auto"), <><option value="auto">{tr("跟随我的提问")}</option>{REPLY_LANGUAGE_OPTIONS.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</>, (next) => { void update("replyLanguage", next); })}
         />
       </SettingsGroup>
       <SettingsGroup title={tr("对话行为")} description={tr("控制消息到达时的显示方式。")}>

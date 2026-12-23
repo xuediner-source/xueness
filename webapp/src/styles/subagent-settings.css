@@ -6,6 +6,10 @@
 .xn-subagent-run-settings { width:100%; max-width:1180px; margin:0 auto; padding:32px 36px 0; box-sizing:border-box; display:flex; flex-direction:column; gap:10px; }
 .xn-shell-layout .xn-subagent-run-settings { max-width:var(--workbench-page-width); padding:28px 28px 0; }
 .xn-subagent-run-settings + .xn-subagent-settings { padding-top:18px; }
+/* Inside settings the page already sets the column, so these cards line up with every other section. */
+.xn-shell-layout .xn-settings-view .xn-subagent-run-settings { max-width:none; margin:0; padding:0; }
+.xn-shell-layout .xn-settings-view .xn-subagent-run-settings + .xn-subagent-run-settings { padding-top:18px; }
+.xn-subagent-settings__experiment > :not(div):not(input) { flex:0 0 auto; min-width:108px; }
 .xn-subagent-settings__experiment { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:12px 14px; border:1px solid var(--border); border-radius:10px; background:var(--bg-card); }
 .xn-subagent-settings__experiment strong { color:var(--fg); font-size:13px; font-weight:600; }
 .xn-subagent-settings__experiment p { margin:4px 0 0; color:var(--fg-muted); font-size:11px; line-height:1.5; }
@@ -24,7 +28,7 @@
 .xn-subagent-settings__copy { display:flex; flex-direction:column; gap:4px; min-width:0; }
 .xn-subagent-settings__copy > strong { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0; color:var(--fg); font-size:13px; font-weight:550; }
 .xn-subagent-settings__copy > span { overflow:hidden; color:var(--fg-muted); font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
-.xn-subagent-settings__badge { max-width:240px; overflow:hidden; padding:2px 6px; border:1px solid var(--border); border-radius:6px; color:var(--fg-muted); background:var(--bg); font-size:10px; font-weight:450; text-overflow:ellipsis; white-space:nowrap; }
+.xn-subagent-settings__badge { max-width:240px; overflow:hidden; padding:2px 6px; border:1px solid var(--border); border-radius:6px; color:var(--fg-muted); background:var(--bg); font-size:11px; font-weight:450; text-overflow:ellipsis; white-space:nowrap; }
 .xn-subagent-settings__row-actions { display:flex; align-items:center; gap:8px; flex:0 0 auto; }
 .xn-subagent-settings__row-actions > label { display:flex; align-items:center; gap:7px; color:var(--fg-muted); font-size:11px; }
 .xn-subagent-settings__row-actions input[type=checkbox],.xn-subagent-settings__enabled input { width:16px!important; height:16px; accent-color:var(--primary); }

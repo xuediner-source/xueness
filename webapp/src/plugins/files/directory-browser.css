@@ -1,0 +1,21 @@
+@layer plugins {
+.xn-directory { padding: 6px 10px 12px; }
+.xn-directory__create { display: flex; align-items: center; gap: 6px; }
+.xn-directory__create input { width: 160px; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--bg-input, var(--bg-card)); color: var(--fg); font: inherit; font-size: 12.5px; }
+.xn-directory__crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px 4px 8px; color: var(--fg-muted); font-size: 12.5px; }
+.xn-directory__crumbs button { min-height: 26px; padding: 2px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--fg-subtle); font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.xn-directory__crumbs button:hover { background: var(--bg-hover); color: var(--fg); }
+.xn-directory__crumbs span { padding: 2px 6px; color: var(--fg); font-weight: 550; overflow-wrap: anywhere; }
+.xn-directory ul { margin: 0; padding: 0; list-style: none; }
+.xn-directory li > :is(button, div) { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 4px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--fg); font: inherit; font-size: 13px; text-align: left; }
+.xn-directory li > button { cursor: pointer; }
+.xn-directory li > button:hover { background: var(--bg-hover); }
+.xn-directory :is(li > button, .xn-directory__crumbs button):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.xn-directory li svg { color: var(--fg-muted); }
+.xn-directory li[data-directory] svg { color: var(--fg-subtle); }
+.xn-directory li span { min-width: 0; overflow-wrap: anywhere; }
+.xn-directory li small { color: var(--fg-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.xn-directory__loading { padding: 8px 10px; }
+.xn-directory__error { margin: 4px 0 8px; padding: 8px 12px; border: 1px solid var(--error-border); border-radius: 7px; background: var(--error-bg); color: var(--error-fg); font-size: 13px; }
+.xn-directory__truncated { margin: 8px 10px 0; color: var(--warn-fg); font-size: 12px; }
+}

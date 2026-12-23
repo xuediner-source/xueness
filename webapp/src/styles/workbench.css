@@ -73,6 +73,8 @@
 .xn-shell-layout .xn-secondary-view__title { font-weight: 550; }
 .xn-shell-layout .xn-secondary-view__body > .xn-panel,
 .xn-shell-layout .xn-secondary-view__body > .xn-cap-panel,
+.xn-shell-layout .xn-secondary-view__body > .xn-diagnostics,
+.xn-shell-layout .xn-secondary-view__body > .xn-usage-settings,
 .xn-shell-layout .xn-secondary-view__body > .xn-memory-editor { width: calc(100% - 48px); max-width: var(--workbench-page-width); box-sizing: border-box; margin: 24px auto; }
 .xn-shell-layout .xn-panel { box-shadow: none; border-radius: 12px; }
 .xn-shell-layout .xn-panel__head { padding: 16px 18px; background: transparent; }
@@ -115,6 +117,8 @@
   .xn-shell-layout .xn-secondary-view__switcher { flex-basis: 100%; display: flex; justify-content: flex-end; }
   .xn-shell-layout .xn-secondary-view__body > .xn-panel,
   .xn-shell-layout .xn-secondary-view__body > .xn-cap-panel,
+  .xn-shell-layout .xn-secondary-view__body > .xn-diagnostics,
+  .xn-shell-layout .xn-secondary-view__body > .xn-usage-settings,
   .xn-shell-layout .xn-secondary-view__body > .xn-memory-editor { width: calc(100% - 24px); margin-block: 14px; }
   .xn-shell-layout .xn-operations { padding: 20px 14px 28px; }
   .xn-shell-layout .xn-hero__hint { max-width: 320px; }
@@ -145,8 +149,8 @@
 .xn-shell-layout--desktop-titlebar.xn-shell-layout--sidebar-collapsed { grid-template-columns: minmax(0, 1fr); }
 .xn-shell-layout--desktop-titlebar.xn-shell-layout--sidebar-collapsed .xn-shell-sidebar { display: none; }
 .xn-shell-layout--desktop-titlebar.xn-shell-layout--sidebar-collapsed .xn-shell-main { grid-column: 1; }
-.xn-shell-layout--desktop-titlebar.xn-shell-layout--no-sidebar { grid-template-columns: minmax(0, 1fr); }
-.xn-shell-layout--desktop-titlebar.xn-shell-layout--no-sidebar .xn-shell-main { grid-column: 1; }
+.xn-shell-layout.xn-shell-layout--no-sidebar { grid-template-columns: minmax(0, 1fr); }
+.xn-shell-layout.xn-shell-layout--no-sidebar .xn-shell-main { grid-column: 1; }
 
 @media (max-width: 900px) {
   .xn-shell-layout--desktop-titlebar { grid-template-rows: 40px minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }

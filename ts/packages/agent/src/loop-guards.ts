@@ -1,10 +1,11 @@
 /**
  * ZCode-aligned turn-loop guards, adapted from ZCode v3.15.1 core runtime
  * (`runtime/helpers/model-anomaly.ts`, `runtime/methods/turn-output-token-continuation.ts`;
- * Apache-2.0, Copyright 2026 Z.AI Co., Ltd.). Neither guard ends a turn by itself:
- * repeated identical tool calls only add a reminder, and an output-token cut
+ * Apache-2.0, Copyright 2026 Z.AI Co., Ltd.). No guard here ends a turn by itself:
+ * repeated identical tool calls or results only add a reminder, and an output-token cut
  * resumes with a turn-local prompt at most three times.
  */
+import { createHash } from "node:crypto";
 import { argumentsObject } from "@xueness/providers";
 import type { Row } from "./types.ts";
 
@@ -53,17 +54,50 @@ export function repeatedToolCallReminders(calls: Row[], state: RepeatedCallState
   return reminders;
 }
 
+const RESULT_WINDOW = 10;
+/** Tools whose repeated call can only answer the same thing; polling and task tools are meant to be called again. */
+const DETERMINISTIC = /^(?:read|list|glob|grep|edit|write|apply_patch|exec|remote_exec|web_fetch|web_search|image_search|office_read|skill_read|xops_\w+)$/u;
+const VOLATILE = new Set(["evidence_id", "timing", "durationMs", "duration_ms", "elapsedMs", "elapsed_ms", "startedAt", "endedAt", "started_at", "finished_at", "fullOutputPath"]);
+
+/** ZCode v4.2.0 model-anomaly rule §4.3, one entry per settled tool batch of this turn. */
+export interface RepeatedResultState { batches: Set<string>[]; warned: Set<string> }
+
+/** The same call that got exactly the same answer: the first repeat is already a sign of being stuck. */
+export function repeatedToolResultReminders(calls: Row[], results: Row, state: RepeatedResultState, repeated: RepeatedCallState): string[] {
+  const reminders: string[] = [], batch = new Set<string>();
+  for (const call of calls) {
+    const fn = (call.function ?? {}) as Row, name = String(fn.name ?? ""), result = results[String(call.id)];
+    if (!DETERMINISTIC.test(name) || typeof result !== "object" || result === null) continue;
+    let input: unknown;
+    try { input = argumentsObject(fn.arguments); } catch { input = fn.arguments ?? null; }
+    const key = createHash("sha256").update(stableJson([name, input, result], VOLATILE)).digest("hex");
+    if (batch.has(key)) continue;
+    batch.add(key);
+    if (state.warned.has(key) || !state.batches.some((earlier) => earlier.has(key))) continue;
+    state.warned.add(key);
+    if (repeated.warnings >= MAX_ANOMALY_WARNINGS_PER_TURN) continue;
+    repeated.warnings += 1;
+    reminders.push([
+      `${name} returned exactly the same result as an earlier call with the same input.`,
+      "Calling it again will not change that. If you are waiting for something to change, carry on; otherwise use what you already know to try a different approach, or explain what is blocking you.",
+    ].join("\n"));
+  }
+  state.batches.push(batch);
+  state.batches.splice(0, Math.max(0, state.batches.length - (RESULT_WINDOW - 1)));
+  return reminders;
+}
+
 /** Identity of the latest human message; a new one (including steering) resets the repeat streak. */
 export function lastUserMessageId(messages: Row[]): unknown {
   for (let index = messages.length - 1; index >= 0; index -= 1) if (messages[index]?.role === "user" && messages[index]!._input_kind !== "background_notice") return messages[index]!._message_id ?? index;
   return null;
 }
 
-function stableJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+function stableJson(value: unknown, skip?: ReadonlySet<string>): string {
+  if (Array.isArray(value)) return `[${value.map((item) => stableJson(item, skip)).join(",")}]`;
   if (value && typeof value === "object") {
     const record = value as Row;
-    return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`).join(",")}}`;
+    return `{${Object.keys(record).filter((key) => !skip?.has(key)).sort().map((key) => `${JSON.stringify(key)}:${stableJson(record[key], skip)}`).join(",")}}`;
   }
   return JSON.stringify(value) ?? "undefined";
 }

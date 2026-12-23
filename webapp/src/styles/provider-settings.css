@@ -47,18 +47,18 @@
 .xn-provider-test-note {
   margin: -14px 0 -4px ;
   color: var(--fg-muted) ;
-  font-size: 10px ;
+  font-size: 11px ;
   line-height: 1.5 ;
 }
 
 .xn-provider-discovery { display: grid; gap: 8px; margin-top: 10px; }
 .xn-provider-discovery__actions { display: flex; align-items: center; gap: 10px; }
-.xn-provider-discovery__actions > span { color: var(--fg-muted); font-size: 10px; line-height: 15px; }
+.xn-provider-discovery__actions > span { color: var(--fg-muted); font-size: 11px; line-height: 15px; }
 .xn-provider-discovery__list { display: grid; max-height: 230px; gap: 5px; overflow: auto; margin: 0; padding: 1px; list-style: none; }
 .xn-provider-discovery__model { display: flex; width: 100%; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--bg-card, transparent); color: var(--fg); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
 .xn-provider-discovery__model:hover:not(:disabled), .xn-provider-discovery__model[data-selected="true"] { border-color: var(--border-focus); background: var(--bg-hover); }
 .xn-provider-discovery__model > span { min-width: 0; overflow-wrap: anywhere; }
-.xn-provider-discovery__model small { flex: 0 0 auto; color: var(--fg-muted); font-size: 10px; }
+.xn-provider-discovery__model small { flex: 0 0 auto; color: var(--fg-muted); font-size: 11px; }
 .xn-provider-discovery__model:disabled { opacity: .55; cursor: not-allowed; }
 .xn-provider-compatibility-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 10px; }
 .xn-provider-compatibility-fields > .xn-provider-field { min-width: min(280px, 100%); flex: 1 1 260px; }
@@ -226,7 +226,7 @@
   min-height: 23px;
   padding: 0 8px 4px;
   color: var(--fg-muted);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: .04em;
   text-transform: uppercase;
@@ -234,7 +234,7 @@
 
 .xn-provider-nav__count {
   color: var(--fg-muted);
-  font-size: 10px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
 }
@@ -302,7 +302,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--fg-muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -374,7 +374,7 @@
 .xn-provider-unsaved p {
   margin: 4px 0 0;
   color: var(--fg-subtle);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .xn-provider-unsaved > div:last-child {
@@ -678,7 +678,7 @@
 
 .xn-provider-field small {
   color: var(--fg-muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.4;
 }
 
@@ -723,7 +723,7 @@
 .xn-provider-local-endpoints small,
 .xn-provider-runtime-fields small {
   color: var(--fg-muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.45;
 }
 
@@ -758,7 +758,7 @@
   align-items: center;
   gap: 6px;
   color: var(--warn-fg);
-  font-size: 10px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -825,7 +825,7 @@
 
 .xn-provider-loopback-http small {
   color: var(--fg-muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.45;
 }
 
@@ -860,7 +860,7 @@
 .xn-provider-delete-confirm p {
   margin: 4px 0 0;
   color: var(--fg-subtle);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .xn-provider-delete-confirm > div:last-child {
@@ -892,7 +892,7 @@
   align-items: center;
   gap: 6px;
   color: var(--fg-muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.45;
 }
 

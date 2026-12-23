@@ -127,28 +127,30 @@ export function useWorkbenchFiles({ activeId, activeIdRef, panel, isPluginEffect
   }, [activeId, isPluginEffective]);
 
   const handleSelectFile = useCallback(
-    async (path: string) => {
+    async (path: string | null, again = false) => {
       const currentId = activeId;
       if (!currentId || !isPluginEffective("files")) return;
       selectedPathRef.current = path;
       setSelectedPath(path);
-      setPreview(null);
-      setPreviewError("");
+      if (!again) { setPreview(null); setPreviewError(""); }
       previewAbortRef.current?.abort();
+      if (path === null) return;
       const controller = new AbortController();
       previewAbortRef.current = controller;
-      const res = await loadFilePreview(currentId, path, controller.signal);
+      const res = await loadFilePreview(currentId, path, controller.signal, true);
       if (shouldIgnoreSessionResponse(currentId, activeIdRef.current, mountedRef.current, controller.signal)
           || selectedPathRef.current !== path
           || !pluginEffectiveRef.current("files")) return;
-      if (res.ok)
-        setPreview({
-          ...res.value,
-        });
-      else setPreviewError(res.error);
+      setPreview(res.ok ? res.value : null);
+      setPreviewError(res.ok ? "" : res.error);
     },
     [activeId, isPluginEffective],
   );
+  /** Reads the index and the open file again; what is on screen stays until the answer is there. */
+  const refreshFiles = useCallback(() => {
+    void handleLoadFiles();
+    if (selectedPathRef.current) void handleSelectFile(selectedPathRef.current, true);
+  }, [handleLoadFiles, handleSelectFile]);
 
   // -- changes panel -------------------------------------------------------
   const handleLoadChanges = useCallback(async () => {
@@ -190,13 +192,14 @@ export function useWorkbenchFiles({ activeId, activeIdRef, panel, isPluginEffect
       setDirListing({
         path: value.path,
         truncated: value.truncated,
+        crumbs: (value.crumbs ?? []).map(({ name, path: at }) => ({ name, path: at })),
         entries: value.entries.map((entry) => {
           const raw = entry as { size?: unknown };
           return {
             name: entry.name,
             path: entry.path,
             isDir: entry.type === "directory",
-            size: typeof raw.size === "number" ? raw.size : 0,
+            ...(typeof raw.size === "number" ? { size: raw.size } : {}),
           };
         }),
       });
@@ -246,6 +249,6 @@ export function useWorkbenchFiles({ activeId, activeIdRef, panel, isPluginEffect
 
   return {
     files, filesTruncated, selectedPath, preview, previewError, changeSet, changesError,
-    dirListing, dirError, dirLoading, loadFileCandidates, handleSelectFile, browseDirectory, handleCreateDir,
+    dirListing, dirError, dirLoading, loadFileCandidates, handleSelectFile, refreshFiles, browseDirectory, handleCreateDir,
   };
 }

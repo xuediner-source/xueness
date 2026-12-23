@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { t as tr, tf, useLocale } from "../../i18n";
 import { ConfirmActionDialog } from "../shared";
 import { SwarmBoard } from "./SwarmBoard";
+import { SwarmEmpty } from "./SwarmEmpty";
 import { SwarmGraph } from "./SwarmGraph";
 import { COORDINATOR_GLYPH } from "./swarmGlyphs";
 import { SwarmMembers } from "./SwarmMembers";
@@ -159,14 +160,13 @@ export function SwarmPanel({ enabled, sessionId }: { enabled: boolean; sessionId
     setTab("board");
   };
 
-  if (!enabled) return <p className="xn-swarm-empty">{tr("蜂群插件已关闭。")}</p>;
-  if (!sessionId) return <p className="xn-swarm-empty">{tr("打开一个对话后，这里显示它的蜂群。")}</p>;
+  if (!enabled) return <SwarmEmpty title={tr("蜂群插件已关闭。")} />;
+  if (!sessionId) return <SwarmEmpty title={tr("打开一个对话后，这里显示它的蜂群。")} />;
   if (loaded && !swarms.length) {
     return (
-      <div className="xn-swarm-empty">
-        <p>{tr("这个对话还没有蜂群。")}</p>
-        <p>{tr("让模型用蜂群完成可以拆开的任务时，它会用 swarm_start 提出计划：协调者、各自拥有路径的工作者、可选的验证者。你批准一次计划后，蜂群在后台工作，这里显示看板、成员和关系图。")}</p>
-      </div>
+      <SwarmEmpty title={tr("这个对话还没有蜂群。")}>
+        {tr("让模型用蜂群完成可以拆开的任务时，它会用 swarm_start 提出计划：协调者、各自拥有路径的工作者、可选的验证者。你批准一次计划后，蜂群在后台工作，这里显示看板、成员和关系图。")}
+      </SwarmEmpty>
     );
   }
 
@@ -317,7 +317,6 @@ export function SwarmPanel({ enabled, sessionId }: { enabled: boolean; sessionId
             onChanged={() => void refresh()}
             onJumpToPost={jumpToPost}
             onJumpToMember={jumpToMember}
-            onFilterBoardByMember={filterBoardByMember}
           />
         ) : tab === "board" ? (
           <SwarmBoard

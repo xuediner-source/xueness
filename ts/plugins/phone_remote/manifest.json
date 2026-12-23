@@ -47,6 +47,26 @@
       "id": "phone_remote.lockout",
       "name": "失败次数过多时暂停该来源 10 分钟",
       "nameEn": "A source is paused for ten minutes after repeated failed attempts"
+    },
+    {
+      "id": "phone_remote.now",
+      "name": "手机首页「现在」：等你批准的请求可以直接在首页批准或拒绝，并显示正在运行和最近的任务",
+      "nameEn": "Phone start page \"Now\": approve or reject waiting requests right there, with running and recent tasks"
+    },
+    {
+      "id": "phone_remote.tasks",
+      "name": "手机「任务」：按项目分组、搜索，并可只看等你、运行中或未读",
+      "nameEn": "Phone \"Tasks\": grouped by project, searchable, filtered to waiting, running or unread"
+    },
+    {
+      "id": "phone_remote.desk",
+      "name": "手机「电脑」：默认模型、7 天用量、自动化（可立即运行），以及酒馆、Magpie、Colab 等插件的入口和状态",
+      "nameEn": "Phone \"Computer\": default model, 7-day use, automations (run now), and entries and status for plugins such as Tavern, Magpie and Colab"
+    },
+    {
+      "id": "phone_remote.review",
+      "name": "手机对话：每轮的步骤谱线、逐个文件的改动和撤销",
+      "nameEn": "Phone conversation: each turn's step spectrum, changes file by file, and undo"
     }
   ],
   "frontendModules": [
@@ -62,6 +82,14 @@
     "plugins/phone_remote/mobile/useMobileConversation.ts",
     "plugins/phone_remote/mobile/mobileBackStack.ts",
     "plugins/phone_remote/mobile/mobileDownload.ts",
-    "plugins/phone_remote/mobile/phonePluginHost.ts"
+    "plugins/phone_remote/mobile/phonePluginHost.ts",
+    "plugins/phone_remote/mobile/MobileHome.tsx",
+    "plugins/phone_remote/mobile/MobileInbox.tsx",
+    "plugins/phone_remote/mobile/MobileOrbit.tsx",
+    "plugins/phone_remote/mobile/MobileDesk.tsx",
+    "plugins/phone_remote/mobile/MobileTurns.tsx",
+    "plugins/phone_remote/mobile/mobileNav.ts",
+    "plugins/phone_remote/mobile/mobileOverview.ts",
+    "plugins/phone_remote/mobile/mobileNative.ts"
   ]
 }

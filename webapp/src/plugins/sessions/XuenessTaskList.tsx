@@ -44,6 +44,7 @@ import {
 import { XuenessTaskListToolbar } from './XuenessTaskListToolbar';
 import { XuenessTaskContextMenu, XuenessProjectMenuHost } from './XuenessTaskListMenus';
 import { useSubSessionNesting } from './subSessionSidebar';
+import { TaskFilterBar, useTaskFilter } from './TaskFilter';
 import './task-list.css';
 export type { TaskGroup, SidebarProjectRoot, TaskProjectBucket, SidebarBucket, SidebarView, SidebarPreferences, ProjectArchivePlan } from './taskListModel';
 export { TASK_GROUP_DRAG_MIME, mergeWorkspaceBuckets, mergePurposeBuckets, mergeProjectBuckets, projectArchivePlan } from './taskListModel';
@@ -83,7 +84,7 @@ export interface XuenessTaskListProps {
 }
 
 export function XuenessTaskList({
-  sessions,
+  sessions: allSessions,
   activeId,
   busy,
   changesEnabled = false,
@@ -103,6 +104,7 @@ export function XuenessTaskList({
   onArchiveProjectSessions,
 }: XuenessTaskListProps) {
   useLocale();
+  const filter=useTaskFilter(allSessions,activeId), sessions=filter.shown, filtering=filter.chosen!==null;
   const [menu,setMenu]=useState<{id:string;x:number;y:number}|null>(null);
   const [projectMenu,setProjectMenu]=useState<{path:string;label:string;x:number;y:number}|null>(null);
   const [projectMenuOpenedOnce,setProjectMenuOpenedOnce]=useState(false);
@@ -159,10 +161,7 @@ export function XuenessTaskList({
     projectMenuReturnFocusRef.current=returnFocus;
     setProjectMenu({path,label,x:Math.max(4,Math.min(x,window.innerWidth-264)),y:Math.max(4,Math.min(y,window.innerHeight-390))});
   };
-  const closeTaskMenu=(restoreFocus=false)=>{
-    setMenu(null);
-    if(restoreFocus) requestAnimationFrame(()=>restoreSidebarFocus(menuReturnFocusRef.current));
-  };
+  const closeTaskMenu=(restoreFocus=false)=>{ setMenu(null); if(restoreFocus) requestAnimationFrame(()=>restoreSidebarFocus(menuReturnFocusRef.current)); };
   const closeProjectMenu=(restoreFocus=false)=>{
     setProjectMenu(null);
     if(restoreFocus) requestAnimationFrame(()=>{
@@ -222,7 +221,7 @@ export function XuenessTaskList({
   const current=sessions.find(s=>s.id===menu?.id);
   const projectMenuTarget: ProjectContextMenuTarget | null = projectMenu ? (() => {
     const bucket = projectBuckets.find(item => sameSidebarProjectPath(item.id, projectMenu.path));
-    const archivePlan = projectArchivePlan(sessions, projectMenu.path);
+    const archivePlan = projectArchivePlan(allSessions, projectMenu.path);
     return {
       ...projectMenu,
       label: bucket?.label ?? projectMenu.label,
@@ -272,14 +271,13 @@ export function XuenessTaskList({
   };
   useEffect(() => {
     if (!optionsOpen) return;
-    if (!compact) { setOptionsOpen(false); return; }
     optionsRef.current?.querySelector<HTMLButtonElement>('[role="menuitemradio"], [role="menuitem"]')?.focus();
     const dismiss = (event: PointerEvent) => {
       if (!optionsRef.current?.contains(event.target as Node)) setOptionsOpen(false);
     };
     document.addEventListener('pointerdown', dismiss);
     return () => document.removeEventListener('pointerdown', dismiss);
-  }, [optionsOpen, compact]);
+  }, [optionsOpen]);
   const handleOptionsKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (isImeComposingEvent(event)) return;
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeOptions(true); return; }
@@ -356,21 +354,24 @@ export function XuenessTaskList({
   };
   return <div ref={rootRef} className="xn-task-list">
     {compact && renderRows(pinnedSessions)}
-    <XuenessTaskListToolbar compact={compact} view={view} busy={busy} preferences={preferences} viewCollapsedCount={viewCollapsed.length}
+    <XuenessTaskListToolbar view={view} busy={busy} preferences={preferences} viewCollapsedCount={viewCollapsed.length}
       optionsOpen={optionsOpen} optionsMenuId={optionsMenuId} optionsRef={optionsRef} optionsTriggerRef={optionsTriggerRef}
       setOptionsOpen={setOptionsOpen} closeOptions={closeOptions} handleOptionsKeyDown={handleOptionsKeyDown} save={save}
       toggleAll={toggleAll} beginGroupEditor={beginGroupEditor} onAddProject={onAddProject} onOpenArchived={onOpenArchived} />
+    <TaskFilterBar filter={filter} />
     {!compact && renderRows(pinnedSessions)}
     {projectPartitions.map(partition=><React.Fragment key={partition.id}>
-      {partition.label&&<div className="xn-task-list__project-partition-heading" data-testid="xn-project-section-heading" data-section-id={partition.id}>{partition.label}</div>}
+      {partition.label&&(!filtering||partition.items.some(group=>group.items.length>0))&&<div className="xn-task-list__project-partition-heading" data-testid="xn-project-section-heading" data-section-id={partition.id}>{partition.label}</div>}
       {partition.items.map(group=>{
-        const isCollapsed=collapsed.includes(group.id);
+        // While only some tasks are shown, an empty or folded group would only hide that there is nothing, or something, in it.
+        if(filtering&&!group.items.length) return null;
+        const isCollapsed=!filtering&&collapsed.includes(group.id);
         const canStartProject=group.project&&group.id!==''&&onStartProject!==undefined;
         return <section key={group.id} className="xn-task-list__group" data-timeline-bucket={view==='timeline'&&'kind' in group?group.kind:undefined}
           data-project-root={group.project?group.id:undefined} data-project-pinned={group.project&&'pinned' in group&&group.pinned?"true":undefined}
           data-project-display-name={view==='projects'&&'customLabel' in group&&group.customLabel?group.label:undefined}
           data-project-section-id={view==='projects'&&'sectionId' in group?group.sectionId:undefined}
-          onDragOver={view==='groups'?e=>e.preventDefault():undefined} onDrop={view==='groups'?e=>{persistTaskGroupDrop({event:e,targetGroupId:group.id,targetIsProject:group.project,taskIds:sessions.map(s=>s.id),groups,onPersist:nextGroups=>save({groups:nextGroups})});}:undefined}>
+          onDragOver={view==='groups'?e=>e.preventDefault():undefined} onDrop={view==='groups'?e=>{persistTaskGroupDrop({event:e,targetGroupId:group.id,targetIsProject:group.project,taskIds:allSessions.map(s=>s.id),groups,onPersist:nextGroups=>save({groups:nextGroups})});}:undefined}>
           <header
             onContextMenu={event=>{
               if(view!=='projects'||!group.project||!group.id)return;

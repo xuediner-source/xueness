@@ -1,5 +1,5 @@
 /** Physical model attempts, retry-safe stream prelude, recovery and status events. */
-import { admitAttempt, ProviderCancelled, reasoningOrigin, resolveModelStreamIdleTimeoutMs, type AttemptAdmission } from "@xueness/providers";
+import { admitAttempt, ProviderCancelled, reasoningOrigin, RepetitionDetector, withRepetitionCheck, resolveModelStreamIdleTimeoutMs, type AttemptAdmission } from "@xueness/providers";
 import { ModelRetry } from "./model-retry.ts";
 import { attachFailedStreamSnapshot, attachModelAttemptFacts, attachReceivedStreamFacts, executionRetryBudgetOverride } from "./execution-selection.ts";
 import { RequestStream } from "./stream.ts";
@@ -62,6 +62,7 @@ export async function performModelRequest(context: AgentContext, runner: AgentRu
         if (binding) options.media = binding.media;
         for (const extension of active()) { try { await extension.modelRequestPrepared?.(context, { ...request, messages, options }, retry.facts(context)); } catch { /* diagnostics never change request execution */ } }
         let response: Row;
+        const loop = context.enabled("providers") && retry.canResendRepetition ? new RepetitionDetector() : null;
         if (invokeStream) {
           const transform = active().find((extension) => extension.streamText)?.streamText;
           stream = new RequestStream(context, context.enabled("sessions") && runner.hooks.showReasoning?.(context) === true,
@@ -69,8 +70,10 @@ export async function performModelRequest(context: AgentContext, runner: AgentRu
             (text, reasoning) => { for (const extension of active()) { try { extension.observeDelta?.(context, text, reasoning); } catch { /* activity cannot change execution */ } } },
             (snapshot, streamId) => { for (const extension of active()) { try { extension.observeToolDelta?.(context, snapshot, streamId); } catch { /* snapshots carry no execution authority */ } } });
           await stream.start();
-          response = await invokeStream(messages, request.tools, stream.observers(), options);
+          const observers = stream.observers();
+          response = await invokeStream(messages, request.tools, loop ? withRepetitionCheck(observers, loop) : observers, options);
         } else response = await invokeComplete!(messages, request.tools, options);
+        loop?.calls(response.tool_calls);
         retry.diagnostics(stream?.diagnostics);
         const empty = isZeroOutputCompletion(response, stream?.committed ?? false);
         if (empty && retry.canRetryEmpty) {

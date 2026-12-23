@@ -34,11 +34,18 @@
       "id": "updates.desktop",
       "name": "客户端更新检查、下载与重启安装",
       "nameEn": "Desktop update checks, downloads and restart installation"
+    },
+    {
+      "id": "updates.whats_new",
+      "name": "更新后在起始页提示一次新增了什么，设置里随时可看",
+      "nameEn": "A one-time notice of what is new after an update, always available in settings"
     }
   ],
   "frontendModules": [
     "plugins/updates/DesktopUpdates.tsx",
-    "plugins/updates/updateLifecycle.ts"
+    "plugins/updates/updateLifecycle.ts",
+    "plugins/updates/WhatsNew.tsx",
+    "plugins/updates/releaseNotes.ts"
   ],
   "desktopModules": [
     "src/update-coordinator.cjs",

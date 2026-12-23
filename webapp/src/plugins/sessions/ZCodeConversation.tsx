@@ -132,6 +132,8 @@ export function ZCodeConversation(props: ZCodeConversationProps) {
   React.useEffect(() => {
     if (!hasSelectionAction) { setSelection(null); return; }
     const updateSelection = () => {
+      // While a note is being written, the caret and the clicks belong to it; the box closes itself.
+      if (document.querySelector('[data-conversation-selection-tooltip][data-writing]')) return;
       const conversation = rootRef.current?.querySelector<HTMLElement>(".xn-zcode-conversation");
       const selected = window.getSelection();
       const text = selected?.toString().trim() ?? "";
@@ -212,7 +214,7 @@ export function ZCodeConversation(props: ZCodeConversationProps) {
                 }} />
             </div>
             {props.renderSelectionAction && selection && <div className="xn-zc-selection-action" data-zcode-selection-action="true"
-              onMouseDown={event => event.preventDefault()}>{props.renderSelectionAction(selection)}</div>}
+              onMouseDown={event => { if (!(event.target as Element).closest('textarea')) event.preventDefault(); }}>{props.renderSelectionAction(selection)}</div>}
             {snapshot.topPad > 0 && <div data-testid="timeline-window-top-spacer" aria-hidden="true" style={{ height: snapshot.topPad }} />}
             {snapshot.start === 0 && props.presentation?.chat && props.presentation.opening && props.effectivePluginIds?.has('sessions') && <OpeningRow presentation={props.presentation} />}
             {turns.slice(snapshot.start, snapshot.end).map((turn, offset) => <div data-window-index={snapshot.start + offset} key={turn.key}>

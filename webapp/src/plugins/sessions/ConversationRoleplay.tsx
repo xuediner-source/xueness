@@ -69,7 +69,7 @@ export function RoleplayProse({ text }: { text: string }) {
 /** The plugin's opening line, shown as the character's first message. */
 export function OpeningRow({ presentation }: { presentation: ConversationPresentation }) {
   if (!presentation.opening) return null;
-  return <section className="xn-zc-turn xn-rp-opening" aria-label={tr('开场白')}>
+  return <section className="xn-zc-turn xn-rp-opening" data-chat="true" aria-label={tr('开场白')}>
     <div className="xn-zc-final">
       <SpeakerLabel speaker={presentation.assistant} side="assistant" />
       <RoleplayProse text={presentation.opening.text} />

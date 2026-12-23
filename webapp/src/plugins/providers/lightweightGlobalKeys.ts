@@ -1,4 +1,4 @@
-import { isImeComposingEvent, isModKeyPressed } from "../../xuenessShortcutDisplay";
+import { isImeComposingEvent, isModKeyPressed, popupShown } from "../../xuenessShortcutDisplay";
 
 export function scrollToTimelineBottom(): void {
   const scroller = typeof document === "undefined" ? null : document.querySelector<HTMLElement>(
@@ -9,11 +9,10 @@ export function scrollToTimelineBottom(): void {
   }
 }
 
-export const OVERLAY_SELECTOR = '[role="dialog"], [aria-modal="true"], [role="menu"], [role="listbox"], .xn-command-overlay, .xn-select-menu';
+export const OVERLAY_SELECTOR = '[role="dialog"], [aria-modal="true"], [role="menu"], [role="listbox"]:not([data-inline-list]), .xn-command-overlay, .xn-select-menu';
 
 export function hasOpenLightweightOverlay(): boolean {
-  if (typeof document === "undefined" || typeof document.querySelector !== "function") return false;
-  return Boolean(document.querySelector(OVERLAY_SELECTOR));
+  return popupShown(OVERLAY_SELECTOR);
 }
 
 export function isEditableKeyTarget(target: unknown): boolean {

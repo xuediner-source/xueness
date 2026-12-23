@@ -57,18 +57,18 @@ export const XUENESS_PLUGIN_REGISTRY = {
   model_monitor: { name: "返回模型监测", description: "随会话记录请求型号与上游返回型号，标记一致、不同及未报告。不会自动发起额外模型请求。", panels: ["model-monitor"] },
   context_lens: { name: "上下文透镜", description: "基于 dsh-context 的原生上下文洞察；实际用量、组成估算、请求趋势、文件命令活动与代理关系。", panels: ["context-lens"] },
   usage: { name: "用量统计", description: "从本地会话记录统计步骤和运行。", panels: ["usage"] },
-  memory: { name: "记忆之海", description: "Memory Ocean: cross-session memories the agent saves and recalls on its own, shown as a living star map; plus optional curated memory tracks and explicit, reviewable project-memory consolidation.", panels: ["memory"] },
+  memory: { name: "记忆之海", description: "跨会话记忆：智能体自己保存和召回，画成一张会生长的星图；另有手写的记忆轨道和经你确认的项目记忆整理。", panels: ["memory"] },
   settings: { name: "配置设置", description: "设置存储、偏好校验与工作区登记（含本机原生文件夹选择）。", panels: ["settings"] },
   workflows: { name: "工作流与后台任务", description: "持久化 DAG、恢复复用、并发控制和后台命令。", panels: ["workflows"] },
   terminal: { name: "交互式终端", description: "显式打开的真实 PTY，输入、调整、重连与关闭。", panels: ["terminal"] },
   automation: { name: "自动化", description: "带不可变计划审批的时区 cron、闲时队列与本地运行历史。", panels: ["automations"] },
-  extensions: { name: "Extension marketplace", description: "Browse resource manifests and download host-pinned official plugins from GitHub.", panels: ["marketplace"] },
+  extensions: { name: "扩展市场", description: "浏览资源清单，从 GitHub 下载经过校验的官方插件。", panels: ["marketplace"] },
   network: { name: "网络工具", description: "批准约束的公网 HTTPS 页面读取、网页搜索服务配置与 DNS 诊断。", panels: [] },
-  diagnostics: { name: "Local diagnostics", description: "脱敏诊断、状态存储维护与实时本机资源采样。", panels: ["diagnostics"] },
-  browser: { name: "Browser", description: "经明确批准的浏览器操作。", panels: ["browser"] },
-  remote: { name: "Remote", description: "Explicitly approved remote operations and the local stdio app-server.", panels: ["remote"] },
-  bots: { name: "Channel inbox", description: "Opt-in Telegram allowlisted inbox and explicitly reviewed replies.", panels: [] },
-  onboarding: { name: "Configuration wizard", description: "Configuration wizard", panels: [] },
+  diagnostics: { name: "本机诊断", description: "脱敏诊断、状态存储维护与实时本机资源采样。", panels: ["diagnostics"] },
+  browser: { name: "浏览器", description: "经明确批准的浏览器操作。", panels: ["browser"] },
+  remote: { name: "远程连接", description: "经你批准的远程主机操作，以及本机 stdio app-server。", panels: ["remote"] },
+  bots: { name: "频道收件箱", description: "可选的 Telegram 白名单收件箱，回复要经你确认才发送。", panels: [] },
+  onboarding: { name: "首次设置向导", description: "第一次使用时带你完成模型和权限设置。", panels: [] },
   desktop: { name: "桌面端", description: "Windows 与 macOS 原生宿主、窗口所属目录选择和桌面状态。", panels: [] },
   updates: { name: "应用更新", description: "源仓库更新与桌面客户端检查、下载和安装", panels: [] },
   office: { name: "Office 内容预览", description: "DOCX/XLSX/PPTX/PDF 有界读取、结构化创建，以及先读取再进行的替换。", panels: [] },
@@ -80,10 +80,10 @@ export const XUENESS_PLUGIN_REGISTRY = {
   shell: { name: "命令执行", description: "经审批的模型命令工具，含后台任务。", panels: [] },
   planning: { name: "计划与问答", description: "会话目标、独立的有界验证、任务清单、向用户提问，以及不可变的交付内容检查。", panels: [] },
   tools: { name: "工具执行策略", description: "对其他插件注册的工具调用施加可选执行策略：干跑预览与单轮调用预算均默认关闭。", panels: [] },
-  tool_judge: { name: "工具调用判定", description: "An optional decision model (any saved local or API profile) reviews risky tool calls before they run: one batched request per step, advise-only by default, optional repair and reject-once, fail-open, with counters that show whether it helps.", panels: [] },
-  swarm: { name: "蜂群", description: "A coordinator, workers and a verifier work in parallel on one goal, coordinated on a durable shared board: one plan approval, enforced ownership of paths and commands, members that sleep until mentioned, a monitor without a model, and a Swarm pane with board, members and a replayable mention graph.", panels: ["swarm"] },
+  tool_judge: { name: "工具调用判定", description: "可选的判定模型在高风险工具调用执行前先看一眼：每步一次批量请求，默认只给建议，可选修正参数或拦下一次；判定失败就放行，并统计它有没有帮上忙。", panels: [] },
+  swarm: { name: "蜂群", description: "协调者、工作者和验证者在同一块看板上并行完成一个目标：计划只批准一次，各自只能写自己的路径、只能运行列出的命令；没被提及的成员不消耗模型，面板里能看看板、成员和可回放的关系图。", panels: ["swarm"] },
   phone_remote: { name: "手机遥控", description: "配对的安卓手机经局域网或 Tailscale 使用这台电脑上的 Xueness：会话、审批、模型切换、拍照发图与酒馆", panels: [] },
-  deepseek_harness: { name: "DeepSeek Harness", description: "The DeepSeek Harness (DSH) entry of the general package import: published DSH code plugins are recognised and declined with the reason, and their skill folders can be imported as skill folders. Declarative harness packages imported earlier stay listed, usable and removable; that Xueness-defined format is retired and new ones are refused. Data only; nothing from a package runs.", panels: [] },
+  deepseek_harness: { name: "DeepSeek Harness", description: "通用扩展包导入里的 DeepSeek Harness 入口：能认出已发布的 DSH 代码插件并说明为什么不能导入，其中的技能文件夹可以当技能导入。只处理数据，不运行包里的任何代码。", panels: [] },
 } as const satisfies Record<string, { name: string; description: string; panels: readonly PluginPanel[] }>;
 
 export type XuenessPluginId = keyof typeof XUENESS_PLUGIN_REGISTRY;
@@ -172,7 +172,8 @@ export function useWorkbenchPanelNavigation({
   const canShowPanel = (target: WorkbenchPanel) => target === "plugins" || allowedPanels.includes(target);
   const panelLabels = workbenchPanelLabels();
   useEffect(() => {
-    if (!pluginCatalogReady || canShowPanel(panel)) return;
+    // An empty catalog means the service did not answer; the panel waits for it instead of moving.
+    if (!pluginCatalogReady || pluginCatalog.length === 0 || canShowPanel(panel)) return;
     setPanel(isPluginEffective("sessions") ? "chat" : "plugins");
   }, [panel, pluginCatalogReady, pluginCatalog, isPluginEffective]);
   const panelOptions = (lightweightLayout: boolean) =>

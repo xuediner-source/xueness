@@ -11,6 +11,7 @@ import { composerCatalog } from "./composer-catalog.ts";
 import { consumePrepared, PreparedCache, prepareInput, type ComposerOptions } from "./composer-prepare.ts";
 import { ComposerError, oneQuery, readSession, requestRoot, requireEnabled, resolveRoot } from "./composer-roots.ts";
 import type { SessionReply } from "./http-api.ts";
+import { refinePrompt, type RefineText } from "./prompt-refine.ts";
 
 type Row = Record<string, unknown>;
 const MAX_TEXT = 5000;
@@ -18,6 +19,8 @@ export interface ComposerApiOptions extends ComposerOptions {
   /** `_switch_branch` after the active-run check; failures throw `ComposerError`. */
   switchBranch?(root: string, branch: unknown): Promise<Row>;
   cache?: PreparedCache;
+  /** One text request with the selected model; undefined where the host makes no model calls. */
+  refineText?(): RefineText | undefined;
 }
 
 /** `_running_same_root`: an unreadable running session conservatively blocks the switch. */
@@ -33,7 +36,7 @@ function runningSameRoot(o: ComposerOptions, root: string): boolean {
 const action = (parts: readonly string[]): string | null => {
   if (parts[0] !== "api" || parts[1] !== "composer") return null;
   if (parts.length === 2) return "";
-  return parts.length === 3 && (parts[2] === "prepare" || parts[2] === "branch") ? parts[2] : null;
+  return parts.length === 3 && (parts[2] === "prepare" || parts[2] === "branch" || parts[2] === "refine") ? parts[2] : null;
 };
 const refusal = (error: unknown): SessionReply | null => error instanceof ComposerError || error instanceof AttachmentError ? [error.status, { error: error.message }] : null;
 
@@ -48,7 +51,7 @@ export function createComposerApi(o: ComposerApiOptions) {
     return o.switchBranch(root, body.branch);
   }
   return {
-    routes: ["GET /api/composer", "POST /api/composer/prepare", "POST /api/composer/branch"],
+    routes: ["GET /api/composer", "POST /api/composer/prepare", "POST /api/composer/branch", "POST /api/composer/refine"],
     owns: (_method: string, parts: readonly string[]): boolean => action(parts) !== null,
     async dispatch(method: string, parts: readonly string[], query: Record<string, unknown>, data: unknown): Promise<SessionReply | null> {
       const name = action(parts);
@@ -61,6 +64,7 @@ export function createComposerApi(o: ComposerApiOptions) {
         catch (error) { return refusal(error) ?? [500, { error: "composer catalog unavailable" }]; }
       }
       if (method !== "POST") return [405, { error: "method not allowed" }];
+      if (name === "refine") return refinePrompt(data, o.refineText?.());
       if (name === "prepare") {
         try { return [200, await prepareInput(o, cache, data)]; }
         catch (error) { return refusal(error) ?? [400, { error: "invalid composer input" }]; }

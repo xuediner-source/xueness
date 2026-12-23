@@ -268,7 +268,9 @@ export function SessionPaneWorkbench(props: SessionPaneWorkbenchProps) {
           <div className="xn-workbench-leaf__content">
             {!primary && restore?.kind === 'unknown' && restore.reason !== 'remote-route-required' && <p role="status">{tr('会话连接尚未确认')} <button type="button" onClick={() => controller.retryRestore(leaf.paneId)}>{tr('重试连接')}</button></p>}
             {!primary && restore?.kind === 'absent' && <p role="status">{tr('此会话已不可用，分屏草稿仍保留。')}</p>}
-            {primary && !remote ? (primaryScopeMismatch || (restore?.kind === 'unknown' && restore.reason === 'scope-mismatch') ? <p role="status">{tr('会话连接尚未确认')}</p> : props.children)
+            {primary && !remote ? (restore?.kind === 'unknown' && restore.reason === 'scope-mismatch' ? <p role="status">{tr('会话连接尚未确认')}</p>
+              // The layout follows the new session one step later; until then this is only loading.
+              : primaryScopeMismatch ? <p role="status" className="xn-view-loading">{tr('正在加载界面…')}</p> : props.children)
             : remote && !remoteAdapter ? <p role="status">{tr('远程分屏需要独立连接，当前未连接。')}</p> : identity && <ConversationPane identity={identity}
             choices={controller.runOptions(leaf.paneId)} onChoicesChange={choices => controller.updateRunOptions(leaf.paneId, choices)}
             enabled={props.enabled && !props.auxiliaryView && visible && (remote ? !!connectedAdapter : paneRestoreAllowsWrites(identity.sessionId, restore))}

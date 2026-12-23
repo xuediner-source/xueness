@@ -1,5 +1,5 @@
 /**
- * Workspace listing and safe previews (`bundled_plugins/files/preview.py`).
+ * Safe previews of workspace files (`bundled_plugins/files/preview.py`).
  *
  * Office bytes are not parsed here. `.docx` / `.xlsx` / `.pptx` call
  * `officePreview(data, suffix)` when the host injects one (the office
@@ -13,7 +13,6 @@ import { pyDecodeUtf8, pyLen, pySlice, pyStrip, PyUnicodeDecodeError, PyValueErr
 import { isFile, realish } from "@xueness/sessions";
 import { compareCodePoints, isWithin } from "./directory-level.ts";
 
-export const MAX_TREE_FILES = 200;
 export const MAX_FILE_PREVIEW = 32000;
 
 const RESERVED = new Set(["CON", "PRN", "AUX", "NUL", ...[1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((n) => [`COM${n}`, `LPT${n}`])]);
@@ -84,66 +83,6 @@ export function pathIn(root: string, name: string): string {
   const target = realish(candidate);
   if (!isWithin(target, base)) throw new WorkspacePermissionError();
   return target;
-}
-
-export interface WorkspaceFile { path: string; size: number }
-export interface WorkspaceListing { files: WorkspaceFile[]; truncated: boolean; count: number }
-
-/**
- * Breadth-first, name-sorted within each directory. Symlink directories are
- * not descended; a symlink to a file yields the resolved target, as Python's
- * `_walk_files` does. Reparse points that Node reports as symlinks are included.
- */
-function* walkFiles(root: string): Generator<string> {
-  const queue = [root];
-  let head = 0;
-  while (head < queue.length) {
-    const current = queue[head++]!;
-    let names: string[];
-    try { names = readdirSync(current); } catch { continue; }
-    names.sort(compareCodePoints);
-    for (const name of names) {
-      const entry = joinEntry(current, name);
-      try {
-        const info = lstatSync(entry);
-        if (info.isSymbolicLink()) {
-          const resolved = realish(entry);
-          if (!isWithin(resolved, root)) continue;
-          const target = statSync(resolved);
-          if (target.isDirectory()) continue;
-          if (target.isFile()) yield resolved;
-          continue;
-        }
-        if (info.isDirectory()) queue.push(entry);
-        else if (info.isFile()) yield realish(entry);
-      } catch { /* a broken or racing entry is skipped */ }
-    }
-  }
-}
-
-function joinEntry(dir: string, name: string): string {
-  return dir.endsWith(sep) ? dir + name : dir + sep + name;
-}
-
-function relativePosix(root: string, target: string): string {
-  const rel = relative(root, target);
-  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new PyValueError("path outside workspace");
-  return rel.split(sep).join("/");
-}
-
-/** `workspace_files`: read-only index, capped in walk order and then sorted. */
-export function workspaceFiles(root: string, maxTreeFiles = MAX_TREE_FILES): WorkspaceListing {
-  const base = realish(root);
-  const files: WorkspaceFile[] = [];
-  let truncated = false;
-  for (const resolved of walkFiles(base)) {
-    let size: number;
-    try { size = statSync(resolved).size; } catch { continue; }
-    files.push({ path: relativePosix(base, resolved), size });
-    if (files.length >= maxTreeFiles) { truncated = true; break; }
-  }
-  files.sort((a, b) => compareCodePoints(a.path, b.path));
-  return { files, truncated, count: files.length };
 }
 
 export interface TextPreview { path: string; size: number; truncated: boolean; text: string }

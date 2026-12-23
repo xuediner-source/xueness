@@ -87,7 +87,7 @@ function publicRuntimeBudget(value: unknown): Dict | null {
   return result;
 }
 export function publicRuntimeActivity(raw: unknown): Dict | null {
-  const phases = ["waiting_model", "queued_model", "retrying", "generating", "thinking", "tools", "repairing", "completed", "needs_review", "paused", "stopped", "stalled", "awaiting_user", "provider_error", "interrupted"];
+  const phases = ["waiting_model", "queued_model", "retrying", "restarting", "generating", "thinking", "tools", "repairing", "completed", "needs_review", "paused", "stopped", "stalled", "awaiting_user", "provider_error", "interrupted"];
   if (!isDict(raw) || !phases.includes(String(raw.phase))) return null;
   const result: Dict = { phase: raw.phase };
   if (typeof raw.finishReason === "string" && FINISH_REASONS.has(raw.finishReason)) result.finishReason = raw.finishReason;

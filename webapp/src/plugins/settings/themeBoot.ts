@@ -33,7 +33,7 @@ let lastPointer: { x: number; y: number } | null = null;
 if (typeof window !== 'undefined') {
   window.addEventListener('pointerdown', event => { lastPointer = { x: event.clientX, y: event.clientY }; }, { capture: true, passive: true });
 }
-type RevealDocument = Document & { startViewTransition?: (update: () => void) => { finished: Promise<unknown> } };
+type RevealDocument = Document & { startViewTransition?: (update: () => void) => { finished: Promise<unknown>; ready?: Promise<unknown> } };
 export function isReducedMotionPreferred(): boolean {
   if (typeof document === 'undefined') return false;
   return document.documentElement.dataset.xnMotion === 'reduced'
@@ -50,7 +50,11 @@ function revealAppearanceChange(kind: 'theme' | 'palette', animate: boolean, upd
   root.style.setProperty('--xn-reveal-r', `${Math.ceil(Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y)))}px`);
   root.dataset.xnVt = kind;
   const clear = () => { if (root.dataset.xnVt === kind) delete root.dataset.xnVt; };
-  try { doc.startViewTransition(update).finished.then(clear, clear); } catch { clear(); update(); }
+  try {
+    const transition = doc.startViewTransition(update);
+    transition.finished.then(clear, clear);
+    transition.ready?.catch(() => undefined);
+  } catch { clear(); update(); }
 }
 
 export function applyDocumentTheme(value: unknown, cache = true): void {

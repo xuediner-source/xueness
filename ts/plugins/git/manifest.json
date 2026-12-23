@@ -14,10 +14,32 @@
     {"id": "git.inspect", "name": "状态、差异、日志与分支查看", "nameEn": "Status, diffs, logs and branches"},
     {"id": "git.clone", "name": "克隆远程仓库到已授权目录", "nameEn": "Clone a remote repository into an authorized directory"},
     {"id": "git.actions", "name": "批准后的暂存、提交、分支与 stash", "nameEn": "Approved stage, commit, branch and stash"},
-    {"id": "git.checkpoint", "name": "检查点、恢复预览与恢复前备份", "nameEn": "Checkpoints, restore review and recovery backups"}
+    {"id": "git.checkpoint", "name": "检查点、恢复预览与恢复前备份", "nameEn": "Checkpoints, restore review and recovery backups"},
+    {"id": "git.remote", "name": "获取、快进拉取与推送当前分支，不强推", "nameEn": "Fetch, fast-forward pull and push of the current branch, never forced"},
+    {"id": "git.changes", "name": "更改面板：已暂存与未暂存分组、逐文件差异、放弃更改前自动存检查点", "nameEn": "Changes view: staged and unstaged groups, per-file diffs, a checkpoint before discarding"},
+    {"id": "git.graph", "name": "提交图：分支画成世界线，逐个提交查看改动", "nameEn": "Commit graph: branches drawn as worldlines, with each commit's changes"},
+    {"id": "git.compare", "name": "分支对比：本分支比目标分支多出的提交与文件", "nameEn": "Branch comparison: the commits and files this branch adds"},
+    {"id": "git.worktrees", "name": "并行工作树：为另一个任务单独检出分支，完成后合并回来", "nameEn": "Parallel worktrees: a separate checkout for another task, merged back when done"},
+    {"id": "git.commit_draft", "name": "用当前会话的模型起草提交说明，密钥类文件不发送", "nameEn": "Commit message drafts by the conversation's model; secret-looking files are left out"}
   ],
   "panels": ["git"],
   "commands": ["git"],
   "httpFamilies": ["sessions/*/git", "git/clone"],
-  "frontendModules": ["plugins/git/XuenessGitView.tsx", "plugins/git/XuenessCloneDialog.tsx", "xuenessGit.ts", "plugins/git/useGitPanel.ts"]
+  "frontendModules": [
+    "plugins/git/XuenessGitView.tsx",
+    "plugins/git/XuenessCloneDialog.tsx",
+    "xuenessGit.ts",
+    "plugins/git/BranchMenu.tsx",
+    "plugins/git/GitChanges.tsx",
+    "plugins/git/GitHistory.tsx",
+    "plugins/git/GitCompare.tsx",
+    "plugins/git/GitWorktrees.tsx",
+    "plugins/git/GitCheckpoints.tsx",
+    "plugins/git/PatchView.tsx",
+    "plugins/git/gitGraphLanes.ts",
+    "plugins/git/gitMessages.ts",
+    "plugins/git/gitPatch.ts",
+    "plugins/git/gitWorkbenchApi.ts",
+    "plugins/git/useGitWorkbench.ts"
+  ]
 }

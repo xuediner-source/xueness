@@ -14,6 +14,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { BackgroundTaskInfo, BackgroundTasks } from "./background.ts";
 import { EXEC_BACKGROUND_DEFAULT_TIMEOUT_MS, EXEC_BACKGROUND_MAX_TIMEOUT_MS, startBackgroundTask } from "./exec-tasks.ts";
+import { foregroundWaitRefusal } from "./foreground-wait.ts";
 import { cleanTerminalText } from "./output-capture.ts";
 import { resolveWorkspacePath } from "./paths.ts";
 import { runProcess, type DeadlineHandoff, type ProcessResult } from "./process.ts";
@@ -232,6 +233,8 @@ export function createExecTool(options: ExecOptions = {}): ToolDefinition<ExecIn
       if (!input.background && (input.timeout_ms ?? 0) > EXEC_MAX_TIMEOUT_MS) {
         return failure("invalid_argument", `timeout_ms above ${EXEC_MAX_TIMEOUT_MS} needs background: true`);
       }
+      const wait = !input.background && options.tasks && input.command !== undefined ? foregroundWaitRefusal(input.command) : null;
+      if (wait) return failure("foreground_wait", wait);
       const cwd = await resolveWorkspacePath(input.cwd ?? ".", env.cwd, env.roots);
       const cwdInfo = await statOrNull(cwd.absolute);
       if (!cwdInfo?.isDirectory()) return failure("not_a_directory", `working directory not found: ${cwd.display}`);

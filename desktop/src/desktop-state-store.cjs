@@ -1,6 +1,6 @@
 'use strict';
 
-const { openSync, closeSync, fsyncSync, lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } = require('node:fs');
+const { copyFileSync, constants, openSync, closeSync, fsyncSync, lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } = require('node:fs');
 const fsp = require('node:fs/promises');
 const { randomUUID } = require('node:crypto');
 const { dirname, join } = require('node:path');
@@ -133,6 +133,16 @@ function createDesktopStateStore(filePath, options = {}) {
   let dirty = false;
   let flushTimer = null;
   let flushing = null;
+  let revision = 0;
+  let savedRevision = 0;
+
+  /** Sets a file that cannot be used as it is aside. Drafts are the user's words: without a copy of them nothing is overwritten. */
+  function preserve(move) {
+    const backupPath = `${filePath}.corrupt-${Date.now()}-${randomUUID().slice(0, 8)}`;
+    if (move) { try { renameSyncWithRetry(filePath, backupPath); return true; } catch { /* copy it instead */ } }
+    try { copyFileSync(filePath, backupPath, constants.COPYFILE_EXCL); return true; }
+    catch { return false; }
+  }
 
   let existingStat = null;
   try {
@@ -153,24 +163,24 @@ function createDesktopStateStore(filePath, options = {}) {
           throw new Error('Invalid desktop state file');
         }
         const loaded = Object.create(null);
+        let refused = false;
         for (const [key, value] of Object.entries(parsed.entries)) {
-          if (typeof value !== 'string') throw new Error('Invalid desktop state entry');
-          if (key.startsWith(DRAFT_PREFIX) || key.startsWith(HISTORY_PREFIX) || EXACT_KEYS.has(key)) {
-            assertAllowedKey(key);
-            assertValue(key, value);
-          }
-          loaded[key] = value;
+          // One bad record costs that record, not every other draft and the prompt history.
+          try {
+            if (typeof value !== 'string') throw new Error('Invalid desktop state entry');
+            if (key.startsWith(DRAFT_PREFIX) || key.startsWith(HISTORY_PREFIX) || EXACT_KEYS.has(key)) {
+              assertAllowedKey(key);
+              assertValue(key, value);
+            }
+            loaded[key] = value;
+          } catch { refused = true; }
         }
         entries = loaded;
+        if (refused) writable = preserve(false);
       } catch {
         // Recover from a corrupted state file by backing it up and starting fresh.
         entries = Object.create(null);
-        const backupPath = `${filePath}.corrupt-${Date.now()}-${randomUUID().slice(0, 8)}`;
-        try {
-          renameSyncWithRetry(filePath, backupPath);
-        } catch {
-          try { unlinkSync(filePath); } catch { writable = false; }
-        }
+        writable = preserve(true);
       }
     }
   }
@@ -198,7 +208,7 @@ function createDesktopStateStore(filePath, options = {}) {
     }
   }
 
-  async function writeAsyncSnapshot(raw) {
+  async function writeAsyncSnapshot(raw, written) {
     if (!writable) return;
     const temporary = join(dirname(filePath), `.desktop-state-${randomUUID()}.tmp`);
     let handle;
@@ -207,7 +217,10 @@ function createDesktopStateStore(filePath, options = {}) {
       await handle.writeFile(raw, 'utf8');
       await handle.sync();
       await handle.close(); handle = undefined;
+      // A save on quit may have overtaken this one; it holds at least as much.
+      if (savedRevision >= written) { await fsp.unlink(temporary); return; }
       await renameAsyncWithRetry(temporary, filePath);
+      savedRevision = Math.max(savedRevision, written);
     } catch (error) {
       if (handle !== undefined) { try { await handle.close(); } catch {} }
       try { await fsp.unlink(temporary); } catch {}
@@ -225,13 +238,13 @@ function createDesktopStateStore(filePath, options = {}) {
     }
     flushing = (async () => {
       while (dirty && writable) {
-        const snapshot = Object.assign(Object.create(null), entries);
+        const snapshot = Object.assign(Object.create(null), entries), written = revision;
         dirty = false;
         let raw;
         try { raw = serializeEntries(snapshot); }
         catch { return; }
         try {
-          await writeAsyncSnapshot(raw);
+          await writeAsyncSnapshot(raw, written);
         } catch {
           dirty = true;
           return;
@@ -254,10 +267,12 @@ function createDesktopStateStore(filePath, options = {}) {
 
   function flushSync() {
     if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
-    if (!writable || !dirty) return;
-    const raw = serializeEntries(entries);
+    // A save still under way counts as unsaved: the application may be gone before it lands.
+    if (!writable || savedRevision >= revision) return;
+    const raw = serializeEntries(entries), written = revision;
     writeSyncSnapshot(raw);
     dirty = false;
+    savedRevision = Math.max(savedRevision, written);
   }
 
   return {
@@ -273,7 +288,7 @@ function createDesktopStateStore(filePath, options = {}) {
       const next = Object.assign(Object.create(null), entries, { [key]: value });
       serializeEntries(next);
       entries = next;
-      dirty = true;
+      dirty = true; revision += 1;
       scheduleFlush();
     },
     removeItem(key) {
@@ -283,7 +298,7 @@ function createDesktopStateStore(filePath, options = {}) {
       const next = Object.assign(Object.create(null), entries);
       delete next[key];
       entries = next;
-      dirty = true;
+      dirty = true; revision += 1;
       scheduleFlush();
     },
     flushSync,

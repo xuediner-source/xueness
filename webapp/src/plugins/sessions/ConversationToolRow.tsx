@@ -9,6 +9,7 @@ import { NativeToolCallCard } from './NativeToolCallCard';
 import { ToolJudgeBadge } from '../tool_judge/ToolJudgeBadge';
 import { nativeToolPayload } from './nativeToolPayload';
 import { TOOL_DISPLAY_STATUS_LABELS } from './toolDisplayStatus';
+import { toolKindLabel, toolTarget } from './toolLabels';
 import { useDisclosure } from './conversationDisclosure';
 import { rowData } from './conversationRows';
 import { toolPathDisplay } from './toolPathDisplay';
@@ -19,18 +20,6 @@ import { osCuaStep } from '../os_cua/osCuaStepView';
 import { OsCuaToolStep } from '../os_cua/OsCuaToolStep';
 import type { Tool } from './conversationTypes';
 
-function toolTarget(row: Tool): { text: string; path: boolean } {
-  let input = row.input;
-  if (!input) { try { input = JSON.parse(row.subject) as Record<string, unknown>; } catch { /* plain subject */ } }
-  for (const key of ['path', 'file_path', 'query', 'pattern', 'command', 'cmd', 'url']) {
-    if (typeof input?.[key] === 'string') return { text: input[key] as string, path: key === 'path' || key === 'file_path' };
-  }
-  if (Array.isArray(input?.argv)) return { text: formatCommandArgv(input.argv), path: false };
-  if (Array.isArray(input)) return { text: formatCommandArgv(input), path: false };
-  // File tools may carry the bare path as their subject (e.g. list).
-  const fileTool = ['read', 'list', 'write', 'edit'].includes(row.name);
-  return { text: row.subject, path: fileTool && /^(?:[A-Za-z]:[\\/]|\/|\.{0,2}[\\/]|[\w.-]+[\\/])/.test(row.subject.trim()) };
-}
 
 /** A file target: the shared file chip, its folder relative to the workspace; the full path on hover. */
 function FileTarget({ path, root }: { path: string; root?: string }) {
@@ -38,12 +27,6 @@ function FileTarget({ path, root }: { path: string; root?: string }) {
   return <FileChip className="xn-zc-tool-primary xn-zc-tool-file" name={shown.name} dir={shown.dir} title={shown.full} />;
 }
 
-const toolKinds: Record<string, string> = { read: '读取', list: '列出', glob: '查找', grep: '搜索',
-  exec: '执行', exec_start: '执行', write: '写入', edit: '修改', search_web: '搜索网页', web_search: '搜索网页', web_fetch: '读取网页',
-  todo_read: '读取待办', todo_write: '更新待办', ask_user: '提问', exec_output: '查看后台任务', exec_kill: '停止后台任务', exit_plan_mode: '退出计划模式', enter_plan_mode: '进入计划模式',
-  // Delegation and memory steps read as actions, not internal tool names.
-  task: '启动子代理', task_collect: '等待子代理结果', task_resume: '继续子代理', task_send_message: '给子代理留言', task_cancel: '取消子代理',
-  memory_remember: '保存记忆', memory_recall: '回想记忆' };
 const TOOL_PAYLOAD_LIMIT = 48_000;
 const TOOL_DIFF_PREVIEW_LINES = 240;
 const TOOL_SUMMARY_LIMIT = 2_000;
@@ -64,7 +47,7 @@ export function ToolRow({ row, pending, defaultOpen, findActive = false, effecti
   const cuaStep = React.useMemo(() => rendererId === 'os_cua' ? osCuaStep(row, { t: tr, f: tf }) : null, [rendererId, row]);
   const Icon = rendererId === 'exec' ? SquareTerminal : rendererId === 'edit' ? Pencil : rendererId === 'read' ? Search
     : rendererId === 'browser' ? Globe : rendererId === 'os_cua' ? Monitor : row.name.startsWith('task') ? Bot : row.name.startsWith('memory_') ? Sparkles : FileText;
-  const kind = step ? step.verb : cuaStep ? cuaStep.verb : tr(toolKinds[row.name] ?? row.name);
+  const kind = step ? step.verb : cuaStep ? cuaStep.verb : toolKindLabel(row.name);
   const native = ['files', 'browser', 'os_cua', 'workflow', 'task'].includes(rendererId);
   const nativeSummary = native && !step && !cuaStep ? nativeToolPayload(rendererId, row) : undefined;
   const target = row.inputActivity || rendererId === 'fallback' || nativeSummary || step || cuaStep ? null : toolTarget(row);
@@ -179,11 +162,11 @@ export function ToolRow({ row, pending, defaultOpen, findActive = false, effecti
 }
 
 /** Consecutive successful read-only steps folded into one line (ZCode "Explored 3 items"). */
-export function ToolGroup({ rows, groupKey, forceOpen = false, children }: { rows: Tool[]; groupKey: string; forceOpen?: boolean; children: React.ReactNode }) {
+export function ToolGroup({ rows, groupKey, rowKeys, forceOpen = false, children }: { rows: Tool[]; groupKey: string; /** The steps folded in here, for links to one of them. */ rowKeys?: string[]; forceOpen?: boolean; children: React.ReactNode }) {
   const disclosure = useDisclosure(`tool-group:${groupKey}`, false);
   const open = disclosure.open || forceOpen;
   const label = rows.every(row => row.name === 'read') ? tf('读取了 {0} 个文件', [rows.length]) : tf('查看了 {0} 项', [rows.length]);
-  return <details className="xn-zc-tool xn-zc-tool-group" open={open} onToggle={disclosure.onToggle} data-testid="timeline-tool-group">
+  return <details className="xn-zc-tool xn-zc-tool-group" open={open} onToggle={disclosure.onToggle} data-row-keys={rowKeys?.join(' ')} data-testid="timeline-tool-group">
     <summary><Search size={16} /><span className="xn-zc-kind">{label}</span><ChevronRight size={16} className="xn-zc-chevron" /></summary>
     {open && <div className="xn-zc-tool-group__rows">{children}</div>}
   </details>;

@@ -14,6 +14,7 @@ import {
 import "../../../styles.css";
 import "../../../styles/conversation.css";
 import "./mobile.css";
+import "./mobile-home.css";
 import { MobileApp } from "./MobileApp";
 import { MobileErrorBoundary } from "./MobileControls";
 import { installMobileBackBridge } from "./mobileBackStack";

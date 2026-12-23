@@ -19,6 +19,7 @@ import type { DynamicWorkflowService, WorkerLauncher } from "@xueness/plugin-wor
 import { foldHostPath, isLink, type Session, type SessionStore } from "@xueness/sessions";
 import { ApprovalWaits, ToolBridge, type Approver } from "@xueness/tool-bridge";
 import { manualModelCompact } from "./agent-compact.ts";
+import { configuredModelIds } from "./model-catalog.ts";
 import { createAgentEnvironment, knownAgentTools, type AgentEnvironment } from "./agent-environment.ts";
 import { configuredAgentFeatures } from "./agent-features.ts";
 import { buildRunExtensions, pluginEffectiveForRun, RECONCILED_AGENT_PLUGINS, supportedAgentCapabilities } from "./agent-pipeline.ts";
@@ -27,6 +28,7 @@ import { backgroundChildRunner, childRunner } from "./agent-subagents.ts";
 import { loadMcpServers, pluginGrants } from "./mcp-servers.ts";
 import { planModePort } from "./plan-mode-port.ts";
 import { loadAgentRuntimeConfig } from "./runtime-configuration.ts";
+import type { ToolJudgeHostOptions } from "./tool-judge-host.ts";
 
 export interface AgentServiceOptions {
   store: SessionStore;
@@ -46,6 +48,8 @@ export interface AgentServiceOptions {
   configEnv?: NodeJS.ProcessEnv;
   pluginConfig?: () => Record<string, Record<string, unknown>>;
   resolveProvider?: (selection: RuntimeSelection, sid: string) => AgentProvider;
+  /** The tool-call judge's model. It is not the conversation's, so it is resolved without the conversation's observers. */
+  judgeProvider?: ToolJudgeHostOptions["resolveProvider"];
   /** Shared with session task HTTP so list/cancel see this process's foreground children. */
   taskRegistry?: TaskRegistry;
   extensions?: (session: Session, policy: RunPolicy) => readonly AgentExtension[];
@@ -66,6 +70,8 @@ export interface AgentServiceOptions {
   /** The process's swarm runtime; absent, swarm tools answer that it is unavailable. */
   swarms?: SwarmService | null;
   swarmModels?: () => readonly SwarmModelOption[];
+  /** Every configured model id, plugin-supplied ones included (`model-catalog.ts`); saved profiles only by default. */
+  configuredModels?: () => readonly string[];
   /** Host-owned reactive switch bus; when omitted (standalone CLI/tests), falls back to a 1s unref timer. */
   switchBus?: PluginSwitchBus;
 }
@@ -252,7 +258,7 @@ export function createAgentService(options: AgentServiceOptions) {
             mcpRuntime: environment.mcpRuntime, shellBinding: environment.shell, shell, shellInitConfigured,
             hooksBinding: environment.hooks, subagentsBinding: environment.subagents, coordinator, nativeOpsBinding: environment.nativeOps,
             permissions, bridge, approvals, visualizations, remoteBound, delegation, configEnv: options.configEnv ?? process.env,
-            memoryAllowed, auxAdmission, appendQueued: options.appendQueued, preparedRemote: options.preparedRemote,
+            memoryAllowed, auxAdmission, appendQueued: options.appendQueued, preparedRemote: options.preparedRemote, judgeProvider: options.judgeProvider,
             swarms: options.swarms, dynamicWorkflows: options.dynamicWorkflows,
             viewExtensions: options.viewExtensions?.(value, policy) ?? [], productExtensions,
             contextLensConfig: () => (JSON.parse(environment.configs).context_lens ?? {}),
@@ -272,11 +278,10 @@ export function createAgentService(options: AgentServiceOptions) {
             onEvent: (event) => options.onEvent?.(sid, event) });
           active.set(sid, runner);
           liveSessions.set(sid, value);
-          // F08.01 model ceiling: the models of every saved provider profile; a
-          // host with no saved profiles (env-configured) sets no ceiling.
-          const savedModels = [...new Set(new ProfileStore(options.stateDir).list().map((record) => String(record.model ?? "").trim()).filter(Boolean))];
+          // F08.01 model ceiling: the model of every configured profile; a host with none (env-configured) sets no ceiling.
+          const configured = options.configuredModels?.() ?? configuredModelIds(new ProfileStore(options.stateDir));
           const childHost = delegation ? { kernel: environment.kernel, env: environment.env, stateDir: options.stateDir, enabled, parent: value, provider, disallowed: policy.disallowed, executionShell, shellInitConfigured,
-            resolveProvider, modelCeiling: savedModels.length ? savedModels : null, stopped: () => pendingCancel || !!runOptions.shouldStop?.() || closed, hostSignal: shutdown.signal, registry: options.taskRegistry, nativeOps: environment.nativeOps, contextLensConfig: () => (JSON.parse(environment.configs).context_lens ?? {}) } : null;
+            resolveProvider, modelCeiling: configured.length ? configured : null, stopped: () => pendingCancel || !!runOptions.shouldStop?.() || closed, hostSignal: shutdown.signal, registry: options.taskRegistry, nativeOps: environment.nativeOps, contextLensConfig: () => (JSON.parse(environment.configs).context_lens ?? {}) } : null;
           const background = childHost ? backgroundChildRunner(childHost) : null;
           environment.subagents.run = childHost ? childRunner(childHost) : null;
           environment.subagents.background = background;

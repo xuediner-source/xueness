@@ -1,5 +1,6 @@
 export * from "./attachments.ts";
 export * from "./errors.ts";
+export * from "./git-safety.ts";
 export * from "./history-ops.ts";
 export * from "./history-page.ts";
 export * from "./history.ts";

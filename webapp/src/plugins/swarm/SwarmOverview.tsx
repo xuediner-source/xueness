@@ -1,10 +1,10 @@
 /**
- * Swarm Overview: SVG completion ring + outcome/verdict, expandable 工作线程 (Threads)
- * with inline editor, featured 协调者 card + interactive quantum-glyph tile strip,
- * 验收契约 checklist, and milestone timeline with jump-to-board citations.
+ * Swarm overview: how far it is and the swarm drawn over time (SwarmDiagram.tsx), the outcome and the verifier's
+ * verdict, then the work threads with their editor beside the acceptance checklist and the milestones.
  */
 import React, { useEffect, useMemo, useState } from "react";
 import { t as tr, tf } from "../../i18n";
+import { SwarmDiagram } from "./SwarmDiagram";
 import { formatCompactTime, formatSpan, memberAccentVar, memberGlyph } from "./swarmGlyphs";
 import {
   MEMBER_STATE_LABELS, ROLE_LABELS, updateSwarmThreads, updateSwarmTitle,
@@ -14,7 +14,7 @@ import {
 export interface OverviewProps {
   sessionId: string; detail: SwarmDetail; running: string[]; posts: BoardPost[]; active: boolean;
   onChanged: () => void; onJumpToPost: (seq: number) => void;
-  onJumpToMember?: (name: string) => void; onFilterBoardByMember?: (name: string) => void;
+  onJumpToMember?: (name: string) => void;
 }
 interface ThreadView { id: string; title: string; goal?: string; members: SwarmMember[] }
 
@@ -61,18 +61,17 @@ function threadStatus(members: readonly SwarmMember[], running: readonly string[
 }
 
 export function SwarmOverview({
-  sessionId, detail, running, posts, active, onChanged, onJumpToPost, onJumpToMember, onFilterBoardByMember,
+  sessionId, detail, running, posts, active, onChanged, onJumpToPost, onJumpToMember,
 }: OverviewProps): React.JSX.Element {
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(detail.title ?? "");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [editingThreads, setEditingThreads] = useState(false);
   const [threadDrafts, setThreadDrafts] = useState<SwarmThread[]>([]);
-  const [selectedTile, setSelectedTile] = useState<string>("__all__");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => { setTitleDraft(detail.title ?? ""); setEditingTitle(false); setEditingThreads(false); setSelectedTile("__all__"); }, [detail.id, detail.title]);
+  useEffect(() => { setTitleDraft(detail.title ?? ""); setEditingTitle(false); setEditingThreads(false); }, [detail.id, detail.title]);
 
   const threads = useMemo(() => deriveThreads(detail), [detail]);
   const workMembers = detail.members.filter((m) => m.role !== "coordinator" && m.state !== "killed");
@@ -80,10 +79,6 @@ export function SwarmOverview({
   const doneCount = taskPool.filter((m) => m.state === "done").length;
   const totalCount = taskPool.length;
   const activeWorkers = detail.members.filter((m) => running.includes(m.name) || m.state === "active").length;
-  const pct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
-  const radius = 24, circumference = 2 * Math.PI * radius, strokeOffset = circumference * (1 - pct / 100);
-  const coordinator = detail.members.find((m) => m.role === "coordinator");
-  const focusMemberObj = selectedTile === "__all__" ? null : detail.members.find((m) => m.name === selectedTile) ?? null;
   const milestones = useMemo(
     () => posts.filter((p) => p.kind === "done" || p.kind === "verdict" || p.kind === "user" || (p.kind === "system" && !p.text.startsWith("Model for"))).slice(-12).reverse(),
     [posts],
@@ -127,35 +122,23 @@ export function SwarmOverview({
     <div className="xn-swarm-overview" data-testid="swarm-overview">
       {error && <p className="xn-swarm-error" role="alert">{error}</p>}
 
-      <section className="xn-swarm-card xn-swarm-summary">
-        <div className="xn-swarm-summary__ring" aria-hidden="true">
-          <svg viewBox="0 0 64 64" className="xn-swarm-ring">
-            <circle className="xn-swarm-ring__track" cx="32" cy="32" r={radius} />
-            <circle className="xn-swarm-ring__arc" cx="32" cy="32" r={radius} strokeDasharray={circumference} strokeDashoffset={strokeOffset} />
-          </svg>
-          <span className="xn-swarm-ring__label">{pct}%</span>
+      <section className="xn-swarm-plate" aria-label={tr("蜂群进展")}>
+        <div className="xn-swarm-plate__bar">
+          <p className="xn-swarm-plate__sum"><strong>{doneCount}<i>/</i>{totalCount}</strong><span>{tr("项任务已完成")}</span></p>
+          <dl>
+            <div><dt>{tr("工作中")}</dt><dd>{activeWorkers}</dd></div>
+            {!!detail.acceptance?.length && <div><dt>{tr("已达标准")}</dt><dd>{(detail.verification?.criteria ?? []).filter((entry) => entry.met).length}<i>/</i>{detail.acceptance.length}</dd></div>}
+            <div><dt>{tr("用时")}</dt><dd>{formatSpan(posts, detail.startedAt)}</dd></div>
+          </dl>
+          {active && <button type="button" className="xn-swarm-btn xn-swarm-btn--xs" onClick={() => setEditingTitle((v) => !v)}>{editingTitle ? tr("取消") : tr("修改标题")}</button>}
         </div>
-        <div className="xn-swarm-summary__body">
-          <div className="xn-swarm-summary__head">
-            <div>
-              <strong className="xn-swarm-summary__title">{detail.title || tr("未命名蜂群")}</strong>
-              <p className="xn-swarm-summary__count">{tf("{0} / {1} 项任务已完成", [doneCount, totalCount])}</p>
-            </div>
-            {active && <button type="button" className="xn-swarm-btn xn-swarm-btn--xs" onClick={() => setEditingTitle((v) => !v)}>{editingTitle ? tr("取消") : tr("修改标题")}</button>}
-          </div>
-          {editingTitle && (
-            <div className="xn-swarm-subform">
-              <input type="text" aria-label={tr("蜂群标题")} value={titleDraft} maxLength={120} placeholder={tr("输入简短蜂群标题")} onChange={(e) => setTitleDraft(e.currentTarget.value)} />
-              <div className="xn-swarm-subform__actions">
-                <button type="button" className="xn-swarm-btn xn-swarm-btn--primary xn-swarm-btn--xs" disabled={saving || !titleDraft.trim()} onClick={() => void saveTitle()}>{tr("保存标题")}</button>
-              </div>
-            </div>
-          )}
-          <div className="xn-swarm-summary__meta">
-            <span>{tf("{0} 个线程 · {1} 运行中 · 用时 {2}", [threads.length, activeWorkers, formatSpan(posts, detail.startedAt)])}</span>
-            {detail.channels && detail.channels.length > 1 && <span>{tr("活跃频道：")}{detail.channels.filter((c) => !c.archived).map((c) => `#${c.name}`).join(" ")}</span>}
-          </div>
-        </div>
+        {editingTitle && (
+          <form className="xn-swarm-plate__title" onSubmit={(event) => { event.preventDefault(); void saveTitle(); }}>
+            <input type="text" aria-label={tr("蜂群标题")} value={titleDraft} maxLength={120} placeholder={tr("输入简短蜂群标题")} onChange={(e) => setTitleDraft(e.currentTarget.value)} />
+            <button type="submit" className="xn-swarm-btn xn-swarm-btn--xs" disabled={saving || !titleDraft.trim()}>{tr("保存标题")}</button>
+          </form>
+        )}
+        <SwarmDiagram members={detail.members} posts={posts} running={running} snippetOf={snippetOf} onPost={onJumpToPost} onMember={onJumpToMember} />
       </section>
 
       {(detail.outcome || detail.verification) && (
@@ -175,6 +158,7 @@ export function SwarmOverview({
         </section>
       )}
 
+      <div className="xn-swarm-columns">
       <section className="xn-swarm-card">
         <div className="xn-swarm-section-head">
           <strong>{tr("工作线程")}</strong>
@@ -257,54 +241,7 @@ export function SwarmOverview({
         )}
       </section>
 
-      <section className="xn-swarm-card">
-        <div className="xn-swarm-section-head">
-          <strong>{tr("团队成员")}</strong>
-          <span className="xn-swarm-muted">{tf("{0} 名成员", [detail.members.length])}</span>
-        </div>
-        {coordinator && (
-          <div className="xn-swarm-coord-feature">
-            <span className="xn-swarm-glyph xn-swarm-glyph--lg" style={glyphStyle(coordinator.name, coordinator.role)}>{memberGlyph(coordinator.name, coordinator.role)}</span>
-            <div className="xn-swarm-coord-feature__body">
-              <div className="xn-swarm-coord-feature__top">
-                <strong>@{coordinator.name}</strong>
-                <span className="xn-swarm-chip" data-tone="coordinator">{tr("协调者")}</span>
-                <span className="xn-swarm-chip" data-tone={memberState(coordinator)}>{tr(MEMBER_STATE_LABELS[memberState(coordinator)])}</span>
-                <span className="xn-swarm-muted">{coordinator.model ? `${coordinator.model.providerId}${coordinator.model.model ? ` / ${coordinator.model.model}` : ""}` : tr("与对话相同")}</span>
-              </div>
-              <p className="xn-swarm-coord-feature__text">{snippetOf(coordinator)}</p>
-            </div>
-            {coordinator.lastPostSeq ? <button type="button" className="xn-swarm-cite" onClick={() => onJumpToPost(coordinator.lastPostSeq!)}>#{coordinator.lastPostSeq}</button> : null}
-          </div>
-        )}
-        <div className="xn-swarm-tiles" role="listbox" aria-label={tr("按成员筛选预览")}>
-          <button type="button" className="xn-swarm-tile" aria-selected={selectedTile === "__all__"} onClick={() => setSelectedTile("__all__")}>
-            <span className="xn-swarm-tile__glyph">∗</span><span className="xn-swarm-tile__name">{tr("全部")}</span>
-          </button>
-          {detail.members.map((m) => (
-            <button key={m.name} type="button" className="xn-swarm-tile" data-state={memberState(m)} aria-selected={selectedTile === m.name}
-              onClick={() => setSelectedTile((cur) => (cur === m.name ? "__all__" : m.name))}>
-              <span className="xn-swarm-tile__glyph" style={glyphStyle(m.name, m.role)}>{memberGlyph(m.name, m.role)}</span>
-              <span className="xn-swarm-tile__name">@{m.name}</span>
-            </button>
-          ))}
-        </div>
-        {focusMemberObj && (
-          <div className="xn-swarm-tile-preview">
-            <div className="xn-swarm-tile-preview__head">
-              <strong>@{focusMemberObj.name}</strong>
-              <span className="xn-swarm-chip" data-tone={memberState(focusMemberObj)}>{tr(MEMBER_STATE_LABELS[memberState(focusMemberObj)])}</span>
-              <div className="xn-swarm-tile-preview__btns">
-                {focusMemberObj.lastPostSeq ? <button type="button" className="xn-swarm-cite" onClick={() => onJumpToPost(focusMemberObj.lastPostSeq!)}>#{focusMemberObj.lastPostSeq}</button> : null}
-                {onFilterBoardByMember && <button type="button" className="xn-swarm-btn xn-swarm-btn--xs" onClick={() => onFilterBoardByMember(focusMemberObj.name)}>{tr("在看板中筛选")}</button>}
-                {onJumpToMember && <button type="button" className="xn-swarm-btn xn-swarm-btn--xs" onClick={() => onJumpToMember(focusMemberObj.name)}>{tr("成员详情")}</button>}
-              </div>
-            </div>
-            <p className="xn-swarm-muted">{snippetOf(focusMemberObj)}</p>
-          </div>
-        )}
-      </section>
-
+      <div className="xn-swarm-columns__side">
       {!!detail.acceptance?.length && (
         <section className="xn-swarm-card">
           <div className="xn-swarm-section-head"><strong>{tr("验收契约")}</strong><span className="xn-swarm-muted">{tf("{0} 项标准", [detail.acceptance.length])}</span></div>
@@ -338,6 +275,8 @@ export function SwarmOverview({
           </ul>
         </section>
       )}
+      </div>
+      </div>
     </div>
   );
 }

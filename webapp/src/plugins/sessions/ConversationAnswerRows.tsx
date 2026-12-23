@@ -27,7 +27,7 @@ export function Reasoning({ row, activityPhase, findActive = false, compact = fa
   return <details className="xn-zc-reasoning" open={open} onToggle={disclosure.onToggle} {...rowData(row)} data-active={active || undefined}
     data-testid={`timeline-item-reasoning-${row.seq}`} data-state={state}>
     <summary><Brain size={16} /><span className="xn-zc-kind">{label}</span>
-      {!open && (!compact || active) && summary && <span className="xn-zc-reasoning-preview" title={summary}>{summary.slice(-180)}</span>}
+      {!open && (!compact || active) && summary && <span className="xn-zc-reasoning-preview" title={summary}>{active ? summary.slice(-180) : summary.slice(0, 180)}</span>}
       <ChevronRight size={16} className="xn-zc-chevron" /></summary>
     {open && <div className="xn-zc-reasoning-content"><MarkdownRenderOptionsContext.Provider value={row.streaming ? streamingMarkdown : settledMarkdown}><SimpleMarkdown text={row.reasoning ?? ''} /></MarkdownRenderOptionsContext.Provider></div>}
   </details>;

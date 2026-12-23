@@ -8,13 +8,14 @@
 import "./styles.css";
 import { lazy, Suspense } from "react";
 import { t as tr } from "./i18n";
-import { FeatureUnavailable, usePluginCatalog } from "./plugins/shared";
+import { FeatureUnavailable, ServiceUnavailable, usePluginCatalog } from "./plugins/shared";
 import { XuenessWorkbenchContainer } from "./XuenessWorkbenchContainer";
 import { RegionBoundary } from "./ui/primitives";
 import "./styles/workbench.css";
 import "./styles/conversation.css";
 import "./styles/composer-workspace.css";
 import "./styles/composer-toolbar.css";
+import "./styles/service-unavailable.css";
 // Shared motion layer: time and easing for every appearance (colour stays in the appearance files).
 import "./styles/motion.css";
 
@@ -42,10 +43,11 @@ const BASE_STYLE = `@layer base {
 }`;
 
 function ShareRouteGate({ shareId }: { shareId: string }) {
-  const { pluginCatalogReady, isPluginEffective } = usePluginCatalog();
+  const { pluginCatalogReady, pluginCatalogLoading, pluginCatalogError, serviceUnavailable, refreshPluginCatalog, isPluginEffective } = usePluginCatalog();
   if (!pluginCatalogReady) {
     return <p role="status" className="xn-view-loading">{tr("正在加载界面…")}</p>;
   }
+  if (serviceUnavailable) return <ServiceUnavailable detail={pluginCatalogError} busy={pluginCatalogLoading} onRetry={() => void refreshPluginCatalog()} />;
   if (!isPluginEffective("sessions")) {
     return <FeatureUnavailable feature={tr("会话")} onManage={() => window.location.assign("/")} />;
   }

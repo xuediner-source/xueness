@@ -5,11 +5,13 @@
  */
 import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
-import { isDict, pyCasefold, pyDecodeUtf8, pyJsonLoads, pyLen, pyStrip, pyTruthy } from "@xueness/contracts";
+import { isDict, pyCasefold, pyDecodeUtf8, pyJsonLoads, pyLen, pyStrip } from "@xueness/contracts";
 import { isLink, pyCodeCompare, realish } from "@xueness/sessions";
 import { COMPOSER_CAPABILITIES } from "./composer-data.ts";
 import { remoteCatalog, type ComposerRemotePort } from "./composer-remote.ts";
-import { hasIgnoredComponent, IGNORED_DIRS, isolatedRoots, parts, readSession, requireEnabled, rootCrossesIgnored, safeLabel, SID_RE, within, type ComposerScope } from "./composer-roots.ts";
+import { hasIgnoredComponent, IGNORED_DIRS, isolatedRoots, parts, requireEnabled, rootCrossesIgnored, safeLabel, within, type ComposerScope } from "./composer-roots.ts";
+import { knownSummary, sessionSummary } from "./session-management.ts";
+import { newestFirst, pauses, sessionFiles } from "./session-rows.ts";
 
 type Row = Record<string, unknown>;
 export interface PluginEntry { id: string; name?: unknown; description?: unknown }
@@ -70,29 +72,28 @@ export function fileCatalog(o: ComposerCatalogOptions, root: string): Row[] {
   return files.sort(pyCodeCompare).filter((rel) => rel && pyLen(rel) <= 1024).slice(0, 300).map((rel) => ({ id: rel, label: rel }));
 }
 
-/** `_session_catalog`: up to 120 sessions of this root, by id. */
-export function sessionCatalog(o: ComposerCatalogOptions, root: string): Row[] {
+/** A larger conversation cannot be read when it is referenced, so it is not offered. */
+const MAX_REFERENCED_BYTES = 8n * 1024n * 1024n, MAX_SESSIONS = 120;
+/** How long one answer may spend on conversations that no list has read yet; the next answer goes on from there. */
+const FIRST_READING_MS = 1_200;
+
+/** Up to 120 sessions of this root, the latest first. */
+export async function sessionCatalog(o: ComposerCatalogOptions, root: string): Promise<Row[]> {
   if (!o.enabled("sessions") || isolatedRoots(o).includes(root)) return [];
-  const directory = o.store.directory;
-  if (isLink(directory) || !stat(directory)?.isDirectory()) return [];
-  const ids: string[] = [];
-  let names: string[];
-  try { names = readdirSync(directory); } catch { return []; }
-  for (const name of names) {
-    const sid = name.endsWith(".json") ? name.slice(0, -5) : "";
-    if (!SID_RE.test(sid) || !lstat(join(directory, name))?.isFile()) continue;
-    ids.push(sid);
-    if (ids.length >= 480) break;
-  }
-  const result: Row[] = [];
-  for (const sid of ids.sort(pyCodeCompare).slice(0, 120)) {
-    const session = readSession(o, sid);
-    if (!session || typeof session.root !== "string") continue;
-    try { if (realish(session.root) !== root) continue; } catch { continue; }
-    const item: Row = { id: sid, label: safeLabel(pyTruthy(session.title) ? session.title : session.task, sid.slice(0, 8)) };
-    const description = typeof session.status === "string" ? safeLabel(session.status, "", 80) : "";
+  const result: Row[] = [], here = new Map<string, boolean>(), pause = pauses(), until = performance.now() + FIRST_READING_MS;
+  const inRoot = (path: string): boolean => {
+    let same = here.get(path);
+    if (same === undefined) { try { same = realish(path) === root; } catch { same = false; } here.set(path, same); }
+    return same;
+  };
+  for (const file of sessionFiles(o.store).filter((item) => item.size <= MAX_REFERENCED_BYTES).sort(newestFirst)) {
+    const row = knownSummary(o.store, file) ?? (performance.now() < until ? await sessionSummary(o.store, file, pause) : null);
+    if (!row || typeof row.root !== "string" || !inRoot(row.root)) continue;
+    const item: Row = { id: file.sid, label: safeLabel(row.title, file.sid.slice(0, 8)) };
+    const description = typeof row.status === "string" ? safeLabel(row.status, "", 80) : "";
     if (description) item.description = description;
     result.push(item);
+    if (result.length >= MAX_SESSIONS) break;
   }
   return result;
 }
@@ -153,15 +154,16 @@ export function backgroundCount(o: ComposerScope, root: string): number | null {
 export async function composerCatalog(o: ComposerCatalogOptions, root: string): Promise<Row> {
   requireEnabled(o, "sessions");
   const providersOn = o.enabled("providers");
+  // Git runs in its own processes, so it can start before the reading below.
+  const branches = o.enabled("git") && o.gitCatalog ? o.gitCatalog(root) : Promise.resolve(null);
+  branches.catch(() => undefined);
   const roots = o.allowedRoots().map((path) => ({ path, name: basename(path) || path }));
-  const response: Row = { root, roots, isolatedRoot: realish(o.webRuns), files: fileCatalog(o, root), sessions: sessionCatalog(o, root), skills: skillsCatalog(o),
+  const response: Row = { root, roots, isolatedRoot: realish(o.webRuns), files: fileCatalog(o, root), sessions: await sessionCatalog(o, root), skills: skillsCatalog(o),
     plugins: pluginCatalog(o), capabilities: capabilityCatalog(o), models: providersOn && o.models ? [...o.models().options] : [], allowReal: o.allowReal === true && providersOn };
   if (o.enabled("remote")) response.remoteConnections = remoteCatalog(o);
   const background = backgroundCount(o, root);
   if (background !== null) response.backgroundCount = background;
-  if (o.enabled("git") && o.gitCatalog) {
-    const git = await o.gitCatalog(root);
-    if (git !== null) response.git = git;
-  }
+  const git = await branches;
+  if (git !== null) response.git = git;
   return response;
 }

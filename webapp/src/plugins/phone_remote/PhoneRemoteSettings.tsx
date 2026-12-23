@@ -3,7 +3,7 @@
  * phones with revoke. The QR SVG is drawn by the backend from the pairing link (no client library).
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { t as tr, tf, useLocale } from "../../i18n";
+import { dateText, t as tr, tf, useLocale } from "../../i18n";
 import { copyTextToClipboard } from "../../XuenessShell";
 import {
   cancelPhonePairing,
@@ -24,7 +24,7 @@ const DEPENDENCY_LABELS: Record<string, string> = { desktop: "桌面集成", ses
 const when = (iso: string | null): string => {
   if (!iso) return tr("从未");
   const parsed = Date.parse(iso);
-  return Number.isNaN(parsed) ? tr("未知") : new Date(parsed).toLocaleString();
+  return Number.isNaN(parsed) ? tr("未知") : dateText(parsed);
 };
 const grouped = (hex: string | null): string => (hex ? hex.replace(/(.{4})/g, "$1 ").trim().toUpperCase() : "—");
 const parsePortInput = (raw: string): number | null => {

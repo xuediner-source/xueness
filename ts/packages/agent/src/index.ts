@@ -11,6 +11,7 @@ export * from "./kernel-hooks.ts";
 export * from "./runner.ts";
 export * from "./turns.ts";
 export * from "./tool-media.ts";
+export * from "./tool-suggest.ts";
 export * from "./types.ts";
 export * from "./turn-state.ts";
 export * from "./prompt/index.ts";

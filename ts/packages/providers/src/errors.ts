@@ -172,6 +172,21 @@ export class ProviderCancelled extends Error {
   }
 }
 
+/** Which part of a reply went into a loop. */
+export type RepetitionStream = "reasoning" | "text" | "tool_input" | "tool_calls";
+
+/** The reply degenerated into a loop (`repetition.ts`): it is dropped and the same request is sent again. */
+export class ModelRepetitionError extends Error {
+  override name = "ModelRepetitionError";
+  readonly stream: RepetitionStream;
+  readonly generatedChars: number;
+  constructor(stream: RepetitionStream, generatedChars: number) {
+    super("the model reply degenerated into a repetition loop");
+    this.stream = stream;
+    this.generatedChars = generatedChars;
+  }
+}
+
 /** `getattr(exc, "_xueness_stream_control", None) == "stop"`. */
 export function isStreamStop(error: unknown): boolean {
   return typeof error === "object" && error !== null
@@ -193,7 +208,7 @@ export function notifyStreamCallback<T>(callback: (value: T) => unknown, value: 
   try {
     callback(value);
   } catch (error) {
-    if (isStreamStop(error)) throw error;
+    if (isStreamStop(error) || error instanceof ModelRepetitionError) throw error;
     // Never retain or stringify the callback's error: it may hold private data.
     throw new ProviderCallbackError(exceptionTypeName(error));
   }

@@ -50,7 +50,7 @@ type WorkbenchSessionDataInput = {
 };
 
 export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, isPluginEffective, pluginEffectiveRef, pluginCatalogReady, pluginCatalog, activity, loadFileCandidates }: WorkbenchSessionDataInput) {
-  const { busy, stoppingSessions, stoppingSessionsRef, setStoppingSessions, runRequestSessions, executingSessions, setQueueError, setQueueCancelling, setRunError } = activity;
+  const { busy, setError, stoppingSessions, stoppingSessionsRef, setStoppingSessions, runRequestSessions, executingSessions, setQueueError, setQueueCancelling, setRunError } = activity;
   const mountedRef = useRef(true);
   const sessionCommands = useMemo(() => createSessionCommandClient(
     () => mountedRef.current && pluginEffectiveRef.current('sessions'),
@@ -182,6 +182,7 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
       setSession(null);
       setRows([]);
       setActiveId(null);
+      setError(tr('这个会话找不到了，可能已经删除。'));
       setDataErrors(previous => (previous.active === "" ? previous : { ...previous, active: "" }));
       return;
     }
@@ -307,7 +308,8 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
     executingSessions.size > 0 || runRequestSessions.size > 0 || stoppingSessions.size > 0 || anySessionRunning || dataErrors.list ? 2000 : 15000);
 
   useEffect(() => {
-    if (!pluginCatalogReady) return;
+    // An empty catalog means the service did not answer, not that sessions were switched off: keep the open one.
+    if (!pluginCatalogReady || pluginCatalog.length === 0) return;
     if (isPluginEffective("sessions")) void refreshList();
     else {
       // Stop both legacy and sessions-index requests when the owning plugin is

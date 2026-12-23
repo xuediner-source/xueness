@@ -53,6 +53,7 @@ import {
   type ApprovalBuckets,
   type RunPolicy,
 } from "@xueness/plugin-sessions";
+import { replyLanguageExtension } from "@xueness/plugin-settings";
 import { shellBackgroundExtension, type ShellRuntimeBinding } from "@xueness/plugin-shell";
 import { BUNDLED_SKILLS_DIR, skillsExtension } from "@xueness/plugin-skills";
 import { subagentsExtension, type SubagentsBinding, type TaskCoordinator } from "@xueness/plugin-subagents";
@@ -61,7 +62,7 @@ import { dynamicWorkflowParentExtension, type DynamicWorkflowService } from "@xu
 import type { Session } from "@xueness/sessions";
 import type { ToolBridge } from "@xueness/tool-bridge";
 import { approvalReplayExtension } from "./agent-approvals.ts";
-import { judgeToolRegistry, toolJudgeFor } from "./tool-judge-host.ts";
+import { judgeToolRegistry, toolJudgeFor, type ToolJudgeHostOptions } from "./tool-judge-host.ts";
 
 /** Plugins kept in sync between initial host start (`environmentFor`) and `reconcile()`. (`mcp` is per-run only.) */
 export const RECONCILED_AGENT_PLUGINS = [
@@ -180,6 +181,7 @@ export interface RunExtensionsInput {
   auxAdmission: () => ReturnType<typeof auxiliaryModelAdmission>;
   appendQueued?: (session: Session, item: Row) => void | Promise<void>;
   preparedRemote?: (prepared: Row) => unknown | Promise<unknown>;
+  judgeProvider?: ToolJudgeHostOptions["resolveProvider"];
   swarms?: SwarmService | null;
   dynamicWorkflows?: DynamicWorkflowService;
   viewExtensions: readonly AgentExtension[];
@@ -227,6 +229,7 @@ export function buildRunExtensions(input: RunExtensionsInput): AgentExtension[] 
       handoffModelJson(provider, messages, { ...config, admission: input.auxAdmission() }),
     ),
     { id: "planning", capabilities: ["planning.guarded"] },
+    replyLanguageExtension({ stateDir: input.stateDir }),
     // The Office plugin's extractor backs Office delivery checks above; declaring it keeps them on TS.
     { id: "office", capabilities: ["office.delivery"] },
     sessionsToolActivityExtension(toolOwner),
@@ -300,6 +303,7 @@ export function buildRunExtensions(input: RunExtensionsInput): AgentExtension[] 
       root: String(input.session.root),
       tracker: input.env.tracker,
       shellInitConfigured: input.shellInitConfigured,
+      ...input.judgeProvider ? { resolveProvider: input.judgeProvider } : {},
     }),
     swarmParentExtension(() => input.swarms ?? null),
     dynamicWorkflowParentExtension(() => input.dynamicWorkflows),

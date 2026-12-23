@@ -23,6 +23,7 @@ export * from "./search-regex.ts";
 export * from "./text-codec.ts";
 export * from "./tool.ts";
 export * from "./walk.ts";
+export * from "./windows-console.ts";
 export * from "./windows-job.ts";
 export * from "./write.ts";
 export * from "./apply-patch.ts";

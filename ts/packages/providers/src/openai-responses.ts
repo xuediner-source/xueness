@@ -223,6 +223,7 @@ export async function readResponsesStream(response: HttpResponse, options: OpenA
       if (slot) {
         slot.arguments += event.delta;
         slot.tracker.append(event.delta);
+        if (options.onToolInput && event.delta) notifyStreamCallback(options.onToolInput, { key: String(slot.order), delta: event.delta });
         if (options.onToolDelta) notifyToolSnapshot(options.onToolDelta, markDelivered, slot.order, slot.id, slot.name, slot.arguments, slot.tracker);
       }
     } else if (kind === "response.output_item.done" && isDict(event.item) && event.item.type === "function_call") {

@@ -1,0 +1,17 @@
+@layer plugins {
+.xn-prompt-refine { display: inline-flex; flex: none; align-items: center; gap: 6px; min-width: 0; margin-left: auto; }
+.xn-prompt-refine button { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--fg-muted); font-size: 12px; white-space: nowrap; cursor: pointer; }
+.xn-prompt-refine button:hover { background: var(--bg-hover); color: var(--fg); }
+.xn-prompt-refine button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.xn-prompt-refine__note { overflow: hidden; color: var(--fg-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.xn-prompt-refine__busy { animation: xn-prompt-refine-turn 1.6s var(--ease-in-out-quint) infinite; }
+@keyframes xn-prompt-refine-turn { to { rotate: 180deg; } }
+
+/* Writing a note about the selected text */
+.xn-selection-actions[data-writing] { display: block; width: 310px; padding: 8px; }
+.xn-selection-note { display: flex; flex-direction: column; gap: 6px; }
+.xn-selection-note blockquote { max-height: 40px; margin: 0; padding-left: 8px; overflow: hidden; border-left: 2px solid var(--border-strong); color: var(--fg-muted); font-size: 12px; line-height: 20px; }
+.xn-selection-note textarea { width: 100%; min-height: 58px; max-height: 160px; padding: 7px 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-input); color: var(--fg); font-size: 13px; line-height: 1.5; field-sizing: content; resize: none; }
+.xn-selection-note textarea:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.xn-selection-note > div { display: flex; justify-content: flex-end; gap: 6px; }
+}

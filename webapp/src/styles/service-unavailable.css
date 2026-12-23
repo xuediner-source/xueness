@@ -1,0 +1,8 @@
+@layer components {
+/* A worldline with a gap in it: the connection that is being restored. */
+.xn-service-unavailable { display: grid; justify-items: center; align-content: center; gap: 10px; box-sizing: border-box; max-width: 460px; height: 100%; margin: 0 auto; padding: 40px 24px; color: var(--fg-muted); text-align: center; }
+.xn-service-unavailable svg { width: 240px; max-width: 100%; height: 40px; margin-bottom: 14px; color: var(--fg-subtle); }
+.xn-service-unavailable h2 { margin: 0; color: var(--fg); font-size: 18px; font-weight: 600; }
+.xn-service-unavailable p { margin: 0 0 10px; font-size: 13.5px; line-height: 1.7; text-wrap: pretty; }
+.xn-service-unavailable small { margin-top: 8px; font-size: 12px; overflow-wrap: anywhere; }
+}

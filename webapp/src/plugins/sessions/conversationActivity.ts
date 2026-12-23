@@ -4,6 +4,7 @@ export function conversationActivityLabel(phase?: string): string {
     case 'waiting_model': return '等待模型响应…';
     case 'queued_model': return '等待模型并发名额…';
     case 'retrying': return '模型请求失败，正在自动重试…';
+    case 'restarting': return '模型陷入重复，已丢弃那次回复并重新生成…';
     case 'thinking': return '思考中…';
     case 'generating': return '正在生成回复…';
     case 'tools': return '正在执行工具…';

@@ -7,6 +7,7 @@
 import { isDict, isPyIntValue, isPyNumeric, numericValue, pyLen, pyStrip, PyValueError } from "@xueness/contracts";
 import { realpathSync } from "node:fs";
 import { which, WINDOWS } from "./paths.ts";
+import { REPLY_LANGUAGES } from "./reply-language.ts";
 
 export const DEFAULT_BINDINGS: Readonly<Record<string, string>> = Object.freeze({
   "insert-newline": "Shift+Enter", "switch-theme": "Mod+Shift+L", "toggle-terminal": "Alt+Shift+J", "toggle-browser": "Mod+Alt+B",
@@ -114,6 +115,7 @@ export function validate(section: string, values: Record<string, unknown>): Reco
     if (has(values, "defaultShell") && !oneOf(values.defaultShell, shellPaths())) fail("defaultShell must be a supported shell profile");
     if (has(values, "terminalFontFamily") && !oneOf(values.terminalFontFamily, ["system", "Menlo", "SFMono-Regular", "monospace"])) fail("unsupported terminal font family");
     if (has(values, "language") && !oneOf(values.language, ["zh", "en"])) fail("language must be zh or en");
+    if (has(values, "replyLanguage") && values.replyLanguage !== "auto" && !(typeof values.replyLanguage === "string" && Object.hasOwn(REPLY_LANGUAGES, values.replyLanguage))) fail("replyLanguage must be auto or a supported language");
     for (const key of GENERAL_BOOLEANS) if (has(values, key) && typeof values[key] !== "boolean") fail(`${key} must be boolean`);
     if (has(values, "toolsCallBudgetLimit") && !isInt(values.toolsCallBudgetLimit, 1, 10000)) fail("toolsCallBudgetLimit must be an integer from 1 to 10000");
     if (has(values, "taskAutoArchiveOlderThanDays") && !(isPyIntValue(values.taskAutoArchiveOlderThanDays) && numericIn(values.taskAutoArchiveOlderThanDays, TASK_AUTO_ARCHIVE_DAY_OPTIONS))) fail("taskAutoArchiveOlderThanDays must be 3, 7, 14 or 30");

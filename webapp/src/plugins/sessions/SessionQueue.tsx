@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, ArrowUpFromLine, ChevronDown, CornerDownRight, CornerUpLeft, GripVertical,
   ListOrdered, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import './SessionQueue.css';
-import { t as tr, tf } from "../../i18n";
+import { dateText, t as tr, tf } from "../../i18n";
 import type { QueuedMessage } from "../../xuenessWorkbench";
 import { sessionStatusPresentation } from './statusPresentation';
 
@@ -311,8 +311,8 @@ export function QueueWithdrawalRecovery({ withdrawals, notice = '', error = '', 
     {error && <p role="alert">{error}</p>}
     <button type="button" disabled={disabled} onClick={() => void onRefresh()}>{tr('刷新恢复副本')}</button>
     {withdrawals.map(item => <div key={item.id}>
-      <p>{tr('已撤回消息')} · <time dateTime={new Date(item.createdAt).toISOString()}>{new Date(item.createdAt).toLocaleString()}</time></p>
-      <p>{tr('副本到期时间')} · <time dateTime={new Date(item.expiresAt).toISOString()}>{new Date(item.expiresAt).toLocaleString()}</time></p>
+      <p>{tr('已撤回消息')} · <time dateTime={new Date(item.createdAt).toISOString()}>{dateText(item.createdAt)}</time></p>
+      <p>{tr('副本到期时间')} · <time dateTime={new Date(item.expiresAt).toISOString()}>{dateText(item.expiresAt)}</time></p>
       {item.hasContext && <p>{tr('原附件或上下文不会恢复，请重新添加。')}</p>}
       <button type="button" disabled={disabled} onClick={() => void onRestore(item.id)}>{tr('恢复原文到输入框')}</button>
       {confirmDismiss === item.id ? <>

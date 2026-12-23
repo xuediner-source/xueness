@@ -2,19 +2,19 @@
 /* A compact card: it should not outweigh the answer it interrupts. */
 .xn-approvals { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-panel); box-shadow: var(--shadow-sm); animation: xn-pop-up var(--dur-enter) var(--ease-out-expo) backwards; }.xn-approval-item { border: 0; border-radius: 10px; min-width: 0; padding: 2px 0; font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
 .xn-permission-dialog { color: var(--fg); min-width: 0; }
-.xn-permission-dialog__choices { display: flex; flex-direction: column; gap: 2px; }
-.xn-permission-dialog__choices > button { display: flex; align-items: baseline; gap: 14px; text-align: left; min-height: 34px; border: 0; border-radius: 9px; padding: 7px 12px; background: transparent; color: var(--fg); cursor: pointer; font: inherit; width: 100%; }
-.xn-permission-dialog__choices > button[aria-checked="true"] { background: var(--bg-hover); }
+.xn-permission-dialog__choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(208px, 100%), 1fr)); gap: 6px; padding-top: 4px; }
+.xn-permission-dialog__choices > button { display: flex; align-items: flex-start; gap: 9px; text-align: left; min-height: 46px; border: 1px solid var(--border); border-radius: 7px; padding: 7px 10px; background: transparent; color: var(--fg); cursor: pointer; font: inherit; width: 100%; }
+.xn-permission-dialog__choices > button[aria-checked="true"] { border-color: var(--fg); background: var(--bg-hover); }
 .xn-permission-dialog__choices > button:hover { background: var(--bg-subtle); }
 .xn-permission-dialog__choices > button:focus-visible { outline: 2px solid var(--fg-muted); outline-offset: -2px; }
 .xn-permission-dialog__choices > button:disabled { cursor: default; color: var(--fg-muted); opacity: .65; }
-.xn-permission-dialog__number { color: var(--fg-muted); flex: 0 0 20px; font-variant-numeric: tabular-nums; }
-.xn-permission-dialog__copy { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.xn-permission-dialog__number { color: var(--fg-muted); flex: 0 0 auto; font-size: 12px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.xn-permission-dialog__copy { display: grid; gap: 1px; min-width: 0; overflow-wrap: anywhere; }
 .xn-permission-dialog__copy strong { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
-.xn-permission-dialog__copy small { color: var(--fg-muted); font-size: 12px; }
+.xn-permission-dialog__copy small { display: -webkit-box; overflow: hidden; color: var(--fg-muted); font-size: 11.5px; line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .xn-permission-dialog__choices [data-choice="full"] strong { font-weight: 700; color: color-mix(in srgb, var(--danger) 80%, var(--fg)); }
-.xn-permission-dialog__feedback { width: calc(100% - 60px); margin: 7px 15px 8px 45px; border: 1px solid var(--border); border-radius: 8px; padding: 10px; color: var(--fg); background: var(--bg-input); font: inherit; box-sizing: border-box; }
-.xn-permission-dialog__footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 10px 3px 0; }
+.xn-permission-dialog__feedback { width: 100%; margin: 8px 0 0; border: 1px solid var(--border); border-radius: 8px; padding: 10px; color: var(--fg); background: var(--bg-input); font: inherit; box-sizing: border-box; }
+.xn-permission-dialog__footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 8px 0 0; }
 .xn-permission-dialog__footer > span { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-muted); }
 .xn-permission-dialog__footer > button { border: 1px solid var(--border); border-radius: 9px; background: var(--fg); color: var(--bg-panel); font: inherit; padding: 8px 15px; cursor: pointer; }
 .xn-permission-dialog__footer > button:disabled { opacity: .5; cursor: default; }

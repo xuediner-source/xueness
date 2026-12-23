@@ -59,7 +59,7 @@
   padding: 1px 3px;
   background: transparent;
   color: var(--fg-muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.4;
   white-space: nowrap;
 }
@@ -100,7 +100,7 @@
 .xn-delivery-checks__item ul { display: grid; gap: 2px; margin: 0; padding-inline-start: 18px; color: var(--fg-muted); }
 .xn-delivery-checks__listed-item { display: flex; min-width: 0; flex-wrap: wrap; gap: 4px 9px; margin: 0; }
 .xn-delivery-checks__listed-item > span { color: var(--fg-muted); overflow-wrap: anywhere; }
-.xn-delivery-checks__scope { font-size: 10px; line-height: 1.45; overflow-wrap: anywhere; }
+.xn-delivery-checks__scope { font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
 
 .xn-delivery-checks__button {
   display: inline-flex;
@@ -158,8 +158,8 @@
   padding: 9px;
   background: var(--bg-subtle);
 }
-.xn-delivery-checks__requirement legend { max-width: 100%; padding: 0 4px; color: var(--fg-muted); font-size: 10px; overflow-wrap: anywhere; }
-.xn-delivery-checks__requirement label { display: grid; min-width: 0; align-content: start; gap: 4px; color: var(--fg-muted); font-size: 10px; line-height: 1.4; }
+.xn-delivery-checks__requirement legend { max-width: 100%; padding: 0 4px; color: var(--fg-muted); font-size: 11px; overflow-wrap: anywhere; }
+.xn-delivery-checks__requirement label { display: grid; min-width: 0; align-content: start; gap: 4px; color: var(--fg-muted); font-size: 11px; line-height: 1.4; }
 .xn-delivery-checks__requirement label:nth-of-type(3) { grid-column: 1 / -1; }
 .xn-delivery-checks__requirement input,
 .xn-delivery-checks__requirement textarea {

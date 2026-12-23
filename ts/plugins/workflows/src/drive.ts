@@ -39,6 +39,11 @@ const RUNNER_POLL_MS = 50;
 const RUNNER_MAX_POLL_MS = 500;
 const RUNNER_ACQUIRE_TIMEOUT_MS = 30_000;
 const EXECUTOR_FAILED: Row = { status: "failed", error: "node execution failed; inspect local configuration" };
+/** The reason stays out of the record, since it may quote configuration; a missing model is the one the user can fix. */
+function executorFailure(reason: unknown): Row {
+  const missing = reason instanceof Error && (reason.name === "ProviderConfigError" || reason.message === "provider profile not found");
+  return missing ? { status: "failed", error: "no usable model; choose one for this step or save a default model" } : EXECUTOR_FAILED;
+}
 
 function pause(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.resolve();
@@ -151,7 +156,7 @@ export async function drive(
           active.set(nid, task);
           void execute(store, record, spec, control).then(
             (result) => { task.result = isDict(result) ? result : EXECUTOR_FAILED; task.done = true; },
-            () => { task.result = EXECUTOR_FAILED; task.done = true; },
+            (reason) => { task.result = executorFailure(reason); task.done = true; },
           );
         }
       }
