@@ -3,14 +3,14 @@
   "id": "magpie",
   "name": "Magpie 模型网关",
   "description": "可选下载的 magpie 本机模型网关（yetone/magpie 原版程序，MIT）。统一管理 API 密钥、订阅登录账号与路由组，查看额度与用量，并在会话中使用它的模型。取代订阅中心与 WorkBuddy 号池。",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "defaultEnabled": false,
   "installPackage": "xueness-magpie",
   "dependencies": ["providers"],
   "capabilities": { "fs": { "read": ["state"], "write": ["state"] }, "net": { "connect": ["*"] }, "exec": ["magpie"] },
   "httpFamilies": ["magpie"],
   "panels": ["magpie"],
-  "modules": ["layout", "supervisor", "client", "models", "provider", "profiles", "http", "api"],
+  "modules": ["layout", "program", "system", "supervisor", "client", "models", "provider", "profiles", "http", "api"],
   "frontendModules": [],
   "backendAssets": [],
   "dataFiles": ["assets/LICENSE-magpie.txt"],
@@ -21,6 +21,9 @@
     {"id": "magpie.routing", "name": "路由组：顺序、轮换与额度感知切换（在 magpie 控制台中）", "nameEn": "Routing groups: order, rotation and quota-aware failover (in the magpie console)"},
     {"id": "magpie.models", "name": "magpie 模型与路由组进入会话模型选择和模型设置", "nameEn": "magpie models and routing groups in conversation model selection and Model settings"},
     {"id": "magpie.usage", "name": "用量与费用统计（在 magpie 控制台中）", "nameEn": "Usage and cost statistics (in the magpie console)"},
-    {"id": "magpie.console", "name": "magpie 原版控制台内嵌在 Xueness 面板中，不另做一套管理界面", "nameEn": "magpie's own console embedded in the Xueness panel instead of a separate management UI"}
+    {"id": "magpie.updates", "name": "跟随 magpie 官方稳定版：验证官方签名后更新，新版起不来时自动退回上一版", "nameEn": "Follows magpie's official stable releases: installs after checking the official signature, and goes back when a new one does not start"},
+    {"id": "magpie.system", "name": "使用本机已安装的 magpie：不另开一份，也不改动它的设置", "nameEn": "Uses the magpie already installed on this computer: no second copy, and its settings stay untouched"},
+    {"id": "magpie.console", "name": "magpie 原版控制台内嵌在 Xueness 面板中，不另做一套管理界面", "nameEn": "magpie's own console embedded in the Xueness panel instead of a separate management UI"},
+    { "id": "magpie.dispersion", "name": "网关总览：按供应商显示模型数与今天的请求，点一条只看这一家的模型", "nameEn": "Gateway overview: models and today's requests by provider; choose one to see only its models" }
   ]
 }
