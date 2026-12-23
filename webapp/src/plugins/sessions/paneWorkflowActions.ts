@@ -1,18 +1,19 @@
 import { runSession, type WorkbenchSession } from '../../xuenessWorkbench';
 import type { RunChoices } from '../../xuenessBridge';
 import type { SessionCommandClient } from './commandClient';
-import { guideCurrentTurn, reserveQueuedMessageNow, withdrawGuidance, readGuidance, reconcileLocalGuidanceReceipt } from './steeringApi';
+import { guideCurrentTurn, reserveQueuedMessageNow, withdrawGuidance, readGuidance, reconcileLocalGuidanceReceipt, hasUnconfirmedLocalGuidance } from './steeringApi';
 import { DeliveryUnconfirmedError } from './submissionTransport';
 import { CommandDeliveryUnconfirmedError } from './commandReceipt';
 export type PaneGuidanceTransport = { send: typeof guideCurrentTurn; cancel: typeof withdrawGuidance;
   promote: typeof reserveQueuedMessageNow; read: typeof readGuidance;
+  unconfirmed?: (sessionId: string) => boolean;
   reconcile?: (sessionId: string) => Promise<{ result: 'accepted' | 'released' | 'unknown' | 'none' }>;
 };
 export function createLocalPaneGuidance(current: () => boolean): PaneGuidanceTransport {
   return { send: (id, turn, text, token) => guideCurrentTurn(id, turn, text, token, current),
     cancel: (id, input) => withdrawGuidance(id, input, current),
     promote: (id, queue, turn, revision) => reserveQueuedMessageNow(id, queue, turn, revision, current), read: readGuidance,
-    reconcile: id => reconcileLocalGuidanceReceipt(id, current) }; 
+    unconfirmed: hasUnconfirmedLocalGuidance, reconcile: id => reconcileLocalGuidanceReceipt(id, current) };
 }
 /** Reserve one observed queue item, wait for the old worker, then admit exactly one run. */
 export async function promotePaneQueuedMessage(args: {

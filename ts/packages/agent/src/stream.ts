@@ -40,7 +40,10 @@ export function archiveStream(context: AgentContext, record: Row): void {
   history.splice(0, Math.max(0, history.length - 20));
 }
 
-/** One request's bounded progress; durable snapshots are serialized and coalesced. */
+/** A new reply shows up on disk quickly; after that a snapshot a second is enough. Viewers in this process read the live session. */
+const FIRST_PROGRESS_MS = 200, PROGRESS_MS = 1000;
+
+/** One request's bounded progress; its snapshots are serialized and coalesced, and only its end is a logged revision. */
 export class RequestStream {
   readonly record: Row;
   readonly #context: AgentContext;
@@ -54,7 +57,7 @@ export class RequestStream {
   #reasoningCodepoints = 0;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #saves: Promise<void> = Promise.resolve();
-  #failure: unknown = null;
+  #progressed = false;
   #closed = false;
   #committed = false;
   #toolPrelude = new Map<string, ToolSnapshot>();
@@ -133,11 +136,19 @@ export class RequestStream {
   }
   #schedule(): void {
     if (this.#timer || this.#closed) return;
-    this.#timer = setTimeout(() => { this.#timer = null; this.#save(); }, 200);
+    this.#timer = setTimeout(() => { this.#timer = null; this.#progress(); }, this.#progressed ? PROGRESS_MS : FIRST_PROGRESS_MS);
     this.#timer.unref();
   }
-  #save(): void {
-    this.#saves = this.#saves.then(() => this.#context.save()).catch((error) => { this.#failure ??= error; });
+  /** Best effort: a missed snapshot is replaced by the next one, and the end of the reply is saved for real. */
+  #progress(): void {
+    this.#progressed = true;
+    this.#saves = this.#saves.then(() => this.#context.saveProgress ? this.#context.saveProgress() : this.#context.save()).catch(() => undefined);
+  }
+  async #close(): Promise<void> {
+    this.#closed = true;
+    if (this.#timer) clearTimeout(this.#timer);
+    this.#timer = null;
+    closeReasoning(this.record); await this.#saves;
   }
   observers(): StreamObservers {
     return {
@@ -206,20 +217,14 @@ export class RequestStream {
       },
     };
   }
-  async flush(): Promise<void> {
-    this.#closed = true;
-    if (this.#timer) clearTimeout(this.#timer);
-    this.#timer = null;
-    closeReasoning(this.record); this.#save(); await this.#saves;
-    if (this.#failure !== null) throw this.#failure;
-  }
+  async flush(): Promise<void> { await this.#close(); await this.#context.save(); }
   async interrupt(): Promise<void> {
     this.record.interrupted = true; this.record.status = "interrupted";
     this.record.interrupted_at ??= stamp();
     await this.flush();
   }
   async finish(messageIndex: number | null, interrupted = false): Promise<void> {
-    await this.flush();
+    await this.#close();
     this.record.status = interrupted ? "interrupted" : "completed";
     if (interrupted) this.record.interrupted = true;
     if (messageIndex !== null) this.record.final_message_index = messageIndex;

@@ -14,12 +14,13 @@ import type { WorkbenchPanel } from "../../xuenessPluginRegistry";
 import type { CapabilitySectionProps } from "../../XuenessCapabilitiesPanel";
 import { FeatureUnavailable } from "../shared";
 import { RegionBoundary } from "../../ui/primitives";
+import { PersistentSettings } from "../planning/PersistentSettings";
 import { ToolExecutionSettings } from "../tools/ToolExecutionSettings";
 import type { ComposerCatalogState } from "../sessions/useComposerCatalog";
 import type { WorkbenchSettings } from "./useWorkbenchSettings";
 import { CapabilitiesPanel, ColabPanel, DesktopUpdates, MagpiePanel, ModelManager, ModelMonitorPanel, RemoteConnections, TavernPanel,
   XuenessAutomationsPanel, XuenessDiagnosticsPanel, XuenessMarketplace, XuenessMcpTools, XuenessPluginManager,
-  XuenessPluginSettingsPanel, XuenessUsageSettings } from "./workbenchSettingsViews";
+  XuenessPluginSettingsPanel, XuenessUsageSettings, WhatsNewList } from "./workbenchSettingsViews";
 
 const DesktopNotificationSettings = lazy(() => import('../desktop/DesktopNotificationSettings').then(module => ({ default: module.DesktopNotificationSettings })));
 const SessionExperimentSettings = lazy(() => import('../sessions/SessionExperimentSettings').then(module => ({ default: module.SessionExperimentSettings })));
@@ -37,6 +38,7 @@ const SubSessionSettings = lazy(() => import("../sessions/SubSessionSettings").t
 const XuenessWorkspaceSettings = lazy(() => import('./XuenessWorkspaceSettings').then(module => ({ default: module.XuenessWorkspaceSettings })));
 const PackageImports = lazy(() => import('../extensions/PackageImports').then(module => ({ default: module.PackageImports })));
 const ToolJudgeSettings = lazy(() => import('../tool_judge/ToolJudgeSettings').then(module => ({ default: module.ToolJudgeSettings })));
+const VisionSettings = lazy(() => import('../vision/VisionSettings').then(module => ({ default: module.VisionSettings })));
 const SwarmSettings = lazy(() => import('../swarm/SwarmSettings').then(module => ({ default: module.SwarmSettings })));
 const PhoneRemoteSettings = lazy(() => import('../phone_remote/PhoneRemoteSettings').then(module => ({ default: module.PhoneRemoteSettings })));
 
@@ -65,12 +67,11 @@ type WorkbenchSettingsPanelProps = {
 };
 
 export function WorkbenchSettingsPanel(props: WorkbenchSettingsPanelProps) {
-  const { settings, pluginCatalog, session, composer, setPanel } = props;
+  const { settings, session, composer, setPanel } = props;
   const { settingsSections, settingsSection, setSettingsSection, settingsDirty, settingsSaving, settingsLoading, settingsError, handleSaveSettings, handleLoadAllSettings } = settings;
   const { draftRoot, composerCatalog } = composer;
   // The settings sidebar card reuses data the workbench already loads; no extra request.
   const settingsRoot = session?.root ?? draftRoot ?? composerCatalog.root ?? undefined;
-  const settingsPluginVersion = pluginCatalog.find(plugin => plugin.id === "settings")?.version;
   const settingsAccount = {
     name: settingsRoot
       ? composerCatalog.roots.find(item => item.path === settingsRoot)?.name
@@ -79,10 +80,7 @@ export function WorkbenchSettingsPanel(props: WorkbenchSettingsPanelProps) {
       : tr("未选择工作区"),
     path: settingsRoot,
     subtitle: settingsRoot ? undefined : tr("选择项目目录后显示在这里"),
-    badges: [
-      composerCatalog.git?.branch ? { label: composerCatalog.git.branch, title: tr("当前 Git 分支") } : null,
-      settingsPluginVersion ? { label: `v${settingsPluginVersion}`, title: tr("配置设置插件版本") } : null,
-    ].filter((badge): badge is { label: string; title: string } => badge !== null),
+    badges: composerCatalog.git?.branch ? [{ label: composerCatalog.git.branch, title: tr("当前 Git 分支") }] : [],
   };
   return <XuenessSettingsView sections={settingsSections} activeSection={settingsSection} onSelect={setSettingsSection}
       dirty={settingsDirty} saving={settingsSaving} loading={settingsLoading} error={settingsError} account={settingsAccount}
@@ -100,6 +98,7 @@ function settingsContent({ settings, isPluginEffective, capabilityKinds, capSect
   if (settingsSection === "about") return <DesktopAbout enabled={isPluginEffective("desktop")} onboardingEnabled={isPluginEffective("onboarding")} />;
   if (settingsSection === "network") return <NetworkSettings enabled={isPluginEffective('network')} disabled={busy || settingsSaving || pluginCatalogLoading} />;
   if (settingsSection === "tool-judge") return <ToolJudgeSettings enabled={isPluginEffective('tool_judge')} disabled={busy || settingsSaving || pluginCatalogLoading} />;
+  if (settingsSection === "vision") return <VisionSettings enabled={isPluginEffective('vision')} disabled={busy || settingsSaving || pluginCatalogLoading} />;
   if (settingsSection === "swarm") return <SwarmSettings enabled={isPluginEffective('swarm')} disabled={busy || settingsSaving || pluginCatalogLoading} />;
   if (settingsSection === "phone-remote") {
     const phonePlugin = pluginCatalog.find(plugin => plugin.id === "phone_remote");
@@ -112,7 +111,8 @@ function settingsContent({ settings, isPluginEffective, capabilityKinds, capSect
       onManage={() => setSettingsSection("plugins")}
     />;
   }
-  if (settingsSection === 'updates') return <DesktopUpdates embedded enabled={isPluginEffective('updates') && isPluginEffective('desktop')} />;
+  if (settingsSection === 'updates') return <><DesktopUpdates embedded enabled={isPluginEffective('updates') && isPluginEffective('desktop')} />
+    {isPluginEffective('updates') && <section className="xn-desktop-updates" data-embedded><h2>{tr('新增了什么')}</h2><WhatsNewList /></section>}</>;
   if (settingsSection === "browser") return <BrowserSettings enabled={isPluginEffective("browser")} disabled={busy || settingsSaving || pluginCatalogLoading}
     onEnabledChange={async enabled => {
       await togglePlugin("browser", enabled);
@@ -131,6 +131,7 @@ function settingsContent({ settings, isPluginEffective, capabilityKinds, capSect
     sessionScopedCommands={isPluginEffective("sessions") && isPluginEffective("settings")}
     terminalEffective={isPluginEffective("terminal")} browserEffective={isPluginEffective("browser")}
     desktopEffective={isPluginEffective("desktop")} remoteEffective={isPluginEffective("remote")}
+    leadingSettings={settingsSection === "general" && isPluginEffective("planning") ? <PersistentSettings values={settingsValues} disabled={settingsSaving} onUpdate={handleUpdateSetting} /> : undefined}
     onToggleCapability={handleToggleCapability} onUpdateSetting={handleUpdateSetting} saving={settingsSaving}
     pluginSettings={settingsSection === "general" ? <>
       {isPluginEffective("sessions") && <SessionExperimentSettings values={settingsValues} disabled={settingsSaving} onUpdate={handleUpdateSetting} />}

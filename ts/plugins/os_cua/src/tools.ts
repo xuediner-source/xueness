@@ -187,7 +187,7 @@ export function osCuaTools(options: OsCuaToolsOptions): ToolDefinition<Row, Row>
         }
         region = { x: r.x as number, y: r.y as number, width: r.width as number, height: r.height as number };
       }
-      if (env.modelInput?.image === false) return failure("os_cua_image_unsupported", "This model cannot see screenshots. Use os_windows and os_snapshot, or select a model with image input.");
+      if (env.modelInput?.image === false && !env.imageReader) return failure("os_cua_image_unsupported", "This model cannot see screenshots. Use os_windows and os_snapshot. If only a picture can answer, tell the user to select a model with image input, or to choose an image model in Settings > Image reading.");
       return invoke("screen", env, "screenshot", id ?? displayId, async (adapter, record) => {
         const cap = await captureWindowPng(adapter, sessionOf(env), { windowId: id, displayId, region }, env.signal);
         const evidence = record({ width: cap.width, height: cap.height, bytes: cap.bytes, ...(cap.frameId ? { frameId: cap.frameId } : {}), ...(region ? { cropped: true } : {}), ...(cap.blankFrame ? { blankFrame: true } : {}) });
@@ -227,7 +227,7 @@ export function osCuaTools(options: OsCuaToolsOptions): ToolDefinition<Row, Row>
       const id = input.windowId;
       if (!bounded(id, 256)) return invalid("windowId from os_windows is required");
       if (input.filter !== undefined && input.filter !== "all" && input.filter !== "interactive") return invalid("filter must be all or interactive");
-      if (input.includeScreenshot === true && env.modelInput?.image === false) return failure("os_cua_image_unsupported", "This model cannot see screenshots. Omit includeScreenshot.");
+      if (input.includeScreenshot === true && env.modelInput?.image === false && !env.imageReader) return failure("os_cua_image_unsupported", "This model cannot see screenshots. Omit includeScreenshot.");
       return invoke("screen", env, "snapshot", id, async (adapter, record) => {
         const mode = input.diff === true ? "changes" : "full";
         const view = await look(adapter, sessionOf(env), id, mode, (input.filter as SnapshotFilter | undefined) ?? "all", env.signal);

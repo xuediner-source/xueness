@@ -14,7 +14,7 @@
 .xn-phone-remote__port { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; }
 .xn-phone-remote__port input { width: 108px; height: 32px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-md, 8px); background: var(--bg-input); color: var(--fg); font: inherit; }
 .xn-phone-remote__port input[aria-invalid="true"] { border-color: var(--error-fg); }
-.xn-phone-remote button { min-height: 32px; padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-full, 999px); background: var(--bg-card); color: var(--fg); font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; flex-shrink: 0; }
+.xn-phone-remote button { min-height: 32px; padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-md, 8px); background: var(--bg-card); color: var(--fg); font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; flex-shrink: 0; }
 .xn-phone-remote button:disabled { opacity: .5; cursor: not-allowed; }
 .xn-phone-remote button.xn-phone-remote__primary { justify-self: start; border-color: var(--fg); background: var(--fg); color: var(--bg); }
 .xn-phone-remote button.xn-phone-remote__danger { border-color: var(--error-fg); color: var(--error-fg); }

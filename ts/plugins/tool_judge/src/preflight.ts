@@ -13,7 +13,7 @@
  */
 import type { Stats } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { isDict, formatSchemaIssues, validateSchema, type JsonSchema } from "@xueness/contracts";
+import { isDict, formatSchemaIssues, validateSchema, withoutBlankOptionals, type JsonSchema } from "@xueness/contracts";
 import {
   FileStateTracker, PathOutsideWorkspaceError, StaleFileError, UnreadFileError, ambiguousMessage,
   decodeText, detectEncoding, locateEdit, looksBinary, missingFileMessage, resolveWorkspacePath, statOrNull, toLf,
@@ -246,9 +246,10 @@ export async function runPreflight(
   call: { name: string; input?: unknown },
   options: { schemas?: Map<string, Row>; preflight?: PreflightPorts; repeated: RepeatedFailureTracker },
 ): Promise<PreflightFailure | null> {
-  const input = isDict(call.input) ? call.input : null;
-  if (!input) return null;
+  const given = isDict(call.input) ? call.input : null;
+  if (!given) return null;
   const schema = options.preflight?.schemaOf?.(call.name) ?? options.schemas?.get(call.name) ?? null;
+  const input = isDict(schema) ? withoutBlankOptionals(schema as JsonSchema, given) : given;
   const schemaFailure = checkInputSchema(call.name, input, schema);
   if (schemaFailure) return schemaFailure;
 
@@ -281,5 +282,5 @@ export async function runPreflight(
     }
   }
 
-  return options.repeated.check(session, call.name, input);
+  return options.repeated.check(session, call.name, given);
 }

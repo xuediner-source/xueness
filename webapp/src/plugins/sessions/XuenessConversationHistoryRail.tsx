@@ -1,6 +1,7 @@
 import React from "react";
 import { t as tr, tf } from "../../i18n";
 import type { TimelineRow } from "../../xuenessWorkbench";
+import { continuationLabel } from "./continuation";
 import { useUniformListWindow } from "./ListVirtualWindow";
 
 export type ConversationHistoryItem = {
@@ -33,7 +34,7 @@ export function buildConversationHistoryItems(rows: TimelineRow[]): Conversation
       const item: ConversationHistoryItem = {
         turnId: row.turnId,
         seq: row.seq,
-        userText: previewText(row.text),
+        userText: row.continuation ? [continuationLabel(row.continuation), row.continuation.note].filter(Boolean).join(' · ') : previewText(row.text),
         isRunning: false,
       };
       itemByGroup.set(groupKey, item);

@@ -1,9 +1,9 @@
 /** Read-only sidebar rows: bounded handles, no Store.load/recovery or read marks. */
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync } from "node:fs";
 import { isDict, pyEncodeUtf8, pyJsonDumps } from "@xueness/contracts";
-import { foldHostPath, isLink, isPyOSError } from "@xueness/sessions";
+import { isPyOSError } from "@xueness/sessions";
 import { readPublished } from "./published-read.ts";
+import { newestFirst, pauses, RowCache, sessionFiles } from "./session-rows.ts";
 import { indexRow, unreadMarker } from "./index-rows.ts";
 import type { SessionReply, SessionsApiOptions } from "./http-api.ts";
 type Row = Record<string, any>;
@@ -11,60 +11,8 @@ export const SESSIONS_INDEX_ROUTES = ["GET /api/sessions/index"];
 const DEFAULT_TOOLS: Record<string, string[]> = { files: ["read", "list", "glob", "grep", "write", "edit"], shell: ["exec", "exec_start", "exec_poll"], planning: ["goal_read", "todo_read", "todo_write", "ask_user"], sessions: ["read_session_context", "read_state", "start_sub_session"], subagents: ["task", "task_resume", "task_status", "task_result", "task_cancel"], mcp: ["mcp"] };
 const MAX_INDEX_FILE_BYTES = 32 * 1024 * 1024;
 const MAX_INDEX_ROWS = 200;
-const MAX_CACHE_ENTRIES = 512;
-
-interface IndexedEntry {
-  name: string;
-  sid: string;
-  mtimeNs: bigint;
-  signature: string;
-}
-
-interface CachedIndexRow {
-  signature: string;
-  toolsKey: string;
-  row: Row;
-  hasRemote: boolean;
-  remoteSession: Row | null;
-}
-
-const ROW_CACHE = new Map<string, CachedIndexRow>();
-
-function setCachedRow(key: string, entry: CachedIndexRow): void {
-  ROW_CACHE.delete(key);
-  while (ROW_CACHE.size >= MAX_CACHE_ENTRIES) {
-    const oldest = ROW_CACHE.keys().next().value;
-    if (oldest === undefined) break;
-    ROW_CACHE.delete(oldest);
-  }
-  ROW_CACHE.set(key, entry);
-}
-
-function entries(o: SessionsApiOptions): IndexedEntry[] {
-  if (isLink(o.store.directory)) return [];
-  const rows: IndexedEntry[] = [];
-  let names: string[];
-  try {
-    names = readdirSync(o.store.directory);
-  } catch {
-    return [];
-  }
-  for (const name of names) {
-    if (!/^[0-9a-f]{32}\.json$/.test(name)) continue;
-    const sid = name.slice(0, -5);
-    try {
-      const info = lstatSync(o.store.pathFor(sid), { bigint: true });
-      if (info.isFile() && !info.isSymbolicLink() && info.size <= BigInt(MAX_INDEX_FILE_BYTES)) {
-        rows.push({ name, sid, mtimeNs: info.mtimeNs, signature: `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}` });
-      }
-    } catch {
-      /* Invalid entries do not become rows. */
-    }
-  }
-  return rows
-    .sort((a, b) => a.mtimeNs > b.mtimeNs ? -1 : a.mtimeNs < b.mtimeNs ? 1 : a.name > b.name ? -1 : a.name < b.name ? 1 : 0)
-    .slice(0, MAX_INDEX_ROWS);
-}
+/** `{row, hasRemote, remoteSession}` per conversation; the row also depends on the tools in use. */
+const INDEX_ROWS = new RowCache("index");
 
 export async function sessionsIndex(o: SessionsApiOptions): Promise<Row | null> {
   const toolList = (o.indexTools?.() ?? Object.entries(DEFAULT_TOOLS).flatMap(([owner, names]) => names.map((name) => ({ owner, name }))))
@@ -72,47 +20,26 @@ export async function sessionsIndex(o: SessionsApiOptions): Promise<Row | null> 
     .map((t) => t.name);
   const tools = new Set(toolList);
   const toolsKey = `${o.enabled("files") ? 1 : 0}:${o.enabled("mcp") ? 1 : 0}:${[...tools].sort().join(",")}`;
-  const dirKey = foldHostPath(o.store.directory);
-  const remoteEnabled = o.enabled("remote");
-  const rows: Row[] = [];
-  for (const entry of entries(o)) {
-    const cacheKey = `${dirKey}:${entry.sid}`;
+  const remoteEnabled = o.enabled("remote"), pause = pauses();
+  const rows: Row[] = [], files = sessionFiles(o.store);
+  INDEX_ROWS.keepOnly(o.store, files);
+  for (const entry of files.filter((file) => file.size <= BigInt(MAX_INDEX_FILE_BYTES)).sort(newestFirst).slice(0, MAX_INDEX_ROWS)) {
     try {
-      const cached = ROW_CACHE.get(cacheKey);
-      if (cached && cached.signature === entry.signature && cached.toolsKey === toolsKey) {
-        setCachedRow(cacheKey, cached);
-        if (remoteEnabled && cached.hasRemote && !o.indexRemoteSummary) return null;
-        const unread = unreadMarker(o.store, entry.sid, entry.mtimeNs);
-        const sidecar: Row = { ...cached.row.sidecar, unread };
-        const row: Row = { ...cached.row, unread, sidecar };
-        delete row.remote;
-        delete sidecar.remote;
-        if (remoteEnabled && cached.remoteSession) {
-          const remote = await o.indexRemoteSummary?.(cached.remoteSession);
-          if (remote != null) row.remote = sidecar.remote = remote;
-        }
-        rows.push(row);
-        continue;
-      }
-      o.store.pathFor(entry.sid);
-      const r = readPublished(o.store.directory, entry.name, MAX_INDEX_FILE_BYTES);
-      if (!r || !isDict(r.value) || r.value.id !== entry.sid) continue;
-      const hasRemote = Boolean(r.value.remote_connection);
-      if (remoteEnabled && hasRemote && !o.indexRemoteSummary) return null;
-      const baseRow = indexRow(o.store, r.value, r.mtime, r.mtimeNs, o.enabled, tools);
-      if (!baseRow) continue;
-      const remoteSession: Row | null = hasRemote ? { id: entry.sid, remote_connection: r.value.remote_connection } : null;
-      setCachedRow(cacheKey, {
-        signature: entry.signature,
-        toolsKey,
-        row: { ...baseRow, sidecar: { ...baseRow.sidecar } },
-        hasRemote,
-        remoteSession,
+      const kept = await INDEX_ROWS.read(o.store, entry, toolsKey, async () => {
+        await pause();
+        o.store.pathFor(entry.sid);
+        const r = readPublished(o.store.directory, entry.name, MAX_INDEX_FILE_BYTES);
+        if (!r || !isDict(r.value) || r.value.id !== entry.sid) return null;
+        const row = indexRow(o.store, r.value, r.mtime, r.mtimeNs, o.enabled, tools), hasRemote = Boolean(r.value.remote_connection);
+        return row && { row, hasRemote, remoteSession: hasRemote ? { id: entry.sid, remote_connection: r.value.remote_connection } : null };
       });
-      const sidecar: Row = { ...baseRow.sidecar };
-      const row: Row = { ...baseRow, sidecar };
-      if (remoteEnabled && remoteSession) {
-        const remote = await o.indexRemoteSummary?.(r.value);
+      if (!kept) continue;
+      if (remoteEnabled && kept.hasRemote && !o.indexRemoteSummary) return null;
+      // Reading marks and the connection change without a save.
+      const unread = unreadMarker(o.store, entry.sid, entry.mtimeNs);
+      const sidecar: Row = { ...kept.row.sidecar, unread }, row: Row = { ...kept.row, unread, sidecar };
+      if (remoteEnabled && kept.remoteSession) {
+        const remote = await o.indexRemoteSummary?.(kept.remoteSession);
         if (remote != null) row.remote = sidecar.remote = remote;
       }
       rows.push(row);

@@ -82,7 +82,7 @@ function pruneSuffix(session: Row, messages: Row[], removed: Set<string>): void 
   delete session.active_turn_id; delete session.current_queue_item_id; delete session.active_run_command_id;
   delete session.completion; delete session.pending_question; delete session.streaming; delete session.runtime_turn;
   delete session.runtime_activity; delete session.tool_activity; delete session.pause_code; delete session.pause_reason; delete session.runtime_budget;
-  session.todos = [];
+  session.todos = []; delete session.todo_intro;
 }
 
 function taskIdsInTail(tail: Row[], results: Row): Set<string> {

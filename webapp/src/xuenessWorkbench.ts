@@ -27,7 +27,7 @@ export {
 export { requestMutation } from './plugins/sessions/sessionHttp';
 export { createSessionCommandClient } from './plugins/sessions/startupCommandHandle';
 export {
-  listArchivedSessions, listSessions, listSessionsIndex, loadConversationSnapshot, loadFilePreview, loadFiles,
+  listArchivedSessions, listSessions, listSessionsIndex, loadConversationSnapshot, loadFilePreview, loadFiles, loadFolder, type FolderListing,
   loadJournal, loadOlderConversationPage, loadSession,
 } from './plugins/sessions/sessionReadApi';
 export { forkSession, loadForkBoundaries } from './plugins/sessions/sessionForkApi';

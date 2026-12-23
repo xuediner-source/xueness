@@ -1,8 +1,10 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Clock3, Folder } from "lucide-react";
 import { t as tr, tf, useLocale } from "../../i18n";
+import { FileChip } from "../../ui/FileChip";
 import { useModalFocusScope } from "../shared";
 import { fuzzyFilter } from "../../xuenessFuzzy";
+import { fileName, folderOf, rankFiles } from "../files/fileTree";
 import type { SessionSummary } from "../../xuenessWorkbench";
 import { createDebouncer } from "./debounce";
 import { deferCompositionEnd, isImeComposingEvent } from "../../xuenessShortcutDisplay";
@@ -15,10 +17,19 @@ export { commandPaletteStatusLabel, formatPaletteUpdatedAt, paletteWorkspaceLabe
 type PaletteCommand = { id: string; label: string; description: string };
 type CommandEntry = { kind: "command"; id: string; label: string; description: string };
 type SessionEntry = { kind: "session"; id: string; session: SessionSummary; label: string; description: string; disabled: boolean; snippet?: string };
-export type CommandPaletteEntry = CommandEntry | SessionEntry;
+type FileEntry = { kind: "file"; id: string; label: string; description: string };
+export type CommandPaletteEntry = CommandEntry | SessionEntry | FileEntry;
 type ElementRef<T extends HTMLElement> = { current: T | null };
 
 const EMPTY_TRANSCRIPT_HITS: TranscriptHit[] = [];
+const NO_FILES: readonly string[] = [];
+const MAX_FILE_HITS = 12;
+
+/** One letter would push the commands and tasks away. */
+export function paletteFileHits(needle: string, files: readonly string[]): FileEntry[] {
+  if (needle.trim().length < 2) return [];
+  return rankFiles(needle, files, MAX_FILE_HITS).map(path => ({ kind: "file" as const, id: path, label: fileName(path), description: folderOf(path) }));
+}
 
 export function buildCommandPaletteResults(
   needle: string,
@@ -26,6 +37,7 @@ export function buildCommandPaletteResults(
   sessions: SessionSummary[],
   busy: boolean,
   transcriptHits: TranscriptHit[] = [],
+  files: readonly string[] = NO_FILES,
 ): CommandPaletteEntry[] {
   const normalizedNeedle = needle.trim();
   const commandHits = fuzzyFilter(commands, item => `${item.label} ${item.description}`, normalizedNeedle)
@@ -43,7 +55,7 @@ export function buildCommandPaletteResults(
       disabled: busy,
       snippet: contentHits.get(item.id)?.snippet,
     }));
-  return [...commandHits, ...sessionHits];
+  return [...commandHits, ...paletteFileHits(needle, files), ...sessionHits];
 }
 
 /** Move by enabled result position; Home/End select the first/last available item. */
@@ -102,6 +114,11 @@ export type CommandPaletteProps = {
   busy: boolean;
   sessionsEnabled: boolean;
   settingsEnabled: boolean;
+  /** Views to go to; they are offered once something is typed. */
+  views?: readonly { id: string; label: string }[];
+  /** Files of the open task's project. */
+  files?: readonly string[];
+  onOpenFile?: (path: string) => void;
   onClose: () => void;
   onRunCommand: (id: string) => void;
   onSelectSession: (id: string, query?: string) => void;
@@ -111,7 +128,7 @@ export type CommandPaletteProps = {
 const SEARCH_DEBOUNCE_MS = 120;
 
 /** Session-owned search, result rendering and keyboard navigation. The host only mounts it and provides actions. */
-export function CommandPalette({ dialogRef, inputRef, returnFocusTo, sessions, busy, sessionsEnabled, settingsEnabled, onClose, onRunCommand, onSelectSession }: CommandPaletteProps): React.JSX.Element | null {
+export function CommandPalette({ dialogRef, inputRef, returnFocusTo, sessions, busy, sessionsEnabled, settingsEnabled, views, files = NO_FILES, onOpenFile, onClose, onRunCommand, onSelectSession }: CommandPaletteProps): React.JSX.Element | null {
   useModalFocusScope({ open: sessionsEnabled, dialogRef, initialFocusRef: inputRef, returnFocusTo });
   const locale = useLocale();
   const listboxId = `xn-command-palette-listbox-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
@@ -128,7 +145,8 @@ export function CommandPalette({ dialogRef, inputRef, returnFocusTo, sessions, b
     debouncerRef.current = createDebouncer(SEARCH_DEBOUNCE_MS, () => { if (!compositionActiveRef.current) setNeedle(searchRef.current); });
   }
   useEffect(() => () => debouncerRef.current?.cancel(), []);
-  const commands = useMemo(() => makePaletteCommands(settingsEnabled), [settingsEnabled, locale]);
+  const searching = needle.trim() !== "";
+  const commands = useMemo(() => [...makePaletteCommands(settingsEnabled), ...searching ? (views ?? []).map(view => ({ id: `view:${view.id}`, label: view.label, description: tr("打开视图") })) : []], [settingsEnabled, locale, views, searching]);
   useEffect(() => {
     const query = needle.trim();
     setTranscripts(null); setSearchError(""); setSearchLoading(false);
@@ -141,8 +159,8 @@ export function CommandPalette({ dialogRef, inputRef, returnFocusTo, sessions, b
     return () => controller.abort();
   }, [needle, sessionsEnabled]);
   const contentHits = transcripts?.query === needle.trim() ? transcripts.matches : EMPTY_TRANSCRIPT_HITS;
-  const results = useMemo(() => buildCommandPaletteResults(needle, commands, sessions, busy, contentHits), [needle, commands, sessions, busy, contentHits]);
-  const enabledIndices = useMemo(() => results.flatMap((entry, index) => entry.kind === "command" || !entry.disabled ? [index] : []), [results]);
+  const results = useMemo(() => buildCommandPaletteResults(needle, commands, sessions, busy, contentHits, onOpenFile ? files : NO_FILES), [needle, commands, sessions, busy, contentHits, files, onOpenFile]);
+  const enabledIndices = useMemo(() => results.flatMap((entry, index) => entry.kind !== "session" || !entry.disabled ? [index] : []), [results]);
   const [activeIndex, setActiveIndex] = useState<number | null>(() => 0);
 
   const onSearchChange = (value: string) => {
@@ -173,6 +191,7 @@ export function CommandPalette({ dialogRef, inputRef, returnFocusTo, sessions, b
     if (!entry || (entry.kind === "session" && entry.disabled)) return;
     onClose();
     if (entry.kind === "command") onRunCommand(entry.id);
+    else if (entry.kind === "file") onOpenFile?.(entry.id);
     else onSelectSession(entry.session.id, entry.snippet ? needle.trim() : undefined);
   };
 
@@ -204,7 +223,8 @@ export function CommandPalette({ dialogRef, inputRef, returnFocusTo, sessions, b
   };
 
   const commandCount = results.filter(entry => entry.kind === "command").length;
-  const sessionCount = results.length - commandCount;
+  const fileCount = results.filter(entry => entry.kind === "file").length;
+  const sessionCount = results.length - commandCount - fileCount;
   let commandIndex = 0;
   let sessionIndex = 0;
   return (
@@ -221,12 +241,12 @@ export function CommandPalette({ dialogRef, inputRef, returnFocusTo, sessions, b
         <input
           ref={inputRef}
           role="combobox"
-          aria-label={tr("搜索任务或命令")}
+          aria-label={tr("搜索任务、文件或命令")}
           aria-autocomplete="list"
           aria-expanded="true"
           aria-controls={listboxId}
           aria-activedescendant={activeDescendant}
-          placeholder={tr("搜索任务或命令…")}
+          placeholder={tr("搜索任务、文件或命令…")}
           value={search}
           maxLength={200}
           onChange={event => onSearchChange(event.target.value)}
@@ -269,6 +289,17 @@ export function CommandPalette({ dialogRef, inputRef, returnFocusTo, sessions, b
                   </div>
                 );
               })}
+            </div>
+          )}
+          {fileCount > 0 && (
+            <div className="xn-command-group" role="group" aria-label={tr("文件")} data-testid="palette-group-files">
+              <div className="xn-command-group__title" aria-hidden="true">{tr("文件")}</div>
+              {results.map((entry, index) => entry.kind !== "file" ? null : (
+                <div key={entry.id} id={`${listboxId}-option-${index}`} role="option" aria-selected={index === activeIndex} className="xn-command-option" data-testid="palette-file"
+                  data-active={index === activeIndex} title={entry.id} onMouseMove={() => setActiveIndex(index)} onClick={() => choose(index)}>
+                  <FileChip name={entry.label} dir={entry.description || undefined} />
+                </div>
+              ))}
             </div>
           )}
           {sessionCount > 0 && (

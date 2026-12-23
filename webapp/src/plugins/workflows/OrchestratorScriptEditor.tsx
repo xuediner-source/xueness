@@ -1,5 +1,6 @@
 /** Collapsible authoring & amendment studio with starter templates, live diagnostics, and cache-reusing amend. */
 import React, { useEffect, useState } from 'react';
+import { NumberInput } from '../../ui/NumberInput';
 import { t as tr, tf } from '../../i18n';
 import { IconNewTask } from '../../ui/icons';
 import {
@@ -153,14 +154,7 @@ export function OrchestratorScriptEditor({
             <div style={{ display: 'grid', gap: 8, alignContent: 'start' }}>
               <label className="xn-orch-studio__field">
                 <span>{tr('并发上限 (1-8)')}</span>
-                <input
-                  aria-label={tr('新建脚本并发上限')}
-                  type="number"
-                  min={1}
-                  max={8}
-                  value={concurrency}
-                  onChange={(e) => setConcurrency(Math.max(1, Math.min(8, Number(e.currentTarget.value) || 1)))}
-                />
+                <NumberInput label={tr('新建脚本并发上限')} min={1} max={8} value={concurrency} onChange={setConcurrency} />
               </label>
               <label className="xn-plan-approval">
                 <input type="checkbox" checked={writable} onChange={(e) => setWritable(e.currentTarget.checked)} />

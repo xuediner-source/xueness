@@ -17,10 +17,11 @@
  */
 import type { Result } from "./xuenessWorkbench";
 
-export type DirectoryEntry = { name: string; path: string; isDir: boolean; size: number };
+export type DirectoryEntry = { name: string; path: string; isDir: boolean; size?: number };
 
 export type XuenessDirectoryListing = {
   path: string;
+  crumbs?: { name: string; path: string }[];
   entries: DirectoryEntry[];
   truncated: boolean;
 };

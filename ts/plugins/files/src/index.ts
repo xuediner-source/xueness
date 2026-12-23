@@ -3,7 +3,7 @@
  *
  * Directory browsing and workspace previews are `createFilesHttp`
  * (`/api/system`, `/api/directory`, `/api/sessions/<id>/files`,
- * `/api/sessions/<id>/file`). Nothing in the Python plugin handles
+ * `/api/sessions/<id>/folder`, `/api/sessions/<id>/file`). Nothing in the Python plugin handles
  * `/api/home`, so this plugin does not own it. The changes view is still
  * a later route; the manifest stays tools-only until the front door
  * takes these families.
@@ -22,6 +22,7 @@ export * from "./reference-stat.ts";
 export * from "./directory-level.ts";
 export * from "./directory-http.ts";
 export * from "./preview.ts";
+export * from "./listing.ts";
 export * from "./files-http.ts";
 export * from "./chunk-write.ts";
 

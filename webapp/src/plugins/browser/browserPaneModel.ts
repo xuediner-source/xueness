@@ -86,9 +86,8 @@ const MODAL_OVERLAY_SELECTOR = [
 
 const FLOATING_MENU_SELECTOR = [
   '.xn-select-menu[data-state="open"]',
-  'details[open] > .xn-conv-header__menu',
-  'details[open] > .xn-pane-group-picker__popover',
-  'details[open] > .xn-session-header__splits > div',
+  'details[open] > .xn-topbar__popover',
+  'details[open] > .xn-split-menu__popover', 'details[open] > .xn-view-rail__popover',
   'details[open] > .xn-desktop-titlebar__menu',
 ].join(', ');
 

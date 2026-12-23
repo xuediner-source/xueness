@@ -18,7 +18,7 @@ import { BOARD_MAX, deliveryText, extractCitations, POST_CHARS, resolveAddress, 
 import { applyChannelOp, applySwarmThreads, buildInitialChannels, ensureChannelOnPost, gradeVerification, stallNotice, type ChannelOpInput } from "./channels.ts";
 import { chooseToRun, monitorCheck, pendingFor, remainingWallMs, wallExpired } from "./engine.ts";
 import { clip, SwarmServiceError } from "./errors.ts";
-import { normalizeChannelName, planDigest, type ModelChoice, type SwarmPlan } from "./plan.ts";
+import { normalizeChannelName, planDigest, type MemberModels, type ModelChoice, type SwarmPlan } from "./plan.ts";
 import { roleCard } from "./prompts.ts";
 import { applyMemberReassignment, applySwarmTitle, checkKillPermission, checkModelSwitchPermission, prepareAddedMembers, type AddMemberInput } from "./roster.ts";
 import { SwarmRunTracker } from "./runtime-state.ts";
@@ -65,6 +65,8 @@ export class SwarmService {
     return member;
   }
 
+  /** The user's models by role, applied to a plan before it is approved. */
+  memberModels(): MemberModels { return this.#options.settings(); }
   get(id: string): SwarmRecord { return this.#load(id); }
   list(parentSessionId?: string): SwarmRecord[] { return listSwarms(this.stateDir, 200, parentSessionId ? (record) => record.parentSessionId === parentSessionId : undefined); }
   posts(id: string, after = 0): Post[] { this.#load(id); return readPosts(this.stateDir, id, after); }
@@ -196,6 +198,7 @@ export class SwarmService {
     const latestSeq = readPosts(this.stateDir, id).at(-1)?.seq ?? 0;
     const { added, briefText, postFrom } = prepareAddedMembers(record, input, by, {
       maxMembers: this.#options.settings().maxMembers,
+      models: this.#options.settings(),
       foldCase: this.#options.foldCase ?? process.platform === "win32",
       commandIssue: this.#options.commandIssue,
       requireApprovedModel: (model, caller) => this.#requireApprovedModel(record, model, caller),

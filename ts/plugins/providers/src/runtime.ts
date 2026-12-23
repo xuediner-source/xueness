@@ -5,9 +5,9 @@ import { finishReason, incompleteReason, normalizeNative } from "@xueness/provid
 import { observeUsage, providerKey, runtimeOptions, type RuntimeProvider } from "./runtime-budget.ts";
 import { measurePrefixReuse } from "./runtime-prefix.ts";
 import { promptView } from "./runtime-prompt.ts";
-import { decodeTextResponse, partialAnswer, streamAnswerText, textMessages } from "./runtime-protocol.ts";
-import { selectRuntimeTools, type RuntimeToolPolicy } from "./runtime-tools.ts";
-import { flushDiscoveredToolsAnnouncement, hydrateDiscoveredTools } from "./tool-search.ts";
+import { decodeTextResponse, partialAnswer, runtimeToolName, streamAnswerText, textMessages } from "./runtime-protocol.ts";
+import { selectRuntimeTools, touchRuntimeTool, type RuntimeToolPolicy } from "./runtime-tools.ts";
+import { flushDiscoveredToolsAnnouncement, hydrateDiscoveredTools, noteCallableTools, refuseHiddenTool, toldAboutTool } from "./tool-search.ts";
 
 export * from "./runtime-budget.ts";
 export * from "./runtime-prompt.ts";
@@ -23,20 +23,22 @@ export interface LightweightRuntimeOptions {
 }
 export function lightweightRuntimeExtension(config: LightweightRuntimeOptions = {}): AgentExtension {
   const active = (context: AgentContext): boolean => (context.session.runtime_profile ?? context.provider.runtimeProfile) === "lightweight";
-  const attempts = new WeakMap<Row, { overflow: boolean; tools: Row[]; extraAttempt?: boolean }>();
+  const attempts = new WeakMap<Row, { overflow: boolean; tools: Row[]; catalog?: Row[]; fixed?: ReadonlySet<string>; extraAttempt?: boolean }>();
   const build = (context: AgentContext, request: ModelRequest, shrink = 1): ModelRequest => {
     const provider = context.provider as RuntimeProvider;
-    const [catalog, tools] = selectRuntimeTools(request.tools, context.session, provider, config.toolPolicy?.(context));
+    const policy = config.toolPolicy?.(context) ?? {};
+    const [catalog, tools] = selectRuntimeTools(request.tools, context.session, provider, policy);
     // F02.01: the registry catalog (kernel.tools, including `shouldDefer` tools) stays intact for
     // discovery (F02.02); this request-side catalog carries only what the schema source exposed,
-    // and the selected view below is the lightweight exposure decision.
-    void catalog;
+    // and the selected view below is the lightweight exposure decision. Search and call admission
+    // read the same catalog, so what the model is told about and what runs cannot drift apart.
+    noteCallableTools(context.session, catalog.map(runtimeToolName));
     const historyWindow = isDict(context.session.runtime_history_window) ? { ...context.session.runtime_history_window } : {};
     const [messages, stats] = promptView(request.messages, tools, provider, { maxChars: context.options.maxChars,
       maxTokens: context.options.maxTokens, shrink, systemPrompt: request.systemPrompt, repair: request.repair, hostInstructions: request.hostInstructions,
       calibration: context.session.runtime_budget_calibration, historyWindow, injected: request.injected });
     context.session.runtime_history_window = historyWindow;
-    const state = attempts.get(context.session) ?? { overflow: false, tools: [] }; state.tools = tools; attempts.set(context.session, state);
+    const state = attempts.get(context.session) ?? { overflow: false, tools: [] }; state.tools = tools; state.catalog = catalog; state.fixed = new Set([...policy.alwaysLoad ?? [], ...policy.deferred ?? []]); attempts.set(context.session, state);
     // Measured on what is sent: JSON tool mode sends plain text messages and no `tools` field.
     const outgoing = provider.toolCalling === "json" ? textMessages(messages) : messages;
     const prefix = measurePrefixReuse(context.session.runtime_prefix_trace, providerKey(provider), outgoing, provider.toolCalling === "json" ? [] : tools);
@@ -88,8 +90,24 @@ export function lightweightRuntimeExtension(config: LightweightRuntimeOptions = 
         return { ...response, content: partialAnswer(response, context.provider.toolCalling === "json"), tool_calls: [] };
       }
       delete context.session.runtime_context_recovery;
-      return context.provider.toolCalling === "json" ? decodeTextResponse(response, attempts.get(context.session)?.tools ?? [])
+      // A JSON call may name any tool of this request's catalog; `admitTool` decides about one outside the view.
+      return context.provider.toolCalling === "json" ? decodeTextResponse(response, state?.catalog ?? state?.tools ?? [])
         : normalizeNative(response, Object.keys(isDict(context.session.results) ? context.session.results : {})) as Row;
+    },
+    admitTool(context, name) {
+      if (!active(context)) return null;
+      const state = attempts.get(context.session), schema = state?.catalog?.find((item) => runtimeToolName(item) === name);
+      if (!schema || state?.fixed?.has(name)) return null;
+      if (!runtimeOptions(context.provider as RuntimeProvider).maxDiscoveredTools) return null;
+      const told = toldAboutTool(context.session, name);
+      touchRuntimeTool(context.session, context.provider as RuntimeProvider, name);
+      return told ? true : refuseHiddenTool(name, schema);
+    },
+    afterTool(context, call, result) {
+      // Used tools are the last to leave the view (only ones this request's catalog really offers).
+      const state = attempts.get(context.session);
+      if (active(context) && !state?.fixed?.has(call.name) && state?.catalog?.some((item) => runtimeToolName(item) === call.name)) touchRuntimeTool(context.session, context.provider as RuntimeProvider, call.name);
+      return result;
     },
     close(context) { attempts.delete(context.session); },
   };

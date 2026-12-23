@@ -1,11 +1,13 @@
 import React, { type FormEvent } from "react";
 import { t as tr, tf } from "../../i18n";
+import { ModelField, useModelOptions, useUsualModel } from "../providers/ModelField";
+import type { ModelOption } from "../providers/modelOptions";
+import { ScheduleFields, WorkspaceField } from "./AutomationFields";
 import {
   cronFromScheduleDraft,
   describeCronSchedule,
   newWorkflowNode,
   type AutomationDraft,
-  type ScheduleMode,
   type WorkflowNodeDraft,
 } from "./automationModel";
 
@@ -25,6 +27,7 @@ export function AutomationForm({
   onCancel: () => void;
 }): React.JSX.Element {
   const schedule = draft.schedule;
+  const { options: models, setOptions: setModels, error: modelsError } = useModelOptions(draft.nodes.some(node => node.kind === "agent"));
   const setSchedule = (patch: Partial<AutomationDraft["schedule"]>) => setDraft((current) => ({
     ...current,
     schedule: { ...current.schedule, ...patch },
@@ -80,41 +83,9 @@ export function AutomationForm({
         <label>{tr("名称")}
           <input required maxLength={120} value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
         </label>
-        <label>{tr("运行频率")}
-          <select value={schedule.mode} onChange={(event) => setSchedule({ mode: event.target.value as ScheduleMode })}>
-            <option value="hourly">{tr("每小时")}</option>
-            <option value="daily">{tr("每天")}</option>
-            <option value="weekdays">{tr("工作日")}</option>
-            <option value="weekly">{tr("每周")}</option>
-            <option value="custom">{tr("自定义 Cron")}</option>
-          </select>
-        </label>
-        {schedule.mode === "custom" ? (
-          <label className="span-two">{tr("Cron 时间表")}
-            <input required value={schedule.custom} placeholder="0 9 * * 1-5" onChange={(event) => setSchedule({ custom: event.target.value })} />
-            <small>{tr("使用五个字段：分钟、小时、日期、月份、星期。")}</small>
-          </label>
-        ) : (
-          <>
-            {schedule.mode !== "hourly" && (
-              <label>{tr("小时")}
-                <input type="number" min={0} max={23} value={schedule.hour} onChange={(event) => setSchedule({ hour: Number(event.target.value) })} />
-              </label>
-            )}
-            <label>{schedule.mode === "hourly" ? tr("分钟") : tr("分钟")}
-              <input type="number" min={0} max={59} value={schedule.minute} onChange={(event) => setSchedule({ minute: Number(event.target.value) })} />
-            </label>
-            {schedule.mode === "weekly" && (
-              <label>{tr("星期")}
-                <select value={schedule.weekday} onChange={(event) => setSchedule({ weekday: Number(event.target.value) })}>
-                  {["周日", "周一", "周二", "周三", "周四", "周五", "周六"].map((day, index) => <option key={day} value={index}>{tr(day)}</option>)}
-                </select>
-              </label>
-            )}
-          </>
-        )}
+        <ScheduleFields schedule={schedule} onChange={setSchedule} />
         <label>{tr("时区")}
-          <input required value={draft.timezone} onChange={(event) => setDraft((current) => ({ ...current, timezone: event.target.value }))} placeholder="Asia/Shanghai" />
+          <input required value={draft.timezone} onChange={(event) => setDraft((current) => ({ ...current, timezone: event.target.value }))} placeholder="Asia/Singapore" />
         </label>
         <label className="xn-automation__checkbox span-two">
           <input type="checkbox" checked={draft.enabled} onChange={(event) => setDraft((current) => ({ ...current, enabled: event.target.checked }))} />
@@ -125,12 +96,9 @@ export function AutomationForm({
 
       <fieldset className="xn-automation__fieldset">
         <legend>{tr("工作流")}</legend>
-        <label className="span-two">{tr("工作区路径")}
-          <input required value={draft.root} onChange={(event) => setDraft((current) => ({ ...current, root: event.target.value }))} placeholder="/path/to/project" />
-          <small>{tr("选择已有工作区；各步骤的工作目录必须位于其中。")}</small>
-        </label>
+        <WorkspaceField value={draft.root} onChange={(root) => setDraft((current) => ({ ...current, root }))} />
         <label>{tr("工作流名称")}
-          <input required maxLength={120} value={draft.workflowName} onChange={(event) => setDraft((current) => ({ ...current, workflowName: event.target.value }))} />
+          <input maxLength={120} value={draft.workflowName} onChange={(event) => setDraft((current) => ({ ...current, workflowName: event.target.value }))} />
         </label>
         <label>{tr("并发数")}
           <input type="number" min={1} max={8} value={draft.concurrency} onChange={(event) => setDraft((current) => ({ ...current, concurrency: Number(event.target.value) }))} />
@@ -146,6 +114,9 @@ export function AutomationForm({
             node={node}
             index={index}
             nodes={draft.nodes}
+            models={models}
+            modelsError={modelsError}
+            onModels={setModels}
             onChange={(patch) => updateNode(index, patch)}
             onRemove={() => removeNode(index)}
           />
@@ -164,15 +135,22 @@ function WorkflowNodeEditor({
   node,
   index,
   nodes,
+  models,
+  modelsError,
+  onModels,
   onChange,
   onRemove,
 }: {
   node: WorkflowNodeDraft;
   index: number;
   nodes: WorkflowNodeDraft[];
+  models: ModelOption[];
+  modelsError: string;
+  onModels: (models: ModelOption[]) => void;
   onChange: (patch: Partial<WorkflowNodeDraft>) => void;
   onRemove: () => void;
 }): React.JSX.Element {
+  const usual = useUsualModel(models);
   const dependencies = nodes.filter((candidate) => candidate.id !== node.id);
   return (
     <fieldset className="xn-automation__node span-two">
@@ -222,12 +200,13 @@ function WorkflowNodeEditor({
           <label className="span-two">{tr("代理提示词")}
             <textarea required maxLength={5000} rows={4} value={node.prompt} onChange={(event) => onChange({ prompt: event.target.value })} />
           </label>
-          <label>{tr("服务商 ID（可选）")}
-            <input maxLength={200} value={node.provider_id} onChange={(event) => onChange({ provider_id: event.target.value })} />
-          </label>
-          <label>{tr("模型 ID（可选）")}
+          <div className="xn-automation__model">{tr("模型")}
+            <ModelField aria-label={tr("模型")} value={node.provider_id} options={models} loadError={modelsError} onOptions={onModels} inheritLabel={usual.label}
+              onChange={(option) => onChange({ provider_id: option?.providerId ?? "", model: "" })} />
+          </div>
+          {models.find((option) => option.providerId === node.provider_id)?.source === "saved" && <label>{tr("改用此连接的其他模型（可选）")}
             <input maxLength={200} value={node.model} onChange={(event) => onChange({ model: event.target.value })} />
-          </label>
+          </label>}
           <label className="xn-automation__checkbox span-two">
             <input type="checkbox" checked={node.writable} onChange={(event) => onChange({ writable: event.target.checked })} />
             {tr("允许代理步骤写入文件")}

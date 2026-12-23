@@ -81,11 +81,16 @@ export const TODOWRITE_SCHEMA = {
     "additionalProperties": false
    },
    "description": "The complete updated todo list. At most one item may be in_progress at a time."
+  },
+  "advance": {
+   "type": "boolean",
+   "description": "Complete the current item and start the next one, without sending the list again"
+  },
+  "intro": {
+   "type": "string",
+   "description": "One sentence shown above the list: what you are about to do"
   }
  },
- "required": [
-  "todos"
- ],
  "additionalProperties": false
 } as unknown as JsonSchema;
 

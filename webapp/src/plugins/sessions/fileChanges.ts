@@ -17,9 +17,9 @@ export type FileChangeSet = {
   source: "session-journal";
 };
 
-/** Per-field cap on any recorded text we surface. Keeps a huge write from
- * blowing up the DOM; the UI labels it as trimmed when it is. */
-const CHANGE_TEXT_LIMIT = 4000;
+/** Per-field cap on any recorded text we surface: one more than the change view draws,
+ * so that view can tell a trimmed text from a complete one and say so. */
+const CHANGE_TEXT_LIMIT = 64_001;
 
 function clip(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;

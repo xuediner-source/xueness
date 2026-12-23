@@ -23,8 +23,12 @@ const { installProjectExplorer } = require('./project-explorer.cjs');
 const { autoUpdater } = require('electron-updater');
 const { configuredDataDirectory } = require('./data-directory.cjs');
 const { createInAppBrowser } = require('./in-app-browser.cjs');
+const { watchRenderer, offerRestart, confirmQuit } = require('./resilience.cjs');
 
 let window, backend, updater, background, notifications, inAppBrowser, desktopStateStore, quitting = false;
+let quitConfirmed = false, askingToQuit = false;
+/** Quit without the question about running tasks: the installer asks for it, or there is nothing left to lose. */
+const quitNow = () => { quitConfirmed = true; app.quit(); };
 let updatePolicy = false, autoDownloadUpdates = true;
 let desktopLocale = 'zh', applicationMenuReady = false;
 app.setName('Xueness');
@@ -42,9 +46,20 @@ else {
     if (applicationMenuReady) installApplicationMenu();
   });
   app.on('second-instance', (_event, argv) => handleSecondInstance(argv, {
-    quit: () => app.quit(), show: showMainWindow,
+    quit: quitNow, show: showMainWindow,
   }));
   app.on('before-quit', event => {
+    if (!quitConfirmed && !quitting && backend?.origin) {
+      event.preventDefault();
+      if (askingToQuit) return;
+      askingToQuit = true;
+      void confirmQuit({ dialog, getLocale: () => desktopLocale, getWindow: () => window, backend }).then(agreed => {
+        askingToQuit = false;
+        if (agreed) quitNow();
+        else if (!window || window.isDestroyed()) showMainWindow();
+      });
+      return;
+    }
     try { desktopStateStore?.flushSync?.(); } catch {}
     background?.dispose();
     notifications?.dispose();
@@ -91,6 +106,7 @@ function createMainWindow() {
     getOrigin: () => backend.origin, getLocale: () => desktopLocale, isQuitting: () => quitting,
     BrowserWindow, screen, getBackend: () => backend, shell });
   created.once('ready-to-show', () => created.show());
+  watchRenderer(created, { dialog, getLocale: () => desktopLocale, isQuitting: () => quitting, quit: quitNow });
   return created;
 }
 
@@ -271,10 +287,9 @@ async function start() {
     finally { choosing = false; }
   });
   backend.on('failure', () => {
-    if (!quitting) {
-      const labels = getNativeLabels(desktopLocale);
-      dialog.showErrorBox(labels.backendStoppedTitle, labels.backendStoppedMessage); app.quit();
-    }
+    if (quitting) return;
+    void offerRestart({ dialog, getLocale: () => desktopLocale, quit: quitNow,
+      relaunch: async () => { quitting = true; await Promise.allSettled([inAppBrowser?.dispose(), backend?.stop()]); app.relaunch(); app.exit(0); } });
   });
   installApplicationMenu();
   const desktopChrome = process.platform === 'darwin' || process.platform === 'win32';

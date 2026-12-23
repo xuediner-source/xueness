@@ -102,7 +102,7 @@
 
 .xn-usage-quick__label {
   color: var(--fg-muted);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -125,7 +125,7 @@
 .xn-usage-quick__requests {
   margin-left: auto;
   color: var(--fg-muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .xn-usage-quick__empty {
@@ -144,7 +144,7 @@
 .xn-usage-quick__note {
   margin: 0;
   color: var(--fg-muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.45;
 }
 

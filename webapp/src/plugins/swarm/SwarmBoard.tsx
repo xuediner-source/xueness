@@ -4,7 +4,7 @@
  * long posts, hover quick-actions (quote #seq, reply @sender), and docked composer.
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { t as tr, tf } from "../../i18n";
+import { dateText, t as tr, tf } from "../../i18n";
 import {
   manageSwarmChannel, postToBoard,
   type BoardPost, type SwarmChannel, type SwarmMember,
@@ -42,7 +42,7 @@ export function addressees(post: BoardPost): string[] {
 
 export function formatTime(at: string): string {
   const date = new Date(at);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return Number.isNaN(date.getTime()) ? "" : dateText(date, 'time');
 }
 
 type Props = {

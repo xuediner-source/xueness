@@ -139,11 +139,32 @@ function formatDiagnostics(result: Row): string {
   return lines.join("\n");
 }
 
+/** What to do next, for failures whose reason alone leaves a model stuck. */
+export function nextStep(reason: string): string {
+  if (/page unavailable|page closed|target closed/iu.test(reason)) return "No page is open for this. Call browser_navigate with a URL first, or browser_tabs to see which tabs are open.";
+  if (/navigate to a public HTTPS page first/iu.test(reason)) return "Call browser_navigate with an https:// URL first.";
+  if (/public HTTPS URL required/iu.test(reason)) return "Give browser_navigate a complete public https:// address.";
+  if (/invalid page id/iu.test(reason)) return "Call browser_tabs and use a tabId from its list, or leave tabId out to use the active tab.";
+  if (/^target required/iu.test(reason)) return "Name the element: call browser_snapshot, then pass its ref (like e12).";
+  if (/invalid ref/iu.test(reason)) return "A ref looks like e12 and comes from the latest browser_snapshot. Call browser_snapshot and use one of its refs.";
+  if (/take a new snapshot/iu.test(reason)) return "Call browser_snapshot, then use a ref from it.";
+  if (/target is not visible/iu.test(reason)) return "Call browser_scroll to bring it into view or open what contains it, then browser_snapshot.";
+  if (/target is disabled/iu.test(reason)) return "It cannot be used yet. Fill what the page still needs, then call browser_snapshot.";
+  if (/option not found/iu.test(reason)) return "Call browser_snapshot to read the options the list really has.";
+  if (/does not fit this element/iu.test(reason)) return "Use browser_fill for text fields, browser_select_option for lists and browser_click for buttons, links and checkboxes.";
+  if (/timed out|did not change in time/iu.test(reason)) return "The page may still be loading. Call browser_wait_for or browser_snapshot before trying again.";
+  if (/dialog/iu.test(reason) && /first/iu.test(reason)) return "Call browser_dialog to accept or dismiss it.";
+  if (/worker stopped|did not start|could not start/iu.test(reason)) return "Call browser_navigate once more; if it fails again, tell the user the browser could not start.";
+  if (reason === "browser action failed") return "Call browser_snapshot to see the current page before trying again.";
+  return "";
+}
+
 export function modelText(action: BrowserAction, input: Row, result: Row): string {
   if (result.ok !== true) {
     const reason = typeof result.error === "string" ? result.error : "browser action failed";
     const filled = Number.isInteger(result.filled) ? ` (${String(result.filled)} field(s) were filled before it stopped)` : "";
-    return `Browser ${action} failed: ${reason}${filled}`;
+    const next = nextStep(reason);
+    return `Browser ${action} failed: ${reason}${filled}${next ? `. ${next}` : ""}`;
   }
   if (action === "tabs") return formatTabs(result);
   const lines: string[] = [];

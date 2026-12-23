@@ -174,6 +174,11 @@ async function readPdfPages(absolute: string, display: string, info: Stats, page
 /** The media branch for `absolute`, or undefined when Read should take the text path. */
 export async function readMedia(input: { pages?: string }, absolute: string, display: string, info: Stats, env: ToolEnv): Promise<ToolResult<ReadMediaData> | undefined> {
   const mime = inferImageMime(absolute);
+  if (mime && env.modelInput?.image === false) {
+    return failure("read_image_unsupported", env.imageReader
+      ? `You cannot see images yourself, so ${display} was not attached. Call inspect_image with ${JSON.stringify({ paths: [display], question: "<what you need to know>" })} instead.`
+      : `The current model does not support image input, so ${display} was not attached and nothing is known about its content. Tell the user: they can switch to a model with image input, or choose an image model in Settings > Image reading.`);
+  }
   if (mime) return readImage(absolute, display, info, mime, env);
   if (!isPdfPath(absolute) || env.modelInput?.pdf !== true) return undefined;
   if (input.pages !== undefined && env.modelInput.image === false) {

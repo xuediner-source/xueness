@@ -178,6 +178,7 @@ export async function readAnthropicStream(
         if (typeof piece === "string" && block["tracker"] instanceof ToolSnapshotTracker) {
           block["tracker"].append(piece);
         }
+        if (options.onToolInput && typeof piece === "string" && piece) notifyStreamCallback(options.onToolInput, { key: String(index), delta: piece });
         if (options.onToolDelta && block["type"] === "tool_use") {
           const tracker = block["tracker"] instanceof ToolSnapshotTracker && typeof block["json"] === "string" ? block["tracker"] : undefined;
           notifyToolSnapshot(options.onToolDelta, markDelivered, index, get(block, "id", ""), get(block, "name", ""), block["json"], tracker);

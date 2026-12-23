@@ -5,11 +5,13 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { t as tr, tf } from "../../i18n";
+import { ModelField } from "../providers/ModelField";
+import { modelChoiceLabel, modelOption, type ModelOption } from "../providers/modelOptions";
 import { ConfirmActionDialog } from "../shared";
 import {
   addSwarmMember, killMember, listSwarmModels, MEMBER_STATE_LABELS, readMemberJournal,
   reassignMember, ROLE_LABELS, switchMemberModel,
-  type JournalMessage, type MemberState, type SwarmMember, type SwarmModelOption,
+  type JournalMessage, type MemberState, type SwarmMember,
 } from "./swarmApi";
 import { memberAccentVar, memberGlyph } from "./swarmGlyphs";
 
@@ -32,17 +34,8 @@ const STATE_GROUPS: { state: MemberState; label: string }[] = [
   { state: "killed", label: "已停止" },
 ];
 
-const encodeModelKey = (providerId: string, model: string | null): string => `${providerId}::${model ?? ""}`;
-
-function decodeModelKey(key: string): "inherit" | { provider_id: string; model?: string } | null {
-  if (!key || key === "inherit") return "inherit";
-  if (key === "__custom__") return null;
-  const idx = key.indexOf("::");
-  if (idx < 0) return { provider_id: key };
-  const providerId = key.slice(0, idx);
-  const model = key.slice(idx + 2);
-  return { provider_id: providerId, ...(model ? { model } : {}) };
-}
+type ModelChoice = "inherit" | { provider_id: string; model?: string };
+const choiceOf = (option: ModelOption | null): ModelChoice => option ? { provider_id: option.providerId, ...(option.model ? { model: option.model } : {}) } : "inherit";
 
 function Journal({ messages }: { messages: JournalMessage[] }): React.JSX.Element {
   if (!messages.length) return <p className="xn-swarm-muted">{tr("还没有记录。")}</p>;
@@ -61,8 +54,8 @@ function Journal({ messages }: { messages: JournalMessage[] }): React.JSX.Elemen
   );
 }
 
-function AddWorkerBar({ sessionId, swarmId, members, models, onChanged }: {
-  sessionId: string; swarmId: string; members: SwarmMember[]; models: SwarmModelOption[]; onChanged: () => void;
+function AddWorkerBar({ sessionId, swarmId, members, models, onModels, onChanged }: {
+  sessionId: string; swarmId: string; members: SwarmMember[]; models: ModelOption[]; onModels: (models: ModelOption[]) => void; onChanged: () => void;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
@@ -70,7 +63,7 @@ function AddWorkerBar({ sessionId, swarmId, members, models, onChanged }: {
   const [task, setTask] = useState("");
   const [count, setCount] = useState(1);
   const [fork, setFork] = useState("");
-  const [modelKey, setModelKey] = useState("inherit");
+  const [chosen, setChosen] = useState<ModelOption | null>(null);
   const [ownsText, setOwnsText] = useState("");
   const [cmdsText, setCmdsText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -89,7 +82,7 @@ function AddWorkerBar({ sessionId, swarmId, members, models, onChanged }: {
         ...(owns.length ? { owns } : {}),
         ...(commands.length ? { commands } : {}),
         ...(fork ? { fork } : {}),
-        model: decodeModelKey(modelKey) ?? "inherit",
+        model: choiceOf(chosen),
       });
       setName(""); setTask(""); setCount(1); setOwnsText(""); setCmdsText(""); setFork(""); setOpen(false);
       onChanged();
@@ -122,13 +115,8 @@ function AddWorkerBar({ sessionId, swarmId, members, models, onChanged }: {
       </div>
       <input type="text" aria-label={tr("新成员任务说明")} value={task} placeholder={tr("任务简报：说明负责内容与完成标准")} onChange={(e) => setTask(e.currentTarget.value)} />
       <div className="xn-swarm-composer__row">
-        <select aria-label={tr("新成员模型")} value={modelKey} onChange={(e) => setModelKey(e.currentTarget.value)}>
-          <option value="inherit">{tr("沿用当前对话模型 (inherit)")}</option>
-          {models.map((m) => {
-            const key = encodeModelKey(m.providerId, m.model);
-            return <option key={key} value={key}>{m.name ?? `${m.providerId}${m.model ? ` / ${m.model}` : ""}`}</option>;
-          })}
-        </select>
+        <ModelField aria-label={tr("新成员模型")} value={chosen?.providerId ?? ""} model={chosen?.model} options={models} onOptions={onModels} onChange={setChosen}
+          inheritLabel={tr("与对话相同")} />
         {role === "worker" && (
           <input type="text" aria-label={tr("分片数量")} value={String(count)} placeholder={tr("分片数 1-6")}
             onChange={(e) => setCount(Math.max(1, Math.min(6, Number(e.currentTarget.value) || 1)))} style={{ maxWidth: 96 }} />
@@ -144,17 +132,12 @@ function AddWorkerBar({ sessionId, swarmId, members, models, onChanged }: {
   );
 }
 
-function MemberCard({ member, working, peers, models, sessionId, swarmId, active, highlighted, onChanged, onJumpToPost, onFilterBoard }: {
-  member: SwarmMember; working: boolean; peers: SwarmMember[]; models: SwarmModelOption[]; highlighted?: boolean;
+function MemberCard({ member, working, peers, models, onModels, sessionId, swarmId, active, highlighted, onChanged, onJumpToPost, onFilterBoard }: {
+  member: SwarmMember; working: boolean; peers: SwarmMember[]; models: ModelOption[]; onModels: (models: ModelOption[]) => void; highlighted?: boolean;
 } & Omit<Props, "members" | "running" | "focusMember">): React.JSX.Element {
   const [journal, setJournal] = useState<JournalMessage[] | null>(null);
   const [mode, setMode] = useState<"none" | "model" | "reassign">("none");
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const initialKey = member.model ? encodeModelKey(member.model.providerId, member.model.model) : "inherit";
-  const hasPreset = initialKey === "inherit" || models.some((m) => encodeModelKey(m.providerId, m.model) === initialKey);
-  const [selectedModelKey, setSelectedModelKey] = useState(hasPreset ? initialKey : "__custom__");
-  const [providerId, setProviderId] = useState(member.model?.providerId ?? "");
-  const [modelId, setModelId] = useState(member.model?.model ?? "");
   const reassignTargets = peers.filter((p) => p.name !== member.name && p.role !== "coordinator" && p.state !== "killed");
   const [target, setTarget] = useState(reassignTargets[0]?.name ?? "");
   const [taskNote, setTaskNote] = useState("");
@@ -165,7 +148,7 @@ function MemberCard({ member, working, peers, models, sessionId, swarmId, active
 
   const state: MemberState = working ? "active" : member.state;
   const extraChans = (member.channels ?? []).filter((c) => c !== "*" && c !== "main");
-  const modelLabel = member.model ? `${member.model.providerId}${member.model.model ? ` / ${member.model.model}` : ""}` : tr("与对话相同");
+  const modelLabel = member.model ? modelChoiceLabel(models, member.model.providerId, member.model.model) : tr("与对话相同");
   const meta = `${tf("{0} 轮 · {1} 步", [member.turns, member.steps])}${member.posts !== undefined ? tf(" · {0} 贴", [member.posts]) : ""}${member.unread ? tf(" · {0} 未读", [member.unread]) : ""}`;
   const snippet = member.activity || member.lastPostText;
 
@@ -182,12 +165,6 @@ function MemberCard({ member, working, peers, models, sessionId, swarmId, active
     try { setJournal((await readMemberJournal(sessionId, swarmId, member.name)).messages); }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { setBusy(false); }
-  };
-
-  const applySelectedModel = () => {
-    const decoded = decodeModelKey(selectedModelKey);
-    if (decoded !== null) return switchMemberModel(sessionId, swarmId, member.name, decoded);
-    return switchMemberModel(sessionId, swarmId, member.name, { provider_id: providerId.trim(), ...(modelId.trim() ? { model: modelId.trim() } : {}) });
   };
 
   return (
@@ -279,25 +256,9 @@ function MemberCard({ member, working, peers, models, sessionId, swarmId, active
 
       {mode === "model" && (
         <div className="xn-swarm-subform">
-          <select aria-label={tr("选择已配置模型")} value={selectedModelKey} onChange={(e) => setSelectedModelKey(e.currentTarget.value)}>
-            <option value="inherit">{tr("沿用对话默认模型 (inherit)")}</option>
-            {models.map((m) => {
-              const key = encodeModelKey(m.providerId, m.model);
-              return <option key={key} value={key}>{m.name ?? `${m.providerId}${m.model ? ` / ${m.model}` : ""}`}</option>;
-            })}
-            <option value="__custom__">{tr("手动输入配置 ID…")}</option>
-          </select>
-          {selectedModelKey === "__custom__" && (
-            <>
-              <input type="text" value={providerId} placeholder={tr("模型配置 ID（如 magpie 或 openai）")} onChange={(e) => setProviderId(e.currentTarget.value)} />
-              <input type="text" value={modelId} placeholder={tr("可选模型名（如 agy-cli/gemini-3.8-flash）")} onChange={(e) => setModelId(e.currentTarget.value)} />
-            </>
-          )}
-          <div className="xn-swarm-subform__actions">
-            <button type="button" className="xn-swarm-btn xn-swarm-btn--primary xn-swarm-btn--xs" disabled={busy || (selectedModelKey === "__custom__" && !providerId.trim())} onClick={() => void runAction(applySelectedModel)}>
-              {tr("应用模型")}
-            </button>
-          </div>
+          {/* Choosing is applying: the member uses the new model from its next turn. */}
+          <ModelField aria-label={tr("选择已配置模型")} value={member.model?.providerId ?? ""} model={member.model?.model} options={models} onOptions={onModels} disabled={busy}
+            inheritLabel={tr("与对话相同")} onChange={(option) => void runAction(() => switchMemberModel(sessionId, swarmId, member.name, choiceOf(option)))} />
         </div>
       )}
 
@@ -323,7 +284,7 @@ function MemberCard({ member, working, peers, models, sessionId, swarmId, active
 }
 
 export function SwarmMembers(props: Props): React.JSX.Element {
-  const [models, setModels] = useState<SwarmModelOption[]>([]);
+  const [models, setModels] = useState<ModelOption[]>([]);
   const [query, setQuery] = useState("");
   const [highlighted, setHighlighted] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -331,8 +292,8 @@ export function SwarmMembers(props: Props): React.JSX.Element {
   useEffect(() => {
     const controller = new AbortController();
     listSwarmModels(props.sessionId, controller.signal)
-      .then((items) => { if (!controller.signal.aborted) setModels(items); })
-      .catch(() => { /* fallback to custom input if unavailable */ });
+      .then((items) => { if (!controller.signal.aborted) setModels(items.map(modelOption)); })
+      .catch(() => { /* the picker still offers the conversation's own model */ });
     return () => controller.abort();
   }, [props.sessionId]);
 
@@ -362,14 +323,14 @@ export function SwarmMembers(props: Props): React.JSX.Element {
     <div className="xn-swarm-members-wrap" ref={rootRef} data-testid="swarm-members">
       <div className="xn-swarm-members-bar">
         <input type="search" className="xn-swarm-input" value={query} placeholder={tr("搜索成员…")} aria-label={tr("搜索成员…")} onChange={(e) => setQuery(e.currentTarget.value)} />
-        {props.active && <AddWorkerBar sessionId={props.sessionId} swarmId={props.swarmId} members={props.members} models={models} onChanged={props.onChanged} />}
+        {props.active && <AddWorkerBar sessionId={props.sessionId} swarmId={props.swarmId} members={props.members} models={models} onModels={setModels} onChanged={props.onChanged} />}
       </div>
 
       {coordinator && (
         <div className="xn-swarm-members-group">
           <div className="xn-swarm-members-group__title">{tr("协调核心")}</div>
           <ul className="xn-swarm-members">
-            <MemberCard member={coordinator} working={props.running.includes(coordinator.name)} peers={props.members} models={models}
+            <MemberCard member={coordinator} working={props.running.includes(coordinator.name)} peers={props.members} models={models} onModels={setModels}
               sessionId={props.sessionId} swarmId={props.swarmId} active={props.active} highlighted={highlighted === coordinator.name}
               onChanged={props.onChanged} onJumpToPost={props.onJumpToPost} onFilterBoard={props.onFilterBoard} />
           </ul>
@@ -384,7 +345,7 @@ export function SwarmMembers(props: Props): React.JSX.Element {
             <div className="xn-swarm-members-group__title">{tr(group.label)} · {items.length}</div>
             <ul className="xn-swarm-members">
               {items.map((member) => (
-                <MemberCard key={member.name} member={member} working={props.running.includes(member.name)} peers={props.members} models={models}
+                <MemberCard key={member.name} member={member} working={props.running.includes(member.name)} peers={props.members} models={models} onModels={setModels}
                   sessionId={props.sessionId} swarmId={props.swarmId} active={props.active} highlighted={highlighted === member.name}
                   onChanged={props.onChanged} onJumpToPost={props.onJumpToPost} onFilterBoard={props.onFilterBoard} />
               ))}

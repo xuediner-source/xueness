@@ -15,7 +15,7 @@ import { flushSync } from "react-dom";
 import { getLocale } from "../../i18n";
 import { formatConversationWorkDuration } from "./conversationWorkDuration";
 
-type TransitionDocument = Document & { startViewTransition?: (update: () => void) => { finished: Promise<unknown> } };
+type TransitionDocument = Document & { startViewTransition?: (update: () => void) => { finished: Promise<unknown>; ready?: Promise<unknown> } };
 
 /** System reduced-motion and the in-app motion preference both opt out. */
 export function sessionMotionAllowed(): boolean {
@@ -37,6 +37,8 @@ export function runViewTransition(kind: string, update: () => void): void {
   try {
     const transition = doc.startViewTransition(() => flushSync(update));
     transition.finished.then(clear, clear);
+    // A newer change skips this one's animation and rejects `ready`; the update itself still ran.
+    transition.ready?.catch(() => undefined);
   } catch {
     clear();
     update();

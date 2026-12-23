@@ -1,7 +1,7 @@
 import type { AgentContext, AgentExtension } from "@xueness/agent";
 import { pyTruthy } from "@xueness/contracts";
 import { bindSessionDeliveryOptions, checkDelivery, requestsFileOutput, seedDelivery, unbindSessionDeliveryOptions, type DeliveryCheckOptions } from "./delivery.ts";
-import { workPolicy } from "./work-policy.ts";
+import { checklistPolicy, workPolicy } from "./work-policy.ts";
 import { goalReminder, mergeGoalCompletion, verifyGoalCompletion } from "./goal-completion.ts";
 import { deliveryWrapup } from "./delivery-wrapup.ts";
 import { budgetWrapup } from "./budget-wrapup.ts";
@@ -9,8 +9,8 @@ import { reportFinish } from "./report-finish.ts";
 import { failureRepair } from "./failure-repair.ts";
 import { deliveryVerification } from "./delivery-verify-extension.ts";
 import { importContract } from "./delivery-verification.ts";
-export const DELIVERY_GUIDANCE = "The host registers explicit saved output paths from the task. Use delivery_plan to add missing requested outputs, content markers (contains), or source-link counts (min_links); do not register input/reference paths or repeat an already registered plan. A report written only in chat does not require a saved file unless requested. Save requested results and a truthful report during the work, including failed tests and unresolved issues; update them after fixes instead of waiting for every check to pass before creating them. Do not remove requirements to pass. Host file/content checks and successful tools do not establish behavioral correctness.";
-const LIGHTWEIGHT_DELIVERY = "Host tracks requested paths. Use delivery_plan only for missing outputs or checks (contains, min_links). Never add input paths or drop requirements. Chat-only reports need no file. Save real results and reports as you go, including failures and gaps. Update after fixes and verify behavior.";
+export const DELIVERY_GUIDANCE = "The host registers explicit saved output paths from the task. Use delivery_plan to add missing requested outputs, exact strings they must hold (contains), section titles (headings), or source-link counts (min_links); do not register input/reference paths or repeat an already registered plan. A report written only in chat does not require a saved file unless requested. Save requested results and a truthful report during the work, including failed tests and unresolved issues; update them after fixes instead of waiting for every check to pass before creating them. Do not remove requirements to pass. Host file/content checks and successful tools do not establish behavioral correctness.";
+const LIGHTWEIGHT_DELIVERY = "Host tracks requested paths. Use delivery_plan only for missing outputs or checks (contains: exact text; headings; min_links). Never add input paths or drop requirements. Chat-only reports need no file. Save real results as you go, including failures and gaps. Update after fixes; verify behavior.";
 const IMPORT_GUIDANCE = "For the explicit Node module import contract, planning schedules delivery_verify after code changes. Fix its actual diagnostics and save missing files. A successful CLI does not prove an import passed.";
 const LIGHTWEIGHT_IMPORT = "Imports need delivery_verify after edits. Fix errors and missing files. A CLI pass is insufficient.";
 export function planningDeliveryExtension(options: (context: AgentContext) => DeliveryCheckOptions): AgentExtension {
@@ -21,7 +21,10 @@ export function planningDeliveryExtension(options: (context: AgentContext) => De
     beforeTool: verification.beforeTool,
     modelRequestStarted: report.modelRequestStarted,
     async beforeModelRequest(context) { await repair.beforeModelRequest(context); await wrapup.beforeModelRequest(context); await report.beforeModelRequest(context); await budget.beforeModelRequest(context); },
-    prepareRequest(context, request) { return verification.prepareRequest(context, report.prepareRequest(context, repair.prepareRequest(context, request))); },
+    prepareRequest(context, request) {
+      const next = verification.prepareRequest(context, report.prepareRequest(context, repair.prepareRequest(context, request)));
+      return next.hostInstructions ? { ...next, hostInstructions: checklistPolicy(context, next.hostInstructions, next.tools) } : next;
+    },
     async afterModelResponse(context, response) { return verification.afterModelResponse(context, await report.afterModelResponse(context, response)); },
     beforeFinalResponse: repair.beforeFinalResponse,
     close(context) { unbindSessionDeliveryOptions(context.session); repair.close(context); wrapup.close(context); report.close(context); verification.close(context); budget.close(context); },

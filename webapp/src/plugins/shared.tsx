@@ -244,7 +244,26 @@ export function FeatureUnavailable({ feature, onManage }: { feature: string; onM
   );
 }
 
+/** In place of the workbench while Xueness's own service cannot be reached; `usePluginCatalog` keeps trying by itself. */
+export function ServiceUnavailable({ detail, busy, onRetry }: { detail: string; busy: boolean; onRetry: () => void }) {
+  return (
+    <section className="xn-service-unavailable" role="status" data-testid="service-unavailable">
+      <svg viewBox="0 0 240 40" aria-hidden="true" fill="none" stroke="currentColor">
+        <path d="M8 20H92M148 20H232" strokeWidth="1.5" />
+        <path d="M100 20H140" strokeWidth="2" strokeDasharray="1 6" strokeLinecap="round" />
+        <circle cx="96" cy="20" r="4.5" fill="currentColor" stroke="none" />
+        <circle cx="144" cy="20" r="4" strokeWidth="1.5" />
+      </svg>
+      <h2>{tr("连不上 Xueness 后台服务")}</h2>
+      <p>{tr("会话和设置都还在这台电脑上。服务恢复后，这里会自动接上。")}</p>
+      <button type="button" className="xn-btn xn-btn--md xn-btn--secondary" disabled={busy} onClick={onRetry}>{busy ? tr("正在连接…") : tr("现在重试")}</button>
+      {detail && detail !== tr("连不上 Xueness 后台服务，请确认它还在运行。") && <small>{detail}</small>}
+    </section>
+  );
+}
+
 /** The server's plugin catalog: every feature asks `isPluginEffective` before it mounts or requests. */
+const CATALOG_RETRY_MS = [1500, 3000, 6000, 12_000] as const;
 export function usePluginCatalog() {
   const [pluginCatalog, setPluginCatalog] = useState<XuenessPlugin[]>([]);
   const [pluginCatalogLoading, setPluginCatalogLoading] = useState(true);
@@ -306,5 +325,17 @@ export function usePluginCatalog() {
     void refreshPluginCatalog();
   }, [refreshPluginCatalog]);
 
-  return { pluginCatalog, pluginCatalogLoading, pluginCatalogReady, pluginCatalogError, isPluginEffective, pluginEffectiveRef, isSessionsEffective, refreshPluginCatalog, togglePlugin };
+  // Without a catalog nothing can start, so a failed first read is repeated until the service answers.
+  const serviceUnavailable = pluginCatalogReady && pluginCatalog.length === 0 && pluginCatalogError !== "";
+  const catalogRetriesRef = useRef(0);
+  useEffect(() => {
+    if (!serviceUnavailable) { catalogRetriesRef.current = 0; return; }
+    if (pluginCatalogLoading) return;
+    const retry = () => { catalogRetriesRef.current += 1; void refreshPluginCatalog(); };
+    const timer = window.setTimeout(retry, CATALOG_RETRY_MS[Math.min(catalogRetriesRef.current, CATALOG_RETRY_MS.length - 1)]);
+    window.addEventListener("online", retry);
+    return () => { window.clearTimeout(timer); window.removeEventListener("online", retry); };
+  }, [serviceUnavailable, pluginCatalogLoading, refreshPluginCatalog]);
+
+  return { pluginCatalog, pluginCatalogLoading, pluginCatalogReady, pluginCatalogError, serviceUnavailable, isPluginEffective, pluginEffectiveRef, isSessionsEffective, refreshPluginCatalog, togglePlugin };
 }

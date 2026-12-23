@@ -86,6 +86,8 @@ export async function execute(cli: Cli): Promise<number | null> {
     if (cli.args.automation_action === "daemon") {
       const service = new Scheduler(cli.state, { allowReal: Boolean(cli.args.allow_real_provider), bridge: bridge as never });
       const watcher = watch(cli.state, (_, name) => { if (!name || String(name).includes("plugin-state")) service.sync(); });
+      // Losing the watch costs only the instant reaction to a switched plugin; schedules keep running.
+      watcher.on("error", (error) => { process.stderr.write(`automation: plugin switches are no longer watched (${error.message})\n`); watcher.close(); });
       await new Promise<void>((done) => {
         const stop = (): void => { process.off("SIGINT", stop); process.off("SIGTERM", stop); done(); };
         process.once("SIGINT", stop);

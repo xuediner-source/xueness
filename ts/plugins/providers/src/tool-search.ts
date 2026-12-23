@@ -5,9 +5,9 @@
  * plugin or grants permission. It returns real tool references only: every
  * name it reports is a registered, enabled tool the model can call once it is
  * in the request's tool view. Non-deferred matches are recorded in
- * `session.discovered_tools` so the lightweight selector re-exposes them on
- * the next request; deferred (`shouldDefer`) matches are callable in the same
- * turn through the `deferred_tool_call` envelope (F02.03/C-TOOL-04), which
+ * `session.discovered_tools` so the lightweight selector exposes them from the
+ * very next step of the same turn; deferred (`shouldDefer`) matches are
+ * callable through the `deferred_tool_call` envelope (F02.03/C-TOOL-04), which
  * unwraps to the real registered tool on the ordinary execution path.
  * Discovered tools are durably persisted and announced exactly once as a hidden
  * `tool_discovery` system-reminder; the persisted window is revalidated against
@@ -32,6 +32,22 @@ export interface ProviderToolSearchBinding {
   catalog: () => readonly ToolSearchCatalogEntry[];
   /** The run's provider for local/native negotiation; null resolves local. */
   provider?: () => ToolSearchProviderView | null;
+}
+
+/** Tools the running request may call (its policy applied), so a search never offers one that would be refused. */
+const CALLABLE = new WeakMap<Row, ReadonlySet<string>>();
+export function noteCallableTools(session: Row, names: Iterable<string>): void { CALLABLE.set(session, new Set(names)); }
+
+const names = (value: unknown): string[] => Array.isArray(value) ? value.filter((name): name is string => typeof name === "string") : [];
+/** The session was told it may call this tool: a search found it, or it used the tool before. */
+export function toldAboutTool(session: Row, name: string): boolean {
+  return names(session.discovered_tools).includes(name) || names(session.announced_discovered_tools).includes(name) || names(session.found_tools).includes(name);
+}
+/** A real tool whose parameters the model has not seen: hand them over now instead of sending it to search. */
+export function refuseHiddenTool(name: string, schema: Row): Row {
+  const parameters = isDict(schema.function) ? schema.function.parameters : undefined;
+  return { ok: false, error: `tool not active: ${name} was not in this step's tool list, so nothing ran. It is in the list from now on; call ${name} again with these parameters: ${pyJsonDumps(parameters ?? {})}`,
+    error_code: "tool_not_active", retryable: true };
 }
 
 interface SearchInput { query: string }
@@ -100,12 +116,14 @@ function searchOptions(session: Row): { limit: number; maxDiscovered: number } {
   };
 }
 
-/** Newest at the end: the selector reads `[...discovered].reverse()` as newest-first. */
-function recordDiscovered(session: Row, names: string[], maxDiscovered: number): string[] | null {
-  if (maxDiscovered <= 0 || !names.length) return null;
-  const previous = Array.isArray(session.discovered_tools) ? session.discovered_tools.filter((name): name is string => typeof name === "string") : [];
-  const next = [...previous.filter((name) => !names.includes(name)), ...names].slice(-maxDiscovered);
+const MAX_FOUND = 200;
+/** Newest at the end, and the best match newest of all: when slots run out, unused older finds leave first. */
+function recordDiscovered(session: Row, matches: string[], maxDiscovered: number): string[] | null {
+  if (maxDiscovered <= 0 || !matches.length) return null;
+  const next = [...names(session.discovered_tools).filter((name) => !matches.includes(name)), ...[...matches].reverse()].slice(-maxDiscovered);
   session.discovered_tools = next;
+  // Remembered past the window, so a tool the model was shown stays callable after it left the view.
+  session.found_tools = [...new Set([...names(session.found_tools), ...matches])].slice(-MAX_FOUND);
   return next;
 }
 
@@ -153,7 +171,7 @@ export function flushDiscoveredToolsAnnouncement(session: Row): void {
   const announced = new Set(Array.isArray(session.announced_discovered_tools) ? session.announced_discovered_tools.filter((name): name is string => typeof name === "string") : []);
   const fresh = references.filter((entry) => !announced.has(entry.name));
   if (!fresh.length) return;
-  const body = ["Tools discovered with tool_search are now part of this session's tool view and can be called directly:",
+  const body = ["Tools found with tool_search can be called directly, without searching again:",
     ...fresh.map((entry) => `- ${entry.name}: ${entry.description}`)].join("\n");
   session.messages.push({ role: "user", content: wrapSystemReminderForSource("tool_discovery", body), _meta_source: "tool_discovery", _discovered_tools: true });
   session.announced_discovered_tools = [...new Set([...announced, ...fresh.map((entry) => entry.name)])];
@@ -163,7 +181,7 @@ export function createToolSearchTool(session: () => Row | null, binding: Provide
   return {
     name: SEARCH_TOOL,
     description: "Search the tool catalog of enabled plugins by keywords and return real tool references. " +
-      "Non-deferred matches become callable from the next request; deferred matches are callable in the same turn through deferred_tool_call.",
+      "Matches join your tool list at once: keep working on the same task and call them by name in your next step. Matches marked deferred: true are called through deferred_tool_call.",
     inputSchema,
     gate: SEARCH_TOOL,
     mutating: false,
@@ -182,15 +200,16 @@ export function createToolSearchTool(session: () => Row | null, binding: Provide
         return failure("native_tool_search_unavailable", "native tool search is enabled for this provider's protocol, but no provider-side search surface is wired; no result is available");
       }
       const { limit, maxDiscovered } = searchOptions(current);
-      const results = searchToolCatalog(input.query, binding.catalog())
+      const callable = CALLABLE.get(current);
+      const results = searchToolCatalog(input.query, callable ? binding.catalog().filter((entry) => entry.shouldDefer === true || callable.has(entry.name.trim())) : binding.catalog())
         .slice(0, limit)
         .map((entry): SearchReference => ({ name: entry.name, description: String(entry.description ?? ""), deferred: entry.shouldDefer === true }));
       const discovered = recordDiscovered(current, results.filter((reference) => !reference.deferred).map((reference) => reference.name), maxDiscovered);
       if (discovered) queueDiscoveredAnnouncement(current, results, discovered);
       const output = results.length
         ? `${results.length} tool(s) match ${JSON.stringify(input.query)}:\n${pyJsonDumps(results.map(({ name, description, deferred }) => ({ name, description, deferred })))}\n` +
-          "These names are real registered tools of enabled plugins. Non-deferred ones enter the tool view on the next request; " +
-          "deferred ones (deferred: true) are callable in this same turn with deferred_tool_call({tool: name, input: arguments})."
+          "They are in your tool list now. Do not stop or ask the user: call the one you need by name in your next step, no second search is needed." +
+          (results.some((reference) => reference.deferred) ? " Call one marked deferred: true with deferred_tool_call({tool: name, input: arguments})." : "")
         : `No registered tool matches ${JSON.stringify(input.query)}. Try shorter or different keywords; matches return real tool names of enabled plugins.`;
       return { ok: true, output, data: { query: input.query, mode, results, discovered_tools: discovered } };
     },

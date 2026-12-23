@@ -1,9 +1,9 @@
-import React, { lazy, Suspense, useCallback, useRef } from "react";
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef } from "react";
 import { t as tr } from "../../i18n";
 import type { CapabilityItem, CapabilityKind } from "../../xuenessCapabilities";
 import type { WorkbenchPanel } from "../../xuenessPluginRegistry";
 import type { SessionSummary } from "../../xuenessWorkbench";
-import { shouldDismissModalOnEscape, useModalFocusScope } from "../shared";
+import { ListUndoNote } from "./ListUndo";
 import type { WorkspaceSelection } from "../sessions/useWorkspaceSelection";
 import type { useSessionListActions } from "../sessions/useSessionListActions";
 import type { usePrimaryFork } from "../sessions/primaryForkCommand";
@@ -12,10 +12,13 @@ import {
   ForkSessionDialog, XuenessCapabilityDialog, XuenessCloneDialog, XuenessRenameDialog, XuenessWorkspacePickerDialog,
 } from "../settings/workbenchSettingsViews";
 
-const CommandPalette = lazy(() => import("./CommandPalette").then(module => ({ default: module.CommandPalette })));
+type Palette = typeof import("./CommandPalette").CommandPalette;
+let readyPalette: Palette | null = null;
+const loadPalette = async () => { readyPalette = (await import("./CommandPalette")).CommandPalette; return { default: readyPalette }; };
+const LazyPalette = lazy(loadPalette);
 
 export function WorkbenchCommandPalette({
-  palette, sessions, busy, isPluginEffective, startNewTask, setPanel, handleRefreshAll, selectSession, setConversationFindRequest,
+  palette, sessions, busy, isPluginEffective, startNewTask, setPanel, handleRefreshAll, selectSession, setConversationFindRequest, views, files, loadFiles, onOpenFile,
 }: {
   palette: ReturnType<typeof useCommandPaletteState>;
   sessions: SessionSummary[];
@@ -26,13 +29,30 @@ export function WorkbenchCommandPalette({
   handleRefreshAll: () => Promise<void>;
   selectSession: (id: string) => void;
   setConversationFindRequest: (req: { sessionId: string; id: string; query: string } | null) => void;
+  views: readonly { id: WorkbenchPanel; label: string }[];
+  files: readonly { path: string }[];
+  /** Fetches the listing when the palette opens: it is not kept up to date before that. */
+  loadFiles?: () => void;
+  onOpenFile?: (path: string) => void;
 }) {
+  const opened = palette.commandPaletteEnabled, load = useRef(loadFiles);
+  load.current = loadFiles;
+  useEffect(() => { if (opened) load.current?.(); }, [opened]);
+  // Fetched before it is asked for, and then used directly: React holds a lazy part back for a moment even when it
+  // is there already, and what is typed right after the shortcut belongs in the search, not in the message.
+  const CommandPalette = useMemo(() => readyPalette ?? LazyPalette, [opened]);
+  useEffect(() => {
+    const timer = setTimeout(() => { void loadPalette().catch(() => undefined); }, 1200);
+    return () => clearTimeout(timer);
+  }, []);
+  const filePaths = useMemo(() => files.map(file => file.path), [files]);
   const { setCommandOpen } = palette;
   const runPaletteCommand = useCallback((id: string) => {
     setCommandOpen(false);
     if (id === "new-task") startNewTask();
     else if (id === "open-settings" && isPluginEffective("settings")) setPanel("settings");
     else if (id === "refresh") void handleRefreshAll();
+    else if (id.startsWith("view:")) setPanel(id.slice(5) as WorkbenchPanel);
   }, [setCommandOpen, startNewTask, handleRefreshAll, isPluginEffective, setPanel]);
   if (!palette.commandPaletteEnabled) return null;
   return (
@@ -45,6 +65,9 @@ export function WorkbenchCommandPalette({
         busy={busy}
         sessionsEnabled={isPluginEffective("sessions")}
         settingsEnabled={isPluginEffective("settings")}
+        views={views}
+        files={filePaths}
+        onOpenFile={onOpenFile}
         onClose={() => setCommandOpen(false)}
         onRunCommand={runPaletteCommand}
         onSelectSession={(id, query) => {
@@ -70,59 +93,12 @@ type WorkbenchDialogsProps = {
   handleCapSubmit: (payload: { id: string; fields: Record<string, unknown> }) => Promise<void>;
   permissionDialog: React.ReactNode;
   fork: ReturnType<typeof usePrimaryFork>;
+  sessionTitles: readonly string[];
 };
-
-function SessionArchiveConfirmDialog({
-  open,
-  returnFocusTo,
-  onCancel,
-  onConfirm,
-}: {
-  open: boolean;
-  returnFocusTo?: HTMLElement | null;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const confirmRef = useRef<HTMLButtonElement | null>(null);
-  useModalFocusScope({ open, dialogRef, initialFocusRef: confirmRef, returnFocusTo });
-  if (!open) return null;
-  return (
-    <div className="xn-dialog-overlay" role="presentation" data-testid="xn-archive-confirm-dialog" onClick={onCancel}>
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className="xn-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={tr("移除")}
-        onClick={event => event.stopPropagation()}
-        onKeyDown={event => {
-          if (shouldDismissModalOnEscape(event)) {
-            event.preventDefault();
-            event.stopPropagation();
-            onCancel();
-          }
-        }}
-      >
-        <h2 className="xn-dialog__title">{tr("移除")}</h2>
-        <p>{tr("从列表移除该任务？会话记录会归档，工作区文件不会删除。")}</p>
-        <div className="xn-dialog__actions">
-          <button type="button" className="xn-btn xn-btn--md xn-btn--secondary" data-testid="xn-archive-cancel" onClick={onCancel}>
-            {tr("取消")}
-          </button>
-          <button ref={confirmRef} type="button" className="xn-btn xn-btn--md xn-btn--primary" data-testid="xn-archive-confirm" onClick={onConfirm}>
-            {tr("移除")}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 export function WorkbenchDialogs({
   workspace, chooseWorkspace, draftRoot, catalogRoot, isPluginEffective, listActions,
-  capDialog, setCapDialog, capDialogBusy, capDialogError, handleCapSubmit, permissionDialog, fork,
+  capDialog, setCapDialog, capDialogBusy, capDialogError, handleCapSubmit, permissionDialog, fork, sessionTitles,
 }: WorkbenchDialogsProps) {
   return (
     <>
@@ -168,17 +144,7 @@ export function WorkbenchDialogs({
           />
         </Suspense>
       )}
-      {listActions.deleteRequest !== null && (
-        <SessionArchiveConfirmDialog
-          open
-          returnFocusTo={listActions.deleteOpenerRef.current}
-          onCancel={() => listActions.setDeleteRequest(null)}
-          onConfirm={() => {
-            const request = listActions.deleteRequest;
-            if (request) void listActions.confirmDeleteById(request.id);
-          }}
-        />
-      )}
+      <ListUndoNote history={listActions.history} />
       {capDialog !== null && (
         <Suspense fallback={null}>
           <XuenessCapabilityDialog
@@ -200,6 +166,7 @@ export function WorkbenchDialogs({
             open
             sourceId={fork.forkSource.id}
             sourceTitle={fork.forkSource.title}
+            titles={sessionTitles}
             initialTurn={fork.forkSource.turn}
             createFork={fork.createPrimaryFork}
             onCancel={() => fork.setForkSource(null)}

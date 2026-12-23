@@ -11,12 +11,16 @@ export type ForkSessionDialogProps = {
   open: boolean;
   sourceId: string;
   sourceTitle: string;
+  /** Titles already in use, so the new one gets the next number. */
+  titles?: readonly string[];
   initialTurn?: number;
   onCancel: () => void;
   onFork: (result: ForkSessionResponse) => void;
   loadBoundaries?: typeof loadForkBoundaries;
   createFork?: typeof forkSession;
 };
+
+const NO_TITLES: readonly string[] = [];
 
 function historyNote(reason: string | null): string {
   return reason
@@ -92,8 +96,19 @@ export function ForkBoundaryChoices({ boundaries, selectedToken, busy = false, o
   </div>;
 }
 
+/** `Report` → `Report (2)`, then `(3)`: the next number that no conversation of that name has yet. */
+export function nextForkTitle(source: string, titles: readonly string[]): string {
+  const base = source.replace(/^(?:Fork: )+/u, "").replace(/ \((\d{1,4})\)$/u, "").trim() || source;
+  const taken = titles.concat(source).flatMap(title => {
+    const match = title.startsWith(base) ? /^ \((\d{1,4})\)$/u.exec(title.slice(base.length)) : null;
+    return match ? [Number(match[1])] : [];
+  });
+  const suffix = ` (${Math.max(1, ...taken) + 1})`;
+  return Array.from(base).slice(0, 120 - suffix.length).join("") + suffix;
+}
+
 /** Fork choices are opaque server-issued selectors. The dialog never derives an index from rendered timeline rows. */
-export function ForkSessionDialog({ open, sourceId, sourceTitle, initialTurn, onCancel, onFork, loadBoundaries = loadForkBoundaries, createFork = forkSession }: ForkSessionDialogProps): React.JSX.Element | null {
+export function ForkSessionDialog({ open, sourceId, sourceTitle, titles = NO_TITLES, initialTurn, onCancel, onFork, loadBoundaries = loadForkBoundaries, createFork = forkSession }: ForkSessionDialogProps): React.JSX.Element | null {
   const [boundaries, setBoundaries] = React.useState<ForkBoundary[]>([]);
   const [revision, setRevision] = React.useState("");
   const [historyTruncated, setHistoryTruncated] = React.useState(false);
@@ -106,6 +121,8 @@ export function ForkSessionDialog({ open, sourceId, sourceTitle, initialTurn, on
   const [error, setError] = React.useState("");
   const [requestMessage, setRequestMessage] = React.useState("");
   const requestNumber = React.useRef(0);
+  const titlesRef = React.useRef(titles);
+  titlesRef.current = titles;
   const dialogRef = React.useRef<HTMLElement | null>(null);
   const compositionActiveRef = React.useRef(false);
   const selected = boundaries.find(boundary => boundary.token === selectedToken) ?? null;
@@ -141,7 +158,7 @@ export function ForkSessionDialog({ open, sourceId, sourceTitle, initialTurn, on
 
   React.useEffect(() => {
     if (!open) return;
-    setTitle(`Fork: ${sourceTitle}`.slice(0, 120));
+    setTitle(nextForkTitle(sourceTitle, titlesRef.current));
     void refresh();
     return () => { requestNumber.current += 1; };
   }, [open, sourceTitle, refresh]);

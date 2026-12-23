@@ -5,6 +5,7 @@ import type { ToolBridge, ToolCall } from "@xueness/tool-bridge";
 import type { ExecutionModelScope } from "./execution-selection.ts";
 import type { AgentExtensionStage } from "./extensions.ts";
 import type { ModelRetryInfo, ModelRetrySettings } from "./model-retry.ts";
+import type { ToolMediaRef } from "./tool-media.ts";
 
 export type Row = Record<string, unknown>;
 export type Awaitable<T> = T | Promise<T>;
@@ -34,6 +35,8 @@ export interface RunOptions {
   signal?: AbortSignal;
   shouldStop?: () => boolean;
   onStep?: (steps: number) => unknown;
+  /** Identical tool calls in a row before the turn pauses; unattended work sets it lower. */
+  repeatedCallLimit?: number;
   /** A person drives this run turn by turn (CLI chat): its step bound is a per-turn pause, not an unattended budget. */
   attended?: boolean;
   /** ZCode model retry policy; defaults follow ZCode (10 retries, 2 s doubling to 60 s) and `XUENESS_MODEL_RETRY_*`. */
@@ -55,6 +58,8 @@ export interface AgentContext {
   deadline: number;
   options: RunOptions;
   save(): Promise<void>;
+  /** Publishes a reply in progress without logging a revision; hosts without it use `save`. */
+  saveProgress?(): Promise<void>;
   enabled(id: string): boolean;
   emit(event: AgentEvent): void;
 }
@@ -103,6 +108,11 @@ export interface AgentExtension {
   /** After the assistant step is durable; true continues this turn with newly admitted input. */
   beforeFinalResponse?(context: AgentContext, response: Row): Awaitable<boolean>;
   toolsScheduled?(context: AgentContext, calls: readonly Row[]): Awaitable<void>;
+  /**
+   * A call names an enabled tool that this request's view did not carry. `true` runs it like any other call
+   * (permissions and input checks still apply); a result refuses it with something the model can act on.
+   */
+  admitTool?(context: AgentContext, name: string): Awaitable<true | Row | null | void>;
   toolExecutionStarted?(context: AgentContext, call: ToolCall): Awaitable<void>;
   toolResultRecorded?(context: AgentContext, call: ToolCall, result: Row): Awaitable<void>;
   permissionRequested?(context: AgentContext, callId: string): Awaitable<void>;
@@ -111,6 +121,8 @@ export interface AgentExtension {
   beforeTool?(context: AgentContext, call: ToolCall): Awaitable<Row | null | void>;
   afterTool?(context: AgentContext, call: ToolCall, result: Row): Awaitable<Row>;
   toolFinished?(context: AgentContext, call: ToolCall, result: Row, seconds: number): void;
+  /** A tool returned pictures to a model without image input: a line for its result saying what it can do about them. */
+  unseenMedia?(context: AgentContext, refs: readonly ToolMediaRef[]): string | null;
   completionInstructions?(context: AgentContext): Awaitable<string[]>;
   completionRequiresEvidence?(context: AgentContext, callIds: string[]): Awaitable<boolean>;
   completionChecks?(context: AgentContext, answer: string): Awaitable<Row>;

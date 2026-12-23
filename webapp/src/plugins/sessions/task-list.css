@@ -24,7 +24,6 @@
 .xn-sidebar-account summary::-webkit-details-marker { display:none; }.xn-sidebar-account summary>svg:last-child { margin-left:auto; }
 .xn-sidebar-account__avatar { display:grid; place-items:center; width:32px; height:32px; border-radius:50%; background:var(--bg); }
 .xn-sidebar-account__menu { position:absolute; left:0; bottom:40px; min-width:200px; display:flex; flex-direction:column; gap:2px; padding:4px; border:1px solid var(--border); border-radius:8px; background:var(--bg-popover); z-index:60; }.xn-sidebar-account__menu button { padding:6px 8px; border:0; border-radius:6px; background:transparent; color:var(--fg); text-align:left; cursor:pointer; font:14px var(--font-sans); }.xn-sidebar-account__menu button:hover { background:var(--bg-hover); }
-.xn-workbench-menu { position:relative; }.xn-workbench-menu summary { display:grid; place-items:center; height:32px; width:32px; list-style:none; cursor:pointer; color:var(--fg); }.xn-workbench-menu summary::-webkit-details-marker { display:none; }.xn-workbench-menu>div { position:absolute; right:0; z-index:50; background:var(--bg-popover); border:1px solid var(--border); border-radius:8px; padding:6px; }
 
 .xn-task-list__context { max-height:calc(100vh - 8px); overflow:auto; }
 .xn-task-list__context button { min-height:32px; padding:5px 8px; }
@@ -40,13 +39,31 @@
 .xn-task-list__project-new-task:disabled,.xn-task-list__empty-project-new-task:disabled { opacity:.5; cursor:not-allowed; }
 .xn-task-list__empty-project-new-task { display:flex; align-items:center; gap:6px; width:max-content; min-height:28px; margin:2px 10px 8px 32px; padding:4px 8px; border:0; border-radius:6px; background:transparent; color:var(--fg-muted); font:12px var(--font-sans); cursor:pointer; }
 .xn-task-list__toolbar button:focus-visible,.xn-task-list__group header button:focus-visible,.xn-task-list__empty-project-new-task:focus-visible { outline:2px solid var(--border-focus); outline-offset:1px; }
+/* The title always has the row to itself. Whatever a session has to say (waiting, files, connection) goes on a
+ * second line, and row actions lie over the end of the row instead of taking width from the title. */
+.xn-shell-layout .xn-shell-nav__item { position:relative; }
 .xn-shell-nav__link { min-width:0; }
+.xn-shell-layout .xn-task-list .xn-shell-nav__link { display:grid; grid-template-columns:auto auto auto minmax(0,1fr) auto; column-gap:8px; row-gap:1px; align-items:center; }
+.xn-shell-nav__link > .xn-shell-nav__leading { grid-area:1/1; }
+.xn-shell-nav__link > .xn-shell-nav__label { grid-area:1/2/2/5; }
+.xn-shell-nav__link > .xn-shell-nav__time { grid-area:1/5; }
+.xn-shell-nav__link > .xn-sidebar-attention-label { grid-area:2/2; }
+.xn-shell-nav__link > .xn-sidebar-change-summary { grid-area:2/3; }
+.xn-shell-nav__link:not(:has(> .xn-sidebar-attention-label)) > .xn-sidebar-change-summary { grid-area:2/2/2/4; }
+.xn-shell-nav__link:not(:has(> :is(.xn-sidebar-attention-label,.xn-sidebar-change-summary))) > .xn-sidebar-remote-summary { grid-area:2/2/2/5; }
+.xn-shell-nav__link > .xn-sidebar-remote-summary { grid-area:2/4; max-width:none; }
+.xn-shell-layout .xn-task-list .xn-shell-nav__link:has(> :is(.xn-sidebar-attention-label,.xn-sidebar-change-summary,.xn-sidebar-remote-summary)) { padding-block:6px; }
+.xn-shell-layout .xn-task-list .xn-shell-nav__item-actions { position:absolute; z-index:1; top:4px; right:4px; display:inline-flex; padding:0; border-radius:6px; background:var(--bg-sidebar); opacity:0; pointer-events:none; }
+.xn-shell-layout .xn-task-list .xn-shell-nav__item:is(:hover,:focus-within) .xn-shell-nav__item-actions { opacity:1; pointer-events:auto; }
+.xn-shell-layout .xn-task-list .xn-shell-nav__item:is(:hover,:focus-within):has(.xn-shell-nav__item-actions) .xn-shell-nav__time { opacity:0; }
+@media (hover:none) { .xn-shell-layout .xn-task-list .xn-shell-nav__item-actions { opacity:1; pointer-events:auto; } .xn-shell-layout .xn-task-list .xn-shell-nav__item:has(.xn-shell-nav__item-actions) .xn-shell-nav__time { opacity:0; } }
 .xn-sidebar-attention { display:inline-flex; flex:0 0 auto; align-items:center; justify-content:center; }
-.xn-sidebar-attention--pending { width:14px; height:14px; border-radius:50%; color:var(--bg); background:var(--warning); font-size:10px; font-weight:700; line-height:1; }
+.xn-sidebar-attention--pending { width:14px; height:14px; border-radius:50%; color:var(--bg); background:var(--warning); font-size:11px; font-weight:700; line-height:1; }
 .xn-sidebar-attention--unread { width:7px; height:7px; border-radius:50%; background:var(--info); }
 .xn-sidebar-attention-label,.xn-shell-nav__link .xn-sidebar-change-summary { flex:0 0 auto; max-width:8rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; }
 .xn-sidebar-attention-label { color:var(--warning); }
 .xn-sidebar-change-summary { color:var(--fg-muted); font-variant-numeric:tabular-nums; }
+.xn-shell-nav__link--active .xn-sidebar-change-summary { color:var(--fg-subtle); }
 .xn-sidebar-remote-summary { flex:0 1 auto; max-width:6rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; color:var(--fg-muted); }
 .xn-sidebar-unread-label { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 .xn-task-list__toolbar { padding-top:8px; padding-bottom:8px; }

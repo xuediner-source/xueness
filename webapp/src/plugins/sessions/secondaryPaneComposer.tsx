@@ -88,11 +88,12 @@ export type PaneComposerProps = {
   restoreWithdrawal?: QueueWithdrawal;
   guidanceTransport?: PaneGuidanceTransport;
   readSession?: () => Promise<WorkbenchSession | null>;
+  session?: WorkbenchSession;
 };
 
 export function PaneComposer({ operationGate, sharedCommands, identity, choices, onChoicesChange, onConfigureModels, effectivePluginIds, draftAlias, enabled, running = false, stopping = false,
   activeTurnId = null, activeRunCommandId = null, permissionMode, sendShortcut = 'enter', shortcutBindings = {}, sendDisabled = false,
-  sendDisabledReason, attachmentsEnabled = true, allowDraftCreation = true, onCreateSession, onSessionPromoted, legacyDraftAddress, remoteAdapter, onRemoteReceiptChecked, restoreWithdrawal, guidanceTransport, readSession }: PaneComposerProps) {
+  sendDisabledReason, attachmentsEnabled = true, allowDraftCreation = true, onCreateSession, onSessionPromoted, legacyDraftAddress, remoteAdapter, onRemoteReceiptChecked, restoreWithdrawal, guidanceTransport, readSession, session }: PaneComposerProps) {
   const { sessionId, scope: { workspaceRoot } } = identity;
   const remote = !!identity.scope.remoteConnectionId;
   const adapter = remote ? remoteAdapter : undefined;
@@ -142,6 +143,7 @@ export function PaneComposer({ operationGate, sharedCommands, identity, choices,
     return subscribeDraftAdmission(bindingKey, update);
   }, [bindingKey, enabled, onSessionPromoted]);
   const permission = useRunPermissionConfirmation(runtimeBindingKey, enabled);
+  const input = useRef<HTMLTextAreaElement>(null);
   // A remount during creation shares the original pending draft and its ACK release notifications.
   const retainedDraftStore = useRef<DraftStore>(paneDraftAdmission(identity)?.draftStore ?? { current: new Map<string, ComposerDraftState>() });
   const draftStore = retainedDraftStore.current;
@@ -189,10 +191,6 @@ export function PaneComposer({ operationGate, sharedCommands, identity, choices,
     {permission.dialog}
     {receiptClient?.recoveryStorageError() && <p role="alert">{receiptClient.recoveryStorageError()}</p>}
     {receiptClient?.recoveryStorageWarning() && <p role="status">{receiptClient.recoveryStorageWarning()}</p>}
-    <PaneOptionToolbar key={runtimeBindingKey} enabled={enabled} effectivePluginIds={effectivePluginIds}
-      remote={remote} remoteCommands={adapter?.owner.capabilities.durableCommands === true}
-      remoteLoad={remote && adapter?.owner.capabilities.modelCatalog === true ? adapter.loadOptionCatalog : undefined} root={workspaceRoot} sessionId={sessionId}
-      choices={choices} onChange={onChoicesChange} onConfigureModels={onConfigureModels} isCurrent={isCurrent} ensurePermission={permission.ensure} />
     {runError?.sessionId === sessionId && <p className="xn-pane-secondary-composer__error" role="alert">{runError.message}</p>}
     {stopError && <p className="xn-pane-secondary-composer__error" role="alert">{stopError}</p>}
     {(admission?.commandId || pendingReceipts.length > 0) && <button type="button" disabled={checkingReceipt || !isCurrent()}
@@ -225,7 +223,7 @@ export function PaneComposer({ operationGate, sharedCommands, identity, choices,
         })().catch(error => { if (isCurrent()) setReceiptStatus(error instanceof Error ? error.message : String(error)); })
           .finally(() => { if (isCurrent()) { setCheckingReceipt(false); updateAdmission(value => value + 1); } });
       }}>{tr('检查命令结果')}</button>}
-    {sessionId && guidance?.reconcile && <button type="button" disabled={checkingReceipt} onClick={() => {
+    {sessionId && guidance?.reconcile && (guidance.unconfirmed?.(sessionId) ?? true) && <button type="button" disabled={checkingReceipt} onClick={() => {
       if (!isCurrent() || checkingReceipt) return;
       setCheckingReceipt(true);
       void guidance.reconcile!(sessionId).then(result => {
@@ -261,6 +259,12 @@ export function PaneComposer({ operationGate, sharedCommands, identity, choices,
         || (sessionId === null && (remote ? !(draftCreationAllowed && onSessionPromoted) : !onCreateSession && !(draftCreationAllowed && onSessionPromoted)))}
       sendDisabledReason={remote && sessionId === null && !draftCreationAllowed ? tr('此远程连接尚不支持创建会话。') : sendDisabledReason}
       placeholder={tr('在分屏会话中继续')}
+      inputRef={node => { input.current = node as HTMLTextAreaElement | null; }}
+      controls={<PaneOptionToolbar key={runtimeBindingKey} enabled={enabled} effectivePluginIds={effectivePluginIds}
+        remote={remote} remoteCommands={adapter?.owner.capabilities.durableCommands === true}
+        remoteLoad={remote && adapter?.owner.capabilities.modelCatalog === true ? adapter.loadOptionCatalog : undefined} root={workspaceRoot} sessionId={sessionId}
+        session={session} running={running} inputRef={input}
+        choices={choices} onChange={onChoicesChange} onConfigureModels={onConfigureModels} isCurrent={isCurrent} ensurePermission={permission.ensure} />}
       onStop={() => {
         const commands = clientRef.current;
         if (!commands || !sessionId || !isCurrent()) return;

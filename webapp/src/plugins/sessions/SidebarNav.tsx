@@ -253,8 +253,9 @@ export function SidebarNav({
         ref={listRef}
         className="xn-shell-nav__list"
         role={listbox ? "listbox" : undefined}
+        data-inline-list={listbox || undefined}
         aria-label={listbox ? label ?? tr("任务列表") : undefined}
-        tabIndex={listbox ? 0 : undefined}
+        tabIndex={listbox && orderedItems.length > 0 ? 0 : undefined}
         aria-activedescendant={listbox && cursor >= snapshot.start && cursor < snapshot.end
           ? optionIdAt(cursor)
           : undefined}

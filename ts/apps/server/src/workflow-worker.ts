@@ -12,6 +12,7 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { drive, nodeExecutor, recordControl, WorkflowStore } from "@xueness/plugin-workflows";
+import { LENT_MODELS_ENV, storeWithLentModels } from "./lent-models.ts";
 import { effectivePlugins } from "./plugin-state.ts";
 import { createActorHost } from "./workflow-actors.ts";
 
@@ -35,7 +36,7 @@ export async function runWorkflowWorker(state: string, wid: string, projectRoot 
   const enabled = effectivePlugins(projectRoot, state);
   const probe = (id: string): boolean => { try { return enabled(id); } catch { return false; } };
   try {
-    await drive(store, wid, nodeExecutor(createActorHost({ stateDir: state, enabled: probe })), recordControl(store, wid, () => desktopOwnerGone()), { enabled: () => probe("workflows") });
+    await drive(store, wid, nodeExecutor(createActorHost({ stateDir: state, enabled: probe, profiles: storeWithLentModels(state, process.env[LENT_MODELS_ENV]) })), recordControl(store, wid, () => desktopOwnerGone()), { enabled: () => probe("workflows") });
   } catch (error) {
     store.update(wid, (record) => { record.status = "interrupted"; });
     throw error;

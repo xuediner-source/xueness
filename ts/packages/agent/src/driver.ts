@@ -4,7 +4,7 @@ import { AcceptedCallLedger, settleStreamToolCalls } from "./accepted-call-ledge
 import { compact } from "./compaction.ts";
 import { currentTurnToolIds, recordCompletionHistory, toolExecutionStatus, turnId } from "./completion.ts";
 import { assessFinal, effectiveExtensions, finalize } from "./finalize.ts";
-import { isOutputTokenLimit, lastUserMessageId, MAX_OUTPUT_TOKEN_CONTINUATIONS, repeatedToolCallReminders, withContinuationPrompts, type RepeatedCallState } from "./loop-guards.ts";
+import { isOutputTokenLimit, lastUserMessageId, MAX_OUTPUT_TOKEN_CONTINUATIONS, repeatedToolCallReminders, repeatedToolResultReminders, stuckOnCall, withContinuationPrompts, type RepeatedCallState, type RepeatedResultState } from "./loop-guards.ts";
 import { validateMessage } from "./messages.ts";
 import { performModelRequest } from "./model-request.ts";
 import { applyExecutionSelectionFallback, failedStreamSnapshotOf } from "./execution-selection.ts";
@@ -49,6 +49,7 @@ export async function driveRun(context: AgentContext, runner: AgentRunnerOptions
   await context.save();
   let protocolRepairs = 0;
   const repeated: RepeatedCallState = { streak: 0, warnings: 0 };
+  const sameResults: RepeatedResultState = { batches: [], warned: new Set() };
   // C-MDL-03: one accepted-call ledger per run — accepted stream tool calls settle
   // exactly once across interrupt, execution-selection switch, cancel and resume.
   const ledger = new AcceptedCallLedger();
@@ -95,7 +96,7 @@ export async function driveRun(context: AgentContext, runner: AgentRunnerOptions
       await context.save();
       try { options.onStep?.(Number(session.steps ?? 0)); } catch { /* observational progress */ }
       const latestHuman = lastUserMessageId(session.messages as Row[]);
-      if (latestHuman !== human) { human = latestHuman; repeated.signature = undefined; repeated.streak = 0; }
+      if (latestHuman !== human) { human = latestHuman; repeated.signature = undefined; repeated.streak = 0; sameResults.batches = []; sameResults.warned.clear(); }
       const rebuild = async (journal: Row[]): Promise<ModelRequest> => {
         let messages = withContinuationPrompts(journal, continued);
         // Guidance and repair travel on the request and are attached as window
@@ -310,8 +311,10 @@ export async function driveRun(context: AgentContext, runner: AgentRunnerOptions
       await settle("paused", haltReason(halt, true), String(halt.error_code ?? error.code ?? "approval_required")); return;
     }
     if (outcomes.awaitingUser) { session.pending_question = outcomes.awaitingUser; await settle("awaiting_user"); return; }
-    const reminders = repeatedToolCallReminders(calls, repeated);
+    const reminders = [...repeatedToolCallReminders(calls, repeated), ...repeatedToolResultReminders(calls, session.results as Row, sameResults, repeated)];
     if (reminders.length) repair = reminders.join("\n\n");
+    const stuck = stuckOnCall(calls, repeated, options.repeatedCallLimit);
+    if (stuck) { await settle("paused", `模型用同样的参数连续调用了 ${repeated.streak} 次 ${stuck}，已先停下。可以换个说法，或换一个模型再继续。`, "repeated_call"); return; }
     if (expired()) { await wallLimit(); return; }
   }
   await settle("paused", `本轮达到 ${maxSteps} 步上限，任务尚未完成；继续当前任务可接着处理。`, "step_limit_reached");

@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { getLoadedHighlighter, loadHighlighter, type CodeLanguage } from './CodePreview';
 import { CodeSettingsContext } from './codeDisplaySettings';
 import './code-content.css';
@@ -15,7 +15,7 @@ export type CodeHighlightTiming = 'immediate' | 'on-visible' | 'after-stream';
 export function shouldAttemptCodeHighlight(timing: CodeHighlightTiming, visibleOnce: boolean): boolean {
   return timing === 'immediate' || (timing === 'on-visible' && visibleOnce);
 }
-export const CodeContent = React.memo(function CodeContent({text,path,language,tone='neutral',highlightTiming='immediate'}:{text:string;path?:string;language?:CodeLanguage|'text';tone?:'neutral'|'add'|'remove';highlightTiming?:CodeHighlightTiming}) {
+export const CodeContent = React.memo(function CodeContent({text,path,language,tone='neutral',highlightTiming='immediate',focusLines}:{text:string;path?:string;language?:CodeLanguage|'text';tone?:'neutral'|'add'|'remove';highlightTiming?:CodeHighlightTiming;/** First and last line to mark and bring into view. */focusLines?:readonly [number,number]}) {
   const {settings,dark}=useContext(CodeSettingsContext);
   const theme=dark?settings.darkTheme:settings.lightTheme;
   const lang=language??codeLanguage(path);
@@ -54,6 +54,16 @@ export const CodeContent = React.memo(function CodeContent({text,path,language,t
     last.current=[text,value];
     return value;
   },[h,text,lang,theme,eligible]);
+  // The highlighter replaces the lines, so they are marked again after each change; the view moves only once per target.
+  const [from,to]=focusLines??[0,0], shown=useRef('');
+  useLayoutEffect(()=>{
+    if(!from) return;
+    const marked=[...rootRef.current?.querySelectorAll<HTMLElement>('.line')??[]].slice(from-1,to);
+    for(const line of marked) line.dataset.focusLine='';
+    const target=`${path}:${from}-${to}`;
+    if(marked[0]&&shown.current!==target){shown.current=target;marked[0].scrollIntoView({block:'center'});}
+    return()=>{for(const line of marked) delete line.dataset.focusLine;};
+  },[from,to,path,html,text]);
   const props={className:`xn-code-content${settings.showLineNumbers?' has-line-numbers':''}${settings.wrapLongLines?' wraps-lines':''}`,style:{fontSize:`${settings.fontSizePx}px`},'data-testid':'primitive-code','data-tone':tone,'data-language':lang,'data-highlight-timing':highlightTiming};
   if (html) return <div ref={rootRef} {...props} dangerouslySetInnerHTML={{__html:html}}/>;
   const lines=text.split('\n');

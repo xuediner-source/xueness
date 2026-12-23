@@ -26,9 +26,10 @@ import type { WorkbenchComposerShared } from "./WorkbenchStartView";
 import { SessionRecoveryNotice, showInterruptedRecovery } from './SessionRecoveryNotice';
 import { SessionCommandNotice } from "./SessionCommandNotice";
 import { ConversationTimelineViewport } from "./ConversationTimelineViewport";
-import { TaskTodos } from "./XuenessTimeline";
+import { TaskPlan } from "../planning/TaskPlan";
 import { ZCodeConversation } from "./ZCodeConversation";
 import { ConversationSelectionActions, type ConversationTextSelection } from './ConversationSelectionActions';
+import { FileReferences } from "../files/FilePeek";
 import { CommandReceiptRecovery } from './CommandReceiptRecovery';
 import type { useLivePermissionMode } from "./useLivePermissionMode";
 import type { SessionActivity } from "./workbenchSessionState";
@@ -80,6 +81,9 @@ type WorkbenchConversationProps = {
   selectSession: (id: string) => void;
   handleRefreshAll: () => Promise<void>;
   handleSelectFile: (path: string) => Promise<void>;
+  /** The workspace listing, to recognise file names in replies. */
+  workspaceFiles: readonly { path: string }[];
+  loadWorkspaceFiles: (sessionId: string) => Promise<void>;
   beginFork: (turn?: number) => void;
   onAddSelection: (selection: ConversationTextSelection) => void;
   onAskSelection: (selection: ConversationTextSelection) => void;
@@ -103,7 +107,7 @@ type WorkbenchConversationProps = {
 /** Body of `.xn-conversation-container` for the active session. */
 export function WorkbenchConversation({ session, activeId, isPluginEffective, effectivePluginIds, isSessionsEffective, settingsValues, lightweightLayout, activeRuntimeProfile,
   runtimeMonitorSession, choices, selectedComposerModel, activeSessionRunning, activity, data, runActions, queue, livePermissions, setPanel, selectSession,
-  handleRefreshAll, handleSelectFile, beginFork, onAddSelection, onAskSelection, appendTextToComposer, shareDialogOpen, setShareDialogOpen, goalEditorOpen,
+  handleRefreshAll, handleSelectFile, workspaceFiles, loadWorkspaceFiles, beginFork, onAddSelection, onAskSelection, appendTextToComposer, shareDialogOpen, setShareDialogOpen, goalEditorOpen,
   setGoalEditorOpen, deliveryEditorRequest, contextSidepaneOpen, setContextSidepaneOpen, commandRoot, workspaceRoot, composer, composerDisabled, sendDisabled,
   modelRecovery, onSend }: WorkbenchConversationProps) {
   const { busy, runError, runRequestSessions, stoppingSessions, queueError, queueCancelling, queueSubmittingSessions, queueContinuingSessions } = activity;
@@ -123,18 +127,21 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
   ), [selectionActionsDisabled, onAddSelection, onAskSelection]);
   // Delegated children still running in the background, for the bar above the composer.
   const runningSubagents = useMemo(() => displayTimelineRows.flatMap(row => row.kind === 'subagent' && row.status === 'running' ? [{ taskId: row.taskId, label: row.label }] : []), [displayTimelineRows]);
+  const filePaths = useMemo(() => workspaceFiles.map(file => file.path), [workspaceFiles]);
   const { queueWithdrawals, handleWithdrawGuidance, handleCancelQueuedTurn, handleWithdrawQueuedTurn, handleSendNowQueuedTurn, handleEditQueuedMessage, handleReorderQueuedMessages, handleContinueQueuedMessages } = queue;
-  return <>
+  return <FileReferences enabled={isPluginEffective('files') && !session.remote_connection} sessionId={session.id} root={session.root} files={filePaths} loadFiles={loadWorkspaceFiles}
+      onOpenPanel={path => { void handleSelectFile(path); setPanel('files'); }} onQuote={fillSuggestion}>
           <div className="xn-conversation">
           {shareDialogOpen && <Suspense fallback={null}><ConversationShareDialog key={session.id} open session={session}
             onClose={() => setShareDialogOpen(false)} /></Suspense>}
-          {isPluginEffective('model_monitor') && <Suspense fallback={null}><ModelMonitorHome key={session.id} sessionId={session.id}
-            providerId={choices.provider_id} requestedModel={choices.model ?? selectedComposerModel?.model} providerName={selectedComposerModel?.supplierName ?? selectedComposerModel?.name}
-            running={activeSessionRunning} onOpenHistory={() => setPanel('model-monitor')} /></Suspense>}
           {goalEditorOpen && activeId && session?.id === activeId && isPluginEffective('planning') &&
             <Suspense fallback={null}><GoalEditorDialog key={`goal-editor:${activeId}`} sessionId={activeId} goal={session.goal}
               onClose={() => setGoalEditorOpen(false)} onSaved={() => void loadActive(activeId)} /></Suspense>}
-          {isPluginEffective('planning') && !lightweightLayout && <Suspense fallback={null}><SessionGoal sessionId={session.id} goal={session.goal}
+          <div className="xn-conversation__status">
+          {isPluginEffective('model_monitor') && <Suspense fallback={null}><ModelMonitorHome key={session.id} sessionId={session.id}
+            providerId={choices.provider_id} requestedModel={choices.model ?? selectedComposerModel?.model} providerName={selectedComposerModel?.supplierName ?? selectedComposerModel?.name}
+            running={activeSessionRunning} onOpenHistory={() => setPanel('model-monitor')} /></Suspense>}
+          {isPluginEffective('planning') && (!lightweightLayout || session.goal?.mode === 'persistent') && <Suspense fallback={null}><SessionGoal sessionId={session.id} goal={session.goal}
             disabled={busy} running={session.status === 'running'} onChanged={() => void handleRefreshAll()} /></Suspense>}
           {session.forkParent && <p className="xn-session-fork-provenance" data-testid="fork-session-provenance" role="note">
             {tf("从会话 {0} 的第 {1} 轮分叉", [session.forkParent.sourceId, session.forkParent.turn])}
@@ -145,9 +152,10 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
           {isPluginEffective('planning') && <Suspense fallback={null}><CompletionChecks compact openEditorRequest={deliveryEditorRequest?.id === session.id ? deliveryEditorRequest.version : 0}
             sessionId={session.id} completion={session.completion} items={session.delivery_requirements ?? []} disabled={busy || session.status === 'running'} onSaved={() => void handleRefreshAll()}
             onOpenFile={isPluginEffective('files') ? path => { void handleSelectFile(path); setPanel('files'); } : undefined} /></Suspense>}
-          {isPluginEffective('providers') && <Suspense fallback={<div className="xn-request-telemetry-placeholder" aria-hidden="true" />}><RequestTiming session={session} /></Suspense>}
+          {isPluginEffective('providers') && <Suspense fallback={null}><RequestTiming session={session} /></Suspense>}
           {activeRuntimeProfile === "lightweight" && isPluginEffective("providers") && isPluginEffective("diagnostics") &&
             <Suspense fallback={<p role="status">{tr("正在加载界面…")}</p>}><LocalRuntimeMonitor lightweight session={runtimeMonitorSession} /></Suspense>}
+          </div>
           {isPluginEffective("mcp") && <Suspense fallback={null}><McpElicitation sessionId={session.id} /></Suspense>}
           {isPluginEffective("mcp") && <Suspense fallback={null}><McpAppsHost sessionId={session.id} /></Suspense>}
           <Suspense fallback={null}><PendingQuestion transport={primaryQuestionTransport} sessionId={session.id} pendingQuestion={session.status === "awaiting_user" ? session.pending_question : null}
@@ -162,7 +170,6 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
             streamingText={session.streaming?.text}
             queuedMessages={session.queued_messages}
           >
-            {settingsValues.showTodos !== false && !lightweightLayout && <TaskTodos todos={session.todos ?? []} />}
             {olderTranscript.sessionId === session.id && (olderTranscript.hasOlder || olderTranscript.loading || olderTranscript.error) &&
               <div className="xn-session-history-older" data-testid="conversation-load-older">
                 {olderTranscript.hasOlder && <button type="button" className="xn-zc-retry-btn"
@@ -195,6 +202,7 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
               onUseSuggestion={!activeSessionRunning ? fillSuggestion : undefined}
               onFork={!busy && !activeSessionRunning ? handleForkRow : undefined}
               renderSelectionAction={renderSelectionAction} />
+            {settingsValues.showTodos !== false && isPluginEffective('planning') && <TaskPlan todos={session.todos ?? []} intro={session.todo_intro} running={activeSessionRunning} />}
             {isPluginEffective('sessions') && !session.sub_session_of && <Suspense fallback={null}><SubSessionCards sessionId={session.id} revision={`${session.status}:${session.steps ?? 0}`} commands={sessionCommands} disabled={busy} onOpen={selectSession} /></Suspense>}
             {showInterruptedRecovery(session.status, session.streaming?.status, runError) && <SessionRecoveryNotice kind="interrupted"
               reason={tr('这次回复已中断，收到的内容已保留。')} actionLabel={tr('接着做')}
@@ -274,5 +282,5 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
             subagents={isPluginEffective('subagents') && !lightweightLayout ? <Suspense fallback={null}><SubagentSidePane
               sessionId={session.id} mode="summary" activeRuntimeProfile={activeRuntimeProfile} subagentsEnabled={isPluginEffective('subagents')}
               onOpenTasks={() => setPanel('subagents')} /></Suspense> : undefined} /></Suspense>}
-  </>;
+  </FileReferences>;
 }

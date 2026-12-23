@@ -185,12 +185,14 @@ export class Terminal {
   }
 
   close(): void {
-    if (this.closed && (this.pty !== null || this.child?.exitCode !== null)) return;
-    this.closed = true;
     if (this.pty) {
+      // Also when a failed write or resize marked it closed: its shell may still be running. Killing twice does nothing.
+      this.closed = true;
       try { this.pty.kill(); } catch { /* already gone */ }
       return;
     }
+    if (this.closed && this.child?.exitCode !== null) return;
+    this.closed = true;
     const pid = this.child?.pid;
     if (process.platform === "win32" && pid) {
       spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }).on("error", () => undefined);

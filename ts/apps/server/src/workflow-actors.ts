@@ -41,6 +41,8 @@ export interface ActorHostOptions {
   enabled(id: string): boolean;
   /** `provider_config.resolve(state, provider_id, model)`; the saved profiles by default. */
   resolveProvider?(providerId: string | null, model: string | null): AgentProvider;
+  /** The profiles to resolve from; a detached worker's also holds the plugin models it was lent. */
+  profiles?: ProfileStore;
   hostSignal?: AbortSignal;
 }
 
@@ -59,7 +61,7 @@ function dependencyMemory(memory: string | null, enabled: (id: string) => boolea
 
 export function createActorHost(options: ActorHostOptions): AgentNodeHost {
   const resolve = options.resolveProvider ?? ((providerId: string | null, model: string | null): AgentProvider =>
-    resolveSavedProvider(new ProfileStore(options.stateDir), { providerId, model }) as unknown as AgentProvider);
+    resolveSavedProvider(options.profiles ?? new ProfileStore(options.stateDir), { providerId, model }) as unknown as AgentProvider);
   return {
     enabled: options.enabled,
     bucket(providerId, model) {

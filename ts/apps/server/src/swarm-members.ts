@@ -27,7 +27,7 @@ import { createTools } from "@xueness/plugin-tools";
 import type { Session } from "@xueness/sessions";
 import { ToolBridge } from "@xueness/tool-bridge";
 import { loadAgentRuntimeConfig } from "./runtime-configuration.ts";
-import { judgeToolRegistry, toolJudgeFor } from "./tool-judge-host.ts";
+import { judgeToolRegistry, toolJudgeFor, type ToolJudgeHostOptions } from "./tool-judge-host.ts";
 
 /** One member turn may take this long before it is stopped. */
 const MEMBER_TURN_SECONDS = 900;
@@ -40,6 +40,7 @@ export interface SwarmMemberHostOptions {
   service(): SwarmService | null;
   /** The member's model, or the user's conversation's model when the plan names none. */
   resolveProvider(choice: ModelChoice | null, parentSessionId: string): Promise<AgentProvider>;
+  judgeProvider?: ToolJudgeHostOptions["resolveProvider"];
   listModels?(): readonly SwarmModelOption[];
   hostSignal?: AbortSignal;
 }
@@ -127,7 +128,7 @@ export function createSwarmMemberRunner(options: SwarmMemberHostOptions): Member
             alwaysLoad: tools().filter((tool) => tool.alwaysLoad === true).map((tool) => String(tool.name)), deferred: tools().filter((tool) => tool.shouldDefer === true).map((tool) => String(tool.name)) }) }),
           toolMediaExtension(), providerRequestShapingExtension(), providerModelExecutionExtension({ admissionScope: { run: swarm.id } }),
           toolJudgeFor({ stateDir: options.stateDir, ...judgeToolRegistry(kernel), scope: { run: swarm.id }, override: swarm.judge, shell: posix ? "posix" : "powershell",
-            root, tracker: env.tracker,
+            root, tracker: env.tracker, ...options.judgeProvider ? { resolveProvider: options.judgeProvider } : {},
             shellInitConfigured: !!(shellConfig?.captureInit || shellConfig?.startupScript) }),
           providerToolResultBudgetExtension()] });
         const signal = options.hostSignal ? AbortSignal.any([request.signal, options.hostSignal]) : request.signal;

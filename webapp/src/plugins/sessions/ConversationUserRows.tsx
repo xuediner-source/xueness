@@ -53,6 +53,9 @@ export function CopyAction({ text }: { text: string | (() => string) }) {
     {error && <span role="alert" className="xn-zc-action-error">{tr('复制失败')}</span>}</>;
 }
 
+/** A short request heads its turn; a long one is set as body text. */
+const isLongMessage = (text: string): boolean => text.length > 90 || text.includes('\n');
+
 const UserMessageEditor = React.lazy(() => import('./UserMessageEditor'));
 
 export function UserMessage({ row, onEdit, enabled, isSessionsEffective, attachmentTransport, editSessionId, previewTransport, label, extraActions, fileRewindAvailable = false }: { row: User; editSessionId?: string; previewTransport?: AttachmentPreviewTransport; attachmentTransport?: MessageEditAttachmentTransport; onEdit?: ZCodeConversationProps['onEdit']; enabled: boolean; isSessionsEffective?: () => boolean;
@@ -63,7 +66,7 @@ export function UserMessage({ row, onEdit, enabled, isSessionsEffective, attachm
   return <div className="xn-zc-user" data-history-user-seq={row.seq} data-role="user" data-testid={`timeline-item-user-${row.seq}`}>
     {editing && enabled ? <React.Suspense fallback={null}><UserMessageEditor previewTransport={previewTransport} attachmentTransport={attachmentTransport} row={row} sessionId={editSessionId ?? sessionId} enabled={enabled} isSessionsEffective={isSessionsEffective}
       onEdit={onEdit} onClose={() => setEditing(false)} evaluateKey={evaluateUserMessageEditKey} fileRewindAvailable={fileRewindAvailable} /></React.Suspense>
-      : <>{label}{(row.displayText ?? row.text).trim() ? <div className="xn-zc-user-bubble">{row.displayText ?? row.text}</div> : null}<div className="xn-zc-actions"><CopyAction text={(row.displayText ?? row.text).trim() ? (row.displayText ?? row.text) : row.text} />
+      : <>{label}{(row.displayText ?? row.text).trim() ? <div className="xn-zc-user-bubble" data-long={isLongMessage(row.displayText ?? row.text) || undefined}>{row.displayText ?? row.text}</div> : null}<div className="xn-zc-actions"><CopyAction text={(row.displayText ?? row.text).trim() ? (row.displayText ?? row.text) : row.text} />
       {enabled && onEdit && row.messageRevision && row.messageIndex !== undefined && <button type="button" className="xn-zc-action"
         aria-label={tr('编辑消息')} title={tr('编辑消息')} onClick={() => { if (isSessionsEffective?.() !== false) setEditing(true); }}><Pencil size={14} /></button>}
       {enabled && extraActions}

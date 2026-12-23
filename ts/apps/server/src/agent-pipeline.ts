@@ -53,21 +53,23 @@ import {
   type ApprovalBuckets,
   type RunPolicy,
 } from "@xueness/plugin-sessions";
+import { replyLanguageExtension } from "@xueness/plugin-settings";
 import { shellBackgroundExtension, type ShellRuntimeBinding } from "@xueness/plugin-shell";
 import { BUNDLED_SKILLS_DIR, skillsExtension } from "@xueness/plugin-skills";
 import { subagentsExtension, type SubagentsBinding, type TaskCoordinator } from "@xueness/plugin-subagents";
 import { swarmParentExtension, type SwarmService } from "@xueness/plugin-swarm";
+import { INSPECT_IMAGE, visionExtension } from "@xueness/plugin-vision";
 import { dynamicWorkflowParentExtension, type DynamicWorkflowService } from "@xueness/plugin-workflows";
 import type { Session } from "@xueness/sessions";
 import type { ToolBridge } from "@xueness/tool-bridge";
 import { approvalReplayExtension } from "./agent-approvals.ts";
-import { judgeToolRegistry, toolJudgeFor } from "./tool-judge-host.ts";
+import { judgeToolRegistry, toolJudgeFor, type ToolJudgeHostOptions } from "./tool-judge-host.ts";
 
 /** Plugins kept in sync between initial host start (`environmentFor`) and `reconcile()`. (`mcp` is per-run only.) */
 export const RECONCILED_AGENT_PLUGINS = [
   "providers", "files", "shell", "sessions", "context_lens", "workflows", "automation", "planning",
   "git", "skills", "hooks", "subagents", "office", "browser", "network", "remote", "native_ops",
-  "desktop", "os_cua", "memory", "swarm", "tools", "colab",
+  "desktop", "os_cua", "memory", "swarm", "tools", "colab", "vision",
 ] as const;
 
 // "colab" is effective only while enabled AND its downloaded package is installed: `enabled` already requires
@@ -79,12 +81,15 @@ export interface PluginRuntimeGates {
   readonly enabled: (id: string) => boolean;
   readonly desktopCuaEnabled: () => boolean;
   readonly memoryAllowed: () => boolean;
+  /** An image model is chosen; without one `inspect_image` would only take up room in every request. */
+  readonly visionReady?: () => boolean;
   readonly remoteConnection: boolean;
 }
 
 export function pluginEffectiveForRun(id: ReconciledAgentPluginId, gates: PluginRuntimeGates): boolean {
   if (id === "os_cua") return gates.desktopCuaEnabled() && !gates.remoteConnection;
   if (id === "memory") return gates.enabled(id) && gates.memoryAllowed();
+  if (id === "vision") return gates.enabled(id) && gates.visionReady?.() === true && !gates.remoteConnection;
   return gates.enabled(id);
 }
 
@@ -180,6 +185,7 @@ export interface RunExtensionsInput {
   auxAdmission: () => ReturnType<typeof auxiliaryModelAdmission>;
   appendQueued?: (session: Session, item: Row) => void | Promise<void>;
   preparedRemote?: (prepared: Row) => unknown | Promise<unknown>;
+  judgeProvider?: ToolJudgeHostOptions["resolveProvider"];
   swarms?: SwarmService | null;
   dynamicWorkflows?: DynamicWorkflowService;
   viewExtensions: readonly AgentExtension[];
@@ -227,6 +233,7 @@ export function buildRunExtensions(input: RunExtensionsInput): AgentExtension[] 
       handoffModelJson(provider, messages, { ...config, admission: input.auxAdmission() }),
     ),
     { id: "planning", capabilities: ["planning.guarded"] },
+    replyLanguageExtension({ stateDir: input.stateDir }),
     // The Office plugin's extractor backs Office delivery checks above; declaring it keeps them on TS.
     { id: "office", capabilities: ["office.delivery"] },
     sessionsToolActivityExtension(toolOwner),
@@ -264,7 +271,8 @@ export function buildRunExtensions(input: RunExtensionsInput): AgentExtension[] 
         const tools = input.kernel.tools.list();
         return {
           disallow: input.policy.permissionMode === "yolo" ? [] : input.policy.disallowed,
-          alwaysLoad: tools.filter((tool) => tool.alwaysLoad === true).map((tool) => tool.name),
+          // A model that cannot see needs the way to ask about pictures in view, not behind a search.
+          alwaysLoad: [...tools.filter((tool) => tool.alwaysLoad === true).map((tool) => tool.name), ...input.env.modelInput?.image === false && input.env.imageReader ? [INSPECT_IMAGE] : []],
           deferred: tools.filter((tool) => tool.shouldDefer === true).map((tool) => tool.name),
           readonlyDenied: tools.filter((tool) => tool.mutating || ["write", "edit", "exec", "mcp"].includes(tool.gate)).map((tool) => tool.name),
         };
@@ -300,7 +308,9 @@ export function buildRunExtensions(input: RunExtensionsInput): AgentExtension[] 
       root: String(input.session.root),
       tracker: input.env.tracker,
       shellInitConfigured: input.shellInitConfigured,
+      ...input.judgeProvider ? { resolveProvider: input.judgeProvider } : {},
     }),
+    visionExtension(() => input.env.imageReader === true),
     swarmParentExtension(() => input.swarms ?? null),
     dynamicWorkflowParentExtension(() => input.dynamicWorkflows),
   ], -40, 10);

@@ -4,6 +4,23 @@ import { t as tr, tf } from "../../i18n";
 import { describeCronSchedule, type WorkflowNodeDraft } from "./automationModel";
 import { approvalLabel, formatDate, runStatusLabel } from "./automationFormat";
 import { formatCommandArgv } from "../../xuenessWorkbench";
+import { AutomationRunResult } from "./AutomationRunResult";
+
+type HistoryRow = AutomationRecord["history"][number];
+/** The latest run is open; an older one is read only when it is opened. */
+function RunRow({ run, latest }: { run: HistoryRow; latest: boolean }): React.JSX.Element {
+  const [open, setOpen] = React.useState(latest);
+  const head = <><span className={`xn-automation__run-status status-${run.status}`}>{runStatusLabel(run.status)}</span><span>{formatDate(run.at)}</span></>;
+  if (!run.workflowId) return <div className="xn-automation__run">{head}{run.error && <span className="xn-automation__error-text" role="alert">{run.error}</span>}</div>;
+  return (
+    <details className="xn-automation__run" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>{head}</summary>
+      {run.error && <p className="xn-automation__error-text" role="alert">{run.error}</p>}
+      {open && <AutomationRunResult workflowId={run.workflowId} />}
+      <small>{tr("工作流运行 ID：")}<code>{run.workflowId}</code></small>
+    </details>
+  );
+}
 
 export function AutomationDetail({
   record,
@@ -92,13 +109,8 @@ export function AutomationDetail({
           <p className="xn-automation__empty-history">{tr("尚无运行记录")}</p>
         ) : (
           <ol className="xn-automation__history-list">
-            {[...record.history].reverse().map((run) => (
-              <li key={run.id}>
-                <span className={`xn-automation__run-status status-${run.status}`}>{runStatusLabel(run.status)}</span>
-                <span>{formatDate(run.at)}</span>
-                {run.workflowId && <span>{tr("工作流运行 ID：")}<code>{run.workflowId}</code></span>}
-                {run.error && <span className="xn-automation__error-text" role="alert">{run.error}</span>}
-              </li>
+            {[...record.history].reverse().map((run, index) => (
+              <li key={run.id}><RunRow run={run} latest={index === 0} /></li>
             ))}
           </ol>
         )}

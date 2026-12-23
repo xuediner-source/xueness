@@ -66,7 +66,6 @@
 .xn-session-fork__button:disabled { opacity: .45; cursor: not-allowed; }
 .xn-session-fork__sr-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .xn-session-fork__spin { animation: xn-session-fork-spin 1s linear infinite; }
-.xn-shell-layout .xn-conv-header__fork:disabled { opacity: .45; cursor: not-allowed; }
 .xn-session-fork-provenance { display: flex; max-width: 100%; align-items: center; flex-wrap: wrap; gap: 6px; margin: -3px 24px 6px; color: var(--fg-muted); font-size: 11px; line-height: 16px; overflow-wrap: anywhere; }
 .xn-session-fork-provenance__open { border: 0; padding: 0; background: transparent; color: var(--accent, #6377d9); font: inherit; text-decoration: underline; cursor: pointer; white-space: nowrap; }
 .xn-session-fork-provenance__open:disabled { opacity: .55; cursor: default; }
@@ -163,13 +162,13 @@
 .xn-command-option[data-disabled="true"] { opacity: .52; cursor: not-allowed; }
 .xn-command-option__title { overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
 .xn-command-group__desc { color: var(--fg-subtle); font-size: 11px; font-weight: 400; }
-.xn-command-option__meta { display: flex; min-width: 0; align-items: center; flex-wrap: wrap; gap: 4px 10px; color: var(--fg-subtle); font-size: 10px; }
+.xn-command-option__meta { display: flex; min-width: 0; align-items: center; flex-wrap: wrap; gap: 4px 10px; color: var(--fg-subtle); font-size: 11px; }
 .xn-command-option__status { color: var(--fg-muted); font-size: 11px; }
 .xn-command-option__detail { display: inline-flex; min-width: 0; align-items: center; gap: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .xn-command-option__detail svg { flex: 0 0 auto; }
 .xn-command-empty { padding: 12px 10px; color: var(--fg-subtle); font-size: 12px; text-align: center; }
 .xn-command-hint { display: flex; align-items: center; gap: 5px; padding: 9px 16px; border-top: 1px solid var(--border); background: color-mix(in oklab, var(--bg-subtle) 60%, transparent); color: var(--fg-muted); font-size: 11px; }
-.xn-command-hint kbd { min-width: 18px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; padding: 1px 4px; background: var(--bg-card); color: var(--fg-subtle); font: 500 10.5px/14px var(--font-mono); text-align: center; }
+.xn-command-hint kbd { min-width: 18px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; padding: 1px 4px; background: var(--bg-card); color: var(--fg-subtle); font: 500 11px/14px var(--font-mono); text-align: center; }
 
 /* Session timeline viewport and return-to-tail control. */
 .xn-session-timeline-viewport { position: relative; flex: 1 1 auto; min-height: 0; }
@@ -344,7 +343,7 @@
   font-size: 11px;
 }
 .xn-session-queue__header h3 { margin: 0; font-size: inherit; font-weight: 600; }
-.xn-session-queue__header > span { display: grid; min-width: 19px; height: 19px; place-items: center; border-radius: 999px; background: var(--bg-subtle); font-size: 10px; }
+.xn-session-queue__header > span { display: grid; min-width: 19px; height: 19px; place-items: center; border-radius: 999px; background: var(--bg-subtle); font-size: 11px; }
 .xn-session-queue__continue { margin-inline-start: auto; border: 0; border-radius: 6px; padding: 5px 8px; background: transparent; color: var(--fg); font: inherit; font-size: 11px; cursor: pointer; }
 .xn-session-queue__continue:hover:not(:disabled) { background: var(--bg-hover); }
 .xn-session-queue__continue:disabled { color: var(--fg-muted); cursor: progress; }
@@ -352,15 +351,15 @@
 .xn-session-queue__item { display: flex; min-width: 0; align-items: center; gap: 8px; padding: 8px 11px; }
 .xn-session-queue__item + .xn-session-queue__item { border-top: 1px solid var(--border); }
 .xn-session-queue__copy { min-width: 0; flex: 1 1 auto; }
-.xn-session-queue__position { color: var(--fg-muted); font-size: 10px; }
+.xn-session-queue__position { color: var(--fg-muted); font-size: 11px; }
 .xn-session-queue__copy p { display: -webkit-box; max-height: 3lh; margin: 2px 0 0; overflow: hidden; color: var(--fg); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
-.xn-session-queue__pause-reason { display: block; margin-top: 3px; color: var(--warn-fg); font-size: 10px; line-height: 15px; overflow-wrap: anywhere; }
-.xn-session-queue__status { flex: 0 0 auto; color: var(--fg-muted); font-size: 10px; white-space: nowrap; }
+.xn-session-queue__pause-reason { display: block; margin-top: 3px; color: var(--warn-fg); font-size: 11px; line-height: 15px; overflow-wrap: anywhere; }
+.xn-session-queue__status { flex: 0 0 auto; color: var(--fg-muted); font-size: 11px; white-space: nowrap; }
 .xn-session-queue__status[data-status="completed"] { color: var(--ok-fg); }
 .xn-session-queue__status[data-status="needs_review"],
 .xn-session-queue__status[data-status="paused"] { color: var(--warn-fg); }
 .xn-session-queue__status[data-status="failed"] { color: var(--error-fg); }
-.xn-session-queue__cancel { flex: 0 0 auto; border: 0; border-radius: 6px; padding: 5px 7px; background: transparent; color: var(--fg-muted); font: inherit; font-size: 10px; cursor: pointer; }
+.xn-session-queue__cancel { flex: 0 0 auto; border: 0; border-radius: 6px; padding: 5px 7px; background: transparent; color: var(--fg-muted); font: inherit; font-size: 11px; cursor: pointer; }
 .xn-session-queue__cancel:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg); }
 .xn-session-queue__cancel:disabled { color: var(--fg-muted); cursor: progress; }
 .xn-session-queue__continue:focus-visible,
@@ -437,7 +436,7 @@
 .xn-shell-layout .xn-timeline-item--completion .xn-msg--completion .xn-msg__tool-line { gap: 6px; min-height: 18px; }
 .xn-shell-layout .xn-timeline-item--completion .xn-msg--completion .xn-msg__tool-name { color: var(--fg-muted); font-size: 11px; font-weight: 500; }
 .xn-shell-layout .xn-timeline-item--completion .xn-msg--completion .xn-msg__tool-icon--ok { color: var(--fg-muted); }
-.xn-shell-layout .xn-timeline-item--completion .xn-msg--completion .xn-badge { border: 0; padding: 0; background: transparent; color: var(--fg-muted); font-size: 10px; font-weight: 500; box-shadow: none; }
+.xn-shell-layout .xn-timeline-item--completion .xn-msg--completion .xn-badge { border: 0; padding: 0; background: transparent; color: var(--fg-muted); font-size: 11px; font-weight: 500; box-shadow: none; }
 .xn-shell-layout .xn-timeline-item--completion .xn-msg--completion.xn-msg--status-warn .xn-msg__tool-icon,
 .xn-shell-layout .xn-timeline-item--completion .xn-msg--completion.xn-msg--status-warn .xn-msg__tool-name,
 .xn-shell-layout .xn-timeline-item--completion .xn-msg--completion.xn-msg--status-warn .xn-badge { color: var(--warn); }
@@ -598,7 +597,7 @@
   background: var(--bg-card);
   color: var(--fg-muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.2;
 }
 .xn-approval-shortcut {
@@ -620,8 +619,8 @@
 .xn-approval-item {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-/* Focus within a multi-item card: a hairline ring, not a second heavy frame. */
-.xn-approval-item[data-focused="true"] {
+/* With several requests, the one the keys act on gets a hairline ring; a single request needs no second frame. */
+.xn-approval-item[data-focused="true"]:not(:only-child) {
   border-color: var(--border-strong) !important;
   box-shadow: 0 0 0 1px color-mix(in oklab, var(--fg) 16%, transparent);
 }
@@ -769,7 +768,7 @@
 .xn-session-queue__reorder button:disabled { opacity: .35; cursor: default; }
 .xn-session-queue button:focus-visible, .xn-session-queue summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .xn-session-queue__preview summary { cursor: pointer; list-style: none; }
-.xn-session-queue__preview summary span { color: var(--fg-muted); font-size: 10px; }
+.xn-session-queue__preview summary span { color: var(--fg-muted); font-size: 11px; }
 .xn-session-queue__preview[open] summary p { display: none; }
 .xn-session-queue__preview pre { max-height: 160px; overflow: auto; overscroll-behavior: contain; margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12px; line-height: 1.5; }
 .xn-session-queue__notice { margin: 0; padding: 6px 11px; color: var(--fg-muted); font-size: 11px; }

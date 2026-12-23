@@ -164,6 +164,7 @@ export function useSessionSend({ activeId, activeIdRef, setActiveId, setPanel, i
       }
       if (!requestResult.ok && !accepted && requestResult.error) {
         await loadActive(targetSessionId, false);
+        if (activeIdRef.current === targetSessionId) setRunError("");
         throw requestResult.outcomeUnknown ? new DeliveryUnconfirmedError() : new Error(requestResult.error);
       }
       return requestResult.ok || accepted;
@@ -223,15 +224,13 @@ export function useSessionSend({ activeId, activeIdRef, setActiveId, setPanel, i
           if (createError && activeIdRef.current === createdId) setRunError(createError);
           return true;
         }
-        if (createError && activeIdRef.current === originSessionId) setRunError(createError);
         if (!result.ok && result.outcomeUnknown) { await refreshList(); throw new DeliveryUnconfirmedError(); }
         if (createError) throw new Error(createError);
         return false;
       } catch (reason) {
         const message = reason instanceof Error ? reason.message : String(reason);
-        if (activeIdRef.current === createdId && createdId) setRunError(message);
-        else if (activeIdRef.current === originSessionId) setRunError(message);
         if (!createdId) throw reason;
+        if (activeIdRef.current === createdId || activeIdRef.current === originSessionId) setRunError(message);
         return true;
       } finally {
         releaseCreateLock();

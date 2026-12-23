@@ -4,8 +4,8 @@
  * Also exports MobileErrorBoundary so the mobile app never white-screens on optional plugin or render errors.
  */
 import React, { useEffect, useRef, useState } from "react";
-import { t as tr, useLocale } from "../../../i18n";
-import { reasoningEffortLabel } from "../../sessions/reasoningLevels";
+import { t as tr, tf, useLocale } from "../../../i18n";
+import { reasoningEffortLabel, reasoningSliderIsOffLevel } from "../../sessions/reasoningLevels";
 import {
   detectPhoneAuthBlock,
   localizeMobileError,
@@ -25,6 +25,8 @@ const PERMISSIONS: [PermissionMode, string, string][] = [
   ["guarded", "守护执行", "按规则自动判断"],
   ["yolo", "完全访问", "跳过全部审批：直接改文件、运行命令"],
 ];
+
+export const permissionLabel = (mode: PermissionMode): string => tr(PERMISSIONS.find(([id]) => id === mode)?.[1] ?? mode);
 
 export class MobileErrorBoundary extends React.Component<{
   children: React.ReactNode;
@@ -142,13 +144,16 @@ export function MobileControls({
           </button>
         </li>)}
       </ul>}
-      {current && current.reasoningLevels.length > 0 && <>
+      {current && (current.reasoningLevels.length > 0 || catalog?.persistentMode) && <>
         <h3>{tr("思考强度")}</h3>
         <div className="xn-m-segments">
           {["", ...current.reasoningLevels].map(level => <button key={level || "auto"} type="button" disabled={saving || !choices}
-            aria-pressed={(choices?.effort ?? "") === level}
-            onClick={() => choices && void apply({ ...choices, effort: level }, "model")}>{reasoningEffortLabel(level || undefined)}</button>)}
+            aria-pressed={!choices?.persistent && (choices?.effort ?? "") === level}
+            onClick={() => choices && void apply({ ...choices, effort: level, persistent: false }, "model")}>{reasoningEffortLabel(level || undefined)}</button>)}
+          {catalog?.persistentMode && <button type="button" disabled={saving || !choices} aria-pressed={choices?.persistent === true}
+            onClick={() => choices && void apply({ ...choices, effort: current.reasoningLevels.filter(level => !reasoningSliderIsOffLevel(level)).at(-1) ?? "", persistent: true }, "model")}>{tr("持续")}</button>}
         </div>
+        {catalog?.persistentMode && choices?.persistent && <p className="xn-m-note">{tf("一直做到核验通过，最多 {0} 轮、{1} 分钟。", [catalog.persistentMode.rounds, catalog.persistentMode.minutes])}</p>}
       </>}
       <h3>{tr("权限")}</h3>
       <ul className="xn-m-options">

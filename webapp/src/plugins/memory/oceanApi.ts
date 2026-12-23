@@ -1,6 +1,6 @@
 /** Memory Ocean data: the memory plugin's `/api/memory/ocean` routes and their shapes. */
 import { get, post } from "../../xuenessApi";
-import { t as tr, tf } from "../../i18n";
+import { dateText, t as tr, tf } from "../../i18n";
 
 export const OCEAN_KINDS = ["preference", "fact", "decision", "experience", "pitfall"] as const;
 export type OceanKind = (typeof OCEAN_KINDS)[number];
@@ -85,5 +85,5 @@ export function ago(iso: string | null | undefined, now = Date.now()): string {
   if (hours < 24) return tf("{0} 小时前", [hours]);
   const days = Math.round(hours / 24);
   if (days < 45) return tf("{0} 天前", [days]);
-  return new Date(at).toLocaleDateString();
+  return dateText(at, 'date');
 }

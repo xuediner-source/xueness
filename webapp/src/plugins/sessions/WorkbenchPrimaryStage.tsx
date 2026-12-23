@@ -38,8 +38,9 @@ export type WorkbenchPrimaryStageProps = {
   composerModelRecovery: ComposerModelRecovery | undefined;
   hydrateEmptyPrimaryDraftScope: boolean;
   onConfigureModels: () => void;
-  viewSwitcher: React.ReactNode;
   workspaceContext: React.ReactNode;
+  /** Shown under the start page's greeting. */
+  startNotice?: React.ReactNode;
   sessionHeader: (splitControls?: React.ReactNode, groupSwitcher?: React.ReactNode) => React.ReactNode;
   secondaryContent: React.ReactNode;
   tavernSpace: boolean;
@@ -66,7 +67,7 @@ export type WorkbenchPrimaryStageProps = {
 export function WorkbenchPrimaryStage({
   panel, setPanel, activeId, locale, isPluginEffective, effectivePluginIds, isSessionsEffective, settingsValues, shortcutBindings,
   lightweightLayout, claudexAppearance, composerShared, composerModelRecovery, hydrateEmptyPrimaryDraftScope, onConfigureModels,
-  viewSwitcher, workspaceContext, sessionHeader, secondaryContent, tavernSpace, stagePresentation, activeStagePanel, activeStagePanelLabel, tavernPanel, openTavernSession,
+  workspaceContext, startNotice, sessionHeader, secondaryContent, tavernSpace, stagePresentation, activeStagePanel, activeStagePanelLabel, tavernPanel, openTavernSession,
   receiveFocusedIdentity, activity, sessionCore, workspace, filesPanel, shareDialogOpen, setShareDialogOpen, goalEditorOpen,
   setGoalEditorOpen, deliveryEditorRequest, contextSidepaneOpen, setContextSidepaneOpen,
 }: WorkbenchPrimaryStageProps): React.JSX.Element {
@@ -158,7 +159,7 @@ export function WorkbenchPrimaryStage({
               isSessionsEffective={isSessionsEffective} settingsValues={settingsValues} lightweightLayout={lightweightLayout} activeRuntimeProfile={activeRuntimeProfile}
               runtimeMonitorSession={runtimeMonitorSession} choices={choices} selectedComposerModel={selectedComposerModel} activeSessionRunning={activeSessionRunning}
               activity={activity} data={data} runActions={runActions} queue={queue} livePermissions={livePermissions} setPanel={setPanel} selectSession={selectSession}
-              handleRefreshAll={handleRefreshAll} handleSelectFile={filesPanel.handleSelectFile} beginFork={fork.beginFork}
+              handleRefreshAll={handleRefreshAll} handleSelectFile={filesPanel.handleSelectFile} workspaceFiles={filesPanel.files} loadWorkspaceFiles={filesPanel.loadFileCandidates} beginFork={fork.beginFork}
               onAddSelection={fork.handleAddSelectionToCurrentTask} onAskSelection={fork.handleAskSelectionInSideChat} appendTextToComposer={appendTextToComposer}
               shareDialogOpen={shareDialogOpen} setShareDialogOpen={setShareDialogOpen} goalEditorOpen={goalEditorOpen} setGoalEditorOpen={setGoalEditorOpen}
               deliveryEditorRequest={deliveryEditorRequest} contextSidepaneOpen={contextSidepaneOpen} setContextSidepaneOpen={setContextSidepaneOpen}
@@ -171,7 +172,7 @@ export function WorkbenchPrimaryStage({
         <div className="xn-empty-state-shell" data-testid="xn-hero">
           <WorkbenchStartView
             isPluginEffective={isPluginEffective} lightweightLayout={lightweightLayout} claudexAppearance={claudexAppearance} locale={locale}
-            viewSwitcher={viewSwitcher} workspaceContext={workspaceContext} composerCatalog={composerCatalog} draftRoot={draftRoot} choices={choices}
+            workspaceContext={workspaceContext} composerCatalog={composerCatalog} draftRoot={draftRoot} choices={choices}
             selectedComposerModel={selectedComposerModel} startPageActions={workspace.startPageActions} recentProjects={workspace.recentProjects} liveSessions={liveSessions}
             selectSession={selectSession} chooseWorkspace={chooseWorkspace} remoteDialogOpen={workspace.remoteDialogOpen} setRemoteDialogOpen={setRemoteDialogOpen}
             setRemoteAdapter={workspace.setRemoteAdapter} updateChoices={updateChoices} setPanel={setPanel} busy={busy} runError={runError}
@@ -179,7 +180,7 @@ export function WorkbenchPrimaryStage({
             handleRefreshAll={handleRefreshAll} composer={composerShared} workspaceKey={!activeId && preserveDefaultDraftScope ? 'default' : commandRoot || 'default'}
             commandRoot={commandRoot} starterWorkspaceKey={preserveDefaultDraftScope ? 'default' : commandRoot || 'default'} composerModelReady={composerModelReady}
             composerCatalogLoading={composerCatalogLoading} composerCatalogError={composerCatalogError} refreshComposerCatalog={refreshComposerCatalog}
-            onSend={(text, input, onAccepted) => handleCreate(text, input, onAccepted)} appendTextToComposer={appendTextToComposer}
+            onSend={(text, input, onAccepted) => handleCreate(text, input, onAccepted)} appendTextToComposer={appendTextToComposer} notice={startNotice}
           />
         </div>
       )}

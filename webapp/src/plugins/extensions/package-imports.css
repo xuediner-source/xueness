@@ -58,7 +58,7 @@
 .xn-imports-card > footer small { min-width: 0; overflow: hidden; color: var(--fg-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .xn-imports-card--preview > footer { justify-content: flex-end; gap: 8px; }
 .xn-imports-card__confirm { display: inline-flex; align-items: center; gap: 8px; color: var(--fg-muted); font-size: 12px; }
-.xn-imports-chip { flex: none; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; color: var(--fg-muted); font-size: 10px; line-height: 17px; white-space: nowrap; }
+.xn-imports-chip { flex: none; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; color: var(--fg-muted); font-size: 11px; line-height: 17px; white-space: nowrap; }
 .xn-imports-chip[data-tone="warn"] { border-color: var(--warn-border); background: var(--warn-bg); color: var(--warn-fg); }
 .xn-imports-status { flex: none; padding: 1px 8px; border-radius: 999px; background: var(--warn-bg); color: var(--warn-fg); font-size: 11px; }
 .xn-imports-status[data-ok] { background: var(--ok-bg); color: var(--ok-fg); }
@@ -78,7 +78,7 @@
 .xn-imports-path { color: var(--fg-muted); font: 11px var(--font-mono); overflow-wrap: anywhere; }
 .xn-imports-checks { display: grid; gap: 4px; margin: 12px 0 0; padding: 0; list-style: none; }
 .xn-imports-checks li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 12px; }
-.xn-imports-checks li::before { content: "!"; display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; background: var(--warn-bg); color: var(--warn-fg); font-size: 10px; font-weight: 700; }
+.xn-imports-checks li::before { content: "!"; display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; background: var(--warn-bg); color: var(--warn-fg); font-size: 11px; font-weight: 700; }
 .xn-imports-checks li[data-ok]::before { content: "✓"; background: var(--ok-bg); color: var(--ok-fg); }
 .xn-imports-checks small { flex-basis: 100%; padding-left: 21px; color: var(--fg-muted); font-size: 11px; overflow-wrap: anywhere; }
 

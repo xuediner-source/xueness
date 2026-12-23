@@ -3,17 +3,15 @@
  *
  * Two sources reach the model. Memory Ocean (`memory-ocean-*.ts`) is the
  * plugin's own store in the host state directory: the agent saves to it with
- * `memory_remember`, searches it with `memory_recall`, and each run starts with
- * the memories that match its prompt (frozen for the run). The optional curated
- * tracks come from the operator's `XUENESS_MEMORY_ROOT`.
+ * `memory_remember`, searches it with `memory_recall`, and each user message is
+ * preceded by the saved memories that match it (memory-run-recall.ts). The optional
+ * curated tracks come from the operator's `XUENESS_MEMORY_ROOT`.
  *
- * The agent extension (`memory.context`) loads both at the start of every run,
- * as Python's `load_run_memory` does for the tracks, and adds them to every model
- * request without entering the journal:
- *  - standard runtime: one ZCode `relevant_memory` meta-user reminder right after
- *    the system prompt, led by ZCode's recall sentence and Python's untrusted preamble;
- *  - lightweight runtime: Python's injected block (`UNTRUSTED_PREAMBLE` + memory),
- *    after the workspace guidance and before the skills catalog.
+ * The agent extension (`memory.context`) adds them to every model request without
+ * writing messages into the journal. What never changes goes to the top: when to
+ * save (`MEMORY_GUIDANCE`) and the tracks (standard runtime: a ZCode
+ * `relevant_memory` meta-user reminder; lightweight runtime: the injected block after
+ * the workspace guidance). What depends on the message goes right before that message.
  * Recall reset (ZCode `resetProjectMemoryRecall`, called after compaction and on
  * resume): a new compaction boundary in the journal, or a new run, rereads the
  * tracks from disk, so compacted context never loses memory and never keeps a stale copy.
@@ -26,14 +24,16 @@ import { definePlugin, type BundledPlugin } from "@xueness/kernel";
 import manifest from "../manifest.json" with { type: "json" };
 import { loadMemory, pyResolve, trackPaths, UNTRUSTED_PREAMBLE } from "./memory.ts";
 import { MemoryOceanStore, OceanError, projectOf } from "./memory-ocean-store.ts";
-import { LIGHTWEIGHT_RECALL, rankMemories, recallQuery, renderOceanRecall, STANDARD_RECALL } from "./memory-ocean-recall.ts";
-import { recallTool, REMEMBER_TOOL, rememberTool } from "./memory-ocean-tools.ts";
+import { LIGHTWEIGHT_RECALL, STANDARD_RECALL } from "./memory-ocean-recall.ts";
+import { forgetTool, listTool, recallTool, REMEMBER_TOOL, rememberTool } from "./memory-ocean-tools.ts";
+import { blockText, refreshRecall, withRecall, type RecallBlock } from "./memory-run-recall.ts";
 
 export * from "./memory.ts";
 export * from "./memory-index.ts";
 export * from "./memory-recall.ts";
 export * from "./memory-ocean-store.ts";
 export * from "./memory-ocean-recall.ts";
+export * from "./memory-run-recall.ts";
 export * from "./memory-ocean-graph.ts";
 export * from "./memory-ocean-tools.ts";
 export * from "./memory-ocean-terms.ts";
@@ -92,8 +92,8 @@ const boundaryRows = (session: Row): Row[] => (Array.isArray(session.messages) ?
 const sameRows = (a: readonly Row[], b: readonly Row[]): boolean => a.length === b.length && a.every((row, index) => row === b[index]);
 
 /** The standard-runtime request message carrying the memory (never journaled). */
-export function relevantMemoryMessage(memory: string): Row {
-  return { role: "user", content: wrapSystemReminderForSource(RELEVANT_MEMORY_SOURCE, `${MEMORY_RECALL_LEAD}\n\n${UNTRUSTED_PREAMBLE}\n\n${memory}`), _meta_source: RELEVANT_MEMORY_SOURCE };
+export function relevantMemoryMessage(memory: string, intro = true): Row {
+  return { role: "user", content: wrapSystemReminderForSource(RELEVANT_MEMORY_SOURCE, intro ? `${MEMORY_RECALL_LEAD}\n\n${UNTRUSTED_PREAMBLE}\n\n${memory}` : memory), _meta_source: RELEVANT_MEMORY_SOURCE };
 }
 
 /**
@@ -103,15 +103,19 @@ export function relevantMemoryMessage(memory: string): Row {
  */
 export const MEMORY_GUIDANCE_SOURCE = "memory_update";
 export const MEMORY_GUIDANCE = "Memory Ocean: when the user states something that should outlast this conversation — a preference, a team or project convention, a decision, or a lesson worth reusing (for example \"from now on…\", \"our convention is…\", \"remember…\", \"以后…\", \"我们约定…\", \"记住…\") — save it with memory_remember in this turn, before continuing the task. Saving is direct and needs no confirmation; keep the text short and self-contained. Do not save one-off task details, secrets, or things already in the recalled memories.";
-export function memoryGuidanceMessage(): Row {
-  return { role: "user", content: wrapSystemReminderForSource(MEMORY_GUIDANCE_SOURCE, MEMORY_GUIDANCE), _meta_source: MEMORY_GUIDANCE_SOURCE };
+/** The same rule in a third of the words, for lightweight requests. */
+export const LIGHTWEIGHT_MEMORY_GUIDANCE = "Memory Ocean: when the user states a lasting preference, convention or decision (\"from now on…\", \"remember…\", \"以后…\", \"记住…\"), save it with memory_remember in this turn before going on: one short self-contained sentence, no confirmation needed. Never save secrets or one-off task details.";
+/** From this window on, a lightweight request has room for memory_remember itself (runtime-tools.ts of the providers plugin uses the same number). */
+export const DIRECT_MEMORY_WINDOW = 16384;
+export function memoryGuidanceMessage(text = MEMORY_GUIDANCE): Row {
+  return { role: "user", content: wrapSystemReminderForSource(MEMORY_GUIDANCE_SOURCE, text), _meta_source: MEMORY_GUIDANCE_SOURCE };
 }
 const toolName = (tool: Row): string => tool && typeof tool === "object" && tool.function && typeof tool.function === "object" ? String((tool.function as Row).name ?? "") : "";
 
 const lightweight = (context: AgentContext): boolean => (context.session.runtime_profile ?? context.provider.runtimeProfile) === "lightweight";
 
 export function memoryExtension(options: MemoryOptions = {}): AgentExtension {
-  const recall = new WeakMap<Row, { version: string; epoch: string; rows: Row[]; memory: string | null; ocean?: string }>();
+  const recall = new WeakMap<Row, { version: string; epoch: string; rows: Row[]; memory: string | null; ocean?: { blocks: RecallBlock[]; anchor: string | null } }>();
   const root = options.memoryRoot ?? (() => memoryRootFromEnv());
   const stateOf = (context: AgentContext) => {
     const session = context.session as Row;
@@ -119,18 +123,19 @@ export function memoryExtension(options: MemoryOptions = {}): AgentExtension {
     if (!state) { state = { version: '\0', epoch: "\0", rows: [], memory: null }; recall.set(session, state); }
     return state;
   };
-  /** Memory Ocean recall, chosen once per run from its prompt and then fixed, so the request prefix does not move. */
-  const ocean = (context: AgentContext): string => {
+  /** The conversation's recalled memories: decided once per run, then fixed. */
+  const ocean = (context: AgentContext): { blocks: RecallBlock[]; anchor: string | null } => {
     const state = stateOf(context);
-    if (state.ocean !== undefined) return state.ocean;
-    state.ocean = "";
-    if (!options.stateDir) return "";
+    if (state.ocean) return state.ocean;
+    state.ocean = { blocks: [], anchor: null };
+    if (!options.stateDir) return state.ocean;
     try {
-      const store = MemoryOceanStore.forStateDir(options.stateDir);
-      const picked = renderOceanRecall(rankMemories(store.active(projectOf(context.root)), recallQuery(context.session.messages)), lightweight(context) ? LIGHTWEIGHT_RECALL : STANDARD_RECALL);
-      state.ocean = picked.text;
-      store.recalled(picked.ids, typeof context.session.id === "string" ? context.session.id : undefined);
-    } catch { state.ocean = ""; }
+      const store = MemoryOceanStore.forStateDir(options.stateDir), session = context.session as Row;
+      const { blocks, added, anchor } = refreshRecall(session, store.active(projectOf(context.root)), lightweight(context) ? LIGHTWEIGHT_RECALL : STANDARD_RECALL);
+      state.ocean = { blocks, anchor };
+      if (blocks.some((block) => block.entries.length)) session.memory_recalls = blocks; else delete session.memory_recalls;
+      store.recalled(added, typeof session.id === "string" ? session.id : undefined);
+    } catch { /* A broken store never stops a run. */ }
     return state.ocean;
   };
   const current = (context: AgentContext): string | null => {
@@ -150,15 +155,17 @@ export function memoryExtension(options: MemoryOptions = {}): AgentExtension {
     beforeRun(context) { recall.delete(context.session as Row); },
     prepareRequest(context, request): ModelRequest {
       const tracks = current(context);
-      const memory = [tracks, options.allowed?.() === false ? "" : ocean(context)].filter(Boolean).join("\n\n");
-      // Standard runtime with memory_remember offered: say when to save, even before anything is saved.
-      const guide = !lightweight(context) && options.allowed?.() !== false && request.messages[0]?.role === "system"
+      if (options.allowed?.() === false || request.messages[0]?.role !== "system") return request;
+      const light = lightweight(context), limits = light ? LIGHTWEIGHT_RECALL : STANDARD_RECALL;
+      // Say when to save even before anything is saved, wherever the model is offered the tool for it.
+      const guide = (!light || (context.provider.contextWindow || DIRECT_MEMORY_WINDOW) >= DIRECT_MEMORY_WINDOW)
         && request.tools.some((tool) => toolName(tool as Row) === REMEMBER_TOOL);
-      if (!memory && !guide) return request;
-      if (lightweight(context)) return memory ? { ...request, injected: [...request.injected ?? [], `${UNTRUSTED_PREAMBLE}\n\n${memory}`] } : request;
-      if (request.messages[0]?.role !== "system") return request;
-      const added = [...guide ? [memoryGuidanceMessage()] : [], ...memory ? [relevantMemoryMessage(memory)] : []];
-      return { ...request, messages: [request.messages[0], ...added, ...request.messages.slice(1)] };
+      const top = [...guide ? [memoryGuidanceMessage(light ? LIGHTWEIGHT_MEMORY_GUIDANCE : MEMORY_GUIDANCE)] : [], ...tracks && !light ? [relevantMemoryMessage(tracks)] : []];
+      const { blocks, anchor } = ocean(context);
+      if (!top.length && !blocks.some((block) => block.entries.length) && !(tracks && light)) return request;
+      const messages = withRecall(request.messages, blocks, anchor, (block) => relevantMemoryMessage(blockText(block, limits), block.head));
+      return { ...request, messages: [messages[0]!, ...top, ...messages.slice(1)],
+        ...tracks && light ? { injected: [...request.injected ?? [], `${UNTRUSTED_PREAMBLE}\n\n${tracks}`] } : {} };
     },
   };
 }
@@ -169,7 +176,7 @@ export function createMemory(options: { stateDir?: string } = {}): BundledPlugin
     if (!options.stateDir) throw new OceanError(503, "Memory Ocean is unavailable in this host");
     return MemoryOceanStore.forStateDir(options.stateDir);
   };
-  return { manifest, plugin: definePlugin({ name: "memory", apply(ctx) { ctx.tool(rememberTool(store)); ctx.tool(recallTool(store)); } }) };
+  return { manifest, plugin: definePlugin({ name: "memory", apply(ctx) { for (const tool of [rememberTool(store), recallTool(store), listTool(store), forgetTool(store)]) ctx.tool(tool); } }) };
 }
 
 /** The bundled entry. */

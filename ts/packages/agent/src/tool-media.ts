@@ -6,7 +6,7 @@
  * one request-only user message bound to the attachments (`bindToolMedia`).
  */
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { isDict, pyJsonDumps } from "@xueness/contracts";
 import { writeFileAtomic } from "@xueness/engine-tools";
@@ -46,7 +46,10 @@ export async function saveToolMedia(stateDir: string, sid: string, media: unknow
     if (!raw.length || !validMediaSignature(raw, item.mimeType)) continue;
     const ref: ToolMediaRef = { sha256: digest(raw), mimeType: item.mimeType, size: raw.length, placeholder: item.placeholder.slice(0, 300) };
     // A failed write keeps the reference: the request then says the attachment is unavailable.
-    try { await writeFileAtomic(join(dir, ref.sha256), raw); } catch { /* reported at request time */ }
+    try {
+      const path = join(dir, ref.sha256);
+      if ((await stat(path).catch(() => null))?.size !== raw.length) await writeFileAtomic(path, raw);
+    } catch { /* reported at request time */ }
     refs.push(ref);
   }
   return refs;
@@ -59,6 +62,19 @@ export async function loadToolMedia(stateDir: string, sid: string, ref: ToolMedi
   try {
     const raw = await readFile(join(dir, ref.sha256));
     return raw.length === ref.size && digest(raw) === ref.sha256 && validMediaSignature(raw, ref.mimeType) ? raw.toString("base64") : null;
+  } catch { return null; }
+}
+
+/** A stored picture of this session by the start of its digest (`media:<prefix>` in `inspect_image`). */
+export async function findToolMedia(stateDir: string, sid: string, prefix: string): Promise<{ data: Buffer; mimeType: string } | null> {
+  const dir = directory(stateDir, sid);
+  if (!dir || !/^[0-9a-f]{12,64}$/.test(prefix)) return null;
+  try {
+    const names = (await readdir(dir)).filter((name) => SHA256.test(name) && name.startsWith(prefix));
+    if (names.length !== 1) return null;
+    const data = await readFile(join(dir, names[0]!));
+    const mimeType = [...SUPPORTED_IMAGES].find((mime) => validMediaSignature(data, mime));
+    return mimeType && digest(data) === names[0] ? { data, mimeType } : null;
   } catch { return null; }
 }
 
@@ -113,7 +129,11 @@ export function toolMediaExtension(): AgentExtension {
       let items = Math.min(TOOL_MEDIA_MAX_ITEMS, MAX_REQUEST_MEDIA_ITEMS - used.count);
       let bytes = Math.min(TOOL_MEDIA_MAX_BYTES, MAX_REQUEST_MEDIA_BYTES - used.bytes);
       for (const entry of [...entries].reverse()) {
-        if (!(entry.ref.mimeType === "application/pdf" ? input.pdf : input.image)) { entry.note = unsupportedNote(entry.ref.mimeType); continue; }
+        if (!(entry.ref.mimeType === "application/pdf" ? input.pdf : input.image)) {
+          // The result already says how to ask about this picture (vision plugin).
+          if (!String(request.messages[entry.index]!.content).includes("media:" + entry.ref.sha256.slice(0, 12))) entry.note = unsupportedNote(entry.ref.mimeType);
+          continue;
+        }
         if (items < 1 || entry.ref.size > bytes) { entry.note = NOTE_BUDGET; continue; }
         const data = await loadToolMedia(context.stateDir, String(context.session.id), entry.ref);
         if (data === null) { entry.note = NOTE_UNAVAILABLE; continue; }

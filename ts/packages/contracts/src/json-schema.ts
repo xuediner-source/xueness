@@ -153,6 +153,24 @@ function visit(schema: JsonSchema, value: unknown, path: string, issues: SchemaI
 }
 
 /** Validate `value`; an empty list means it conforms. */
+/**
+ * The input without optional parameters that were filled in with nothing. Small
+ * models tend to send every parameter: `"cwd": ""` or `null` means "not given",
+ * and refusing it only costs a turn. Parameters that may be empty or null keep their value.
+ */
+export function withoutBlankOptionals<T>(schema: JsonSchema, value: T): T {
+  if (!value || typeof value !== "object" || Array.isArray(value) || !schema.properties) return value;
+  const given = value as Record<string, unknown>, required = new Set(schema.required ?? []);
+  const blank = Object.keys(given).filter((key) => {
+    const rule = Object.hasOwn(schema.properties!, key) ? schema.properties![key] : undefined;
+    if (!rule || required.has(key)) return false;
+    if (given[key] === null) return rule.type !== undefined && !(Array.isArray(rule.type) ? rule.type : [rule.type]).includes("null");
+    if (Array.isArray(given[key]) && !(given[key] as unknown[]).length) return (rule.minItems ?? 0) > 0;
+    return given[key] === "" && rule.type === "string" && ((rule.minLength ?? 0) > 0 || Array.isArray(rule.enum) && !rule.enum.includes(""));
+  });
+  return blank.length ? Object.fromEntries(Object.entries(given).filter(([key]) => !blank.includes(key))) as T : value;
+}
+
 export function validateSchema(schema: JsonSchema, value: unknown): SchemaIssue[] {
   const issues: SchemaIssue[] = [];
   visit(schema, value, "", issues);

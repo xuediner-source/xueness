@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Bot, Folder, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { createResource, deleteResource, listResources, listProviders, patchResource } from "../../xuenessApi";
 import type { ProviderSummary, ResourceItem } from "../../xuenessApi";
+import { ModelField } from "../providers/ModelField";
+import { modelChoiceLabel, providerOption } from "../providers/modelOptions";
 import { Select } from "../../ui/Select";
 import { ConfirmActionDialog } from "../shared";
 import { t as tr, useLocale, type Locale } from "../../i18n";
@@ -284,6 +286,7 @@ export function XuenessSubagentSettings({
   };
   const cancel = () => { setDraft(null); setEditingId(null); setError(""); };
   const selectedProvider = effectiveProviders.find(provider => provider.id === draft?.providerId);
+  const modelOptions = effectiveProviders.filter(provider => provider.hasKey).map(providerOption);
   const reasoningLevels = selectedProvider
     ? selectedProvider.protocol === "anthropic"
       ? []
@@ -367,9 +370,9 @@ export function XuenessSubagentSettings({
 
       <section className="xn-subagent-settings__section"><h4>{copy(locale, "model")}</h4><p>{copy(locale, "modelInheritHint")}</p>
         <div className="xn-subagent-settings__model-grid">
-          <label className="xn-subagent-settings__field"><span>{copy(locale, "model")}</span><Select aria-label={copy(locale, "model")} value={draft.providerId} disabled={!providersEnabled || busy || effectiveProviders.length === 0} onChange={event => setDraft(current => current ? { ...current, providerId: event.target.value, model: "", reasoningEffort: "" } : current)}>
-            <option value="">{copy(locale, "inheritModel")}</option>{draft.providerId && !effectiveProviders.some(provider => provider.id === draft.providerId) && <option value={draft.providerId} disabled>{draft.providerId} · {copy(locale, providersEnabled ? "profileUnavailable" : "providersDisabled")}</option>}{effectiveProviders.map(provider => <option key={provider.id} value={provider.id} disabled={!provider.hasKey}>{provider.name} · {provider.model}{provider.hasKey ? "" : ` · ${copy(locale, "missingProfileKey")}`}</option>)}
-          </Select></label>
+          <div className="xn-subagent-settings__field"><span>{copy(locale, "model")}</span><ModelField aria-label={copy(locale, "model")} value={draft.providerId} options={modelOptions} disabled={!providersEnabled || busy}
+            inheritLabel={copy(locale, "inheritModel")} onOptions={() => void refresh()} onChange={option => setDraft(current => current ? { ...current, providerId: option?.providerId ?? "", model: "", reasoningEffort: "" } : current)} />
+            {draft.providerId && !effectiveProviders.some(provider => provider.id === draft.providerId) && <small>{copy(locale, providersEnabled ? "profileUnavailable" : "providersDisabled")}</small>}</div>
           <label className="xn-subagent-settings__field"><span>{copy(locale, "modelOverride")}</span><input value={draft.model} placeholder={selectedProvider?.model || copy(locale, "inheritModel")} onChange={event => setDraftField("model", event.target.value)} /></label>
           <label className="xn-subagent-settings__field"><span>{copy(locale, "reasoning")}</span><Select aria-label={copy(locale, "reasoning")} value={draft.reasoningEffort} disabled={busy || !modelSupportsReasoning} onChange={event => setDraftField("reasoningEffort", event.target.value)}>
             <option value="">{copy(locale, "defaultReasoning")}</option>{(reasoningLevels.length ? reasoningLevels : REASONING_LEVELS).map(level => <option key={level} value={level}>{level}</option>)}
@@ -392,7 +395,7 @@ export function XuenessSubagentSettings({
         const itemDraft = draftFromResource(item);
         const provider = effectiveProviders.find(value => value.id === itemDraft.providerId);
         const modelLabel = itemDraft.providerId
-          ? `${provider?.name || itemDraft.providerId} · ${itemDraft.model || provider?.model || ""}`
+          ? modelChoiceLabel(modelOptions, itemDraft.providerId, itemDraft.model)
           : itemDraft.model || copy(locale, "inheritModel");
         const allTools = itemDraft.toolsMode === "all";
         const count = Array.isArray(item.tools) ? item.tools.filter(value => typeof value === "string" && value !== "*").length : 0;

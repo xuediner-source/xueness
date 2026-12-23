@@ -9,7 +9,7 @@ import {
   type OffPeakSettings,
   type OffPeakTaskRecord,
 } from "../../xuenessApi";
-import { t as tr, tf } from "../../i18n";
+import { dateText, t as tr, tf } from "../../i18n";
 import {
   DEFAULT_OFF_PEAK_WINDOW,
   OFF_PEAK_DEADLINE,
@@ -34,7 +34,7 @@ function errorText(cause: unknown): string {
 }
 
 function formatTime(timestamp: number): string {
-  return Number.isFinite(timestamp) ? new Date(timestamp * 1000).toLocaleString() : tr("未安排");
+  return Number.isFinite(timestamp) ? dateText(timestamp * 1000) : tr("未安排");
 }
 
 function statusLabel(status: string): string {

@@ -17,7 +17,7 @@ async function requestJson<T>(path: string, init: RequestInit): Promise<T> {
     response = await fetch(path, init);
   } catch (error) {
     if (init.signal?.aborted) throw init.signal.reason ?? error;
-    if (error instanceof TypeError) throw createSessionNetworkError(error);
+    if (error instanceof TypeError) throw createSessionNetworkError(error, init.method !== undefined);
     throw error;
   }
   let payload: unknown;

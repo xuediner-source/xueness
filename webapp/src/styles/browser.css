@@ -83,7 +83,7 @@
   line-height: 22.75px;
 }
 
-.xn-browser-settings__control-heading { display: flex; align-items: center; justify-content: flex-start; gap: 16px; margin-bottom: 2px; }
+.xn-browser-settings__control-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 2px; }
 .xn-browser-settings__control-heading h5 { flex: 0 1 auto; }
 .xn-browser-settings .xn-browser-settings__switch { flex: 0 0 38px; width: 38px; height: 22px; min-height: 22px !important; padding: 2px !important; justify-content: flex-start; }
 .xn-browser-settings .xn-browser-settings__switch span { flex: 0 0 16px; width: 16px; height: 16px; }

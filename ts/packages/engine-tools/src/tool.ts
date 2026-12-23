@@ -45,6 +45,8 @@ export interface ToolEnv {
   escalationPort?: { escalate(question: string, requestId: string): Record<string, unknown> };
   /** What the selected model accepts besides text (Read attaches PDFs only with `pdf`). */
   modelInput?: { image?: boolean; pdf?: boolean };
+  /** A model without image input can still ask about pictures through `inspect_image` (vision plugin on, image model chosen). */
+  imageReader?: boolean;
 }
 
 /** An attachment for the model (Read's images, PDFs and PDF pages); `output` names it by placeholder. */

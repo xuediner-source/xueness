@@ -170,6 +170,12 @@ export async function getDefaultModelSelection(signal?: AbortSignal): Promise<De
   return payload.default ?? null;
 }
 
+/** What leaving the model open means right now, or null when nothing would answer. */
+export async function getUsualModel(signal?: AbortSignal): Promise<DefaultModelSelection | null> {
+  const payload = await get<{ default: DefaultModelSelection | null; effective?: DefaultModelSelection }>("/api/providers/default", signal);
+  return payload.default ?? payload.effective ?? null;
+}
+
 /** POST /api/providers/default; the server validates before storing and answers 400 otherwise. */
 export async function saveDefaultModelSelection(selection: DefaultModelSelection): Promise<DefaultModelSelection | null> {
   const payload = await post<{ default: DefaultModelSelection | null }>("/api/providers/default", {

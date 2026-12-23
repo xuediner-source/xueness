@@ -8,7 +8,7 @@
  * server-directed delay. Messages are ZCode's fixed strings, so upstream
  * text never reaches a classified failure.
  */
-import { ProviderCallbackError, ProviderRequestError, ProviderTransportError, isStreamStop } from "./errors.ts";
+import { ModelRepetitionError, ProviderCallbackError, ProviderRequestError, ProviderTransportError, isStreamStop } from "./errors.ts";
 import { businessCodeKind, isNetworkCode, isProxyCode, isTlsCode, sanitizeProviderCode, type BusinessCodeKind } from "./failure-codes.ts";
 import { isModelStreamIdleTimeoutError } from "./stream-idle-timeout.ts";
 
@@ -20,6 +20,7 @@ export const ModelErrorCode = {
   ModelRequestAuthMissing: "model_request_auth_missing", ModelRequestCancelled: "model_request_cancelled",
   ModelRequestTimeout: "model_request_timeout", ModelRateLimited: "model_rate_limited",
   ModelContextExceeded: "model_context_exceeded",
+  ModelRepetitionLoop: "model_repetition_loop",
 } as const;
 export type ModelErrorCode = (typeof ModelErrorCode)[keyof typeof ModelErrorCode];
 
@@ -28,6 +29,7 @@ export const ModelRetryReason = {
   NetworkError: "network_error", Timeout: "timeout", StreamIdleTimeout: "stream_idle_timeout",
   StaleConnection: "stale_connection", AuthRefresh: "auth_refresh",
   ReasoningSignatureRepair: "reasoning_signature_repair", OffpeakQueued: "offpeak_queued",
+  RepetitionLoop: "repetition_loop",
 } as const;
 export type ModelRetryReason = (typeof ModelRetryReason)[keyof typeof ModelRetryReason];
 
@@ -66,6 +68,7 @@ export const MODEL_FAILURE_MESSAGES = {
   proxy: "Proxy connection failed for the provider request.",
   network: "Network connection failed for the provider request.",
   streamIdleTimeout: "The model stream stopped producing data.",
+  repetition: "The model reply degenerated into a repetition loop.",
   markedRetryable: "Provider marked the model request as retryable.",
   failed: "Model request failed.",
 } as const;
@@ -147,6 +150,7 @@ export function classifyModelFailure(error: unknown, signal?: AbortSignal | null
   if (isModelStreamIdleTimeoutError(error)) {
     return build(shape(E.ModelRequestTimeout, F.StreamIdleTimeout, R.StreamIdleTimeout, true, M.streamIdleTimeout), facts, false);
   }
+  if (error instanceof ModelRepetitionError) return build(shape(E.ModelRepetitionLoop, F.RepetitionLoop, R.RepetitionLoop, true, M.repetition), facts, false);
   if (error instanceof ProviderCallbackError) return build(shape(E.ModelRequestFailed, F.Unknown, R.NetworkError, false, M.failed), facts, false);
   const business = businessCodeKind(facts.providerCode);
   if (business !== null) {

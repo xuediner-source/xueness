@@ -1,0 +1,28 @@
+/** What a tool step is called and what it acted on, in the words a person would use. The phone page shows the same. */
+import { t as tr } from '../../i18n';
+import { formatCommandArgv } from '../../xuenessWorkbench';
+import type { Tool } from './conversationTypes';
+
+const toolKinds: Record<string, string> = { read: '读取', list: '列出', glob: '查找', grep: '搜索',
+  exec: '执行', exec_start: '执行', write: '写入', edit: '修改', search_web: '搜索网页', web_search: '搜索网页', web_fetch: '读取网页',
+  todo_read: '读取待办', todo_write: '更新待办', ask_user: '提问', exec_output: '查看后台任务', exec_kill: '停止后台任务', exit_plan_mode: '退出计划模式', enter_plan_mode: '进入计划模式',
+  // Delegation and memory steps read as actions, not internal tool names.
+  task: '启动子代理', task_collect: '等待子代理结果', task_resume: '继续子代理', task_send_message: '给子代理留言', task_cancel: '取消子代理',
+  memory_remember: '保存记忆', memory_recall: '回想记忆', memory_list: '查看记忆', memory_forget: '忘掉记忆', inspect_image: '识图' };
+
+export function toolKindLabel(name: string): string {
+  return tr(toolKinds[name] ?? name);
+}
+
+export function toolTarget(row: Tool): { text: string; path: boolean } {
+  let input = row.input;
+  if (!input) { try { input = JSON.parse(row.subject) as Record<string, unknown>; } catch { /* plain subject */ } }
+  for (const key of ['path', 'file_path', 'query', 'pattern', 'command', 'cmd', 'url']) {
+    if (typeof input?.[key] === 'string') return { text: input[key] as string, path: key === 'path' || key === 'file_path' };
+  }
+  if (Array.isArray(input?.argv)) return { text: formatCommandArgv(input.argv), path: false };
+  if (Array.isArray(input)) return { text: formatCommandArgv(input), path: false };
+  // File tools may carry the bare path as their subject (e.g. list).
+  const fileTool = ['read', 'list', 'write', 'edit'].includes(row.name);
+  return { text: row.subject, path: fileTool && /^(?:[A-Za-z]:[\\/]|\/|\.{0,2}[\\/]|[\w.-]+[\\/])/.test(row.subject.trim()) };
+}

@@ -2,10 +2,13 @@
 import { execFile, execFileSync } from "node:child_process";
 import { basename } from "node:path";
 import { release, type } from "node:os";
+import { gitSafeArgs, gitSafeArgsSync } from "@xueness/sessions";
 import type { EnvInfo } from "./env-sections.ts";
 
 const MAX_STATUS_LINES = 40;
 const GIT_TIMEOUT_MS = 3000;
+/** Read before the user has approved anything: neither may run a program named by the repository. */
+const STATUS = ["status", "--short", "--ignore-submodules=dirty"], RECENT = ["log", "--no-show-signature", "--oneline", "-n", "5"];
 const GIT_MAX_BUFFER = 512 * 1024;
 const ROOT_CACHE_TTL_MS = 15_000;
 const MAX_ROOT_CACHE = 64;
@@ -51,8 +54,8 @@ export function collectEnvInfo(root: string, platform: NodeJS.Platform = process
   const remoteHead = git(root, ["rev-parse", "--abbrev-ref", "origin/HEAD"]);
   const main = remoteHead?.startsWith("origin/") ? remoteHead.slice(7) : ["main", "master"].find((name) => git(root, ["rev-parse", "--verify", "--quiet", "refs/heads/" + name]) !== null);
   const user = git(root, ["config", "user.name"]);
-  const status = git(root, ["status", "--short"]);
-  const commits = git(root, ["log", "--oneline", "-n", "5"]);
+  const status = git(root, [...gitSafeArgsSync(root), ...STATUS]);
+  const commits = git(root, RECENT);
   return assembleGitInfo(info, branch, main, user, status, commits);
 }
 
@@ -80,8 +83,8 @@ export async function collectEnvInfoAsync(
       gitAsync(root, ["rev-parse", "--abbrev-ref", "HEAD"]),
       gitAsync(root, ["rev-parse", "--abbrev-ref", "origin/HEAD"]),
       gitAsync(root, ["config", "user.name"]),
-      gitAsync(root, ["status", "--short"]),
-      gitAsync(root, ["log", "--oneline", "-n", "5"]),
+      gitSafeArgs(root).then((safe) => gitAsync(root, [...safe, ...STATUS])),
+      gitAsync(root, RECENT),
     ]);
     let main = remoteHead?.startsWith("origin/") ? remoteHead.slice(7) : undefined;
     if (!main) {

@@ -31,8 +31,23 @@ export function loadDefault(store: ProfileStore): Dict {
   if (typeof raw.updatedAt === "string" && pyStrip(raw.updatedAt)) result.updatedAt = pyStrip(raw.updatedAt);
   return result;
 }
+/**
+ * What a request that names no model runs on: the saved default, else the model
+ * from the environment, else the one profile there is. With several profiles and
+ * no default there is no answer, and guessing could spend on the wrong account.
+ */
+export function effectiveDefault(store: ProfileStore): Dict {
+  const saved = loadDefault(store);
+  if (Object.keys(saved).length) return saved;
+  if (process.env.XUENESS_MODEL || process.env.XUENESS_PROVIDER) return { providerId: null, model: null, reasoningEffort: null };
+  const profiles = store.list();
+  return profiles.length === 1 && validId(profiles[0]!.id) ? { providerId: profiles[0]!.id, model: null, reasoningEffort: null } : {};
+}
 export function defaultSelection(method: string, data: unknown, store: ProfileStore): Reply | null {
-  if (method === "GET") { const selection = loadDefault(store); return [200, { default: Object.keys(selection).length ? selection : null }]; }
+  if (method === "GET") { const selection = loadDefault(store); 
+    // Without a saved default, forms still need to know whether leaving the model open will work.
+    const effective = Object.keys(selection).length ? null : effectiveDefault(store);
+    return [200, { default: effective ? null : selection, ...effective && Object.keys(effective).length ? { effective: { ...effective, model: effective.model ?? process.env.XUENESS_MODEL ?? null } } : {} }]; }
   if (method !== "POST") return null;
   if (!isDict(data)) return [400, { error: "body must be a JSON object" }];
   if (Object.keys(data).join(",") === "clear" && data.clear === true) {

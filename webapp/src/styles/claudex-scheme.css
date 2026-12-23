@@ -3,18 +3,18 @@
  * Product capabilities and runtime permissions are shared by both appearances.
  * See docs/claudex-reference-review.md for source provenance and scope. */
 @layer appearance {
+/* The question is a bubble on the right here, so its time stands above it. */
+html[data-xn-palette="claudex"] .xn-zc-turn__clock { margin-bottom: -14px; padding-right: 4px; text-align: right; }
 /* Workbench rules more specific than this appearance keep their values, as
  * they did before cascade layers: revert-layer hands these properties back to
  * the component and plugin layers. Each selector repeats the component rule
  * exactly so its weight is unchanged. */
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__leading:has(.xn-sidebar-status) { position: revert-layer; left: revert-layer; width: revert-layer; }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list .xn-shell-nav__item:hover .xn-shell-nav__link,
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list .xn-shell-nav__item:focus-within .xn-shell-nav__link { padding-right: revert-layer; }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list__recent .xn-shell-nav__link { padding-left: revert-layer; }
 @media (hover: none) {
   html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list .xn-shell-nav__link { padding-right: revert-layer; }
 }
-html[data-xn-palette] .xn-shell-layout .xn-session-header.xn-conv-header { height: revert-layer; min-height: revert-layer; padding: revert-layer; flex-wrap: revert-layer; gap: revert-layer; }
 @media (max-width: 1023px) {
   :where(html[data-xn-palette="claudex"]) .xn-settings-view:is([data-searching="true"], :has(.xn-settings-view__search:focus-within)) .xn-settings-account { border-color: revert-layer; background: revert-layer; }
 }
@@ -138,7 +138,7 @@ html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__item--active,
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__item--active:hover { background: var(--bg-active); }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__link {
   min-height: var(--claudex-row-height);
-  height: var(--claudex-row-height);
+  height: auto;
   gap: 8px;
   padding: 0 10px 0 12px;
   border-radius: 8px;
@@ -146,7 +146,8 @@ html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__link {
   font-size: var(--xn-ui-font-size, 14px);
   font-weight: 400;
 }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list__group .xn-shell-nav__link { padding-left: 32px; }
+html[data-xn-palette="claudex"] .xn-shell-layout .xn-task-list__group .xn-shell-nav__link { padding-left: 20px; }
+html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__link:has(> :is(.xn-sidebar-attention-label, .xn-sidebar-change-summary, .xn-sidebar-remote-summary)) { padding-block: 5px; }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__link--active { font-weight: 400; }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__leading { width: 14px; color: var(--fg-muted); }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-nav__time { color: var(--fg-muted); font-size: 13px; }
@@ -198,35 +199,6 @@ html[data-xn-palette="claudex"] .xn-workbench-leaf[data-pane-focused="true"] { b
 html[data-xn-palette="claudex"] .xn-pane-workbench__canvas:has(> .xn-workbench-leaf ~ .xn-workbench-leaf) .xn-workbench-leaf[data-pane-focused="true"] { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--fg) 24%, transparent); border-radius: 6px; }
 
 /* ── 2. Thread header: 46px, semibold title, bordered action buttons ────── */
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-conversation > .xn-conv-header,
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-conv-header {
-  min-height: var(--claudex-header-height);
-  padding: 0 16px 0 20px;
-  gap: 8px;
-  justify-content: space-between;
-  border-bottom: 0;
-  background: var(--bg);
-}
-html[data-xn-palette="claudex"] .xn-shell-layout--sidebar-collapsed .xn-conversation > .xn-conv-header { padding-inline-start: 52px; }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-conv-header__title { color: var(--fg); font-size: var(--xn-ui-font-size, 14px); font-weight: 400; line-height: 20px; }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-conv-header__tools { gap: 6px; }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-conv-header__action,
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-view-switcher {
-  min-height: 28px;
-  height: 28px;
-  padding: 0 10px;
-  gap: 6px;
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  background: var(--bg);
-  color: var(--fg);
-  font-size: 13px;
-}
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-conv-header__action:hover,
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-view-switcher:hover { background: var(--bg-hover); color: var(--fg); }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-conv-header__action:last-child { width: 28px; padding: 0; border-color: transparent; }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-conv-header__menu { border: 1px solid var(--border); border-radius: 12px; background: var(--bg-popover); box-shadow: var(--shadow-lg); }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-hero__bar { min-height: var(--claudex-header-height); padding: 8px 12px; }
 
 /* ── 3. Thread: 736px column, 14/21 sans, grey user bubble ──────────────── */
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-timeline-stream {
@@ -412,7 +384,6 @@ html[data-xn-palette="claudex"] .xn-shell-layout .xn-hero {
   overflow-y: auto;
   padding: 0 24px 32px;
 }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-hero__bar { align-self: stretch; flex: 0 0 auto; }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-hero__intro {
   display: flex;
   flex: 1 0 auto;
@@ -639,7 +610,6 @@ html[data-xn-palette="claudex"] body .xn-select-menu { border: 1px solid var(--b
 html[data-xn-palette="claudex"] body .xn-select-option { min-height: 30px; border-radius: 8px; }
 html[data-xn-palette="claudex"] body .xn-select-option[data-highlighted] { background: var(--bg-hover); }
 html[data-xn-palette="claudex"] body .xn-select-check { color: var(--fg); }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-workbench-menu > div { border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg); }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-error-banner { border-bottom-color: var(--error-border); background: var(--error-bg); }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-error-banner > button { border-radius: 8px; }
 @media (prefers-reduced-motion: reduce) {
@@ -657,13 +627,6 @@ html[data-xn-palette="claudex"] .xn-shell-layout--desktop-titlebar .xn-desktop-t
 html[data-xn-palette="claudex"] .xn-shell-layout--desktop-titlebar .xn-desktop-titlebar__brand { display: none; }
 html[data-xn-palette="claudex"] .xn-shell-layout--desktop-titlebar .xn-shell-main { padding: 0 var(--claudex-frame-inset) var(--claudex-frame-inset) 0; background: var(--claudex-frame); }
 html[data-xn-palette="claudex"] .xn-shell-layout--desktop-titlebar .xn-shell-main__panel { border-radius: 12px 12px 6px 6px; }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-conversation > .xn-conv-header { height: var(--claudex-header-height); flex: 0 0 auto; }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-conv-header__title { display: flex; align-items: center; gap: 12px; }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-conv-header__title > svg { display: block; flex: 0 0 auto; }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-conv-header__title > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-conv-header__tools > .xn-conv-header__action { width: 28px; min-width: 28px; padding: 0; border: 0; background: transparent; justify-content: center; }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-conv-header__tools > .xn-conv-header__action > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-view-switcher { border: 0; background: transparent; }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-timeline-history-layout { grid-template-columns: minmax(0, 1fr); }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-timeline-history-layout__content { grid-column: 1; }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-conversation-history-rail { grid-column: 1; justify-self: start; }
@@ -706,11 +669,7 @@ html[data-xn-palette="claudex"] .xn-shell-layout .xn-usage-quick__trigger > span
   html[data-xn-palette="claudex"] .xn-shell-layout .xn-hero__intro { margin-top: 20px; }
   html[data-xn-palette="claudex"] .xn-shell-layout .xn-hero { padding-inline: 12px; }
   html[data-xn-palette="claudex"] .xn-shell-layout .xn-composer-toolbar__model-trigger { max-width: 124px; }
-  html[data-xn-palette="claudex"] .xn-shell-layout:not(.xn-shell-layout--desktop-titlebar) .xn-conv-header,
-  html[data-xn-palette="claudex"] .xn-shell-layout:not(.xn-shell-layout--desktop-titlebar) .xn-hero__bar { padding-left: 56px; }
 }
-html[data-xn-palette="claudex"] .xn-shell-layout--sidebar-collapsed:not(.xn-shell-layout--desktop-titlebar) .xn-conv-header,
-html[data-xn-palette="claudex"] .xn-shell-layout--sidebar-collapsed:not(.xn-shell-layout--desktop-titlebar) .xn-hero__bar { padding-left: 56px; }
 
 /* ── 10. Paper, ink and light: what makes it more than a flat cream ──────
  * A real sheet has tooth, takes highlighter, casts a soft warm shadow and is
@@ -738,8 +697,6 @@ html.dark[data-xn-palette="claudex"] {
 html[data-xn-palette="claudex"] .xn-shell-layout,
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-sidebar,
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-shell-main__panel { background-image: var(--claudex-grain); background-size: 200px 200px; }
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-conversation > .xn-conv-header,
-html[data-xn-palette="claudex"] .xn-shell-layout .xn-conv-header { background: transparent; }
 html[data-xn-palette="claudex"] .xn-shell-layout .xn-session-composer-dock:not(.xn-session-composer-dock--centered) { background: linear-gradient(to bottom, transparent, color-mix(in oklab, var(--bg) 94%, transparent) 26px); }
 html[data-xn-palette="claudex"] * { scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--fg) 18%, transparent) transparent; }
 

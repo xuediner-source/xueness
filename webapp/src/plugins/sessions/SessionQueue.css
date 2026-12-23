@@ -21,7 +21,7 @@
 .xn-session-queue__leading { display: grid; flex: 0 0 17px; place-items: center; color: var(--fg-muted); }
 .xn-session-queue__copy { flex: 1 1 auto; min-width: 0; }
 .xn-session-queue__summary { display: flex; min-width: 0; align-items: center; gap: 6px; }
-.xn-session-queue__position { flex: 0 0 auto; color: var(--fg-muted); font-size: 10px; white-space: nowrap; }
+.xn-session-queue__position { flex: 0 0 auto; color: var(--fg-muted); font-size: 11px; white-space: nowrap; }
 .xn-session-queue__copy p {
   display: -webkit-box;
   flex: 1 1 auto;
@@ -47,7 +47,7 @@
   overflow: hidden;
   margin-top: 1px;
   color: var(--warn-fg);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 14px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -66,7 +66,7 @@
 .xn-session-queue__status {
   flex: 0 0 auto;
   color: var(--fg-muted);
-  font-size: 10px;
+  font-size: 11px;
   white-space: nowrap;
 }
 .xn-session-queue__status[data-status="completed"] { color: var(--ok-fg); }

@@ -4,7 +4,7 @@
  * timeline code loads lazily on demand.
  */
 import React, { lazy, Suspense } from "react";
-import { CircleHelp, Monitor } from "lucide-react";
+import { Monitor } from "lucide-react";
 import { t as tr, tf, type useLocale } from "../../i18n";
 import type { RunChoices } from "../../xuenessBridge";
 import type { ComposerCatalog, ComposerModel } from "../../xuenessComposer";
@@ -16,6 +16,7 @@ import { optionalComponent } from "../extensions/optionalFrontend";
 import type { RemoteSessionAdapter } from "../remote/remoteSessionAdapter";
 import { CommandReceiptRecovery } from "./CommandReceiptRecovery";
 import { ConversationTimelineViewport } from "./ConversationTimelineViewport";
+import { OrbitMap } from "./OrbitMap";
 import { heroGreeting } from "./WorkbenchHeader";
 import { XuenessStartPage, type StartPageAction } from "./XuenessStartPage";
 import { Composer } from "./XuenessWorkbenchView";
@@ -58,7 +59,6 @@ export type WorkbenchStartViewProps = {
   lightweightLayout: boolean;
   claudexAppearance: boolean;
   locale: ReturnType<typeof useLocale>;
-  viewSwitcher: React.ReactNode;
   workspaceContext: React.ReactNode;
   composerCatalog: ComposerCatalog;
   draftRoot: string | undefined;
@@ -92,16 +92,20 @@ export type WorkbenchStartViewProps = {
   refreshComposerCatalog: () => Promise<void>;
   onSend: NonNullable<ComposerProps["onSend"]>;
   appendTextToComposer: (targetSessionId: string | null, text: string, workspaceRoot?: string) => void;
+  /** A line under the greeting, such as what an update brought. */
+  notice?: React.ReactNode;
 };
 
 /** Body of `.xn-empty-state-shell`: the start page with the docked new-task composer. */
 export function WorkbenchStartView({
-  isPluginEffective, lightweightLayout, claudexAppearance, locale, viewSwitcher, workspaceContext, composerCatalog, draftRoot,
+  isPluginEffective, lightweightLayout, claudexAppearance, locale, workspaceContext, composerCatalog, draftRoot,
   choices, selectedComposerModel, startPageActions, recentProjects, liveSessions, selectSession, chooseWorkspace, remoteDialogOpen, setRemoteDialogOpen,
   setRemoteAdapter, updateChoices, setPanel, busy, runError, creatingSession, activeId, stoppingSessions, handleStop, sessionCommands, handleRefreshAll,
   composer, workspaceKey, commandRoot, starterWorkspaceKey, composerModelReady, composerCatalogLoading, composerCatalogError, refreshComposerCatalog, onSend,
-  appendTextToComposer,
+  appendTextToComposer, notice,
 }: WorkbenchStartViewProps) {
+  // The Tavern keeps its own chats while it is on; they stay out of the workbench's start page.
+  const orbitSessions = isPluginEffective("tavern") ? liveSessions.filter(item => item.plugin !== "tavern") : liveSessions;
   return (
     <ConversationTimelineViewport
       autoScroll={false}
@@ -109,28 +113,23 @@ export function WorkbenchStartView({
       centerEmptyStateWithDock
       emptyState={
         <div className="xn-empty-state-content">
-          {!lightweightLayout && (
-            <div className="xn-hero__bar">
-              <details className="xn-workbench-menu">
-                <summary aria-label={tr("工作台")}><CircleHelp size={16} /></summary>
-                <div>{viewSwitcher}</div>
-              </details>
-            </div>
-          )}
           <div className="xn-hero__intro">
-            <div className="xn-hero__brand" aria-hidden="true"><IconXuenessMark size={34} className="xn-hero__brand-mark" /></div>
+            {claudexAppearance || lightweightLayout
+              ? <div className="xn-hero__brand" aria-hidden="true"><IconXuenessMark size={34} className="xn-hero__brand-mark" /></div>
+              : <OrbitMap sessions={orbitSessions} onSelect={selectSession} observed={creatingSession} />}
             <h1 className="xn-hero__greeting">
               {claudexAppearance
                 ? tf("我们应该在 {0} 中做些什么？", [composerCatalog.roots.find(item => item.path === (draftRoot ?? composerCatalog.root))?.name ?? (draftRoot ?? composerCatalog.root)?.split(/[/\\]/u).filter(Boolean).pop() ?? "Xueness"])
                 : heroGreeting(new Date())}
             </h1>
             <p className="xn-hero__hint">{tr("描述你想完成的事，Xueness 会在你的工作区里执行。")}</p>
+            {!lightweightLayout && notice}
           </div>
           {!lightweightLayout && (
             <XuenessStartPage
               actions={startPageActions}
               projects={recentProjects}
-              sessions={isPluginEffective('tavern') ? liveSessions.filter(item => item.plugin !== 'tavern') : liveSessions}
+              sessions={orbitSessions}
               locale={locale}
               onSelectSession={selectSession}
               onSelectProject={root => chooseWorkspace(root)}

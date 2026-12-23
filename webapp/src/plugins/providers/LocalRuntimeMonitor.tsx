@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, ChevronDown, Cpu, HardDrive, MemoryStick, Pause, Play, RefreshCw } from 'lucide-react';
 import { startRuntimeSampling } from './runtimeSampling';
-import { t } from '../../i18n';
+import { dateText, t } from '../../i18n';
 import '../../styles/local-runtime-monitor.css';
 
 /** providers.model_fit: GPU card and the entry to the model fit check, loaded when the details open. */
@@ -52,11 +52,6 @@ export type LocalRuntimeSession = {
   tool_timings?: { step: number; name: string; tool_call_id: string; seconds: number; ok: boolean }[];
 };
 
-/** Inert footprint of the collapsed request telemetry bar (no text, not focusable). */
-export function RequestTimingPlaceholder() {
-  return <div className="xn-request-telemetry-placeholder" aria-hidden="true" />;
-}
-
 export function RequestTiming({ session }: { session: LocalRuntimeSession | null }) {
   const rows = (session?.runtime_activity_history ?? []).slice(-24);
   const activity = session?.runtime_activity ?? null;
@@ -70,10 +65,9 @@ export function RequestTiming({ session }: { session: LocalRuntimeSession | null
   const showDetailsLabel = status.phase !== 'completed';
   // The lightweight footer already reports a normal completed turn. Keep the
   // request timing panel for errors/stalls, where its details are actionable.
-  // A hidden panel still keeps its collapsed footprint, so starting or
-  // finishing a run does not push the conversation by one bar height.
+  // It leaves no empty strip behind: the conversation is held at its end, so nothing being read moves.
   // A finished turn already says how it ended in its folded summary; step timing stays in the context lens.
-  if (status.phase === 'completed') return <RequestTimingPlaceholder />;
+  if (status.phase === 'completed') return null;
   return <details className="xn-request-telemetry" data-testid="request-telemetry" open={status.phase === 'provider_error' || status.phase === 'stalled'}>
     <summary className="xn-request-telemetry__summary" title={t('本轮用时与用量')}>
       <Activity size={13} aria-hidden="true" />
@@ -139,14 +133,14 @@ export type RuntimeMetrics = {
 };
 
 const PHASE_LABELS: Record<string, string> = {
-  waiting_model: '等待模型', queued_model: '等待并发名额', retrying: '自动重试', thinking: '思考', generating: '生成', tools: '工具调用',
+  waiting_model: '等待模型', queued_model: '等待并发名额', retrying: '自动重试', restarting: '重新生成', thinking: '思考', generating: '生成', tools: '工具调用',
   repairing: '修复', completed: '已完成', needs_review: '需要审核', paused: '已暂停',
   stopped: '已停止', stalled: '运行停滞', awaiting_user: '等待用户', provider_error: '供应商错误',
   interrupted: '已中断', running: '运行中', pending: '等待启动', failed: '失败',
   cancelled: '已取消', closed: '已关闭', unknown: '未知',
 };
 
-const LIVE_REQUEST_PHASES = new Set(['waiting_model', 'queued_model', 'retrying', 'thinking', 'generating', 'tools', 'repairing', 'stalled']);
+const LIVE_REQUEST_PHASES = new Set(['waiting_model', 'queued_model', 'retrying', 'restarting', 'thinking', 'generating', 'tools', 'repairing', 'stalled']);
 
 function currentRequestStatus(session: LocalRuntimeSession | null): { phase: string; label: string; running: boolean } {
   const sessionStatus = typeof session?.status === 'string' ? session.status.trim() : '';
@@ -274,7 +268,7 @@ function MetricCard({ icon, label, value, detail, percent }: {
 function dateLabel(value: string | undefined): string {
   if (!value) return '—';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleTimeString();
+  return Number.isNaN(date.getTime()) ? '—' : dateText(date, 'time');
 }
 
 function RuntimeActivityView({ session }: { session: LocalRuntimeSession | null }) {

@@ -16,7 +16,9 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bindPluginEnabled as bindAutomationProbe, createAutomationHttp, Scheduler } from "@xueness/plugin-automation";
 import { bindExpertPluginEnabled, bindPluginEnabled as bindDynamicProbe, createWorkflowHttp, dispatchDynamicRuns, dispatchExpert, setWorkerLauncher, validatePlan, workflowBridge, WorkflowStore, type Row, type WorkerLauncher } from "@xueness/plugin-workflows";
+import type { ProfileStore } from "@xueness/plugin-providers";
 import type { SessionStore } from "@xueness/sessions";
+import { LENT_MODELS_ENV, lendModels, plannedPluginModels } from "./lent-models.ts";
 import { effectivePlugins } from "./plugin-state.ts";
 import { answerWorkflowActor } from "./workflow-actors.ts";
 
@@ -36,6 +38,8 @@ export interface WorkflowsAutomationOptions {
   /** False for a one-shot CLI host: the serving process owns the cron and off-peak scheduler. */
   scheduler?: boolean;
   subscribe?: (sync: () => void) => () => void;
+  /** The host's model profiles, plugin-supplied ones included. */
+  profiles?: ProfileStore;
 }
 
 const here = fileURLToPath(import.meta.url);
@@ -80,13 +84,26 @@ async function stopRecordedCommands(store: WorkflowStore, wid: string): Promise<
 }
 
 /** The detached worker launcher, plus `desktop_lifecycle` for the workers a desktop host owns. */
-export function workerLauncher(options: { projectRoot: string; env: NodeJS.ProcessEnv }) {
+export function workerLauncher(options: { projectRoot: string; env: NodeJS.ProcessEnv; /** With it, plans may use plugin-supplied models (`lent-models.ts`). */ profiles?: ProfileStore }) {
   const desktop = !!options.env.XUENESS_DESKTOP_HOST;
   const workers = new Map<ChildProcess, { store: WorkflowStore; wid: string }>();
+  let closing = false;
   const launch: WorkerLauncher = (store, wid) => {
     // Popen raises at once when the program is missing; a spawn error is asynchronous.
     if (!existsSync(WORKER_SCRIPT)) throw Object.assign(new Error(`No such file or directory: '${WORKER_SCRIPT}'`), { code: "ENOENT", errno: 2, syscall: "spawn" });
-    const env = desktop ? { ...options.env, XUENESS_DESKTOP_OWNER_PID: String(process.pid) } : { ...options.env };
+    const external = options.profiles?.external;
+    const borrowed = external ? plannedPluginModels(options.profiles!, store.load(wid).plan) : [];
+    if (!external || borrowed.length === 0) { start(store, wid); return; }
+    // The gateway comes up first (seconds on a cold start), then the worker is told where it is.
+    lendModels(external, borrowed).then((lent) => {
+      if (!closing && store.load(wid).control !== "cancel") start(store, wid, { [LENT_MODELS_ENV]: lent });
+      else store.update(wid, (record) => { record.status = "cancelled"; });
+    }).catch((error: unknown) => {
+      try { store.update(wid, (record) => { record.status = "failed"; record.error = error instanceof Error ? error.message.slice(0, 500) : String(error); }); } catch { /* the record is gone */ }
+    });
+  };
+  const start = (store: WorkflowStore, wid: string, extra: NodeJS.ProcessEnv = {}): void => {
+    const env = { ...options.env, ...extra, ...(desktop ? { XUENESS_DESKTOP_OWNER_PID: String(process.pid) } : {}) };
     const child = spawn(process.execPath, [WORKER_SCRIPT, store.state, wid], { cwd: options.projectRoot, env, stdio: "ignore", windowsHide: true, detached: !desktop });
     child.once("error", () => { try { store.update(wid, (record) => { record.status = "failed"; }); } catch { /* the record is gone */ } });
     if (!desktop) { child.unref(); return; }
@@ -97,6 +114,7 @@ export function workerLauncher(options: { projectRoot: string; env: NodeJS.Proce
     launch,
     /** `desktop_lifecycle.shutdown`: cancel, wait up to two seconds, then stop what is left. */
     async shutdown(): Promise<void> {
+      closing = true;
       const owned = [...workers];
       for (const [child, { store, wid }] of owned) if (live(child)) { try { store.control(wid, "cancel"); } catch { /* not active */ } }
       const deadline = performance.now() + 2000;
@@ -122,7 +140,7 @@ export function createWorkflowsAutomation(o: WorkflowsAutomationOptions) {
   // `is_enabled(state_dir, id)` for the plugin modules' own gates, on whichever state they were given.
   const probe = (state: string, id: string): boolean => (resolve(state) === own ? enabled : effectivePlugins(o.projectRoot, state))(id);
   bindDynamicProbe(probe); bindExpertPluginEnabled(probe); bindAutomationProbe(probe);
-  const workers = workerLauncher({ projectRoot: o.projectRoot, env: o.env });
+  const workers = workerLauncher({ projectRoot: o.projectRoot, env: o.env, ...(o.profiles ? { profiles: o.profiles } : {}) });
   setWorkerLauncher(workers.launch); activeLauncher = workers.launch;
   const store = (): WorkflowStore => new WorkflowStore(stateDir, { launcher: workers.launch });
   // The web fence: web-runs first (the base of a relative root), the project, then the declared roots.

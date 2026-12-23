@@ -46,7 +46,8 @@ export function applyConversationPatch(
     }
     const key = operation.path.at(-1)!;
     if (!parent || typeof parent !== 'object') throw new Error('Invalid patch parent');
-    if (operation.op === 'delete') delete parent[key];
+    // A list closes the gap, as the service's own replay does: windows of the newest entries drop their oldest this way.
+    if (operation.op === 'delete') { if (Array.isArray(parent)) parent.splice(Number(key), 1); else delete parent[key]; }
     else if (operation.op === 'set') parent[key] = structuredClone(operation.value);
     else if (operation.op === 'append') {
       const target = parent[key];

@@ -25,6 +25,7 @@ export interface ToolJudgeHostOptions {
   scope: { foreground: true } | { run: string };
   /** "off" runs only preflight; absent or "inherit" follows the settings. */
   override?: "inherit" | "off" | JudgeSelection;
+  /** The host's own resolver, which also knows the models plugins supply; the saved profiles by default. */
   resolveProvider?(selection: JudgeSelection): AgentProvider;
   shell?: "posix" | "powershell";
   /** Workspace & environment bindings for deterministic model-free preflight checks. */

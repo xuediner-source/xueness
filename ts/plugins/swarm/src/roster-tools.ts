@@ -50,15 +50,30 @@ const CHANNEL_PROPERTIES: Record<string, JsonSchema> = {
   member: { type: "string", description: "Target member name for subscribe/unsubscribe." },
 };
 
-function formatModels(configured: readonly SwarmModelOption[], approved?: readonly { providerId: string; model: string | null }[]): Row {
+/** A gateway can offer hundreds of models; a tool answer shows the useful end of the list. */
+const MODEL_LIMIT = 40;
+
+/** Matches first by query, then saved profiles and routing groups ahead of a gateway's single models. */
+export function selectModels(configured: readonly SwarmModelOption[], query = ""): { shown: SwarmModelOption[]; hidden: number } {
+  const words = query.toLowerCase().split(/\s+/u).filter(Boolean);
+  const matched = words.length === 0 ? [...configured]
+    : configured.filter((item) => { const text = `${item.providerId} ${item.model ?? ""} ${item.name ?? ""} ${item.source ?? ""}`.toLowerCase(); return words.every((word) => text.includes(word)); });
+  const rank = (item: SwarmModelOption): number => (item.group ? 1 : item.source === undefined || item.source === "saved" ? 0 : 2);
+  const ordered = matched.map((item, index) => ({ item, index })).sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index).map(({ item }) => item);
+  return { shown: ordered.slice(0, MODEL_LIMIT), hidden: Math.max(0, ordered.length - MODEL_LIMIT) };
+}
+
+function formatModels(configured: readonly SwarmModelOption[], approved?: readonly { providerId: string; model: string | null }[], hidden = 0): Row {
   return {
     default: "inherit",
+    ...(hidden > 0 ? { notShown: hidden } : {}),
     ...(approved ? { approvedModels: approved } : {}),
     configuredModels: configured.map((item) => ({
       provider_id: item.providerId,
       model: item.model,
       ...(item.name ? { name: item.name } : {}),
       ...(item.source ? { source: item.source } : {}),
+      ...(item.group ? { routingGroup: true } : {}),
     })),
   };
 }
@@ -67,14 +82,15 @@ export function parentRosterTools(binding: SwarmBinding, owned: (env: ToolEnv, i
   return [
     {
       name: "swarm_models",
-      description: "List configured model profiles (including Magpie gateway models) that can be assigned in swarm_start or swarm_add.",
-      inputSchema: { type: "object", additionalProperties: false, properties: { swarm_id: { type: "string" } } },
+      description: "List configured model profiles (saved ones, plus Magpie gateway and Colab models) that can be assigned in swarm_start or swarm_add. A Magpie routing group keeps a member going when one account runs out.",
+      inputSchema: { type: "object", additionalProperties: false, properties: { swarm_id: { type: "string" }, query: { type: "string", maxLength: 80, description: "Optional words to find in the model or provider name." } } },
       gate: "planning", mutating: false, readOnly: true, concurrencySafe: true, requires: STATE,
       run: (input: Row, env: ToolEnv) => guarded(() => {
-        const configured = binding.listModels?.() ?? [];
+        const { shown: configured, hidden } = selectModels(binding.listModels?.() ?? [], text(input.query));
         const approved = input.swarm_id ? owned(env, input.swarm_id).approvedModels : undefined;
-        const data = formatModels(configured, approved);
-        const lines = configured.map((m) => `- { provider_id: "${m.providerId}", model: ${m.model ? `"${m.model}"` : "null"} }${m.name ? ` (${m.name})` : ""}`);
+        const data = formatModels(configured, approved, hidden);
+        const lines = configured.map((m) => `- { provider_id: "${m.providerId}", model: ${m.model ? `"${m.model}"` : "null"} }${m.name ? ` (${m.name}${m.group ? ", routing group" : ""})` : ""}`);
+        if (hidden > 0) lines.push(`- … ${hidden} more; pass "query" to find one`);
         return ok(lines.length ? `Available models:\n- "inherit" (current conversation model)\n${lines.join("\n")}` : "Available models: \"inherit\" (current conversation model).", data);
       }),
     },
@@ -150,10 +166,11 @@ export function memberRosterTools(binding: SwarmBinding): ToolDefinition[] {
     {
       ...base, name: "swarm_models", readOnly: true, concurrencySafe: true,
       description: "List models approved for this swarm (usable immediately with swarm_model or swarm_add) and configured host models.",
-      inputSchema: { type: "object", additionalProperties: false, properties: {} },
-      run: () => guarded(() => {
+      inputSchema: { type: "object", additionalProperties: false, properties: { query: { type: "string", maxLength: 80, description: "Optional words to find in the model or provider name." } } },
+      run: (input: Row) => guarded(() => {
         const record = service().get(me.swarmId);
-        const data = formatModels(binding.listModels?.() ?? [], record.approvedModels ?? []);
+        const { shown, hidden } = selectModels(binding.listModels?.() ?? [], text(input.query));
+        const data = formatModels(shown, record.approvedModels ?? [], hidden);
         const approved = (record.approvedModels ?? []).map((m) => `{ provider_id: "${m.providerId}", model: ${m.model ? `"${m.model}"` : "null"} }`);
         return ok(`Swarm models: "inherit"${approved.length ? `, ${approved.join(", ")}` : ""}.`, data);
       }),

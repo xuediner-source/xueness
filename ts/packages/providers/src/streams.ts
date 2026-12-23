@@ -28,7 +28,10 @@ export interface StreamObservers {
   onDelta?: ((text: unknown) => unknown) | null;
   onReasoningDelta?: ((text: unknown) => unknown) | null;
   onToolDelta?: ((snapshot: ToolSnapshot) => unknown) | null;
+  /** Every raw piece of a tool call's arguments; unlike snapshots it is unbounded and an error from it ends the stream. */
+  onToolInput?: ((piece: ToolInputPiece) => unknown) | null;
 }
+export interface ToolInputPiece { key: string; delta: string }
 
 export interface StreamResult {
   text: string;
@@ -198,6 +201,10 @@ export async function readOpenAiStream(response: HttpResponse, options: OpenAiSt
     const fragments = get(delta, "tool_calls");
     if (fragments !== null) {
       calls.add(fragments);
+      if (options.onToolInput) for (const fragment of fragments as Dict[]) {
+        const piece = isDict(fragment["function"]) ? get(fragment["function"], "arguments") : null;
+        if (typeof piece === "string" && piece) notifyStreamCallback(options.onToolInput, { key: String(get(fragment, "index", 0)), delta: piece });
+      }
       if (options.onToolDelta) {
         const indexes = [...new Set((fragments as Dict[]).map((fragment) => get(fragment, "index", 0) as number))];
         for (const index of indexes) {

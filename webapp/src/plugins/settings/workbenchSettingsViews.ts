@@ -8,6 +8,8 @@ import { lazy } from "react";
 import { optionalComponent } from "../extensions/optionalFrontend";
 
 export const CapabilitiesPanel = lazy(() => import('../../XuenessCapabilitiesPanel').then(module => ({ default: module.CapabilitiesPanel })));
+export const WhatsNewList = lazy(() => import("../updates/WhatsNew").then(module => ({ default: module.WhatsNewList })));
+export const WhatsNewNotice = lazy(() => import("../updates/WhatsNew").then(module => ({ default: module.WhatsNewNotice })));
 export const DesktopUpdates = lazy(() => import("../updates/DesktopUpdates").then(module => ({ default: module.DesktopUpdates })));
 export const ModelManager = lazy(() => import("../providers").then(module => ({ default: module.ModelManager })));
 // Marketplace plugins: their interface comes from the package the user downloaded (see optionalFrontend.ts).

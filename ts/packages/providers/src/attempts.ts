@@ -12,7 +12,7 @@
  */
 import { performance } from "node:perf_hooks";
 import {
-  ProviderCallbackError, ProviderCancelled, ProviderRequestError, ProviderTransportError, RetryableProviderError,
+  ModelRepetitionError, ProviderCallbackError, ProviderCancelled, ProviderRequestError, ProviderTransportError, RetryableProviderError,
   httpErrorCategory, isStreamStop, toProviderRequestError,
 } from "./errors.ts";
 import type { HttpRequestSpec } from "./http.ts";
@@ -49,7 +49,7 @@ function transportName(error: ProviderTransportError | DeadlineExpired): string 
 /** Failures Python lets propagate untouched: classified errors, cancellation, user stops. */
 function passesThrough(error: unknown): boolean {
   return error instanceof ProviderRequestError || error instanceof ProviderCallbackError
-    || error instanceof ProviderCancelled || isStreamStop(error);
+    || error instanceof ProviderCancelled || error instanceof ModelRepetitionError || isStreamStop(error);
 }
 
 const deadlineError = (exceptionType: string): ProviderRequestError =>

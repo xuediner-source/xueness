@@ -2,7 +2,7 @@
  * The phone page's calls. Everything goes to the desktop's own API (same routes, same CSRF flow as the
  * workbench); this file only picks the pieces a phone needs and keeps the phone's non-yolo model choice.
  */
-import { getLocale, t as tr, tf } from "../../../i18n";
+import { dateText, getLocale, t as tr, tf } from "../../../i18n";
 import type { ComposerCatalog, ComposerModel } from "../../../xuenessComposer";
 import type { RunChoices } from "../../../xuenessBridge";
 import type { DefaultModelSelection } from "../../providers/providerApi";
@@ -17,7 +17,8 @@ import { answerQuestion as submitQuestionText, answerQuestionCards, parseQuestio
 import type { ConversationSnapshot, Result, SessionSummary } from "../../sessions/workbenchTypes";
 
 export type { ComposerCatalog, ComposerModel, DefaultModelSelection, PermissionMode };
-export type MobileChoices = { providerId: string; model: string; effort: string; permission: PermissionMode };
+/** `persistent` belongs to the message being written, so it is never stored on the phone. */
+export type MobileChoices = { providerId: string; model: string; effort: string; permission: PermissionMode; persistent?: boolean };
 export type PhoneAuthBlock = { kind: "revoked" | "paused" | "disabled"; detail?: string };
 
 const STORE = "xn-phone-choices";
@@ -41,7 +42,7 @@ export function readChoices(): Partial<MobileChoices> {
 }
 
 export function saveChoices(choices: MobileChoices): void {
-  const persisted: MobileChoices = { ...choices, permission: safePermission(choices.permission) };
+  const { persistent: _persistent, ...kept } = choices, persisted: MobileChoices = { ...kept, permission: safePermission(choices.permission) };
   try { localStorage.setItem(STORE, JSON.stringify(persisted)); } catch { /* private mode */ }
 }
 
@@ -72,6 +73,7 @@ export function runChoices(choices: MobileChoices, acknowledgeYolo = false): Run
     provider_id: choices.providerId,
     model: choices.model,
     ...(choices.effort ? { reasoning_effort: choices.effort } : {}),
+    ...(choices.persistent !== undefined ? { persistent: choices.persistent } : {}),
     permission_mode: mode,
     ...(mode === "yolo" && acknowledgeYolo ? { acknowledge_yolo: true } : {}),
   };
@@ -149,6 +151,17 @@ export async function loadMobilePlugins(signal?: AbortSignal): Promise<Set<strin
   return new Set((payload.plugins ?? []).filter(item => item.effective).map(item => item.id));
 }
 
+/** The start of each task's last answer, which the desktop's index carries beside its rows. */
+function withPreviews(rows: SessionSummary[], payload: unknown): (SessionSummary & { preview?: string })[] {
+  const entries = (payload as { sessions?: { id?: unknown; lastAssistantPreview?: unknown }[] } | null)?.sessions;
+  if (!Array.isArray(entries)) return rows;
+  const said = new Map(entries.flatMap(item => typeof item?.id === "string" && typeof item.lastAssistantPreview === "string" ? [[item.id, item.lastAssistantPreview] as const] : []));
+  return rows.map(row => {
+    const preview = said.get(row.id)?.replace(/[\s*#`>_]+/g, " ").trim().slice(0, 140);
+    return preview ? { ...row, preview } : row;
+  });
+}
+
 export async function loadMobileSessions(previous: SessionSummary[], signal?: AbortSignal): Promise<Result<SessionSummary[]>> {
   const readLegacy = async (s?: AbortSignal): Promise<Result<SessionSummary[]>> => {
     try {
@@ -162,7 +175,7 @@ export async function loadMobileSessions(previous: SessionSummary[], signal?: Ab
   const readIndex = async (s?: AbortSignal): Promise<Result<SessionSummary[]>> => {
     try {
       const payload = await requestGet<unknown>("/api/sessions/index", s);
-      return { ok: true, value: parseSessionsIndex(payload) };
+      return { ok: true, value: withPreviews(parseSessionsIndex(payload), payload) };
     } catch (error) {
       if (detectPhoneAuthBlock(error)) throw error;
       return { ok: false, error: toErrorMessage(error) };
@@ -256,7 +269,7 @@ export function formatMobileAgo(iso?: string): string {
   if (seconds < 60) return tr("刚刚");
   if (seconds < 3600) return tf("{0} 分钟前", [Math.floor(seconds / 60)]);
   if (seconds < 86400) return tf("{0} 小时前", [Math.floor(seconds / 3600)]);
-  return new Date(parsed).toLocaleDateString();
+  return dateText(parsed, 'date');
 }
 
 /** Structured question transport for PendingQuestion that propagates phone auth blocks cleanly. */

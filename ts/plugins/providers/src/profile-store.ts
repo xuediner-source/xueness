@@ -49,6 +49,8 @@ export interface ExternalProfiles {
   record(id: string): Dict | null;
   resolve(record: Dict, selection: { model?: string | null; reasoningEffort?: string | null; runtimeProfile?: string | null }): ChatProvider;
   supplier(record: Dict): Dict | null;
+  /** Make the profile's endpoint answer (start its gateway); its record may name another port afterwards. */
+  prepare?(record: Dict): Promise<void>;
 }
 export class ProfileStore {
   readonly stateDir: string;

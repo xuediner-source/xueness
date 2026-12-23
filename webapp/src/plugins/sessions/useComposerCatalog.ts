@@ -9,7 +9,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { t as tr, type useLocale } from "../../i18n";
 import { getDefaultModelSelection, listCommandCatalog, type XuenessPlugin } from "../../xuenessApi";
 import { getRunChoices, mergeRunChoices, setRunChoices, type RunChoices } from "../../xuenessBridge";
-import { emptyComposerCatalog, runtimeProfileFromSession, type ComposerCatalog } from "../../xuenessComposer";
+import { emptyComposerCatalog, type ComposerCatalog } from "../../xuenessComposer";
+import { sessionRunChoices, usualRunChoices } from "./sessionChoices";
 import type { WorkbenchSession } from "../../xuenessWorkbench";
 import { createComposerCatalogLoader, clearWorkspaceComposerCatalog } from './composerCatalogLifecycle';
 import { readPersistedDraft } from "./composerDraftStore";
@@ -109,16 +110,11 @@ export function useComposerCatalog({ activeId, activeIdRef, session, executingSe
         if (defaultModelChosen.current) return;
         defaultModelChosen.current = true;
         if (getRunChoices().provider_id) return;
-        // The saved default (providers.default_selection) comes first, as the server
-        // resolves a run without a choice; then the environment model, then the first profile.
         const saved = isPluginEffective("providers") ? getDefaultModelSelection().catch(() => null) : Promise.resolve(null);
         void saved.then(selection => {
           if (getRunChoices().provider_id) return;
-          const preferred = selection?.providerId ? next.models.find(model => model.configured && model.id === selection.providerId) : undefined;
-          if (preferred) { updateChoices({ provider_id: preferred.id, model: selection?.model || undefined, reasoning_effort: selection?.reasoningEffort || undefined }); return; }
-          if (next.models.some(model => model.id === "" && model.configured)) return;
-          const first = next.models.find(model => model.configured);
-          if (first) updateChoices({ provider_id: first.id || undefined, model: undefined, reasoning_effort: undefined });
+          const usual = usualRunChoices(next.models, selection);
+          if (usual) updateChoices(usual);
         });
       },
       onError: reason => {
@@ -147,14 +143,7 @@ export function useComposerCatalog({ activeId, activeIdRef, session, executingSe
     updateChoices({
       remote: session.remote_connection?.id,
       browser: session.browser_enabled === true && isPluginEffective("browser"),
-      ...(selection && offered ? {
-        provider_id: selection.provider_id || undefined,
-        model: selection.model || undefined,
-        reasoning_effort: selection.reasoning_effort || undefined,
-      } : {}),
-      runtime_profile: runtimeProfileFromSession(session.runtime_profile),
-      ...(session.permission_mode ? { permission_mode: session.permission_mode } : {}),
-      mode: session.mode === "plan" ? "plan" : "build",
+      ...sessionRunChoices(session, offered),
     });
   }, [session, activeId, executingSessions, updateChoices, isPluginEffective, composerCatalog.models, composerCatalogLoading]);
 

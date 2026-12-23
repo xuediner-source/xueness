@@ -43,6 +43,9 @@ export interface ModelRetryInfo extends Row {
 
 const SLICE_MS = 250;
 
+/** ZCode `repetitionLoopMaxResends`: afterwards the request runs unchecked, so a reply that is meant to repeat still arrives. */
+export const MAX_REPETITION_RESENDS = 2;
+
 /**
  * Until the model has answered once in a session, a connection that is refused, cannot be
  * resolved or has no route gets at most this many attempts: the server is most likely not
@@ -74,6 +77,7 @@ export class ModelRetry {
   #queuedMs?: number;
   #modelInfo?: Row;
   #emptyRetries = 0;
+  #repetitions = 0;
 
   constructor(context: AgentContext, now: () => number, budgetOverride?: ModelRetryBudget) {
     const settings = context.options.modelRetry;
@@ -86,6 +90,8 @@ export class ModelRetry {
 
   /** Completed attempts beyond the first. */
   get retries(): number { return this.#attempt - 1; }
+  /** A reply may still be dropped for looping: the resend must be allowed, or the check would only lose the reply. */
+  get canResendRepetition(): boolean { return this.#repetitions < MAX_REPETITION_RESENDS && retryBudgetAllows(this.budget, this.#attempt, this.retry.maxAttempts); }
   get canRetryEmpty(): boolean { return this.#emptyRetries < 1 && this.#attempt < this.retry.maxAttempts; }
 
   #base(context: AgentContext): Row {
@@ -165,15 +171,17 @@ export class ModelRetry {
     const facts: Row = { ...failure.statusCode !== undefined ? { statusCode: failure.statusCode } : {},
       ...failure.providerCode !== undefined ? { providerErrorCode: failure.providerCode } : {},
       ...failure.retryAfterMs !== undefined ? { retryAfterMs: failure.retryAfterMs } : {} };
-    const delayMs = calculateRetryDelay(this.retry, this.#attempt, failure.retryAfterMs, this.#random);
+    const repetition = failure.reason === "repetition_loop";
+    const delayMs = repetition ? 0 : calculateRetryDelay(this.retry, this.#attempt, failure.retryAfterMs, this.#random);
     const firstContact = !options.empty && this.budget !== ModelRetryBudget.Unbounded && !answered.has(context.session) && isUnreachableFailure(error);
     const maxAttempts = firstContact ? Math.min(this.retry.maxAttempts, UNREACHABLE_MAX_ATTEMPTS) : this.retry.maxAttempts;
     const allowed = !options.committed && isRetryableFailure(failure) && !stopped() && !signal.aborted && context.enabled("providers")
-      && (options.empty ? this.canRetryEmpty : retryBudgetAllows(this.budget, this.#attempt, maxAttempts))
+      && (options.empty ? this.canRetryEmpty : repetition ? this.canResendRepetition : retryBudgetAllows(this.budget, this.#attempt, maxAttempts))
       && (!Number.isFinite(context.deadline) || this.#now() + delayMs / 1000 < context.deadline);
     await this.failed(context, error, signal, extensions, !allowed, failure);
     if (!allowed) return false;
     if (options.empty) this.#emptyRetries += 1;
+    if (repetition) this.#repetitions += 1;
     const info: ModelRetryInfo = { ...base, requestId: this.requestId, attempt: this.#attempt, nextAttempt: this.#attempt + 1,
       maxAttempts: firstContact ? maxAttempts : Number(base.maxAttempts), delayMs, reason: failure.retryReason, errorCode: failure.code, message: failure.message, ...facts };
     context.emit({ type: "model_retry_scheduled", ...info });

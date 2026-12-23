@@ -31,7 +31,7 @@ export function usePrimaryFork({ activeId, activeIdRef, setActiveId, setPanel, i
     const targetSessionId = activeId;
     const current = sessionSnapshotRef.current;
     if (!targetSessionId || !current || current.id !== targetSessionId || !isPluginEffective('sessions')) return;
-    appendTextToComposer(targetSessionId, selectedTextPrompt(current.title || current.task, selection.turnId, selection.text));
+    appendTextToComposer(targetSessionId, selectedTextPrompt(current.title || current.task, selection.turnId, selection.text, false, selection.note));
   }, [activeId, appendTextToComposer, isPluginEffective]);
 
   const handleAskSelectionInSideChat = useCallback((selection: ConversationTextSelection) => {

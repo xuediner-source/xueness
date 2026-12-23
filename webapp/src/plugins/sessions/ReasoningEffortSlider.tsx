@@ -1,379 +1,55 @@
-import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Brain, ChevronDown, RotateCcw, Zap } from "lucide-react";
-import { t as tr } from "../../i18n";
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { ChevronDown, RotateCcw } from "lucide-react";
+import { t as tr, tf } from "../../i18n";
 import { isImeComposingEvent } from "../../xuenessShortcutDisplay";
+import { EnergyLevels, highestLevel, LevelGlyph, stopLabel, type EnergyLevelsProps } from "./EnergyLevels";
+import { PERSISTENT_STOP } from "./levelGeometry";
 import { normalizeReasoningLevels, reasoningEffortLabel, reasoningSliderIsOffLevel } from "./reasoningLevels";
 
-export { normalizeReasoningLevels, reasoningEffortLabel, reasoningSliderIsOffLevel };
+export { EnergyLevels as ReasoningEffortSlider, normalizeReasoningLevels, reasoningEffortLabel, reasoningSliderIsOffLevel };
 
-/**
- * Codex-style reasoning effort slider.
- *
- * Original implementation; interaction reference: qjcnmd/dsh-reasoning-slider.
- * Visual language:
- * - One color per stop: blue -> violet gradient, more "powered" to the right.
- * - High stops light up a purple nebula + stardust particle layer.
- * - Off levels stay gray.
- * - Track 28px tall, knob is a full circle with diameter = track height.
- *
- * Data path: levels come from the provider's `reasoningLevels`; the value
- * flows through the existing `reasoning_effort` choice (undefined = default).
- * Stop 0 is always the default ("默认"); stops 1..n map to levels[0..n-1].
- */
-
-/* ── Design constants (position-driven, stop-count independent) ── */
-
-const SLIDER_BLUE: [number, number, number] = [77, 147, 248];
-const SLIDER_VIOLET: [number, number, number] = [147, 51, 234];
-const SLIDER_DEEP: [number, number, number] = [76, 29, 149];
-const SLIDER_TEXT_VIOLET: [number, number, number] = [139, 92, 246];
-const ENERGY_START = 1 / 3;
-const ENERGY_END = 2 / 3;
-const MAX_PARTICLES = 22;
-/** Duration fallback; reduced-motion CSS disables the rendered animations. */
-export const REASONING_SLIDER_REDUCED_MOTION_SLOWDOWN = 2.6;
-
-function clamp01(v: number): number {
-  return Math.min(1, Math.max(0, v));
-}
-
-function mixColor(a: [number, number, number], b: [number, number, number], t: number): [number, number, number] {
-  const k = clamp01(t);
-  return [
-    Math.round(a[0] + (b[0] - a[0]) * k),
-    Math.round(a[1] + (b[1] - a[1]) * k),
-    Math.round(a[2] + (b[2] - a[2]) * k),
-  ];
-}
-
-function rgbOf(c: [number, number, number]): string {
-  return `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
-}
-
-/** Position -> fill color at the knob (right end of the gradient). */
-export function reasoningSliderFillColor(pct: number): string {
-  const t = clamp01(pct);
-  if (t <= ENERGY_START) return rgbOf(SLIDER_BLUE);
-  if (t <= ENERGY_END) {
-    return rgbOf(mixColor(SLIDER_BLUE, SLIDER_VIOLET, (t - ENERGY_START) / (ENERGY_END - ENERGY_START)));
-  }
-  return rgbOf(mixColor(SLIDER_VIOLET, SLIDER_DEEP, (t - ENERGY_END) / (1 - ENERGY_END)));
-}
-
-/** Position -> fill layer background: left end always blue, right end follows position. */
-export function reasoningSliderFillBackground(pct: number): string {
-  return `linear-gradient(90deg, ${rgbOf(SLIDER_BLUE)}, ${reasoningSliderFillColor(pct)})`;
-}
-
-/** Position -> energy intensity 0..1 (nebula + particles). Zero before the second stop. */
-export function reasoningSliderEnergy(pct: number): number {
-  return clamp01((clamp01(pct) - ENERGY_START) / (1 - ENERGY_START));
-}
-
-/** Position -> particle speed multiplier (0.35x .. 2x). */
-export function reasoningSliderSpeed(pct: number): number {
-  return Math.min(2, Math.max(0.35, 3 * clamp01(pct) - 1));
-}
-
-/** Position -> visible particle count. */
-export function reasoningSliderParticleCount(pct: number): number {
-  return Math.round(reasoningSliderEnergy(pct) * MAX_PARTICLES);
-}
-
-// reasoningSliderIsOffLevel moved to ./reasoningLevels and re-exported above.
-
-/** Position -> value label color. Returns "" for off levels (keep native gray). */
-export function reasoningSliderValueColor(pct: number, level: string | undefined): string {
-  if (reasoningSliderIsOffLevel(level)) return "";
-  return rgbOf(mixColor(SLIDER_BLUE, SLIDER_TEXT_VIOLET, reasoningSliderEnergy(pct)));
-}
-
-/** Deterministic pseudo-random in [0, 1) for particle layout (stable across renders). */
-function hash01(n: number, salt: number): number {
-  let h = (n * 2654435761 + salt * 40503) >>> 0;
-  h ^= h >>> 15;
-  h = (h * 2246822519) >>> 0;
-  h ^= h >>> 13;
-  return (h >>> 0) / 4294967296;
-}
-
-export interface ReasoningEffortSliderProps {
-  /** Provider-declared reasoning levels (e.g. ["low", "medium", "high"]). */
-  levels: string[];
-  /** Current choice; undefined/"" means provider default. */
-  value: string | undefined;
-  /** Selected provider/model identity, so a delayed drag write cannot leak to a new model. */
-  scopeKey?: string;
-  disabled?: boolean;
-  onPreview?: (value: string | null) => void;
-  onChange: (value: string | undefined) => void;
-}
-
-// normalizeReasoningLevels and reasoningEffortLabel moved to ./reasoningLevels and re-exported above.
-
-export function ReasoningEffortSlider({ levels, value, scopeKey, disabled, onChange, onPreview }: ReasoningEffortSliderProps) {
-  // Stop 0 = default, stops 1..n = levels.
-  const normalizedLevels = React.useMemo(() => normalizeReasoningLevels(levels), [levels]);
-  const stops = React.useMemo(() => ["", ...normalizedLevels], [normalizedLevels]);
-  const currentValue = value ?? "";
-  let currentIndex = stops.indexOf(currentValue);
-  if (currentIndex < 0) currentIndex = 0;
-  const maxIndex = stops.length - 1;
-  const pct = maxIndex > 0 ? currentIndex / maxIndex : 0;
-
-  const trackRef = useRef<HTMLDivElement>(null);
-  const [dragging, setDragging] = useState(false);
-  const [dragPct, setDragPct] = useState<number | null>(null);
-  const pendingRef = useRef<string | undefined>(undefined);
-  const currentValueRef = useRef(currentValue);
-  const onChangeRef = useRef(onChange);
-  const scopeSignature = JSON.stringify([scopeKey ?? null, stops, disabled === true]);
-  const scopeRef = useRef(scopeSignature);
-  const dragScopeRef = useRef(scopeSignature);
-  const previousScopeRef = useRef(scopeSignature);
-  currentValueRef.current = currentValue;
-  onChangeRef.current = onChange;
-  scopeRef.current = scopeSignature;
-  const [reducedMotion, setReducedMotion] = useState(false);
-
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setReducedMotion(mq.matches);
-    const onChangeMq = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
-    mq.addEventListener("change", onChangeMq);
-    return () => mq.removeEventListener("change", onChangeMq);
-  }, []);
-
-  const cancelPendingWrite = useCallback(() => {
-    pendingRef.current = undefined;
-  }, []);
-
-  // A provider/model change invalidates pending writes from the old slider.
-  useEffect(() => {
-    if (previousScopeRef.current === scopeSignature) return;
-    previousScopeRef.current = scopeSignature;
-    cancelPendingWrite();
-    setDragging(false);
-    setDragPct(null);
-  }, [scopeSignature, cancelPendingWrite]);
-
-  // Clear pending writes on unmount.
-  useEffect(() => {
-    return cancelPendingWrite;
-  }, [cancelPendingWrite]);
-
-  const commitValue = useCallback((next: string | undefined) => onChangeRef.current(next), []);
-
-  const previewValue = useCallback((next: string) => {
-    pendingRef.current = next;
-    onPreview?.(next);
-  }, [onPreview]);
-
-  const pctFromClientX = useCallback((clientX: number): number => {
-    const el = trackRef.current;
-    if (!el) return 0;
-    const rect = el.getBoundingClientRect();
-    // Knob geometry: 14px inset on each side (knob radius).
-    const inset = 18;
-    const span = Math.max(1, rect.width - inset * 2);
-    return clamp01((clientX - rect.left - inset) / span);
-  }, []);
-
-  const indexFromPct = useCallback((p: number): number => {
-    return Math.round(clamp01(p) * maxIndex);
-  }, [maxIndex]);
-
-  const handlePointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (disabled) return;
-    e.preventDefault();
-    e.currentTarget.focus();
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    dragScopeRef.current = scopeRef.current;
-    setDragging(true);
-    const p = pctFromClientX(e.clientX);
-    setDragPct(p);
-    const idx = indexFromPct(p);
-    previewValue(stops[idx]);
-  }, [disabled, pctFromClientX, indexFromPct, stops, previewValue]);
-
-  const handlePointerMove = useCallback((e: React.PointerEvent) => {
-    if (!dragging || disabled || dragScopeRef.current !== scopeRef.current) return;
-    const p = pctFromClientX(e.clientX);
-    setDragPct(p);
-    const idx = indexFromPct(p);
-    previewValue(stops[idx]);
-  }, [dragging, disabled, pctFromClientX, indexFromPct, stops, previewValue]);
-
-  const endDrag = useCallback(() => {
-    if (!dragging) return;
-    setDragging(false);
-    setDragPct(null);
-    if (dragScopeRef.current !== scopeRef.current) {
-      cancelPendingWrite();
-      return;
-    }
-    // One choice update on release; dragging never starts network requests.
-    const pending = pendingRef.current;
-    cancelPendingWrite();
-    if (!disabled && pending !== undefined && pending !== currentValueRef.current) {
-      commitValue(pending === "" ? undefined : pending);
-    }
-    onPreview?.(null);
-  }, [dragging, disabled, cancelPendingWrite, commitValue, onPreview]);
-
-  const cancelDrag = useCallback(() => {
-    cancelPendingWrite();
-    setDragging(false);
-    setDragPct(null);
-    onPreview?.(null);
-  }, [cancelPendingWrite, onPreview]);
-
-  const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (disabled || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
-    let next = currentIndex;
-    if (e.key === "ArrowRight" || e.key === "ArrowUp") next = Math.min(maxIndex, currentIndex + 1);
-    else if (e.key === "ArrowLeft" || e.key === "ArrowDown") next = Math.max(0, currentIndex - 1);
-    else if (e.key === "Home") next = 0;
-    else if (e.key === "End") next = maxIndex;
-    else return;
-    e.preventDefault();
-    e.stopPropagation();
-    const v = stops[next];
-    commitValue(v === "" ? undefined : v);
-  }, [disabled, currentIndex, maxIndex, stops, commitValue]);
-
-  // Live position while dragging; committed position otherwise.
-  const shownPct = dragPct ?? pct;
-  const shownIndex = dragPct !== null ? indexFromPct(dragPct) : currentIndex;
-  const shownLevel = stops[shownIndex] ?? "";
-  const shownLabel = reasoningEffortLabel(shownLevel);
-  const energy = reasoningSliderEnergy(shownPct);
-  const particleCount = reasoningSliderParticleCount(shownPct);
-  const speed = reasoningSliderSpeed(shownPct) * (reducedMotion ? REASONING_SLIDER_REDUCED_MOTION_SLOWDOWN : 1);
-  const valueColor = reasoningSliderValueColor(shownPct, shownLevel === "" ? undefined : shownLevel);
-  const isOff = reasoningSliderIsOffLevel(shownLevel);
-
-  // Reserve the thumb radius at each end so it never clips outside the track.
-  const knobLeft = `calc(18px + ${shownPct} * (100% - 36px))`;
-  const fillWidth = `calc(${(shownPct * 100).toFixed(2)}% )`;
-
-  return (
-    <div
-      className="xn-reasoning-slider"
-      data-testid="reasoning-effort-slider"
-      data-dragging={dragging ? "true" : "false"}
-    >
-      <div
-        ref={trackRef}
-        className="xn-reasoning-slider__track"
-        role="slider"
-        tabIndex={disabled ? -1 : 0}
-        aria-label={tr("思考强度")}
-        aria-valuemin={0}
-        aria-valuemax={maxIndex}
-        aria-valuenow={shownIndex}
-        aria-valuetext={shownLabel}
-        aria-orientation="horizontal"
-        aria-disabled={disabled ? "true" : undefined}
-        title={tr("思考强度")}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={endDrag}
-        onPointerCancel={cancelDrag}
-        onLostPointerCapture={cancelDrag}
-        onKeyDown={handleKeyDown}
-      >
-        <div className="xn-reasoning-slider__fill" style={{ width: fillWidth, background: isOff ? undefined : reasoningSliderFillBackground(shownPct) }} aria-hidden="true" />
-        {!isOff && energy > 0 && (
-          <div
-            className="xn-reasoning-slider__energy"
-            style={{ width: fillWidth, opacity: 0.16 + 0.34 * energy }}
-            aria-hidden="true"
-          />
-        )}
-        {!isOff && particleCount > 0 && (
-          <div
-            className="xn-reasoning-slider__stars"
-            style={{ opacity: 0.6 + 0.4 * energy }}
-            aria-hidden="true"
-          >
-            {Array.from({ length: particleCount }, (_, i) => {
-              const leftPct = hash01(i, 7) * 100;
-              const topPct = 8 + hash01(i, 13) * 84;
-              const size = 1 + hash01(i, 29) * 2;
-              const duration = (3 / speed) * (0.92 + hash01(i, 43) * 0.16);
-              const delay = -hash01(i, 53) * duration;
-              return (
-                <span
-                  key={i}
-                  className="xn-reasoning-slider__star"
-                  style={{
-                    left: `${leftPct}%`,
-                    top: `${topPct}%`,
-                    width: size,
-                    height: size,
-                    animationDuration: `${duration.toFixed(2)}s`,
-                    animationDelay: `${delay.toFixed(2)}s`,
-                  }}
-                />
-              );
-            })}
-          </div>
-        )}
-        <div className="xn-reasoning-slider__ticks" aria-hidden="true">
-          {stops.map((s, i) => (
-            <span
-              key={s === "" ? "__default" : s}
-              className={"xn-reasoning-slider__tick" + (i <= shownIndex ? " xn-reasoning-slider__tick--reached" : "")}
-              style={{ left: `calc(18px + ${(maxIndex > 0 ? i / maxIndex : 0)} * (100% - 36px))` }}
-            />
-          ))}
-        </div>
-        <div className="xn-reasoning-slider__knob" style={{ left: knobLeft }} aria-hidden="true" />
-      </div>
-      <span
-        className="xn-reasoning-slider__value"
-        data-testid="reasoning-effort-slider-value"
-        style={valueColor ? { color: valueColor } : undefined}
-        aria-hidden="true"
-      >
-        {shownLabel}
-      </span>
-    </div>
-  );
-}
-
-export interface ReasoningEffortPanelProps extends ReasoningEffortSliderProps {
+/** Limits of persistent mode, from the settings; shown before it is used. */
+export type PersistentLimits = { rounds: number; minutes: number };
+export interface ReasoningEffortPanelProps extends EnergyLevelsProps {
   modelName: string;
   onConfigure: () => void;
+  persistentLimits?: PersistentLimits;
+  /** Opens the settings where persistent mode and its limits live. */
+  onPersistentSettings?: () => void;
 }
 
-export function ReasoningEffortPanel({ modelName, levels, value, onConfigure, ...sliderProps }: ReasoningEffortPanelProps) {
+/** What the stop does, in one sentence. */
+function stopNote(stop: string, limits: PersistentLimits | undefined, thinks: boolean): string {
+  if (stop === PERSISTENT_STOP) {
+    const until = limits ? tf("一直做到核验通过，最多 {0} 轮、{1} 分钟。", [limits.rounds, limits.minutes]) : tr("一直做到核验通过，或到达你设的上限。");
+    return thinks ? until + tr("思考固定在最高挡。") : until;
+  }
+  if (!stop) return tr("由模型服务决定想多久。");
+  if (reasoningSliderIsOffLevel(stop)) return tr("不思考，直接回答。");
+  return tr("越往上想得越多，回答也越慢。");
+}
+
+export function ReasoningEffortPanel({ modelName, levels, value, onConfigure, persistentLimits, onPersistentSettings, ...slider }: ReasoningEffortPanelProps) {
   const [preview, setPreview] = useState<string | null>(null);
-  const supported = normalizeReasoningLevels(levels);
-  const shownValue = preview !== null ? preview : value;
-  const position = Math.max(0, ["", ...supported].indexOf(shownValue ?? "")) / Math.max(1, supported.length);
-  const tint = shownValue ? reasoningSliderValueColor(position, shownValue) : undefined;
+  const supported = normalizeReasoningLevels(levels), lasting = slider.persistentOffered === true && slider.persistent === true;
+  const shown = preview ?? (lasting ? PERSISTENT_STOP : value ?? "");
+  const n = supported.indexOf(shown) + 1, state = shown === PERSISTENT_STOP ? "n = ∞" : n > 0 ? `n = ${n}` : "";
+  const adjustable = supported.length > 0 || slider.persistentOffered === true;
   return <>
     <div className="xn-effort-popover__heading">
-      <Zap size={18} aria-hidden="true" />
-      <strong aria-live="polite" data-testid="reasoning-effort-preview" style={tint ? { color: tint } : undefined}>{reasoningEffortLabel(shownValue)}</strong>
-      <button type="button" aria-label={tr("恢复默认思考强度")} title={tr("恢复默认思考强度")}
-        disabled={sliderProps.disabled || !value} onClick={() => { setPreview(null); sliderProps.onChange(undefined); }}>
-        <RotateCcw size={17} aria-hidden="true" />
-      </button>
+      <strong aria-live="polite" data-testid="reasoning-effort-preview">{stopLabel(shown)}</strong>
+      {state && <span className="xn-effort-popover__state" aria-hidden="true">{state}</span>}
+      {!slider.disabled && (value || lasting) && <button type="button" className="xn-effort-popover__reset" aria-label={tr("恢复默认思考强度")} title={tr("恢复默认思考强度")}
+        onClick={() => { setPreview(null); slider.onChange(undefined, false); }}>
+        <RotateCcw size={15} aria-hidden="true" />
+      </button>}
     </div>
     <span className="xn-effort-popover__model">{modelName}</span>
-    {supported.length > 0 ? <>
-      <ReasoningEffortSlider {...sliderProps} levels={supported} value={value} onPreview={setPreview} />
-      <div className="xn-effort-popover__scale" aria-hidden="true">
-        <span>{tr("默认")}</span><span>{reasoningEffortLabel(supported.at(-1))}</span>
-      </div>
-      <p>{tr("拖动选择，松开生效。只使用此模型支持的档位。")}</p>
-    </> : <div className="xn-effort-popover__empty">
-      <p>{tr("此模型尚未声明可调推理档位，当前使用服务默认。")}</p>
-      <button type="button" disabled={sliderProps.disabled} onClick={onConfigure}>{tr("配置模型推理档位")}</button>
-    </div>}
+    {adjustable && <>
+      <EnergyLevels {...slider} levels={supported} value={value} onPreview={setPreview} />
+      <p>{stopNote(shown, persistentLimits, highestLevel(supported) !== undefined)}{shown === PERSISTENT_STOP && onPersistentSettings && <> <button type="button" className="xn-effort-popover__link" onClick={onPersistentSettings}>{tr("改上限")}</button></>}</p>
+    </>}
+    {supported.length === 0 && <p>{tr("此模型尚未声明可调推理档位，当前使用服务默认。")} <button type="button" className="xn-effort-popover__link" disabled={slider.disabled} onClick={onConfigure}>{tr("配置模型推理档位")}</button></p>}
   </>;
 }
 
@@ -386,6 +62,8 @@ export function ReasoningEffortControl(props: ReasoningEffortPanelProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const scope = JSON.stringify([props.scopeKey, props.levels]);
+  const supported = normalizeReasoningLevels(props.levels), lasting = props.persistentOffered === true && props.persistent === true;
+  const position = supported.length > 1 ? Math.max(0, supported.indexOf(props.value ?? "")) / (supported.length - 1) : 1;
   useEffect(() => { setOpen(false); }, [scope, props.disabled]);
   useLayoutEffect(() => {
     if (!open) return;
@@ -418,7 +96,8 @@ export function ReasoningEffortControl(props: ReasoningEffortPanelProps) {
     };
     document.addEventListener("pointerdown", outside);
     document.addEventListener("focusin", leaveFocus);
-    panelRef.current?.querySelector<HTMLElement>('[role="slider"], button:not(:disabled)')?.focus({ preventScroll: true });
+    const panel = panelRef.current;
+    (panel?.querySelector<HTMLElement>('[role="slider"]') ?? panel?.querySelector<HTMLElement>('button:not(:disabled)'))?.focus({ preventScroll: true });
     return () => {
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("focusin", leaveFocus);
@@ -431,16 +110,17 @@ export function ReasoningEffortControl(props: ReasoningEffortPanelProps) {
     <button type="button" className="xn-effort-control__trigger" ref={triggerRef}
       data-shortcut-action="open-reasoning-menu" data-testid="reasoning-effort-trigger" aria-label={tr("思考强度")}
       aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
-      title={tr("思考强度")} disabled={props.disabled}
+      title={tr("思考强度")} disabled={props.disabled} data-persistent={lasting || undefined}
       onClick={() => setOpen(current => !current)}>
-      <Brain size={16} aria-hidden="true" /><span>{reasoningEffortLabel(props.value)}</span>
+      <LevelGlyph position={position} open={!props.value} persistent={lasting} /><span>{lasting ? tr("持续") : reasoningEffortLabel(props.value)}</span>
       <ChevronDown size={12} aria-hidden="true" />
     </button>
-    {open && <div className="xn-effort-popover" role="dialog" aria-label={tr("思考强度")} id={id}
+    {open && <div className="xn-effort-popover" data-persistent-offered={props.persistentOffered || undefined} role="dialog" aria-label={tr("思考强度")} id={id}
       data-testid="reasoning-effort-popover" ref={panelRef} style={{ transform: `translate(${offset.x}px, ${offset.y}px)` }}>
-      <ReasoningEffortPanel {...props} onConfigure={() => { setOpen(false); props.onConfigure(); }} />
+      <ReasoningEffortPanel {...props} onConfigure={() => { setOpen(false); props.onConfigure(); }}
+        onPersistentSettings={props.onPersistentSettings && (() => { setOpen(false); props.onPersistentSettings!(); })} />
     </div>}
   </div>;
 }
 
-export default ReasoningEffortSlider;
+export default EnergyLevels;

@@ -1,5 +1,5 @@
 import { SHORTCUT_COMMANDS, resolveShortcutBinding, matchesShortcut, isReservedShortcut, hasGlobalShortcutConflict, type ShortcutEventLike } from '../../xuenessShortcutCommands';
-import { isImeComposingEvent, resolveHostPlatform } from '../../xuenessShortcutDisplay';
+import { isImeComposingEvent, popupShown, resolveHostPlatform } from '../../xuenessShortcutDisplay';
 import type { SettingsMap } from '../../xuenessSettings';
 import type { WorkbenchPanel } from '../../xuenessPluginRegistry';
 // settings.shortcut_keymap owns workbench appearance shortcut behavior.
@@ -83,7 +83,8 @@ type WorkbenchGlobalShortcutInput = {
 export function useWorkbenchGlobalShortcuts({ settingsValues, isPluginEffective, panel, busy, setPanel, startNewTask, openCommandPalette, setSidebarToggleToken, handleRefreshAll, handleUpdateSetting }: WorkbenchGlobalShortcutInput): void {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (document.querySelector("[aria-modal='true'], [role='dialog'], [role='menu'], [role='listbox'], .xn-shortcuts__recording")) return;
+      // A list that is part of the page (the sessions in the sidebar) is not an open popup and must not hold the keys.
+      if (popupShown("[aria-modal='true'], [role='dialog'], [role='menu'], [role='listbox']:not([data-inline-list]), .xn-shortcuts__recording")) return;
       const action = evaluateWorkbenchGlobalKey(event, {
         bindings: (settingsValues.bindings && typeof settingsValues.bindings === "object" ? settingsValues.bindings : {}) as Record<string, string>,
         isPluginEffective,

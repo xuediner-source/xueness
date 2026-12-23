@@ -27,7 +27,7 @@
 .xn-usage-settings__heatmap-scroll { min-width: 0; margin-top: 13px; overflow-x: auto; scrollbar-width: thin; }
 .xn-usage-settings__heatmap { display: grid; grid-template-columns: repeat(52, minmax(0, 1fr)); min-width: 0; gap: 3px; }
 .xn-usage-settings__heatmap-week { display: grid; min-width: 0; grid-template-rows: 13px repeat(7, minmax(0, 1fr)); gap: 3px; }
-.xn-usage-settings__heatmap-month { overflow: hidden; color: var(--fg-muted); font-size: 9px; line-height: 11px; white-space: nowrap; }
+.xn-usage-settings__heatmap-month { overflow: hidden; color: var(--fg-muted); font-size: 11px; line-height: 11px; white-space: nowrap; }
 .xn-usage-settings__heatmap-week > span[role="gridcell"] { width: 100%; height: auto; aspect-ratio: 1; border: 1px solid transparent; }
 .xn-usage-settings__heatmap-week > span[role="gridcell"][data-level="0"] { background: var(--bg-subtle); }
 .xn-usage-settings__range-heading { margin: 2px 0 -2px; }
@@ -50,7 +50,7 @@
 .xn-usage-settings__chart-column { display: flex; min-width: 0; flex: 1 1 0; flex-direction: column; align-items: center; gap: 6px; }
 .xn-usage-settings__chart-track { display: flex; width: 100%; height: 140px; align-items: flex-end; justify-content: center; padding: 0 1px; border-bottom: 1px solid var(--border); background: repeating-linear-gradient(to bottom, transparent 0, transparent 34px, var(--border) 35px, transparent 36px); }
 .xn-usage-settings__chart-bar { display: block; width: min(70%, 24px); min-height: 0; border-radius: 4px 4px 1px 1px; background: var(--primary); transition: height 150ms ease; }
-.xn-usage-settings__chart-label { overflow: hidden; max-width: 100%; color: var(--fg-muted); font-size: 9px; line-height: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.xn-usage-settings__chart-label { overflow: hidden; max-width: 100%; color: var(--fg-muted); font-size: 11px; line-height: 14px; text-overflow: ellipsis; white-space: nowrap; }
 .xn-usage-settings__period-totals { display: flex; flex: 0 0 auto; align-items: baseline; gap: 5px; color: var(--fg-muted); font-size: 11px; }
 .xn-usage-settings__period-totals strong { color: var(--fg); font-size: 17px; font-variant-numeric: tabular-nums; }
 .xn-usage-settings__period-detail { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); color: var(--fg-muted); font-size: 11px; }
@@ -63,15 +63,15 @@
 .xn-usage-settings__model-identity { display: flex; min-width: 0; align-items: center; gap: 8px; }
 .xn-usage-settings__model-identity > strong { overflow: hidden; color: var(--fg); font-family: var(--font-mono); font-size: 12px; font-weight: 520; text-overflow: ellipsis; white-space: nowrap; }
 .xn-usage-settings__model-dot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: var(--primary); }
-.xn-usage-settings__protocol { flex: 0 0 auto; padding: 2px 6px; border-radius: 5px; color: var(--fg-muted); background: var(--bg-subtle); font-size: 9px; text-transform: lowercase; }
-.xn-usage-settings__model-metrics { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; color: var(--fg-muted); font-size: 10px; text-align: right; }
+.xn-usage-settings__protocol { flex: 0 0 auto; padding: 2px 6px; border-radius: 5px; color: var(--fg-muted); background: var(--bg-subtle); font-size: 11px; text-transform: lowercase; }
+.xn-usage-settings__model-metrics { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; color: var(--fg-muted); font-size: 11px; text-align: right; }
 .xn-usage-settings__model-metrics strong { color: var(--fg); font-variant-numeric: tabular-nums; font-weight: 550; }
 .xn-usage-settings__model-meter { grid-column: 1 / -1; height: 3px; overflow: hidden; border-radius: 9px; background: var(--bg-subtle); }
 .xn-usage-settings__model-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--primary); }
 .xn-usage-settings__error { padding: 9px 11px; border: 1px solid color-mix(in srgb, var(--error) 35%, transparent); border-radius: 8px; color: var(--error); background: color-mix(in srgb, var(--error) 8%, transparent); font-size: 12px; overflow-wrap: anywhere; }
 .xn-usage-settings__loading { padding: 14px; color: var(--fg-muted); font-size: 12px; text-align: center; }
 .xn-usage-settings__retry { align-self: flex-start; }
-.xn-usage-settings__footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; color: var(--fg-muted); font-size: 10px; }
+.xn-usage-settings__footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; color: var(--fg-muted); font-size: 11px; }
 .xn-usage-settings__sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
 @keyframes xn-usage-spin { to { transform: rotate(360deg); } }
@@ -101,7 +101,7 @@
 
 /* Roomier metrics and a consistent model palette for actual reported usage. */
 .xn-usage-settings { gap: 24px; width: 100%; max-width: 1160px; margin: 0 auto; padding: 8px 0 24px; }
-.xn-usage-settings__lifetime { grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 12px; overflow: visible; border: 0; border-radius: 0; background: transparent; }
+.xn-usage-settings__lifetime { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; overflow: visible; border: 0; border-radius: 0; background: transparent; }
 .xn-usage-settings__stat { min-height: 108px; align-items: flex-start; gap: 10px; padding: 20px; text-align: left; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-card); box-sizing: border-box; }
 .xn-usage-settings__stat strong { font-size: 24px; letter-spacing: -.5px; }
 .xn-usage-settings__stat span { font-size: 12px; white-space: normal; line-height: 1.5; }
@@ -114,7 +114,7 @@
 .xn-usage-settings__heatmap-scroll { margin-top: 22px; }
 .xn-usage-settings__heatmap { min-width: 600px; gap: 4px; }
 .xn-usage-settings__heatmap-week { grid-template-columns: minmax(0, 1fr); grid-template-rows: 20px repeat(7, minmax(0, 1fr)); gap: 4px; }
-.xn-usage-settings__heatmap-month { width: 34px; overflow: visible; font-size: 10px; }
+.xn-usage-settings__heatmap-month { width: 34px; overflow: visible; font-size: 11px; }
 /* Heat levels blend the appearance's heat colour into the card (tokens.css). */
 .xn-usage-settings__scale span[data-level="1"], .xn-usage-settings__heatmap-week > span[role="gridcell"][data-level="1"] { background: color-mix(in oklab, var(--xn-chart-heat) 14%, var(--bg-card)); }
 .xn-usage-settings__scale span[data-level="2"], .xn-usage-settings__heatmap-week > span[role="gridcell"][data-level="2"] { background: color-mix(in oklab, var(--xn-chart-heat) 34%, var(--bg-card)); }
@@ -126,7 +126,7 @@
 .xn-usage-settings__chart-bar { display: flex; flex-direction: column-reverse; width: min(64%, 42px); overflow: hidden; background: var(--xn-chart-8); border-radius: 6px 6px 2px 2px; }
 .xn-usage-settings__chart-segment { display: block; flex: 0 0 auto; width: 100%; min-height: 0; }
 .xn-usage-settings__chart-segment:hover { filter: brightness(1.12); }
-.xn-usage-settings__chart-label { font-size: 10px; line-height: 18px; }
+.xn-usage-settings__chart-label { font-size: 11px; line-height: 18px; }
 .xn-usage-settings__period-totals { gap: 8px; font-size: 12px; }
 .xn-usage-settings__period-totals strong { font-size: 23px; }
 .xn-usage-settings__period-detail { gap: 10px 24px; margin-top: 20px; padding-top: 18px; font-size: 12px; }
@@ -167,7 +167,7 @@
 .xn-usage-outcomes__groups { display: grid; gap: 2px; margin-top: 12px; }
 .xn-usage-outcomes__group { display: grid; grid-template-columns: minmax(96px, 150px) minmax(0, 1fr) 56px 76px; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--border); font-size: 12.5px; }
 .xn-usage-outcomes__label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--fg); }
-.xn-usage-outcomes__label small { padding: 1px 6px; border-radius: var(--radius-full); background: var(--warn-bg); color: var(--warn-fg); font-size: 10.5px; }
+.xn-usage-outcomes__label small { padding: 1px 6px; border-radius: var(--radius-full); background: var(--warn-bg); color: var(--warn-fg); font-size: 11px; }
 .xn-usage-outcomes__meter { height: 4px; overflow: hidden; border-radius: 9px; background: var(--bg-subtle); }
 .xn-usage-outcomes__meter > span { display: block; height: 100%; border-radius: inherit; background: var(--fg-subtle); }
 .xn-usage-outcomes__group[data-avoidable] .xn-usage-outcomes__meter > span { background: var(--warn-fg); }

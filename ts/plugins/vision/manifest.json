@@ -1,0 +1,29 @@
+{
+  "apiVersion": 2,
+  "id": "vision",
+  "name": "图片识别",
+  "description": "Lets a model without image input ask an image-capable model you choose about workspace images, screenshots and attachments. Off until a model is chosen; asks before each send by default.",
+  "version": "1.0.0",
+  "defaultEnabled": true,
+  "dependencies": ["providers", "sessions"],
+  "capabilities": {
+    "net": { "connect": ["*:443"] },
+    "fs": { "read": ["workspace", "state"], "write": ["state"] }
+  },
+  "tools": [
+    { "name": "inspect_image", "gate": "web_fetch", "mutating": false, "concurrencySafe": false }
+  ],
+  "httpFamilies": ["vision"],
+  "features": [
+    { "id": "vision.inspect", "name": "识图工具：一次最多 8 张图，带问题发给所选模型，拿回文字答案", "nameEn": "Image question tool: up to 8 images per call, answered in text by the chosen model" },
+    { "id": "vision.unseen_media", "name": "主模型看不了图时，截图、附件与工具图片改为可提问的引用", "nameEn": "Screenshots, attachments and tool images become references a text-only model can ask about" },
+    { "id": "vision.tiles", "name": "大图先缩放，小字多的再分块放大", "nameEn": "Downscaling, with zoomed crops for large images full of small text" },
+    { "id": "vision.consent", "name": "发送前确认，可关闭", "nameEn": "Confirmation before each send, which can be switched off" },
+    { "id": "vision.settings", "name": "选择识图模型（本机或 API）", "nameEn": "Image model choice (local or API)" },
+    { "id": "vision.endpoint", "name": "接入自己的识图接口（地址、密钥、模型名），可先试一张图", "nameEn": "Your own image model endpoint (address, key, model name), with a test picture" }
+  ],
+  "frontendModules": [
+    "plugins/vision/VisionSettings.tsx",
+    "plugins/vision/visionApi.ts"
+  ]
+}

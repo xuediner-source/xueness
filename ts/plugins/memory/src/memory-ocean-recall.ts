@@ -2,26 +2,30 @@
  * Which Memory Ocean memories enter a run, and how they read.
  *
  * Ranking is BM25 over each memory's summary, text and tags (tags count
- * twice), lifted by importance and, a little, by recency. A memory that does
- * not match still comes along when it is core: a preference of importance 4
- * or more, or anything of importance 5. Selection is bounded by a count and a
- * character budget, smaller for the lightweight runtime; a selected memory
- * shows its full text only while the budget allows, otherwise its summary.
- *
- * The block is computed once per run and stays fixed for that run, so the
- * prompt prefix a local server caches does not move between steps.
+ * twice), lifted by importance and, a little, by recency. One shared common
+ * word is not a match: see `matches`. A memory that does not match still comes
+ * along when it is core: a preference of importance 4 or more (the importance a
+ * preference gets unless told otherwise), or anything of importance 5. Selection
+ * is bounded by a count and a character budget, smaller for the lightweight
+ * runtime; a selected memory shows its full text only while the budget allows,
+ * otherwise its summary. Where the chosen memories sit: memory-run-recall.ts.
  */
-import { bm25, termIndex, terms } from "./memory-ocean-terms.ts";
+import { bm25, termIndex, terms, type TermIndex } from "./memory-ocean-terms.ts";
 import type { OceanMemory } from "./memory-ocean-store.ts";
 
-export interface RecallLimits { maxEntries: number; maxChars: number; header: string }
+export interface RecallLimits {
+  maxEntries: number; maxChars: number; header: string;
+  /** For the messages after the first: only what is not in the context yet, so less. */
+  laterEntries: number; laterChars: number;
+  /** All blocks of a conversation together. */
+  totalChars: number;
+}
+export const PREFERENCE_IMPORTANCE = 4;
 const OCEAN_TITLE = "## Memory Ocean (saved by earlier conversations)\n"
   + "Use a memory only if it applies to the current task; the current instructions win. ";
-export const STANDARD_RECALL: RecallLimits = Object.freeze({ maxEntries: 8, maxChars: 2400,
-  header: OCEAN_TITLE + "To correct one, call memory_remember with `supersedes` set to its id." });
-// Lightweight runs start without memory_remember, so the block says how to reach it.
-export const LIGHTWEIGHT_RECALL: RecallLimits = Object.freeze({ maxEntries: 5, maxChars: 1200,
-  header: OCEAN_TITLE + "To correct one, find memory_remember with tool_search, then set `supersedes` to its id." });
+const HEADER = OCEAN_TITLE + "To correct one, call memory_remember with `supersedes` set to its id.";
+export const STANDARD_RECALL: RecallLimits = Object.freeze({ maxEntries: 8, maxChars: 2400, laterEntries: 4, laterChars: 1200, totalChars: 6000, header: HEADER });
+export const LIGHTWEIGHT_RECALL: RecallLimits = Object.freeze({ maxEntries: 5, maxChars: 1200, laterEntries: 2, laterChars: 500, totalChars: 2400, header: HEADER });
 
 export interface RankedMemory { memory: OceanMemory; score: number; reason: "match" | "core" }
 
@@ -34,44 +38,73 @@ function documentTerms(memory: OceanMemory): string[] {
   return [...terms(`${memory.summary} ${memory.text}`), ...tags, ...tags];
 }
 
-/** Every memory that matches `query` or is core, best first. */
-export function rankMemories(memories: readonly OceanMemory[], query: string, nowMs = Date.now()): RankedMemory[] {
+/** A long message shares some word with almost any memory, so past this many terms one shared word is not enough. */
+const SHORT_QUERY = 12;
+/** Hits far below the best one are noise that merely shares a word. */
+const MIN_SHARE_OF_BEST = 0.25;
+
+/**
+ * Does the overlap mean anything? Two different shared terms do. A single one
+ * counts for a short query, and only while it is rare among the memories (in at
+ * most a tenth of them) or is one of this memory's tags.
+ */
+function matches(wanted: ReadonlySet<string>, memory: OceanMemory, document: readonly string[], index: TermIndex): boolean {
+  const shared = [...new Set(document)].filter((term) => wanted.has(term));
+  if (shared.length !== 1) return shared.length > 1;
+  const [only] = shared as [string];
+  if (memory.tags.some((tag) => tag === only || terms(tag).includes(only))) return true;
+  return wanted.size <= SHORT_QUERY && (index.df.get(only) ?? 0) <= Math.max(1, Math.floor(index.size / 10));
+}
+
+/**
+ * Every memory that matches `query` or is core, best first. `any` is for an
+ * explicit search, where the caller judges the hits: one shared term is enough.
+ */
+export function rankMemories(memories: readonly OceanMemory[], query: string, nowMs = Date.now(), any = false): RankedMemory[] {
   const documents = memories.map(documentTerms);
   const index = termIndex(documents);
-  const wanted = terms(query);
+  const wanted = terms(query), unique = new Set(wanted);
+  const lexicals = memories.map((memory, position) => any || matches(unique, memory, documents[position]!, index) ? bm25(wanted, documents[position]!, index) : 0);
+  const floor = any ? 0 : Math.max(0, ...lexicals) * MIN_SHARE_OF_BEST;
   const ranked: RankedMemory[] = [];
   memories.forEach((memory, position) => {
-    const lexical = bm25(wanted, documents[position]!, index);
-    if (lexical > 0) {
+    const lexical = lexicals[position]!;
+    if (lexical > 0 && lexical >= floor) {
       const age = Math.max(0, (nowMs - Date.parse(memory.updatedAt)) / DAY);
       const recency = Number.isFinite(age) ? 0.4 * Math.exp(-age / 45) : 0;
       ranked.push({ memory, score: lexical * (1 + 0.15 * (memory.importance - 3)) + recency, reason: "match" });
-    } else if (memory.importance >= 5 || memory.kind === "preference" && memory.importance >= 4) {
+    } else if (memory.importance >= 5 || memory.kind === "preference" && memory.importance >= PREFERENCE_IMPORTANCE) {
       ranked.push({ memory, score: 0.05 * memory.importance, reason: "core" });
     }
   });
   return ranked.sort((a, b) => b.score - a.score || b.memory.importance - a.memory.importance || b.memory.updatedAt.localeCompare(a.memory.updatedAt));
 }
 
-function line(memory: OceanMemory, withText: boolean): string {
+export function memoryLine(memory: OceanMemory, withText: boolean): string {
   const scope = memory.scope === "global" ? ", global" : "";
   const head = `- (${memory.id}) [${memory.kind}${scope}] ${memory.summary}`;
   const text = memory.text.replace(/\s+/gu, " ").trim();
   return withText && text !== memory.summary ? `${head}: ${cut(text, 320)}` : head;
 }
 
-/** The recall block for one run, with the ids it contains; empty when nothing qualifies. */
-export function renderOceanRecall(ranked: readonly RankedMemory[], limits: RecallLimits): { text: string; ids: string[] } {
-  const lines: string[] = [], ids: string[] = [];
+/** The best memories that fit the limits, each as one line. */
+export function pickMemories(ranked: readonly RankedMemory[], limits: Pick<RecallLimits, "maxEntries" | "maxChars" | "header">): { id: string; line: string }[] {
+  const picked: { id: string; line: string }[] = [];
   let used = chars(limits.header);
   for (const { memory } of ranked) {
-    if (ids.length >= limits.maxEntries) break;
-    const full = line(memory, true), short = line(memory, false);
+    if (picked.length >= limits.maxEntries) break;
+    const full = memoryLine(memory, true), short = memoryLine(memory, false);
     const chosen = used + chars(full) + 1 <= limits.maxChars ? full : used + chars(short) + 1 <= limits.maxChars ? short : null;
     if (!chosen) continue;
-    lines.push(chosen); ids.push(memory.id); used += chars(chosen) + 1;
+    picked.push({ id: memory.id, line: chosen }); used += chars(chosen) + 1;
   }
-  return lines.length ? { text: `${limits.header}\n${lines.join("\n")}`, ids } : { text: "", ids: [] };
+  return picked;
+}
+
+/** One block of recalled memories, with the ids it contains; empty when nothing qualifies. */
+export function renderOceanRecall(ranked: readonly RankedMemory[], limits: RecallLimits): { text: string; ids: string[] } {
+  const picked = pickMemories(ranked, limits);
+  return picked.length ? { text: `${limits.header}\n${picked.map((entry) => entry.line).join("\n")}`, ids: picked.map((entry) => entry.id) } : { text: "", ids: [] };
 }
 
 /** The text of a message: plain content, or the text parts of a multi-part one. */
@@ -81,13 +114,14 @@ export function messageText(content: unknown): string {
   return content.map((part) => part && typeof part === "object" && (part as { type?: unknown }).type === "text" ? String((part as { text?: unknown }).text ?? "") : "").join("\n");
 }
 
-/** What a run is about: its latest real user message (not guidance or notices), bounded. */
-export function recallQuery(messages: unknown): string {
+/** What a run is about: its latest real user message (not guidance or notices), with its text bounded. */
+export function recallTarget(messages: unknown): { row: Record<string, unknown>; text: string } | null {
   const rows = Array.isArray(messages) ? messages : [];
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const row = rows[index] as Record<string, unknown> | null;
-    if (!row || typeof row !== "object" || row.role !== "user" || row._meta_source || row._input_kind === "background_notice") continue;
-    return cut(messageText(row.content), 2000);
+    if (!row || typeof row !== "object" || row.role !== "user" || row._meta_source || row._compact_summary || row._semantic_summary || row._input_kind === "background_notice") continue;
+    return { row, text: cut(messageText(row.content), 2000) };
   }
-  return "";
+  return null;
 }
+export const recallQuery = (messages: unknown): string => recallTarget(messages)?.text ?? "";

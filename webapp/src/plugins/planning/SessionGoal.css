@@ -1,7 +1,7 @@
 @layer plugins {
 .xn-session-goal {
   box-sizing: border-box;
-  width: min(100% - 32px, 760px);
+  width: min(848px, calc(100% - 48px));
   margin: 0 auto 6px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md, 9px);
@@ -28,6 +28,15 @@
   outline-offset: 2px;
 }
 
+.xn-session-goal[data-mode="persistent"] > .xn-session-goal__bar { position: relative; overflow: hidden; border-radius: inherit; }
+.xn-session-goal__wave { flex: none; overflow: hidden; color: color-mix(in oklab, var(--xn-line-think) 82%, var(--fg)); }
+.xn-session-goal__wave path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+.xn-session-goal[data-status="active"] .xn-session-goal__wave path { animation: xn-goal-wave 1s linear infinite; }
+.xn-session-goal:not([data-status="active"]) .xn-session-goal__wave { color: var(--fg-muted); }
+@keyframes xn-goal-wave { to { transform: translateX(8px); } }
+.xn-session-goal__progress { flex: 0 0 auto; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.xn-session-goal__meter { position: absolute; inset: auto 0 0; height: 2px; background: color-mix(in oklab, var(--xn-line-think) 82%, var(--fg)); transform-origin: left; transition: transform .5s ease; }
+@media (prefers-reduced-motion: reduce) { .xn-session-goal__wave path { animation: none !important; } .xn-session-goal__meter { transition: none; } }
 .xn-session-goal__label { flex: 0 0 auto; font-weight: 650; }
 .xn-session-goal__text {
   flex: 1 1 auto;
@@ -58,11 +67,13 @@
 .xn-session-goal__error { margin: 8px 0 0; color: var(--danger, var(--primary)); }
 
 .xn-session-goal__button {
+  min-height: 28px;
+  margin-right: 6px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm, 7px);
   background: transparent;
   color: var(--fg);
-  padding: 3px 9px;
+  padding: 0 11px;
   font: inherit;
   cursor: pointer;
 }

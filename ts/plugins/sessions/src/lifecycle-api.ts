@@ -138,6 +138,7 @@ export function createSessionLifecycleApi(options: LifecycleOptions) {
       session.permission_mode = permissionMode;
       session.model_selection = selectionRecord(effective);
       if (policy.browser !== undefined) session.browser_enabled = policy.browser;
+      if (!receipt) options.applyPersistent?.(session, data.persistent);
       const runner = options.createRunner(session, provider, policy); runners.set(sid, runner);
       const invoke = (current: Session) => runner.run(current, { ...validated.options, shouldStop: () => stopRequested.has(sid) || stopTargets.has(sid) && stopTargets.get(sid) === current.active_turn_id || !!receipt && !options.enabled("sessions") });
       const out = options.runQueue ? await options.runQueue(session, policy, invoke) : await invoke(session);

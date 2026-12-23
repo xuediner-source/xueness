@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Boxes, FolderOpen, PackageOpen, PackagePlus, RefreshCw, ShieldCheck, SquareTerminal, TriangleAlert } from 'lucide-react';
 import { get, post } from '../../xuenessApi';
-import { t as tr, tf } from '../../i18n';
+import { dateText, t as tr, tf } from '../../i18n';
 import { EmptyState } from '../../ui/primitives';
 import './package-imports.css';
 
@@ -283,7 +283,7 @@ export function PackageImports({ onManagePlugins }: { onManagePlugins?: () => vo
             <Details value={item} />
             {!!item.checks?.length && <ul className="xn-imports-checks">{item.checks.map(check => <li key={check.label} data-ok={check.ok || undefined}><span>{tr(check.label)}</span>{!check.ok && <small>{check.detail}</small>}</li>)}</ul>}
           </details>
-          <footer><small>{item.importedAt ? tf('导入于 {0}', [new Date(item.importedAt).toLocaleString()]) : ''}{item.fileName ? ` · ${item.fileName}` : ''}{item.managed ? tr('由扩展市场管理') : ''}</small>
+          <footer><small>{item.importedAt ? tf('导入于 {0}', [dateText(item.importedAt)]) : ''}{item.fileName ? ` · ${item.fileName}` : ''}{item.managed ? tr('由扩展市场管理') : ''}</small>
             {item.activation && item.activation.total > 0 && <span className="xn-imports-card__confirm">
               <small>{item.activation.active > 0 ? tf('已启用 {0}/{1} 项', [item.activation.active, item.activation.total]) : tf('可启用 {0} 项', [item.activation.total])}
                 {(item.activation.review ?? 0) > 0 ? ` · ${tf('{0} 个钩子已登记但未开启，请到钩子页面检查命令后逐个启用', [item.activation.review])}` : ''}</small>

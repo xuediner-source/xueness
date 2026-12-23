@@ -28,12 +28,14 @@ import { BUNDLED_SKILLS_DIR, createSkills, skills } from "@xueness/plugin-skills
 import { createSubagents, subagents, subagentsBinding, type SubagentsBinding } from "@xueness/plugin-subagents";
 import { createSwarm, swarm, type SwarmModelOption, type SwarmService } from "@xueness/plugin-swarm";
 import { createTools } from "@xueness/plugin-tools";
+import { createVision, vision } from "@xueness/plugin-vision";
 import { createWorkflows, workflows, WorkflowStore, type DynamicWorkflowService, type WorkerLauncher } from "@xueness/plugin-workflows";
 import type { ToolSearchProviderView } from "@xueness/providers";
 import type { Session, SessionStore } from "@xueness/sessions";
 import { initialPluginEnabledMap } from "./agent-pipeline.ts";
 import { colab, createColabTools } from "./colab-tools.ts";
 import { commandRuleIssue } from "./swarm-members.ts";
+import { visionPorts, visionReady, type VisionBinding, type VisionResolver } from "./vision-host.ts";
 import { answerWorkflowActor } from "./workflow-actors.ts";
 
 export interface AgentEnvironment {
@@ -54,6 +56,7 @@ export interface AgentEnvironment {
   runtimeFingerprint: string;
   mcpRuntime: McpRuntimeBinding;
   nativeOps: NativeOpsBinding;
+  vision: VisionBinding;
 }
 
 export interface AgentEnvironmentInput {
@@ -70,10 +73,11 @@ export interface AgentEnvironmentInput {
   dynamicWorkflows?: DynamicWorkflowService;
   swarms?: SwarmService | null;
   swarmModels?: () => readonly SwarmModelOption[];
+  visionProvider?: VisionResolver;
 }
 
 export function knownAgentTools(): string[] {
-  return [files, shell, providers, planning, skills, subagents, office, browser, network, remote, workflows, automation, nativeOps, osCua, memory, swarm, colab]
+  return [files, shell, providers, planning, skills, subagents, office, browser, network, remote, workflows, automation, nativeOps, osCua, memory, swarm, colab, vision]
     .flatMap((entry) => isDict(entry.manifest) && Array.isArray(entry.manifest.tools)
       ? entry.manifest.tools.filter(isDict).map((tool) => String(tool.name))
       : []);
@@ -93,6 +97,7 @@ export async function createAgentEnvironment(input: AgentEnvironmentInput): Prom
   const subagentBinding = subagentsBinding();
   const shellBinding: ShellRuntimeBinding = {};
   const mcpRuntime: McpRuntimeBinding = {};
+  const visionBinding: VisionBinding = { canRead: null };
   const workflowTools = createWorkflows({
     stateDir, enabled, dynamic: input.dynamicWorkflows, session: () => current.session,
     allowReal: () => input.allowModelRequests === true, allowRealHost: () => input.allowModelRequests === true,
@@ -146,8 +151,9 @@ export async function createAgentEnvironment(input: AgentEnvironmentInput): Prom
       },
     }),
     createTools({ stateDir, session: () => current.session }),
+    createVision(visionPorts({ stateDir, binding: visionBinding, ...(input.visionProvider ? { resolveProvider: input.visionProvider } : {}) })),
   ], {
-    enabled: initialPluginEnabledMap({ enabled, desktopCuaEnabled, memoryAllowed, remoteConnection: !!session.remote_connection }),
+    enabled: initialPluginEnabledMap({ enabled, desktopCuaEnabled, memoryAllowed, visionReady: () => visionReady(stateDir), remoteConnection: !!session.remote_connection }),
     config: configs,
   });
   try {
@@ -157,7 +163,7 @@ export async function createAgentEnvironment(input: AgentEnvironmentInput): Prom
       artifacts, root, configs: pyJsonDumps(configs, { sortKeys: true }), reconcileInFlight: null, reconcileDirty: false, current,
       hooks: hookBinding, subagents: subagentBinding, shell: shellBinding,
       shellConfig: pyJsonDumps(configs.shell ?? {}, { sortKeys: true }), runtimeConfig,
-      runtimeFingerprint: pyJsonDumps(runtimeConfig, { sortKeys: true }), mcpRuntime, nativeOps: nativeOpsBinding,
+      runtimeFingerprint: pyJsonDumps(runtimeConfig, { sortKeys: true }), mcpRuntime, nativeOps: nativeOpsBinding, vision: visionBinding,
     };
   } catch (error) {
     await Promise.allSettled([host.dispose(), kernel.dispose()]);

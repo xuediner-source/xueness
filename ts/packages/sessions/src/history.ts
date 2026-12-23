@@ -10,6 +10,11 @@
  * moved on without a line) is repaired with a `reset` record holding the
  * whole state, and only a torn final line is ignored.
  *
+ * A reply that is still being written is not a revision: `streaming` while it
+ * streams and `tool_activity` stay out of the log (they changed five times a
+ * second, and each line repeated the whole text so far). The snapshot has them
+ * for a restart; the finished or interrupted reply is logged like any state.
+ *
  * The format, digests and validation match Python, so either backend can
  * extend a log the other wrote. Python orders `delete` operations by hash;
  * this port uses key order (equivalent on replay).
@@ -81,11 +86,21 @@ function setHeadCache(path: string, entry: HeadSnapshot & { signature: string | 
   HEAD_CACHE.set(path, entry);
 }
 
-/** The session without history metadata (`content`). */
+const inProgress = (key: string, value: unknown): boolean => key === "tool_activity" || key === "streaming" && isDict(value) && value.status === "streaming";
+
+/** The session without history metadata and without the reply in progress (`content`). */
 export function content(session: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const key of Object.keys(session)) if (!META.has(key)) setOwn(out, key, session[key]);
+  for (const key of Object.keys(session)) if (!META.has(key) && !inProgress(key, session[key])) setOwn(out, key, session[key]);
   return out;
+}
+
+/** Is `hash` this snapshot's state? Also accepts logs written while the reply in progress still counted as state. */
+export function matchesStateHash(session: Record<string, unknown>, hash: unknown): boolean {
+  if (digest(content(session)) === hash) return true;
+  const all: Record<string, unknown> = {};
+  for (const key of Object.keys(session)) if (!META.has(key)) setOwn(all, key, session[key]);
+  return digest(all) === hash;
 }
 
 /** `_path`: `<directory>/<sid>.history.jsonl`, refusing links. */

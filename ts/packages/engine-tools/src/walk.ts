@@ -34,6 +34,8 @@ export interface WalkOptions {
   /** Skip DEFAULT_EXCLUDED_DIRS below the root (default true). */
   skipDefaultExcludes?: boolean;
   maxEntries?: number;
+  /** Stop after this many files; the nearest to the root come first. */
+  maxFiles?: number;
   signal?: AbortSignal;
   /** Workspace roots that symlinked files must resolve inside (unless unrestricted). */
   roots?: readonly string[];
@@ -41,7 +43,7 @@ export interface WalkOptions {
 
 export interface WalkResult {
   files: WalkFile[];
-  /** True when the entry budget ran out before the walk finished. */
+  /** True when the entry or file budget ran out before the walk finished. */
   truncated: boolean;
   visitedEntries: number;
 }
@@ -90,6 +92,17 @@ async function ancestorMatcher(root: string): Promise<IgnoreMatcher> {
     const rules = await directoryRules(dir, dir === current && await isDirectory(join(dir, ".git")));
     matcher = matcher.withAncestor(prefix, rules);
     dir = join(dir, chain[index - 1] as string);
+  }
+  return matcher;
+}
+
+/** The ignore rules that apply to the entries of `folder`, a path below `root` ("" for `root` itself). */
+export async function ignoreRulesFor(root: string, folder: string): Promise<IgnoreMatcher> {
+  let matcher = await ancestorMatcher(root), rel = "";
+  for (const part of ["", ...folder.split("/").filter(Boolean)]) {
+    rel = rel ? `${rel}/${part}` : part;
+    const dir = join(root, rel);
+    matcher = matcher.with(rel, await directoryRules(dir, await isDirectory(join(dir, ".git"))));
   }
   return matcher;
 }
@@ -153,6 +166,7 @@ export async function walkFiles(root: string, options: WalkOptions = {}): Promis
         queue.push({ dir: absolute, rel: path, matcher });
       } else if (file) {
         if (respect && matcher.ignoresEntry(path, false)) continue;
+        if (options.maxFiles !== undefined && files.length >= options.maxFiles) return { files, truncated: true, visitedEntries: visited };
         files.push({ path, absolute });
       }
     }

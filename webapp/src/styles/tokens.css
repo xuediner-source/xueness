@@ -13,13 +13,16 @@
   /* Windows 补 Cascadia Mono；中文字符回退到各平台 CJK 字体，避免 Windows 代码块里的中文落到宋体。 */
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, "Cascadia Mono", Consolas, "Liberation Mono", "Noto Sans Mono CJK SC", "PingFang SC", "Microsoft YaHei UI", "Courier New", monospace;
 
+  /* Symbols, clock times and formulae: the math faces each system already has. */
+  --font-math: "STIX Two Text", "Cambria Math", Cambria, STIXGeneral, Georgia, "Times New Roman", serif;
+
   --workbench-content-width: 672px;
   --workbench-page-width: 896px;
   --sidebar-width: 270px;
 
   color-scheme: light;
-  --bg-window: #ececee;
-  --bg-sidebar: #ececee;
+  --bg-window: #e9ebef;
+  --bg-sidebar: #e9ebef;
   --bg-surface: color-mix(in srgb, var(--fg) 3%, transparent);
   --bg-panel: #ffffff;
   --bg-input: #ffffff;
@@ -96,19 +99,19 @@
   --claudex-removed: var(--error);
 
   /* Color tokens - Light */
-  --bg: #fafafa;
-  --bg-subtle: #f4f4f5;
+  --bg: #f8f9fb;
+  --bg-subtle: #f2f4f7;
   --bg-card: #ffffff;
   --bg-hover: rgba(13, 13, 13, 0.05);
   --bg-active: rgba(13, 13, 13, 0.05);
 
-  --fg: #1c1c1e;
-  --fg-subtle: #48484d;
-  --fg-muted: #616166;
+  --fg: #15171c;
+  --fg-subtle: #424650;
+  --fg-muted: #5a5f6a;
   --fg-inverted: #ffffff;
-  --conversation-fg: #2c2c2f;
+  --conversation-fg: #1f2229;
   --conversation-muted: color-mix(in oklab, var(--conversation-fg) 60%, transparent);
-  --conversation-subtlest: color-mix(in oklab, var(--conversation-fg) 40%, transparent);
+  --conversation-subtlest: var(--fg-muted);
   --conversation-user-surface: color-mix(in oklab, #0a0a0a 3%, transparent);
 
   --border: color-mix(in oklab, #0a0a0a 9%, transparent);
@@ -117,14 +120,14 @@
 
   /* Default accent is ink: the neutral palette carries no hue of its own (status
    * colours stay semantic); Claudex 外观 overrides it to clay. */
-  --accent-brand: #1c1c1e;
+  --accent-brand: #16171a;
   --accent-brand-hover: #000000;
   --accent-brand-fg: #ffffff;
   --accent-soft: color-mix(in oklab, var(--accent-brand) 7%, transparent);
   --focus-ring: color-mix(in oklab, var(--accent-brand) 48%, transparent);
 
-  --primary: #1c1c1e;
-  --primary-hover: #333336;
+  --primary: #15171c;
+  --primary-hover: #2c3038;
   --primary-active: #000000;
   --primary-fg: #ffffff;
   --primary-light: rgba(13, 13, 13, 0.05);
@@ -155,9 +158,9 @@
   --shadow-lg: 0 0 0 1px rgb(0 0 0 / 0.03), 0 18px 40px -16px rgb(0 0 0 / 0.22);
 
   /* Radius */
-  --radius-sm: 6px;
-  --radius-md: 9px;
-  --radius-lg: 12px;
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 10px;
   --radius-full: 9999px;
 
   /* Text/fill aliases keep every legacy consumer on the same theme. */
@@ -212,46 +215,61 @@
   --xn-chart-7: #c9a227;
   --xn-chart-8: #8a919c;
   --xn-chart-heat: var(--fg);
+
+  /* Emission lines. The only hues besides ok / warn / error, taken from real
+   * spectral lines: each kind of step a run takes has its own. The band they
+   * sit on is dark in every theme, so the line colours do not change. */
+  --xn-band: #0a0d14;
+  --xn-band-edge: transparent;
+  --xn-line-think: #9a86ff;  /* H-gamma, 434 nm */
+  --xn-line-look: #aab6cb;   /* continuum */
+  --xn-line-run: #41c8ff;    /* H-beta, 486 nm */
+  --xn-line-edit: #45e3a2;   /* O III, 501 nm */
+  --xn-line-wait: #ffc043;   /* Na D, 589 nm */
+  --xn-line-fail: #ff5a47;   /* H-alpha, 656 nm */
+  --xn-line-agent: #dd8cff;  /* H-delta, 410 nm */
+  /* H-beta as ink on the page: something is running. */
+  --xn-run-fg: #0b62a8;
 }
 
 .dark {
   color-scheme: dark;
-  --bg-window: #0f0f10;
-  --bg-sidebar: #0f0f10;
+  --bg-window: #090b0f;
+  --bg-sidebar: #090b0f;
   --bg-surface: color-mix(in srgb, var(--fg) 5%, transparent);
-  --bg-panel: #171718;
-  --bg-input: #1c1c1e;
-  --bg-popover: #202022;
+  --bg-panel: #10131a;
+  --bg-input: #151922;
+  --bg-popover: #1a1f29;
   --primary-fg: #000000;
   /* Quiet neutral surfaces for the native workbench. Semantic status colors
    * are independent of the monochrome navigation and primary actions. */
   /* Color tokens - Dark */
-  --bg: #161616;
-  --bg-subtle: #1c1c1e;
-  --bg-card: #202022;
+  --bg: #0f1218;
+  --bg-subtle: #161a23;
+  --bg-card: #181d26;
   --bg-hover: color-mix(in oklab, white 7%, transparent);
-  --bg-active: #2a2a2c;
+  --bg-active: #232935;
 
-  --fg: #ececed;
-  --fg-subtle: #c7c7cc;
-  --fg-muted: #a1a1a6;
+  --fg: #e9ebf0;
+  --fg-subtle: #c3c8d2;
+  --fg-muted: #9ba2af;
   --fg-inverted: #0a0a0a;
-  --conversation-fg: #e3e3e6;
+  --conversation-fg: #dfe2e9;
   --conversation-muted: color-mix(in oklab, var(--conversation-fg) 60%, transparent);
-  --conversation-subtlest: color-mix(in oklab, var(--conversation-fg) 30%, transparent);
+  --conversation-subtlest: var(--fg-muted);
   --conversation-user-surface: color-mix(in oklab, white 5%, transparent);
 
   --border: color-mix(in oklab, #fafafa 9%, transparent);
   --border-strong: color-mix(in oklab, #fafafa 18%, transparent);
   --border-focus: rgba(255, 255, 255, 0.22);
 
-  --accent-brand: #ececed;
+  --accent-brand: #ebecef;
   --accent-brand-hover: #ffffff;
   --accent-brand-fg: #111112;
   --accent-soft: color-mix(in oklab, var(--accent-brand) 9%, transparent);
   --focus-ring: color-mix(in oklab, var(--accent-brand) 52%, transparent);
 
-  --primary: #ececed;
+  --primary: #e9ebf0;
   --primary-hover: #ffffff;
   --primary-active: #ffffff;
   --primary-light: rgba(255, 255, 255, 0.1);
@@ -306,6 +324,9 @@
   --xn-chart-7: #e0bf55;
   --xn-chart-8: #9aa1ab;
   --xn-chart-heat: var(--fg);
+  --xn-band: #05070b;
+  --xn-band-edge: color-mix(in oklab, white 10%, transparent);
+  --xn-run-fg: #6cc6ff;
 }
 
 /* Claudex: warm paper surfaces with a compact workbench. Appearance only.

@@ -9,6 +9,12 @@ export * from "./branches.ts";
 export * from "./session-git.ts";
 export * from "./clone.ts";
 export * from "./write-actions.ts";
+export { GitPanelError } from "./repo.ts";
+export * from "./overview.ts";
+export * from "./remote.ts";
+export * from "./worktrees.ts";
+export * from "./draft.ts";
+export * from "./panel-api.ts";
 export function createGitCheckpoints(options: { store: SessionStore; stateDir: string; enabled(id: string): boolean; session(): Session | null }): BundledPlugin {
   return { manifest, plugin: definePlugin({ name: "git", apply(ctx) { ctx.toolEvent("after_tool_authorization", async (payload) => { await recordTurn(options.store, options.session(), options.enabled, String(payload.tool ?? ""), String(payload.kind ?? "")); }); } }) };
 }

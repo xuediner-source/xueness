@@ -6,8 +6,10 @@ import { sanitizeGoal } from "./goal.ts";
 import { goalStamp } from "./goal-runtime.ts";
 import { beforeGoalRun } from "./goal-runtime.ts";
 import { goalStateReminder } from "./goal-state.ts";
+import { isPersistent, PERSISTENT_REPEATED_CALLS } from "./persistent.ts";
 import type { GoalModelJson } from "./goal-verifier.ts";
 import type { Row } from "./delivery.ts";
+import { retireTodos, settleTodos } from "./todo-list.ts";
 
 function lightweight(context: Parameters<NonNullable<AgentExtension["prepareRequest"]>>[0]): boolean {
   return (context.session.runtime_profile ?? context.provider.runtimeProfile) === "lightweight";
@@ -30,17 +32,27 @@ function prepareGoalState(context: Parameters<NonNullable<AgentExtension["prepar
 
 export function planningGoalExtension(model: GoalModelJson, now = () => performance.now() / 1000): AgentExtension {
   let started: number | null = null, runGoalId: string | null = null;
+  /** A queued message sent in persistent mode replaces the finished goal in the middle of a run. */
+  const adopt = (context: Parameters<NonNullable<AgentExtension["prepareRequest"]>>[0]): void => {
+    const goal = sanitizeGoal(context.session.goal);
+    if (goal?.mode !== "persistent" || goal.status !== "active" || goal.id === runGoalId || !context.enabled("planning")) return;
+    started = now(); const result = beforeGoalRun(context.session, true); runGoalId = result.enabled ? String(goal.id) : null;
+    if (typeof result.deadline_seconds === "number") { context.options.maxWallSeconds = result.deadline_seconds; context.deadline = now() + result.deadline_seconds; }
+  };
   return { id: "planning", capabilities: ["planning.goal_driver"],
     beforeRun(context) {
+      if (context.enabled("planning")) retireTodos(context.session);
       started = now(); const result = beforeGoalRun(context.session, context.enabled("planning"));
       const goal = sanitizeGoal(context.session.goal);
       runGoalId = result.enabled && goal?.status === "active" ? String(goal.id) : null;
+      if (runGoalId && isPersistent(context.session)) context.options.repeatedCallLimit ??= PERSISTENT_REPEATED_CALLS;
       const seconds = typeof result.deadline_seconds === "number" ? result.deadline_seconds : undefined;
       if (seconds !== undefined && context.options.maxWallSeconds === undefined) { context.options.maxWallSeconds = seconds; context.deadline = now() + seconds; }
       return { stop: result.stop === true, ...(seconds !== undefined ? { deadlineSeconds: seconds } : {}) };
     },
-    prepareRequest(context, request) { return prepareGoalState(context, request, started === null ? undefined : Math.max(0, now() - started)); },
+    prepareRequest(context, request) { if (started !== null) adopt(context); return prepareGoalState(context, request, started === null ? undefined : Math.max(0, now() - started)); },
     async afterRun(context) {
+      if (context.enabled("planning")) settleTodos(context.session);
       const elapsedSeconds = started === null ? null : Math.max(0, now() - started);
       const decisionRow = await afterGoalRun(context.session, context.provider, { enabled: context.enabled("planning"), model, goalId: runGoalId ?? undefined, shouldStop: () => context.signal.aborted || !context.enabled("planning") || !context.enabled("providers") || !!context.options.shouldStop?.(), signal: context.signal, requestDeadline: context.deadline, elapsedSeconds, now });
       // Planning only owns the continuation vote when this run actually drove

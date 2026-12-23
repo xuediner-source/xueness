@@ -40,7 +40,8 @@
     "delivery_verification",
     "delivery_verify_tool",
     "delivery_verify_extension",
-    "import_probe"
+    "import_probe",
+    "persistent"
   ],
   "features": [
     {"id": "planning.delivery_verification", "name": "独立交付与模块导入验收", "nameEn": "Independent delivery and module import verification"},
@@ -55,14 +56,18 @@
     {"id": "planning.work_policy", "name": "任务执行与验证指导", "nameEn": "Work execution and verification guidance"},
     {"id": "planning.guarded", "name": "守护执行与危险命令逐次确认", "nameEn": "Guarded execution with one-time dangerous-command approval"},
     {"id": "planning.goal_lifecycle", "name": "稳定目标标识、状态召回与累计预算", "nameEn": "Stable goal identities, request state recall and cumulative budgets"},
-    {"id": "planning.todos", "name": "待办计划读取与更新", "nameEn": "Read and update task plans"},
+    {"id": "planning.todos", "name": "对话末尾的任务清单：开场说明、逐步打勾、当前步骤", "nameEn": "Task list under the conversation: opening sentence, steps ticked off, current step"},
     {"id": "planning.questions", "name": "提问、用户回答与继续", "nameEn": "Questions, user answers and continuation"},
     {"id": "planning.session_goal", "name": "会话目标、暂停恢复、有限续作与独立核验", "nameEn": "Session goals with pause and resume, bounded continuation and independent verification"},
+    {"id": "planning.persistent_mode", "name": "持续模式：一条消息做到核验通过，带轮次、时间与用量上限", "nameEn": "Persistent mode: one message worked on until verified, within round, time and usage limits"},
     {"id": "planning.deliverable_files", "name": "交付文件卡片、检查状态与打开预览", "nameEn": "Deliverable file cards, check status and preview actions"}
   ],
   "frontendModules": [
     "plugins/planning/CompletionChecks.tsx",
     "plugins/planning/SessionGoal.tsx#SessionGoal",
-    "plugins/planning/GoalEditorDialog.tsx"
+    "plugins/planning/GoalEditorDialog.tsx",
+    "plugins/planning/TaskPlan.tsx",
+    "plugins/planning/PersistentSettings.tsx",
+    "plugins/planning/persistentLimits.ts"
   ]
 }

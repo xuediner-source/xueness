@@ -56,6 +56,16 @@
       "id": "automation.off_peak_tickets",
       "name": "闲时票据与用户接管：票据续期、无输出重签、已输出不重播与请求边界接管",
       "nameEn": "Off-peak tickets and user takeover: renewal, no-output re-sign, no replay after output and boundary takeover"
+    },
+    {
+      "id": "automation.starters",
+      "name": "现成的定时计划起点与只填任务和时间的简单表单",
+      "nameEn": "Ready-made plans and a short form that asks only for the task and the time"
+    },
+    {
+      "id": "automation.results",
+      "name": "在运行历史里直接看每次的结果",
+      "nameEn": "The result of each run, shown in its history"
     }
   ],
   "frontendModules": [
@@ -67,6 +77,10 @@
     "plugins/automation/automationFormat.ts",
     "plugins/automation/AutomationCard.tsx",
     "plugins/automation/AutomationDetail.tsx",
-    "plugins/automation/AutomationForm.tsx"
+    "plugins/automation/AutomationForm.tsx",
+    "plugins/automation/AutomationFields.tsx",
+    "plugins/automation/AutomationQuickForm.tsx",
+    "plugins/automation/AutomationRunResult.tsx",
+    "plugins/automation/automationStarters.ts"
   ]
 }

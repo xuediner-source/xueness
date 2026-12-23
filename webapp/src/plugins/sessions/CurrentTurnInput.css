@@ -116,7 +116,7 @@
 
 .xn-current-turn-input__option-copy small {
   color: var(--fg-muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 15px;
 }
 
@@ -179,7 +179,7 @@
   display: block;
   overflow: hidden;
   color: var(--fg-muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 14px;
   text-overflow: ellipsis;
   white-space: nowrap;

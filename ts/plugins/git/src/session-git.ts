@@ -6,7 +6,7 @@
 import { spawn } from "node:child_process";
 import { statSync } from "node:fs";
 import { pyLen, pyStrip, pySubstring } from "@xueness/contracts";
-import { isPyKeyError, isPyOSError, isPyValueError, type SessionStore } from "@xueness/sessions";
+import { gitSafeArgs, isPyKeyError, isPyOSError, isPyValueError, type SessionStore } from "@xueness/sessions";
 import { GitError, killGitTree, type Row } from "./actions.ts";
 import { gitStatus, runGit } from "./branches.ts";
 
@@ -73,7 +73,7 @@ async function hasHead(root: string, timeoutMs: number): Promise<boolean | null>
 /** `_run_git` with `empty_repo_ok`. A missing binary is 501; a foreign directory is 404. */
 async function runReadOnly(root: string, argv: readonly string[], options: { timeoutMs?: number; allowed?: readonly number[]; emptyRepoOk?: boolean } = {}): Promise<Completed> {
   const timeoutMs = options.timeoutMs ?? 10_000;
-  const result = await spawnGit(root, argv, timeoutMs);
+  const result = await spawnGit(root, [...await gitSafeArgs(root), ...argv], timeoutMs);
   if ("failure" in result) throw new GitError(result.failure === "missing" ? 501 : 400, result.failure === "missing" ? "git 不可用：运行环境未安装 git" : "git 命令失败");
   if ((options.allowed ?? [0]).includes(result.code ?? -1)) return result;
   const tree = await workTree(root, timeoutMs);
@@ -84,8 +84,8 @@ async function runReadOnly(root: string, argv: readonly string[], options: { tim
 }
 
 export async function gitDiff(root: string, maxPatchChars = MAX_PATCH_CHARS): Promise<{ stat: string; patch: string; truncated: boolean }> {
-  const stat = universal((await runGit(root, ["--no-optional-locks", "diff", "--stat"], { maxStdoutBytes: 1024 * 1024, stopOnCap: true })).stdout);
-  const diffProc = await runGit(root, ["--no-optional-locks", "diff", "-U3"], { maxStdoutBytes: Math.max(4096, maxPatchChars * 4 + 64), stopOnCap: true });
+  const stat = universal((await runGit(root, ["--no-optional-locks", "diff", "--no-ext-diff", "--no-textconv", "--stat"], { maxStdoutBytes: 1024 * 1024, stopOnCap: true })).stdout);
+  const diffProc = await runGit(root, ["--no-optional-locks", "diff", "--no-ext-diff", "--no-textconv", "-U3"], { maxStdoutBytes: Math.max(4096, maxPatchChars * 4 + 64), stopOnCap: true });
   const full = universal(diffProc.stdout);
   const truncated = diffProc.truncated === true || pyLen(full) > maxPatchChars;
   return { stat, patch: pyLen(full) > maxPatchChars ? pySubstring(full, 0, maxPatchChars) : full, truncated };
@@ -100,7 +100,7 @@ function stripNewlines(text: string): string {
 
 /** `_git_log`: the last 20 commits. An empty repository is `commits: []`, not an error. */
 export async function gitLog(root: string): Promise<{ commits: { hash: string; short: string; author: string; date: string; subject: string }[] }> {
-  const proc = await runReadOnly(root, ["--no-optional-locks", "log", "-n", "20", "--pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1e"], { emptyRepoOk: true });
+  const proc = await runReadOnly(root, ["--no-optional-locks", "log", "--no-show-signature", "-n", "20", "--pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1e"], { emptyRepoOk: true });
   const commits: { hash: string; short: string; author: string; date: string; subject: string }[] = [];
   for (const record of proc.stdout.split("\x1e")) {
     const fields = stripNewlines(record).split("\x1f");

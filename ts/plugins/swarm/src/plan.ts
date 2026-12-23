@@ -18,6 +18,15 @@ export { NAME, PlanError, RESERVED_NAMES, normalizeChannelName, normalizeThreads
 export const ROLES = ["coordinator", "worker", "verifier"] as const;
 export type Role = (typeof ROLES)[number];
 export interface ModelChoice { providerId: string; model: string | null }
+/** The user's own choice of models by role (settings.ts). */
+export interface MemberModels {
+  coordinatorModel: ModelChoice | null;
+  /** Several are dealt out to the workers in turn. */
+  workerModels: ModelChoice[];
+  verifierModel: ModelChoice | null;
+  /** A model the plan names for one member then wins over the choice for its role. */
+  planMayChooseModels: boolean;
+}
 export interface MemberPlan {
   name: string;
   role: Role;
@@ -224,15 +233,30 @@ export function memberRules(member: Pick<MemberPlan, "owns" | "commands">): stri
   return [...member.owns.map((path) => `edit(/${path})`), ...member.commands.map((command) => `exec(${command})`)];
 }
 
+/** The model the settings give a member of `role`; `index` counts the workers, null means "as planned". */
+export function modelForRole(models: MemberModels, role: Role, index: number): ModelChoice | null {
+  if (role === "coordinator") return models.coordinatorModel;
+  if (role === "verifier") return models.verifierModel;
+  return models.workerModels.length ? models.workerModels[index % models.workerModels.length]! : null;
+}
+/** The plan with the user's models in it, before anyone approves it: the approval shows what will really run. */
+export function withMemberModels(plan: SwarmPlan, models: MemberModels): SwarmPlan {
+  let workers = 0;
+  return { ...plan, members: plan.members.map((member) => {
+    if (member.model && models.planMayChooseModels) return member;
+    const chosen = modelForRole(models, member.role, member.role === "worker" ? workers++ : 0);
+    return chosen ? { ...member, model: { ...chosen } } : member;
+  }) };
+}
+
 export function planDigest(plan: SwarmPlan): string {
   return createHash("sha256").update(pyJsonDumps(plan, { sortKeys: true, separators: [",", ":"] })).digest("hex").slice(0, 16);
 }
 
 const ROLE_LABEL: Record<Role, string> = { coordinator: "协调者", worker: "工作者", verifier: "验证者" };
-const modelLabel = (model: ModelChoice | null): string => (model ? `${model.providerId}${model.model ? ` / ${model.model}` : ""}` : "与当前会话相同");
-
-/** The text the user approves: who does what, owns what and may run what. */
-export function renderPlanSubject(plan: SwarmPlan): string {
+/** The text the user approves: who does what, owns what and may run what. `nameOf` gives a model its display name. */
+export function renderPlanSubject(plan: SwarmPlan, nameOf: (model: ModelChoice) => string | null = () => null): string {
+  const modelLabel = (model: ModelChoice | null): string => (model ? nameOf(model) ?? `${model.providerId}${model.model ? ` / ${model.model}` : ""}` : "与当前会话相同");
   const lines = [`蜂群计划 ${planDigest(plan)}：${plan.goal}`];
   for (const member of plan.members) {
     const chans = member.channels.filter((c) => c !== "*" && c !== "main");

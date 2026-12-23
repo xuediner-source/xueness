@@ -24,6 +24,7 @@ export function sanitizeGoal(raw: unknown): Row | null {
   const id = typeof raw.id === "string" && GOAL_ID.test(raw.id) ? raw.id : legacyGoalId(text, setAt);
   const summaryTitle = typeof raw.summaryTitle === "string" && pyStrip(raw.summaryTitle) ? pySlice(pyStrip(raw.summaryTitle), 80) : goalSummaryTitle(text);
   const result: Row = { id, text, summaryTitle, status: raw.status, setAt, updatedAt: pySlice(pyStr(raw.updatedAt ?? ""), 40), history: history.slice(-20) };
+  if (raw.mode === "persistent") { result.mode = "persistent"; if (typeof raw.messageId === "string") result.messageId = pySlice(raw.messageId, 80); }
   if (isDict(raw.budget)) result.budget = Object.fromEntries(Object.entries(raw.budget).filter(([key, v]) => ["maxRounds", "maxWallSeconds", "maxTokens"].includes(key) && isPyIntValue(v) && Number(v) > 0));
   if (isDict(raw.runtime)) {
     const runtime: Row = {}, r = raw.runtime;
@@ -48,7 +49,7 @@ export function normalizeGoalBudget(raw: unknown = null): Row {
   // ZCode goals run until verified or stopped: no default round or wall-time budget.
   if (raw === null) return {};
   if (!isDict(raw) || Object.keys(raw).some((k) => !["maxRounds", "maxWallSeconds", "maxTokens"].includes(k))) throw new GoalError("目标预算仅支持 maxRounds、maxWallSeconds 和 maxTokens");
-  const result: Row = {}, bounds: Record<string, [number, number]> = { maxRounds: [1, 64], maxWallSeconds: [1, 3600], maxTokens: [128, 10000000] };
+  const result: Row = {}, bounds: Record<string, [number, number]> = { maxRounds: [1, 200], maxWallSeconds: [1, 86400], maxTokens: [128, 10000000] };
   for (const [key, v] of Object.entries(raw)) { const [low, high] = bounds[key]!; if (!isPyIntValue(v) || Number(v) < low || Number(v) > high) throw new GoalError(`${key} 必须是 ${low}..${high} 的整数`); result[key] = v; }
   return result;
 }

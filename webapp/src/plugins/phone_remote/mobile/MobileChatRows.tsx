@@ -7,6 +7,9 @@ import type { TimelineRow } from "../../../xuenessWorkbench";
 import type { PendingApproval } from "../../sessions/approvalTypes";
 import { completionPresentation, isDuplicateCompletionAnswer, shouldHideCompletionCard } from "../../sessions/completionPresentation";
 import { cachedMarkdownElements } from "../../sessions/markdownRenderer";
+import { ContinuationLine } from "../../sessions/ContinuationLine";
+import { formatSubject } from "../../sessions/diffPreview";
+import { toolKindLabel, toolTarget } from "../../sessions/toolLabels";
 
 const TOOL_STATUS: Record<string, string> = {
   queued: "…", running: "…", pending: "…", completed: "✓", ok: "✓",
@@ -15,10 +18,11 @@ const TOOL_STATUS: Record<string, string> = {
 const APPROVAL_LABELS: Record<string, string> = { exec: "执行命令", write: "写入文件", edit: "修改文件" };
 
 export function MobileChatRow({
-  row, pendingToolIds, turnAnswer,
+  row, pendingToolIds, pending = [], turnAnswer,
 }: {
-  row: TimelineRow; pendingToolIds: ReadonlySet<string>; turnAnswer: string;
+  row: TimelineRow; pendingToolIds: ReadonlySet<string>; pending?: readonly PendingApproval[]; turnAnswer: string;
 }): React.JSX.Element | null {
+  if (row.kind === "user" && row.continuation) return <ContinuationLine value={row.continuation} />;
   if (row.kind === "user") return <div className="xn-m-msg xn-m-msg--user">{row.displayText ?? row.text}</div>;
   if (row.kind === "assistant") {
     const content = row.displayText ?? row.text;
@@ -30,10 +34,12 @@ export function MobileChatRow({
     </div>;
   }
   if (row.kind === "tool") {
-    const waitingApproval = pendingToolIds.has(row.toolCallId);
+    const waitingApproval = pendingToolIds.has(row.toolCallId), waiting = waitingApproval ? pending.find(item => item.tool_call_id === row.toolCallId) : undefined;
+    // A call that waits has not reported its own target yet; the approval request already has it.
+    const target = toolTarget(row).text || (waiting ? formatSubject(waiting.kind ?? waiting.name, waiting.subject ?? "") : "");
     const displayStatus = waitingApproval ? "pending" : row.status;
     return <div className="xn-m-tool" data-status={displayStatus}>
-      <span>{TOOL_STATUS[displayStatus] ?? "·"}</span><strong>{row.name}</strong><span className="xn-m-tool__subject">{row.subject}</span>
+      <span>{TOOL_STATUS[displayStatus] ?? "·"}</span><strong>{toolKindLabel(row.name)}</strong><span className="xn-m-tool__subject">{target}</span>
       {waitingApproval ? <span className="xn-m-tool__waiting">{tr("等待批准")}</span> : row.error && <em>{row.error}</em>}
     </div>;
   }

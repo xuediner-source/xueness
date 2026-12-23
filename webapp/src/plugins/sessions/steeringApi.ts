@@ -67,6 +67,7 @@ type PendingOperation = {
 };
 // Session IDs are server-global locally. Retain original intent across pane remounts.
 const pendingOperations = new Map<string, PendingOperation>();
+/** A follow-up whose outcome is not known yet; only then is there something to check. */
 export function hasUnconfirmedLocalGuidance(sessionId: string): boolean { return pendingOperations.get(sessionId)?.unknown === true; }
 
 async function mutateGuidance<T>(sessionId: string, entry: PendingOperation, work: () => Promise<T>, enabled?: () => boolean): Promise<T> {

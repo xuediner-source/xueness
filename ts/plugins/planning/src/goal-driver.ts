@@ -7,6 +7,7 @@ import { finishGoalCompletionCheck, goalSummaryHash } from "./goal-completion.ts
 import { goalDeliveryFailures, goalEvidence, goalHasResponse } from "./goal-evidence.ts";
 import { goalInt, goalNumber, goalStamp, goalStopped, goalUsageTokens, newGoalReportedTokens, setGoalStatus } from "./goal-runtime.ts";
 import { verifyGoal, type GoalModelJson } from "./goal-verifier.ts";
+import { isPersistent, persistentContinuePrompt, PERSISTENT_STUCK_ROUNDS, roundHasProgress, timeIsUp } from "./persistent.ts";
 export interface GoalRunOptions { enabled: boolean; model: GoalModelJson; goalId?: string; shouldStop?: () => boolean; signal?: AbortSignal; requestDeadline?: number; elapsedSeconds?: number | null; now?: () => number; stamp?: () => string }
 const stop = (reason = ""): Row => ({ action: "stop", prompt: "", reason: pySlice(reason, 500) });
 export function goalContinuePrompt(goal: Row, reason: string, remaining: string[], lightweight = false): string {
@@ -48,12 +49,17 @@ export async function afterGoalRun(session: Row, provider: AgentProvider, option
   if (maximum !== null && goalHasResponse(session) && !usageComplete) return status("budget_limited", "budget_limited", "模型服务未报告完整 token 用量；为守住目标 token 上限，停止继续。");
   if (maximum !== null && reported >= maximum) return status("budget_limited", "budget_limited", "已达到目标 token 上限。");
   if (goalStopped(options.shouldStop)) { status("paused", "pause", "用户停止了当前会话目标运行。"); return stop("检测到用户停止请求。"); }
+  if (session.status === "paused" && session.pause_code === "repeated_call" && isPersistent(session)) return status("blocked", "blocked", String(session.pause_reason ?? "模型在重复同一个调用。"));
   if (pyTruthy(session.pending_question) || session.status === "awaiting_user") return stop("会话正在等待用户回答。");
-  if (["stopped", "cancelled", "paused", "awaiting_approval"].includes(String(session.status))) return stop("会话已停止、暂停或等待批准。");
+  if (["stopped", "cancelled", "awaiting_approval"].includes(String(session.status)) || session.status === "paused" && !timeIsUp(session)) return stop("会话已停止、暂停或等待批准。");
+  // The wall-time limit ends the turn as a paused session; the goal must say why, or it would still read as running.
+  if (timeIsUp(session) && budget.maxWallSeconds != null && cumulative >= Number(budget.maxWallSeconds) - 1) return status("budget_limited", "budget_limited", "已达到目标累计用时上限。");
   const completion = isDict(session.completion) ? session.completion : {}, failures = goalDeliveryFailures(session);
-  if (session.status === "needs_review" && !failures.length) return stop("主机将本轮标记为需要复核。");
+  // Long work meets failed calls and open reviews all the time. In persistent mode they are evidence for the check below, not an end.
+  const persistent = isPersistent(session);
+  if (!persistent && session.status === "needs_review" && !failures.length) return stop("主机将本轮标记为需要复核。");
   if (!["completed", "needs_review"].includes(String(session.status))) return stop("本轮未到可核验的最终回答边界。");
-  if (completion.tool_execution_status != null && !["succeeded", "not_applicable"].includes(String(completion.tool_execution_status))) return stop("主机记录到未成功的工具执行。");
+  if (!persistent && completion.tool_execution_status != null && !["succeeded", "not_applicable"].includes(String(completion.tool_execution_status))) return stop("主机记录到未成功的工具执行。");
   if (options.requestDeadline != null && now() >= options.requestDeadline) { status("budget_limited", "budget_limited", "外层运行时限已到，无法继续核验。"); return stop("外层运行时限已到。"); }
   const wallBudget = budget.maxWallSeconds == null ? Infinity : Number(budget.maxWallSeconds), roundBudget = budget.maxRounds == null ? Infinity : Number(budget.maxRounds);
   if (cumulative >= wallBudget) return status("budget_limited", "budget_limited", "已达到目标累计用时上限。");
@@ -93,13 +99,16 @@ export async function afterGoalRun(session: Row, provider: AgentProvider, option
     finishGoalCompletionCheck(session, goal, summary, stamp(), failOpen ? "fail_open" : undefined, { reason: verdict.reason, evidenceIds: verdict.evidenceIds }); status("complete", "complete", String(verdict.reason)); return stop(failOpen ? "独立核验未能完成，已按失败放行规则结束目标。" : "独立核验确认目标完成。");
   }
   const digest = goalSummaryHash(pyJsonDumps({ answer: evidence[0], remaining: verdict.remaining, delivery: failures }, { ensureAscii: false, sortKeys: true }));
-  runtime = { ...(isDict(goal.runtime) ? goal.runtime : {}) }; const stagnant = runtime.lastFingerprint === digest ? goalInt(runtime.stagnantRounds) + 1 : 0;
+  runtime = { ...(isDict(goal.runtime) ? goal.runtime : {}) }; const repeats = persistent ? !roundHasProgress(session) : runtime.lastFingerprint === digest, stagnant = repeats ? goalInt(runtime.stagnantRounds) + 1 : 0;
   Object.assign(runtime, { stagnantRounds: stagnant, lastFingerprint: digest }); goal = { ...goal, runtime }; session.goal = goal;
   let reason = String(verdict.reason || "独立核验未确认目标完成。");
-  if (stagnant >= 2) { reason = "连续两轮没有可核验进展。" + reason; return status("blocked", "blocked", reason); }
+  if (persistent && stagnant >= PERSISTENT_STUCK_ROUNDS) return status("blocked", "blocked", `连续 ${PERSISTENT_STUCK_ROUNDS} 轮没有新的进展，先停下来等你。${reason}`);
+  if (!persistent && stagnant >= 2) { reason = "连续两轮没有可核验进展。" + reason; return status("blocked", "blocked", reason); }
   if (rounds >= roundBudget) { reason = "已达到目标轮次上限。" + reason; return status("budget_limited", "budget_limited", reason); }
   const currentElapsed = goalNumber(runtime.elapsedSeconds, cumulative);
   if (currentElapsed >= wallBudget) { reason = "已达到目标累计用时上限。" + reason; return status("budget_limited", "budget_limited", reason); }
   if (maximum !== null && reported >= maximum) { reason = "已达到目标 token 上限。" + reason; return status("budget_limited", "budget_limited", reason); }
-  return { action: "continue", prompt: goalContinuePrompt(goal, reason, verdict.remaining as string[], (session.runtime_profile ?? provider.runtimeProfile) === "lightweight"), reason: pySlice(reason, 500) };
+  const lightweight = (session.runtime_profile ?? provider.runtimeProfile) === "lightweight", remaining = verdict.remaining as string[];
+  const prompt = persistent ? persistentContinuePrompt(goal, rounds + 1, remaining.slice(0, 8).map((item) => pySlice(item, 400)).join("；") || reason, lightweight) : goalContinuePrompt(goal, reason, remaining, lightweight);
+  return { action: "continue", prompt, reason: pySlice(reason, 500) };
 }

@@ -1,0 +1,6 @@
+@layer plugins {
+/* The host going on by itself: one quiet line on the worldline instead of the instructions it sent. */
+.xn-zc-continued { display: flex; align-items: baseline; gap: 10px; margin: 0; color: var(--fg-muted); font-size: 13px; line-height: 1.55; }
+.xn-zc-continued strong { flex: none; color: var(--fg); font-weight: 600; }
+.xn-zc-continued span { min-width: 0; overflow-wrap: anywhere; }
+}

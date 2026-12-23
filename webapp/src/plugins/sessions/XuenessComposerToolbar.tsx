@@ -4,7 +4,7 @@ import { ContextUsageRing, type ContextUsageReading } from './ContextUsageRing';
 import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { t as tr } from "../../i18n";
 import { IconChevronDown } from "../../ui/icons";
-import { normalizeReasoningLevels } from "./reasoningLevels";
+import { normalizeReasoningLevels, reasoningSliderIsOffLevel } from "./reasoningLevels";
 import { canUseRuntimeProfile, effectiveRuntimeProfile, runtimeProfileSelection, type ComposerModel, type RuntimeProfile } from "../../xuenessComposer";
 import type { RunChoices } from "../../xuenessBridge";
 import type { WorkbenchSession } from "../../xuenessWorkbench";
@@ -54,6 +54,8 @@ export type ComposerToolbarProps = {
    * the lightweight permission selector; the model menu itself is unchanged.
    */
   minimal?: boolean;
+  /** Persistent mode is on in the settings: its limits, and where to change them. Absent hides the stop. */
+  persistentMode?: { rounds: number; minutes: number; onSettings?: () => void } | null;
   minimalPermissionControl?: React.ReactNode;
 };
 
@@ -79,6 +81,7 @@ export function XuenessComposerToolbar({
   disabled = false, permissionDisabled = disabled, onPermissionChange,
   minimal = false,
   minimalPermissionControl,
+  persistentMode = null,
   inputRef,
 }: ComposerToolbarProps) {
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
@@ -117,6 +120,13 @@ export function XuenessComposerToolbar({
     if (disabled || !selectedModel || !choices.reasoning_effort) return;
     if (!isReasoningEffortSupported(selectedModel, choices.reasoning_effort)) onChange({ reasoning_effort: undefined });
   }, [disabled, selectedModel?.id, selectedModel?.model, selectedModel?.reasoningLevels, choices.reasoning_effort, onChange]);
+  // Persistent mode thinks at the model's highest level, also after the model changes; switched off in the settings, it ends here too.
+  const topLevel = reasoningLevels.filter(level => !reasoningSliderIsOffLevel(level)).at(-1);
+  useEffect(() => {
+    if (disabled || !choices.persistent) return;
+    if (!persistentMode) onChange({ persistent: false });
+    else if (selectedModel && choices.reasoning_effort !== topLevel) onChange({ reasoning_effort: topLevel });
+  }, [disabled, choices.persistent, choices.reasoning_effort, persistentMode === null, selectedModel?.id, topLevel, onChange]);
   const selectedPermission = permissionChoices.find((choice) => choice.value === (choices.permission_mode ?? "build")) ?? permissionChoices[0];
   const ringReading = contextReading !== undefined ? contextReading : contextUsage ? {
     usedTokens: contextUsage.used, capacityTokens: contextUsage.max,
@@ -260,7 +270,7 @@ export function XuenessComposerToolbar({
               }
             }}
           >
-            <span>{selectedModel?.name ?? choices.model ?? tr("管理模型")}</span>
+            <span>{selectedModel?.name ?? choices.model ?? (loading ? tr("正在加载模型…") : tr("管理模型"))}</span>
             <IconChevronDown />
           </button>
           {modelMenuOpen && (
@@ -298,8 +308,12 @@ export function XuenessComposerToolbar({
               modelName={selectedModel.model || selectedModel.name}
               scopeKey={JSON.stringify([selectedModel.id, selectedModel.model, choices.model ?? ""])}
               disabled={disabled}
+              persistentOffered={persistentMode !== null}
+              persistent={choices.persistent === true}
+              persistentLimits={persistentMode ?? undefined}
+              onPersistentSettings={persistentMode?.onSettings}
               onConfigure={() => { closeModelMenu(); onManageModels(selectedModel); }}
-              onChange={(reasoning_effort) => onChange({ reasoning_effort })}
+              onChange={(reasoning_effort, persistent) => onChange({ reasoning_effort, ...(persistentMode || choices.persistent ? { persistent } : {}) })}
             />
           </Suspense>
         )}

@@ -25,7 +25,9 @@
     { "id": "automation.approval", "name": "计划审批与无人值守触发", "nameEn": "Schedule approval and unattended triggers" },
     { "id": "automation.history", "name": "持久认领、运行历史与暂停", "nameEn": "Persistent claims, run history and pause" },
     { "id": "automation.off_peak", "name": "闲时队列：本地低峰窗口排队执行、仅在空闲时与完成通知", "nameEn": "Off-peak queue: local idle-window runs, idle-only tasks and completion notices" },
-    { "id": "automation.off_peak_tickets", "name": "闲时票据与用户接管：票据续期、无输出重签、已输出不重播与请求边界接管", "nameEn": "Off-peak tickets and user takeover: renewal, no-output re-sign, no replay after output and boundary takeover" }
+    { "id": "automation.off_peak_tickets", "name": "闲时票据与用户接管：票据续期、无输出重签、已输出不重播与请求边界接管", "nameEn": "Off-peak tickets and user takeover: renewal, no-output re-sign, no replay after output and boundary takeover" },
+    {"id": "automation.starters", "name": "现成的定时计划起点与只填任务和时间的简单表单", "nameEn": "Ready-made plans and a short form that asks only for the task and the time"},
+    {"id": "automation.results", "name": "在运行历史里直接看每次的结果", "nameEn": "The result of each run, shown in its history"}
   ],
   "frontendModules": [
     "plugins/automation/automationApi.ts",
@@ -36,6 +38,10 @@
     "plugins/automation/automationFormat.ts",
     "plugins/automation/AutomationCard.tsx",
     "plugins/automation/AutomationDetail.tsx",
-    "plugins/automation/AutomationForm.tsx"
+    "plugins/automation/AutomationForm.tsx",
+    "plugins/automation/AutomationFields.tsx",
+    "plugins/automation/AutomationQuickForm.tsx",
+    "plugins/automation/AutomationRunResult.tsx",
+    "plugins/automation/automationStarters.ts"
   ]
 }

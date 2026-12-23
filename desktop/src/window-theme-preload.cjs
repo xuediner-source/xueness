@@ -151,6 +151,7 @@ if (window.top === window) {
 if (window.top === window) {
   contextBridge.exposeInMainWorld('xuenessDesktopProjects', Object.freeze({
     openDirectory(root) { return ipcRenderer.invoke('xueness:open-project', root); },
+    revealFile(root, file) { return ipcRenderer.invoke('xueness:reveal-file', root, file); },
   }));
   contextBridge.exposeInMainWorld('xuenessDesktopStorage', Object.freeze({
     getItem(key) {

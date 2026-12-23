@@ -86,7 +86,7 @@
 .xn-subagent-empty-network__child { position: absolute; top: 77px; left: 30px; display: grid; place-items: center; width: 31px; height: 28px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-panel); color: var(--fg-muted); }
 .xn-subagent-empty-network__child:last-child { left: 115px; }
 .xn-subagent-empty-features { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
-.xn-subagent-empty-features > span { display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--fg-muted); font-size: 10px; background: var(--bg-panel); }
+.xn-subagent-empty-features > span { display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--fg-muted); font-size: 11px; background: var(--bg-panel); }
 @media (max-width: 760px) { .xn-subagent-sidepane--panel { padding: 20px 16px 24px; } .xn-subagent-sidepane--panel .xn-subagent-sidepane__header { align-items: start; flex-wrap: wrap; padding-bottom: 20px; } .xn-subagent-sidepane--panel .xn-subagent-sidepane__actions { margin-left: auto; } .xn-subagent-sidepane--panel .xn-subagent-sidepane__empty { padding: 44px 18px; min-height: 320px; } }
 
 .xn-subagent-sidepane__badge {

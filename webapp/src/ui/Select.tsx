@@ -10,7 +10,7 @@ import React from 'react';
 import { Check, ChevronDown, ChevronUp } from 'lucide-react';
 import './select.css';
 type Props = Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'multiple' | 'size'>;
-type Entry = { value: string; label: React.ReactNode; disabled: boolean; group?: string };
+type Entry = { value: string; label: React.ReactNode; disabled: boolean; hidden: boolean; group?: string };
 type RadixSelect = typeof import('@radix-ui/react-select');
 const encode = (value: string) => value === '' ? '__xn_empty_value__' : `v:${value}`;
 const decode = (value: string) => value === '__xn_empty_value__' ? '' : value.slice(2);
@@ -18,10 +18,10 @@ const OPEN_KEYS = new Set([' ', 'Enter', 'ArrowDown', 'ArrowUp']);
 function entries(children: React.ReactNode, group?: string): Entry[] {
   return React.Children.toArray(children).flatMap(child => {
     if (!React.isValidElement(child)) return [];
-    const props = child.props as { children?: React.ReactNode; value?: string | number; disabled?: boolean; label?: string };
+    const props = child.props as { children?: React.ReactNode; value?: string | number; disabled?: boolean; hidden?: boolean; label?: string };
     if (child.type === 'optgroup' || child.type === React.Fragment) return entries(props.children, props.label ?? group);
     if (child.type !== 'option') return [];
-    return [{ value: String(props.value ?? props.children ?? ''), label: props.children, disabled: props.disabled === true, group }];
+    return [{ value: String(props.value ?? props.children ?? ''), label: props.children, disabled: props.disabled === true, hidden: props.hidden === true, group }];
   });
 }
 
@@ -89,7 +89,7 @@ export function Select({ children, value, defaultValue, onChange, className = ''
     <R.Portal><R.Content className="xn-select-menu" data-xn-select-portal-owner={portalOwner} position="item-aligned">
       <R.ScrollUpButton className="xn-select-scroll"><ChevronUp size={14} /></R.ScrollUpButton>
       <R.Viewport className="xn-select-viewport">
-        {items.map((item, index) => <React.Fragment key={`${item.value}-${index}`}>
+        {items.map((item, index) => item.hidden ? null : <React.Fragment key={`${item.value}-${index}`}>
           {item.group && item.group !== items[index-1]?.group && <div className="xn-select-group-label" role="presentation">{item.group}</div>}
           <R.Item className="xn-select-option" value={encode(item.value)} disabled={item.disabled}>
             <R.ItemText>{item.label}</R.ItemText><R.ItemIndicator className="xn-select-check"><Check size={16} /></R.ItemIndicator>

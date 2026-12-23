@@ -11,8 +11,17 @@ For requested work:
 `;
 // Short for 16K local models; keeps the rules that change behaviour (direct chat, read before edit,
 // verify, no identical retries, honest reporting). Pinned by private-tests-overlay planning/lightweight-guidance.
-export const LIGHTWEIGHT_WORK_POLICY = `Answer plain chat directly. For work, set outputs and checks. Plan dependent steps only. Read before editing; keep edits focused.
+const PLAN_STEPS = "Plan dependent steps only.", LIST_STEPS = "For 3+ steps list them with todo_write first, then {\"advance\":true} after each.";
+export const LIGHTWEIGHT_WORK_POLICY = `Answer plain chat directly. For work, set outputs and checks. ${PLAN_STEPS} Read before editing; keep edits focused.
 Work while delegates run, then collect results. Chunk long files at ~4000 chars, then append=true.
 Reserve steps and time to save outputs and verify changes, contents and links. Adapt on error; never repeat the same failing call.
 Continue until done, stopped or blocked. Report only checks you ran, and gaps. Never invent results.`;
+/** From this window on a lightweight request starts with todo_write (runtime-tools.ts of the providers plugin uses the same number). */
+const CHECKLIST_WINDOW = 16_384;
+/** Asks for the checklist only where the request carries the tool for it: a rule about a missing tool costs a failed call. */
+export function checklistPolicy(context: { session: Record<string, unknown>; provider: { contextWindow?: number | null } }, notes: string[], tools: readonly Record<string, unknown>[]): string[] {
+  const offered = !context.session.read_only && (context.provider.contextWindow || CHECKLIST_WINDOW) >= CHECKLIST_WINDOW
+    && tools.some((tool) => (tool.function as { name?: unknown } | undefined)?.name === "todo_write");
+  return offered ? notes.map((note) => note === LIGHTWEIGHT_WORK_POLICY ? note.replace(PLAN_STEPS, LIST_STEPS) : note) : notes;
+}
 export function workPolicy(session: Record<string, unknown>): string { return session.runtime_profile === "lightweight" ? LIGHTWEIGHT_WORK_POLICY : STANDARD_WORK_POLICY; }

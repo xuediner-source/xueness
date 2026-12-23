@@ -1,4 +1,4 @@
-import { findTreeSession, focusTreePane, initialPaneTree, splitTreePane, validPaneId, validTreeBinding, type PaneSide, type PaneTree, type TreeBinding } from './paneTree';
+import { findTreeSession, focusTreePane, initialPaneTree, replaceTreeBinding, splitTreePane, validPaneId, validTreeBinding, type PaneSide, type PaneTree, type TreeBinding } from './paneTree';
 export const MAX_PANE_GROUPS = 32;
 export type PaneGroup = { readonly groupId: string; readonly tree: PaneTree; readonly updatedAt: number };
 export type PaneGroups = { readonly v: 2; readonly groups: readonly PaneGroup[]; readonly activeGroupId: string | null };
@@ -25,12 +25,43 @@ export function focusGroupPane(state: PaneGroups, placement: PanePlacement, now:
   const changed = updatePaneGroup(state, group.groupId, focusTreePane(group.tree, placement.paneId), now);
   return changed.activeGroupId === group.groupId ? changed : { ...changed, activeGroupId: group.groupId };
 }
-export function addPaneGroup(state: PaneGroups, groupId: string, binding: TreeBinding, now: number): PaneGroups {
+/** One conversation on its own is the current view; only what the person divided is a split. */
+export const isSplitGroup = (group: PaneGroup): boolean => group.tree.root.type === 'split';
+/** A single view whose unsent text is filed under another name (layouts from before v2). */
+const ownsOldDraft = (group: PaneGroup): boolean => group.tree.bindings.primary.sessionId === null && group.tree.bindings.primary.draftAlias !== undefined;
+/**
+ * Keeps every split and the view on screen. Opening a conversation used to leave a
+ * group behind each time, so layouts saved earlier carry up to 32 of them.
+ */
+export function tidyPaneGroups(state: PaneGroups): PaneGroups {
+  const kept = state.groups.filter(group => isSplitGroup(group) || group.groupId === state.activeGroupId || ownsOldDraft(group));
+  return kept.length === state.groups.length ? state : { ...state, groups: kept };
+}
+/** Shows a conversation: where it already stands, else in the single view, which it takes over. */
+export function showPaneGroup(state: PaneGroups, groupId: string, binding: TreeBinding, now: number): PaneGroups {
   if (!validTreeBinding(binding) || !validGroupTime(now)) return state;
   const existing = resolveSessionPlacement(state, binding);
   if (existing) return focusGroupPane(state, existing, now);
-  if (!validPaneId(groupId) || state.groups.some(group => group.groupId === groupId) || state.groups.length >= MAX_PANE_GROUPS) return state;
-  return { ...state, groups: [...state.groups, { groupId, tree: initialPaneTree(binding), updatedAt: now }], activeGroupId: groupId };
+  const free = (group: PaneGroup): boolean => !isSplitGroup(group) && !ownsOldDraft(group);
+  const single = state.groups.find(group => group.groupId === state.activeGroupId && free(group)) ?? state.groups.find(free);
+  if (single) {
+    const next = updatePaneGroup(state, single.groupId, replaceTreeBinding(single.tree, 'primary', binding), now);
+    return next.activeGroupId === single.groupId ? next : { ...next, activeGroupId: single.groupId };
+  }
+  if (!validPaneId(groupId) || state.groups.some(group => group.groupId === groupId)) return state;
+  // At the limit the split left alone the longest makes room: a conversation must always open.
+  const room = state.groups.length < MAX_PANE_GROUPS ? state.groups : [...state.groups].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_PANE_GROUPS - 1);
+  return { ...state, groups: [...state.groups.filter(group => room.includes(group)), { groupId, tree: initialPaneTree(binding), updatedAt: now }], activeGroupId: groupId };
+}
+/** Ends a split; the pane in focus becomes the single view. */
+export function unsplitGroup(state: PaneGroups, groupId: string, now: number): PaneGroups {
+  const group = state.groups.find(item => item.groupId === groupId);
+  return !group || !isSplitGroup(group) ? state : updatePaneGroup(state, groupId, initialPaneTree(group.tree.bindings[group.tree.focus]!), now);
+}
+/** Ends every split at once. */
+export function closeSplits(state: PaneGroups, now: number): PaneGroups {
+  const active = state.groups.find(group => group.groupId === state.activeGroupId), base = active ? unsplitGroup(state, active.groupId, now) : state;
+  return { ...base, groups: base.groups.filter(group => !isSplitGroup(group)) };
 }
 export function removePaneGroup(state: PaneGroups, groupId: string): PaneGroups {
   if (!state.groups.some(group => group.groupId === groupId)) return state;

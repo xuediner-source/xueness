@@ -128,8 +128,8 @@ export function createRemoteWorkflowTransport(adapter: RemoteSessionAdapter, isC
       return { ok: false as const, error: error instanceof Error ? error.message : String(error), ...(!definite(error) ? { outcomeUnknown: true } : {}) };
     }
   }
-  const guidance: { read: typeof readGuidance; send: typeof guideCurrentTurn; cancel: typeof withdrawGuidance; promote: typeof reserveQueuedMessageNow; reconcile: typeof reconcile } = {
-    reconcile,
+  const guidance: { read: typeof readGuidance; send: typeof guideCurrentTurn; cancel: typeof withdrawGuidance; promote: typeof reserveQueuedMessageNow; reconcile: typeof reconcile; unconfirmed: (sid: string) => boolean } = {
+    reconcile, unconfirmed: sid => guidanceOperations.has(key(sid, 'guidance')),
     read: async (sid, signal) => {
       const result = row(await request('guidance/read', sid, {}, signal));
       for (const field of ['pending_guidance', 'guidance_history']) {

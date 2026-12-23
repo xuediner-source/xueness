@@ -7,6 +7,8 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { isDict, pyLen, pyStrip, PyValueError } from "@xueness/contracts";
 import { isPyOSError, isPyValueError, pyExceptionName, realish, type SessionStore } from "@xueness/sessions";
 import { GIT_NULL_PATH, GitError, gitCommand, isBlockedUncOrDevicePath, type Row } from "./actions.ts";
+import { branchName, branchNames, git, GitPanelError } from "./repo.ts";
+import { commitFailure } from "./worktrees.ts";
 
 export const WRITE_VERBS = new Set(["init", "stage", "unstage", "commit", "branch", "stash"]);
 export const GIT_WRITE_ROUTES = [...WRITE_VERBS].map((verb) => `POST /api/sessions/:id/git/${verb}`);
@@ -27,22 +29,39 @@ function paths(root: string, values: unknown): string[] {
   });
 }
 
+/** Why the branch could not be changed; Git's own words stay in the log of a terminal. */
+function switchFailure(error: unknown): unknown {
+  const stderr = String((error as { stderr?: unknown } | null)?.stderr ?? ""), message = "Git operation failed; review repository state";
+  if (/already exists/iu.test(stderr)) return new GitPanelError(409, "branch_exists", message);
+  if (/already (?:checked out|used by worktree)/iu.test(stderr)) return new GitPanelError(409, "branch_in_use", message);
+  if (/would be overwritten|please commit your changes/iu.test(stderr)) return new GitPanelError(409, "dirty", message);
+  if (/invalid reference|did not match|matched multiple/iu.test(stderr)) return new GitPanelError(409, "unknown_branch", message);
+  return error instanceof GitPanelError && error.code === "failed" ? new GitError(409, message) : error;
+}
+
 const NO_HOOKS = ["-c", `core.hooksPath=${GIT_NULL_PATH}`];
 
 export async function gitWrite(root: string, verb: string, data: Row): Promise<Row> {
   if (data.confirmed !== true) throw new PyValueError("review and confirm this Git operation");
   if (verb === "init") await gitCommand(root, [...NO_HOOKS, "init"]);
   else if (verb === "stage") await gitCommand(root, [...NO_HOOKS, "add", "--", ...paths(root, data.paths)]);
-  else if (verb === "unstage") await gitCommand(root, [...NO_HOOKS, "restore", "--staged", "--", ...paths(root, data.paths)]);
+  else if (verb === "unstage") {
+    // Before the first commit there is nothing to restore the index from.
+    const hasHead = (await git(root, ["rev-parse", "--verify", "--quiet", "HEAD"], { allowed: [0, 1] })).code === 0;
+    await gitCommand(root, [...NO_HOOKS, ...hasHead ? ["restore", "--staged"] : ["rm", "--cached", "-r", "--quiet"], "--", ...paths(root, data.paths)]);
+  }
   else if (verb === "commit") {
     const text = data.message ?? "";
     if (typeof text !== "string" || !pyStrip(text) || pyLen(text) > 5000) throw new PyValueError("commit message required");
-    await gitCommand(root, [...NO_HOOKS, "commit", "-m", text]);
+    if ((await git(root, ["diff", "--cached", "--quiet"], { allowed: [0, 1] })).code === 0 && (await git(root, ["rev-parse", "--quiet", "--verify", "MERGE_HEAD"], { allowed: [0, 1] })).code !== 0) throw new GitPanelError(409, "nothing_staged", "Git operation failed; review repository state");
+    try { await git(root, ["commit", "--cleanup=strip", "-m", text]); } catch (error) { throw commitFailure(error); }
   } else if (verb === "branch") {
-    const name = data.name;
-    if (typeof name !== "string" || pyLen(name) > 200 || !/^[A-Za-z0-9][A-Za-z0-9_./-]*$/.test(name) || name.includes("..") || name.includes("@{")) throw new PyValueError("invalid branch name");
-    await gitCommand(root, ["check-ref-format", "--branch", name]);
-    await gitCommand(root, [...NO_HOOKS, "switch", ...(data.create === true ? ["-c"] : []), "--", name]);
+    const create = data.create === true, name = create ? branchName(data.name) : data.name;
+    // An existing branch may carry any name Git allows; it only has to be one of them.
+    if (create) await git(root, ["check-ref-format", "--branch", String(name)]).catch(() => { throw new GitPanelError(400, "invalid_branch", "invalid branch name"); });
+    else if (typeof name !== "string" || !(await branchNames(root)).local.includes(name)) throw new GitPanelError(409, "unknown_branch", "branch is not available");
+    // `-c` takes the next word as the name, so there is no room for `--`; the check above keeps options out.
+    try { await git(root, ["switch", ...create ? ["-c"] : ["--no-guess", "--"], String(name)]); } catch (error) { throw switchFailure(error); }
   } else if (verb === "stash") await gitCommand(root, [...NO_HOOKS, "stash", "push", "-m", "Xueness local stash"]);
   else throw new PyValueError("unknown Git operation");
   return { ok: true };
@@ -65,8 +84,9 @@ export async function dispatchGitWrite(
     const root = String(session.root);
     return [200, await gitWrite(root, p[4]!, isDict(data) ? data : {})];
   } catch (e) {
+    if (e instanceof GitPanelError) return [e.status, { error: e.message, code: e.code }];
     if (e instanceof GitError) return [e.status, { error: e.message }];
-    if (pyExceptionName(e) === "BlockingIOError") return [409, { error: "workspace session is in use" }];
+    if (pyExceptionName(e) === "BlockingIOError") return [409, { error: "workspace session is in use", code: "session_busy" }];
     if (isPyOSError(e) || isPyValueError(e) || pyExceptionName(e) === "KeyError") return [400, { error: "invalid Git operation or missing session" }];
     throw e;
   } finally { await lease?.release(); }

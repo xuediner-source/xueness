@@ -17,7 +17,7 @@ import { unrestrictedWorkspaceRoots } from "@xueness/engine-tools";
  * request becomes visible, and the call continues with the user's answer. A
  * denial is an ordinary result; only a denied plan-mode exit ends the turn.
  */
-import { formatSchemaIssues, validateSchema } from "@xueness/contracts";
+import { formatSchemaIssues, validateSchema, withoutBlankOptionals } from "@xueness/contracts";
 import { failure, runTool, type ToolDefinition, type ToolEnv, type ToolResult } from "@xueness/engine-tools";
 import type { Context, ToolLease } from "@xueness/kernel";
 import type { PermissionDecision, PermissionRequest, PermissionSession, RememberOptions } from "@xueness/permissions";
@@ -226,7 +226,7 @@ export class ToolBridge {
   async #through(lease: ToolLease<AnyTool>, call: ToolCall, base: ToolEnv, signal: AbortSignal, options: CallOptions): Promise<Passage> {
     if (this.#permissions.mode === "yolo") base = { ...base, roots: unrestrictedWorkspaceRoots(base.roots) };
     const tool = lease.tool;
-    const input = call.input ?? {};
+    const input = withoutBlankOptionals(tool.inputSchema, call.input ?? {});
     let prepared: CallSubject | ToolResult;
     const issues = validateSchema(tool.inputSchema, input);
     if (issues.length) prepared = failure("invalid_argument", `invalid ${tool.name} input: ${formatSchemaIssues(issues)}`);

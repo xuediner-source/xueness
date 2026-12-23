@@ -1,17 +1,21 @@
 /**
  * Files HTTP surface: directory browsing plus session file list and preview.
  *
- * Python `http_routes.handle_GET` owns only GET `/api/sessions/<sid>/files`
- * and GET `/api/sessions/<sid>/file` for a lowercase 32-hex id. Other verbs
+ * Session reads are GET `/api/sessions/<sid>/files` (the index), `/folder`
+ * (one level of it) and `/file`, for a lowercase 32-hex id. Other verbs
  * return null (not 405) so the front door proxies them. Directory GET and
  * POST are owned; other directory verbs are not. `/api/home` is not owned.
  */
 import { isPyOSError, isPyValueError, pyExceptionName, realish } from "@xueness/sessions";
 import { dispatchDirectory, type DirectoryHttpOptions, type DirectoryReply } from "./directory-http.ts";
 import { isWithin, resolveRoots } from "./directory-level.ts";
-import { BINARY_PREVIEW_SUFFIXES, isBlockedUncOrDevicePath, previewSuffix, workspaceBinaryPreview, workspaceFiles, workspacePreview, type OfficePreview } from "./preview.ts";
+import { BINARY_PREVIEW_SUFFIXES, isBlockedUncOrDevicePath, previewSuffix, workspaceBinaryPreview, WorkspacePermissionError, workspacePreview, type OfficePreview } from "./preview.ts";
+import { workspaceFolder, workspaceIndex } from "./listing.ts";
 
 const SID = /^[0-9a-f]{32}$/u;
+/** A caller that shows the file itself may ask for more than the short default. */
+const MAX_REQUESTED_PREVIEW = 512_000;
+const previewLimit = (value: unknown): number | undefined => typeof value === "string" && /^\d{1,6}$/.test(value) && Number(value) > 0 ? Math.min(Number(value), MAX_REQUESTED_PREVIEW) : undefined;
 const OFFICE_PREVIEW_SUFFIXES = new Set([".docx", ".xlsx", ".pptx"]);
 export const FILES_HTTP_ROUTES = Object.freeze([
   "GET /api/system",
@@ -19,6 +23,7 @@ export const FILES_HTTP_ROUTES = Object.freeze([
   "POST /api/directory",
   "GET /api/sessions/:id/files",
   "GET /api/sessions/:id/file",
+  "GET /api/sessions/:id/folder",
 ]);
 
 export interface LoadedSession {
@@ -49,7 +54,7 @@ export function ownsFilesRoute(method: string, parts: readonly string[]): boolea
   if (parts[0] !== "api") return false;
   if (parts.length === 2 && parts[1] === "system") return verb === "GET";
   if (parts.length === 2 && parts[1] === "directory") return verb === "GET" || verb === "POST";
-  return verb === "GET" && parts.length === 4 && parts[1] === "sessions" && SID.test(parts[2] ?? "") && (parts[3] === "files" || parts[3] === "file");
+  return verb === "GET" && parts.length === 4 && parts[1] === "sessions" && SID.test(parts[2] ?? "") && (parts[3] === "files" || parts[3] === "file" || parts[3] === "folder");
 }
 
 function disabled(): Reply {
@@ -62,11 +67,17 @@ function queryFirst(query: Record<string, unknown> | null | undefined, key: stri
   return Array.isArray(value) ? value.length ? value[0] : null : value;
 }
 
+/** Why a file cannot be shown, for the reasons a person can do something about. */
+const PREVIEW_REASONS: Readonly<Record<string, string>> = {
+  "not a file": "file_missing", "binary file": "binary_file", "file too large": "file_too_large",
+  "invalid or oversized Office document": "office_unreadable",
+};
 function previewFailure(error: unknown): Reply {
   // PermissionError is an OSError; it must win so a jail miss is not "cannot preview".
-  if (pyExceptionName(error) === "PermissionError") return [400, { error: "path outside workspace" }];
-  if (isPyOSError(error) || isPyValueError(error)) return [400, { error: "cannot preview file" }];
-  throw error;
+  if (pyExceptionName(error) === "PermissionError") return [400, { error: "path outside workspace", ...error instanceof WorkspacePermissionError ? { code: "outside_workspace" } : {} }];
+  if (!isPyOSError(error) && !isPyValueError(error)) throw error;
+  const code = pyExceptionName(error) === "UnicodeDecodeError" ? "binary_file" : error instanceof Error ? PREVIEW_REASONS[error.message] : undefined;
+  return [400, { error: "cannot preview file", ...code ? { code } : {} }];
 }
 
 export function createFilesHttp(options: FilesHttpOptions = {}) {
@@ -117,20 +128,21 @@ export function createFilesHttp(options: FilesHttpOptions = {}) {
     const workspaceError = await validateWorkspace(session);
     if (workspaceError) return workspaceError;
     if (session.remote_connection != null) return [409, { error: "Remote session files are unavailable" }];
-    if (parts[3] === "files") {
-      try { return [200, { id: session.id, ...workspaceFiles(session.root) }]; } catch (error) {
+    const relative = queryFirst(query, "path");
+    const path = typeof relative === "string" ? relative : "";
+    if (parts[3] !== "file") {
+      try { return [200, { id: session.id, ...await (parts[3] === "files" ? workspaceIndex(session.root) : workspaceFolder(session.root, path)) }]; } catch (error) {
+        if (error instanceof WorkspacePermissionError) return [400, { error: "path outside workspace", code: "outside_workspace" }];
         if (isPyOSError(error) || isPyValueError(error)) return [400, { error: "cannot list workspace" }];
         throw error;
       }
     }
-    const relative = queryFirst(query, "path");
-    const path = typeof relative === "string" ? relative : "";
     // Office documents are rendered by the office plugin and stay closed while it is off.
     if (OFFICE_PREVIEW_SUFFIXES.has(previewSuffix(path)) && !enabled("office")) return [403, { error: "plugin disabled or dependency unavailable: office", plugin: "office" }];
     try {
       const preview = previewSuffix(path) in BINARY_PREVIEW_SUFFIXES
         ? workspaceBinaryPreview(session.root, path, options.officePreview)
-        : workspacePreview(session.root, path);
+        : workspacePreview(session.root, path, previewLimit(queryFirst(query, "limit")));
       return [200, { id: session.id, ...preview }];
     } catch (error) {
       return previewFailure(error);

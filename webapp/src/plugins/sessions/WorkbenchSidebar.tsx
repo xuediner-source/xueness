@@ -4,7 +4,7 @@
  * plugin behind it is effective. Moved unchanged out of
  * XuenessWorkbenchContainer.
  */
-import React, { lazy, Suspense } from "react";
+import React, { lazy, Suspense, useRef } from "react";
 import { Beer, Blocks, Bot, CalendarClock, CircleHelp, Folder, GitBranch, House, Library, MessagesSquare, SquarePen } from "lucide-react";
 import { t as tr } from "../../i18n";
 import type { ComposerCatalog } from "../../xuenessComposer";
@@ -89,12 +89,22 @@ type WorkbenchSidebarProps = {
   refreshList: () => Promise<void>;
 };
 
+/** Where tasks and projects are kept. Folding and sorting are ways of looking and need no undo. */
+const placement = ({ groups, hiddenProjectRoots, pinnedProjectRoots, projectLabels, projectSections }: SidebarPreferences): Partial<SidebarPreferences> =>
+  ({ groups, hiddenProjectRoots, pinnedProjectRoots, projectLabels, projectSections });
+
 /** Sidebar body outside settings: actions, the session list and the archive. */
 export function WorkbenchSidebar({ sidebarActions, claudexAppearance, isPluginEffective, pluginEffectiveRef, liveSessions, activeId, busy, composerCatalog,
   workspace, settings, listActions, selectSession, setError, refreshList }: WorkbenchSidebarProps) {
   const { workspacePickerOpener, setWorkspacePickerMode, setWorkspacePicking, chooseWorkspace } = workspace;
   const { settingsValues, setSettingsValues, handleUpdateSetting } = settings;
-  const { archiveProject, requestRename, deleteById, togglePin, archivedOpen, setArchivedOpen, archivedRevision } = listActions;
+  const { archiveProject, requestRename, deleteById, togglePin, archivedOpen, setArchivedOpen, archivedRevision, history } = listActions;
+  const preferences = useRef<SidebarPreferences>({});
+  preferences.current = (settingsValues.sidebarPreferences as SidebarPreferences | undefined) ?? {};
+  const savePreferences = (value: SidebarPreferences) => {
+    if (pluginEffectiveRef.current('settings')) void handleUpdateSetting('sidebarPreferences', value);
+    else setSettingsValues(previous => ({ ...previous, sidebarPreferences: value }));
+  };
   return (
         <>
           <SidebarActions
@@ -119,8 +129,11 @@ export function WorkbenchSidebar({ sidebarActions, claudexAppearance, isPluginEf
             preferences={settingsValues.sidebarPreferences as SidebarPreferences | undefined}
             onPreferences={value => {
               if (!pluginEffectiveRef.current('sessions')) return;
-              if (pluginEffectiveRef.current('settings')) void handleUpdateSetting('sidebarPreferences', value);
-              else setSettingsValues(previous => ({ ...previous, sidebarPreferences: value }));
+              const before = placement(preferences.current), after = placement(value);
+              savePreferences(value);
+              if (JSON.stringify(before) === JSON.stringify(after)) return;
+              const place = async (kept: Partial<SidebarPreferences>) => { savePreferences({ ...preferences.current, ...kept }); return true; };
+              history.record({ done: tr('已调整侧栏的分组和项目'), undo: () => place(before), redo: () => place(after) });
             }}
             onSelect={selectSession}
             onRename={requestRename} onArchive={id => { void deleteById(id); }}

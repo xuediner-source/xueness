@@ -2,7 +2,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, statSync, writeFileSync 
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDict, pyJsonDumps, pyJsonLoads, PyValueError } from "@xueness/contracts";
 import {
-  content, digest, foldHostPath, historyPath, isLink, quarantineCorruptHistory, readRegularBytes, realish, scan, SessionStore, SESSIONS_SAVE_HOOK,
+  foldHostPath, historyPath, isLink, matchesStateHash, quarantineCorruptHistory, readRegularBytes, realish, scan, SessionStore, SESSIONS_SAVE_HOOK,
   type SaveHook, type Session, type SessionStoreOptions,
 } from "@xueness/sessions";
 import {
@@ -142,7 +142,7 @@ export function exportSessionLibrary(stateDirectory: string, outputDirectory: st
       const head = copied.records.at(-1);
       if (copied.size !== bytes.length || !head || head.sessionId !== entry.id ||
           String(head.seq) !== String(entry.session.history_revision) || head.stateHash !== entry.session.history_hash ||
-          digest(content(entry.session)) !== head.stateHash) {
+          !matchesStateHash(entry.session, head.stateHash)) {
         throw new PyValueError("incomplete export: history does not match SQLite snapshot " + entry.id);
       }
       copiedHistoryLogs += 1;

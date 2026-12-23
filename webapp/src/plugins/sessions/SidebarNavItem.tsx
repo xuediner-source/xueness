@@ -1,6 +1,6 @@
 import React from "react";
-import { IconLoader, IconPencil, IconPin, IconTrash, IconX } from "../../ui/icons";
-import { MoreHorizontal } from 'lucide-react';
+import { IconLoader, IconPencil, IconPin, IconX } from "../../ui/icons";
+import { Archive, MoreHorizontal } from 'lucide-react';
 import { t as tr, tf, useLocale } from "../../i18n";
 import { normalizeChangeSummary, normalizePendingInteraction, normalizeRemoteSummary, remoteSummaryLabel } from './sessionsIndex';
 import type { SessionRemoteSummary } from './sessionsIndex';
@@ -269,12 +269,12 @@ function SidebarNavItemBase({
             <button
               type="button"
               className="xn-shell-nav__action"
-              aria-label={tr("删除任务")}
-              title={tr("删除")}
+              aria-label={tr("归档任务")}
+              title={tr("归档")}
               data-testid={`xn-sidebar-delete-${item.id}`}
               onClick={() => onDelete(item.id)}
             >
-              <IconTrash size={13} />
+              <Archive size={13} aria-hidden="true" />
             </button>
           )}
         </span>

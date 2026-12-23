@@ -5,6 +5,7 @@
 import { internalToolName } from '../../xuenessToolNames';
 import type { XuenessEventV1 } from '../../xuenessEvents';
 import { projectJournalAssistantWork } from './conversationJournalProjection';
+import { readContinuation, type Continuation } from './continuation';
 import { reasoningTimeMs } from './timelineRowSharing';
 import type { ReasoningHistoryEntry, ReasoningTimingEntry, TimelineRow } from './workbenchTypes';
 
@@ -75,7 +76,7 @@ export function hydrateTimelineJournalRows(rows: TimelineRow[], journal: unknown
     .map(item => [item.message_index, item]));
   const texts = new Map<number, {
     kind: "user" | "assistant"; text: string; messageIndex: number; messageId?: string;
-    streamId?: string; interrupted?: boolean; reasoning?: string; startedAt?: number; endedAt?: number;
+    streamId?: string; interrupted?: boolean; reasoning?: string; startedAt?: number; endedAt?: number; continuation?: Continuation;
   }>();
   // events.v1 inserts historical completion records before the next user
   // message. Ignoring them shifts every later message and its reasoning.
@@ -130,7 +131,7 @@ export function hydrateTimelineJournalRows(rows: TimelineRow[], journal: unknown
         const content = Array.isArray(message.content) ? message.content.filter((part: unknown) =>
           part && typeof part === 'object' && (part as Record<string, unknown>).type === 'text' && typeof (part as Record<string, unknown>).text === 'string')
           .map((part: { text: string }) => part.text).join('\n') : String(message.content ?? '');
-        texts.set(++seq, { kind:"user", text:content, messageIndex, ...identity });
+        texts.set(++seq, { kind:"user", text:content, messageIndex, ...identity, ...(message._input_kind === 'goal_continuation' ? { continuation: readContinuation(content) } : {}) });
       }
     }
   });
@@ -139,6 +140,8 @@ export function hydrateTimelineJournalRows(rows: TimelineRow[], journal: unknown
     const full = texts.get(row.seq);
     if (!full || full.kind !== row.kind) return row;
     const revision = typeof source.message_revision === 'string' ? source.message_revision : undefined;
+    // Host turns can neither be edited nor sent again, so they carry no revision.
+    if (row.kind === "user" && full.continuation) return {...row, text:full.text, continuation:full.continuation, messageId:full.messageId};
     if (row.kind === "user") return {...row, text:full.text, messageId:full.messageId, ...(revision ? {messageIndex:full.messageIndex, messageRevision:revision} : {})};
     const annotations = source.message_annotations && typeof source.message_annotations === 'object'
       ? (source.message_annotations as Record<string, unknown>)[String(full.messageIndex)] : undefined;

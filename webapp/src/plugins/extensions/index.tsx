@@ -120,8 +120,13 @@ export function XuenessMarketplace({ onInstalled, onManagePlugins, embedded = fa
     setDetail(item);
   };
   const backToList = () => {
+    const id = detail?.id;
     setDetail(null);
-    window.requestAnimationFrame(() => restoreMarketplaceDialogFocus(detailOpenerRef.current, searchRef.current));
+    // The list was replaced by the details, so its cards are new elements: find the one that was opened.
+    window.requestAnimationFrame(() => {
+      const card = id ? Array.from(document.querySelectorAll<HTMLElement>('[data-testid="marketplace-card-detail"]')).find(element => element.dataset.pluginId === id) : undefined;
+      restoreMarketplaceDialogFocus(card ?? detailOpenerRef.current, searchRef.current);
+    });
   };
   const openConfirm = (item: MarketplaceItem, opener: HTMLButtonElement) => {
     dialogOpenerRef.current = opener;
@@ -162,9 +167,8 @@ export function XuenessMarketplace({ onInstalled, onManagePlugins, embedded = fa
   return <section className="xn-marketplace" data-testid="marketplace-panel" data-embedded={embedded || undefined}>
     <header className="xn-marketplace__header">
       <div className="xn-marketplace__title">
-        {!embedded && <><h3>{tr("扩展市场")}</h3>
-        <p>{tr("浏览可安装的扩展，在详情中查看能力和使用说明。")}</p></>}
-        <p className="xn-marketplace__status-note">{tr("发现可选插件，按需从 GitHub 下载。安装后前往插件管理启用，内置功能无需重复安装。")}</p>
+        {!embedded && <h3>{tr("扩展市场")}</h3>}
+        <p>{tr("按需从 GitHub 下载，安装后在插件管理里启用。")}</p>
       </div>
       <div className="xn-marketplace__header-actions">
         {onManagePlugins && <button type="button" className="xn-marketplace__refresh" onClick={onManagePlugins}>{tr('管理已安装插件')}</button>}

@@ -44,7 +44,7 @@
 }
 
 /* ── Overlays: menus and popovers grow from their trigger ───────────────── */
-:is(.xn-conv-header__menu, .xn-workbench-menu > div, .xn-sidebar-account__menu, .xn-desktop-titlebar__menu,
+:is(.xn-sidebar-account__menu, .xn-desktop-titlebar__menu,
   .xn-start-page__workspace-popover, .xn-claudex-sidebar-menu, .xn-select-menu, .xn-project-menu,
   .xn-task-list__sort-menu) {
   transform-origin: var(--xn-pop-origin, top center);
@@ -327,11 +327,6 @@ details.xn-zc-work > .xn-zc-work-content > :nth-child(n + 6) { animation-delay: 
 @supports (animation-timeline: scroll()) {
   .xn-conversation { timeline-scope: --xn-thread; }
   .xn-conversation .xn-session-timeline-viewport__scroll { scroll-timeline: --xn-thread block; }
-  .xn-conversation > .xn-conv-header {
-    animation: xn-header-lift linear both;
-    animation-timeline: --xn-thread;
-    animation-range: 0 56px;
-  }
 }
 
 /* ── View transitions ───────────────────────────────────────────────────── */

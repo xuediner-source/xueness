@@ -1,12 +1,18 @@
 import { setSessionPermissionMode } from './useLivePermissionMode';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { t as tr } from '../../i18n';
 import { loadComposerCatalog, canUseRuntimeProfile, type ComposerCatalog, type ComposerModel } from '../../xuenessComposer';
 import type { RunChoices } from '../../xuenessBridge';
 import { updatePaneRunOptions } from './paneRunOptions';
 import type { PermissionMode } from './permissionModes';
-import { normalizeReasoningLevels } from './reasoningLevels';
+import { normalizeReasoningLevels, reasoningEffortLabel } from './reasoningLevels';
 import { isImeComposingEvent } from '../../xuenessShortcutDisplay';
+import { IconChevronDown } from '../../ui/icons';
+import type { WorkbenchSession } from '../../xuenessWorkbench';
+import { getDefaultModelSelection } from '../providers/providerApi';
+import { usualRunChoices } from './sessionChoices';
+import { sessionContextUsage, sessionContextUsedTokens } from './sessionContextUsage';
+import { XuenessComposerToolbar } from './XuenessComposerToolbar';
 
 const permissionLabels: Record<PermissionMode, string> = { plan: '计划', build: '变更前确认', edit: '自动编辑', yolo: '完全访问', guarded: '守护执行' };
 
@@ -75,7 +81,7 @@ export function PaneOptionMenu({ label, action, disabled, options }: { label: st
   }}>
     <button type="button" ref={trigger} className="xn-composer-toolbar__model-trigger" disabled={disabled}
       data-shortcut-action={action} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}
-      onKeyDown={event => { if (!isImeComposingEvent(event) && ['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); setOpen(true); } }}>{label}</button>
+      onKeyDown={event => { if (!isImeComposingEvent(event) && ['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); setOpen(true); } }}><span>{label}</span><IconChevronDown /></button>
     {open && <div ref={menu} role="menu" aria-label={label} className="xn-composer-toolbar__popover" onKeyDown={event => {
       if (isImeComposingEvent(event)) return;
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setOpen(false); trigger.current?.focus(); return; }
@@ -97,6 +103,8 @@ export type PaneOptionToolbarProps = {
   enabled: boolean; effectivePluginIds?: ReadonlySet<string>; remote: boolean; remoteCommands: boolean; remoteLoad?: typeof loadComposerCatalog;
   root: string; sessionId: string | null; choices: RunChoices; onChange(choices: RunChoices): void;
   onConfigureModels?: () => void;
+  /** The pane's conversation, for its context ring. */
+  session?: WorkbenchSession; running?: boolean; inputRef?: RefObject<HTMLTextAreaElement | null>;
   isCurrent(): boolean; ensurePermission(choices: RunChoices, savedMode?: PermissionMode): Promise<RunChoices | null>;
 };
 export function PaneOptionToolbar(props: PaneOptionToolbarProps) {
@@ -112,20 +120,53 @@ export function PaneOptionToolbar(props: PaneOptionToolbarProps) {
     setCatalog(null); setError('');
     setLoading(sessions && providers && (!remote || !!remoteLoad));
     void loadPaneOptionCatalog({ enabled: sessions, providers, remote, root, sessionId, remoteLoad }, controller.signal).then(value => {
-      if (!controller.signal.aborted) setCatalog(value);
+      if (controller.signal.aborted) return;
+      setCatalog(value);
+      // Name the model a new conversation will use, as the main composer does, instead of asking to choose one.
+      if (!value || remote || live.current.choices.provider_id) return;
+      void getDefaultModelSelection(controller.signal).catch(() => null).then(saved => {
+        const usual = usualRunChoices(value.models, saved);
+        if (usual && !controller.signal.aborted && live.current.isCurrent() && !live.current.choices.provider_id) live.current.onChange(updatePaneRunOptions(live.current.choices, usual));
+      });
     }).catch(error => { if (!controller.signal.aborted) setError(error instanceof Error ? error.message : String(error)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [sessions, providers, remote, remoteLoad, root, sessionId, revision]);
+  const patch = useCallback((value: Partial<RunChoices>) => {
+    if (live.current.enabled && live.current.effectivePluginIds?.has('sessions') === true && live.current.isCurrent()) live.current.onChange(updatePaneRunOptions(live.current.choices, value));
+  }, []);
   if (!sessions) return null;
   const current = () => live.current.enabled && live.current.effectivePluginIds?.has('sessions') === true && live.current.isCurrent();
   const change = (patch: Partial<RunChoices>, plugin: string) => { if (current() && live.current.effectivePluginIds?.has(plugin)) live.current.onChange(updatePaneRunOptions(live.current.choices, patch)); };
   const models = (!remote || !!remoteLoad) && providers ? catalog?.models ?? [] : [];
   const selected = selectedPaneModel(models, choices);
   const levels = normalizeReasoningLevels(selected?.reasoningLevels);
+  const lasting = !remote && effectivePluginIds?.has('planning') === true ? catalog?.persistentMode ?? null : null;
   const modelsEnabled = !loading && !error && catalog?.allowReal === true && providers && (!remote || !!remoteLoad);
   const modelsNeedSetup = paneCatalogNeedsModelSetup(modelsEnabled, models);
   const permission = choices.permission_mode ?? 'build';
+  if (!remote && providers) {
+    const own = props.session?.id === sessionId ? props.session : null;
+    // The toolbar has asked about full access itself; the acknowledgement goes with this one change and is not kept.
+    const setPermission = async (mode: PermissionMode, acknowledged: boolean) => {
+      if (!current()) return;
+      setConfirming(true); setError('');
+      try { if (sessionId) await setSessionPermissionMode(sessionId, mode, acknowledged); patch({ permission_mode: mode, acknowledge_yolo: false }); }
+      catch (problem) { if (current()) setError(String(problem)); }
+      finally { if (current()) setConfirming(false); }
+    };
+    return <>
+      <XuenessComposerToolbar choices={choices} onChange={patch} models={models} loading={loading} error={error} onReload={() => reload(value => value + 1)}
+        onManageModels={() => configurePaneModels(live.current.effectivePluginIds, current, live.current.onConfigureModels)}
+        persistentMode={lasting} disabled={props.running || (!catalog && !error)} permissionDisabled={confirming} onPermissionChange={setPermission} inputRef={props.inputRef}
+        contextReading={sessionContextUsage(own, selected, choices)} contextUsedTokens={sessionContextUsedTokens(own, selected, choices)}
+        runtimeBudget={own?.runtime_budget} pauseReason={own?.pause_reason} />
+      {error && catalog && <span role="alert" className="xn-composer-toolbar__message">{error}</span>}
+      {!loading && catalog && !catalog.allowReal && <span role="status" className="xn-composer-toolbar__message">{tr('服务端已关闭模型请求。')}</span>}
+      {modelsNeedSetup && <span role="status" className="xn-composer-toolbar__message" data-testid="pane-model-setup">{tr('暂无可用模型')}</span>}
+      {!loading && catalog && models.length > 0 && !selected && (choices.model || choices.provider_id) && <span role="status" className="xn-composer-toolbar__message">{tr('当前模型不可用，请重新选择')}</span>}
+    </>;
+  }
   return <div className="xn-composer-toolbar" role="group" aria-label={tr('分屏运行选项')} data-testid="pane-option-toolbar">
     <div className="xn-composer-toolbar__left">
       <PaneOptionMenu label={tr(permissionLabels[permission])} action="open-mode-menu" disabled={confirming || (remote && !remoteCommands)} options={([
@@ -142,9 +183,9 @@ export function PaneOptionToolbar(props: PaneOptionToolbarProps) {
         <PaneOptionMenu label={selected?.name ?? choices.model ?? tr('选择模型')} action="open-model-menu" disabled={!modelsEnabled || modelsNeedSetup}
           options={models.map(model => ({ id: JSON.stringify([model.id, model.model]), label: model.name, selected: selected === model, disabled: !model.configured,
             choose: () => { if (current() && live.current.effectivePluginIds?.has('providers')) onChange(paneModelChoice(live.current.choices, model)); } }))} />
-        {selected?.configured && levels.length > 0 && <PaneOptionMenu label={choices.reasoning_effort ?? tr('默认推理')} action="open-reasoning-menu" disabled={!modelsEnabled}
+        {selected?.configured && levels.length > 0 && <PaneOptionMenu label={choices.reasoning_effort ? reasoningEffortLabel(choices.reasoning_effort) : tr('默认推理')} action="open-reasoning-menu" disabled={!modelsEnabled}
           options={[{ id: '', label: tr('默认推理'), selected: !choices.reasoning_effort, choose: () => change({ reasoning_effort: undefined }, 'providers') },
-            ...levels.map(level => ({ id: level, label: level, selected: choices.reasoning_effort === level, choose: () => change({ reasoning_effort: level }, 'providers') }))]} />}
+            ...levels.map(level => ({ id: level, label: reasoningEffortLabel(level), selected: choices.reasoning_effort === level, choose: () => change({ reasoning_effort: level }, 'providers') }))]} />}
         {selected?.configured && <PaneOptionMenu label={tr((choices.runtime_profile ?? selected.runtimeProfile) === 'lightweight' ? '轻量模式' : '标准模式')} disabled={!modelsEnabled}
           options={(['standard', 'lightweight'] as const).map(profile => ({ id: profile, label: tr(profile === 'standard' ? '标准模式' : '轻量模式'),
             selected: (choices.runtime_profile ?? selected.runtimeProfile ?? 'standard') === profile, disabled: !canUseRuntimeProfile(selected, profile),

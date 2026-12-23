@@ -1,8 +1,8 @@
 import type { AutomationRecord } from "../../xuenessApi";
-import { t as tr } from "../../i18n";
+import { dateText, t as tr } from "../../i18n";
 
 export function formatDate(timestamp: number): string {
-  return Number.isFinite(timestamp) ? new Date(timestamp * 1000).toLocaleString() : tr("未安排");
+  return Number.isFinite(timestamp) ? dateText(timestamp * 1000) : tr("未安排");
 }
 
 export function approvalLabel(record: AutomationRecord): string {

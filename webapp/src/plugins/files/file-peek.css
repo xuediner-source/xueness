@@ -1,0 +1,24 @@
+/* A file opened from a reply: it lies over the right edge, and the conversation stays readable beside it. */
+@layer plugins {
+.xn-md__file-link { display: inline; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.xn-md__file-link > code, code.xn-md__file-link { text-decoration: underline; text-decoration-color: color-mix(in oklab, currentColor 32%, transparent); text-underline-offset: 3px; }
+.xn-md__file-link:hover > code, .xn-md__file-link:hover { text-decoration: underline; text-decoration-color: currentColor; text-underline-offset: 3px; }
+.xn-md__file-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 3px; }
+
+.xn-file-peek { position: absolute; z-index: var(--z-header); top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; width: min(620px, 100%); border-left: 1px solid var(--border-strong); background: var(--bg-card); box-shadow: var(--shadow-lg); outline: none; animation: xn-file-peek-in var(--dur-enter) var(--ease-out-expo); }
+@keyframes xn-file-peek-in { from { opacity: 0; translate: 24px 0; } }
+.xn-file-peek > header { display: flex; flex: none; align-items: center; gap: 2px; height: 46px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--border); }
+.xn-file-peek h2 { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; }
+.xn-file-peek h2 .xn-file-chip { min-width: 0; }
+.xn-file-peek__line { flex: none; color: var(--fg-muted); font-size: 12px; font-weight: 500; }
+.xn-file-peek > header button { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--fg-muted); cursor: pointer; }
+.xn-file-peek > header button:hover { background: var(--bg-hover); color: var(--fg); }
+.xn-file-peek button:focus-visible, .xn-file-peek__body:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.xn-file-peek__body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.xn-file-peek__body .xn-code-content { margin: 0; border: 0; border-radius: 0; }
+.xn-file-peek__body img { display: block; max-width: calc(100% - 28px); margin: 14px; }
+.xn-file-peek__prose { padding: 14px 18px; }
+.xn-file-peek__note { margin: 0; padding: 12px 16px; color: var(--fg-muted); font-size: 12.5px; line-height: 1.6; }
+.xn-file-peek__line[data-selected] { color: var(--fg); }
+.xn-code-content .line[data-focus-line] { min-width: 100%; background: color-mix(in oklab, var(--warn) 17%, transparent); box-shadow: inset 2px 0 0 var(--warn); }
+}

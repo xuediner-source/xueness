@@ -28,9 +28,9 @@ export function NewSubSessionMenuItem({ session, disabled = false, onCreated }: 
   const opener = useRef<HTMLElement | null>(null);
   const close = () => { setOpen(false); };
   return <>
-    <button type="button" className="xn-conv-header__action" data-testid="sub-session-new" disabled={disabled}
+    <button type="button" className="xn-topbar__row" data-testid="sub-session-new" disabled={disabled}
       onClick={event => {
-        opener.current = event.currentTarget.closest('.xn-conv-header__more')?.querySelector<HTMLElement>(':scope > summary')
+        opener.current = event.currentTarget.closest('.xn-topbar__menu')?.querySelector<HTMLElement>(':scope > summary')
           ?? event.currentTarget;
         setOpen(true);
       }}>

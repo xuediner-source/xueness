@@ -12,6 +12,7 @@ import { CodeContent } from "../../ui/CodeContent";
 import type { CodeLanguage } from "../../ui/CodePreview";
 import { prepareStreamingMarkdown } from "../../ui/StreamingCommitGate";
 import { copyTextToClipboard, MarkdownRenderOptionsContext } from "../../XuenessShell";
+import { FileReferenceContext, parseFileReference, referenceLabel, type FileReference } from "../files/fileReference";
 
 function CopyFeedbackAction({
   text,
@@ -112,6 +113,23 @@ function safeMarkdownUrl(url: string): string {
   return safe;
 }
 
+/** A link to a file of the project: `[app.ts](src/app.ts:42)`. A web address, or anything with another protocol, is none. */
+function linkedFile(href: string): FileReference | null {
+  let path = href;
+  try { path = decodeURI(href); } catch { /* a stray percent sign is part of the name */ }
+  return /^[a-z][a-z0-9+.-]*:(?!\\|\/[^/])(?!\d)/iu.test(path) || /^(?:#|\/\/|mailto:)/iu.test(path) ? null : parseFileReference(path);
+}
+const FILE_LINK = "xn-file:";
+/** Links to local places keep their own marker through the URL filter; the link component turns them into a button, never into an address. */
+const markdownUrl = (url: string, key: string): string => key === "href" && linkedFile(url) ? FILE_LINK + url : safeMarkdownUrl(url);
+
+/** Opens the file where the conversation offers it; anywhere else, and for names that are no file here, the text stays as it was. */
+function FileLink({ reference, children }: { reference: FileReference; children: React.ReactNode }): React.JSX.Element {
+  const host = React.useContext(FileReferenceContext), inLink = React.useContext(MarkdownLinkContext), target = host && !inLink ? host.resolve(reference) : null;
+  if (!host || !target) return <>{children}</>;
+  return <button type="button" className="xn-md__file-link" title={tf("打开 {0}", [referenceLabel(target)])} onClick={() => host.open(target)}>{children}</button>;
+}
+
 /** True while rendering inside a markdown link, where a blocked image must not become a second, nested link. */
 const MarkdownLinkContext = React.createContext(false);
 
@@ -165,6 +183,8 @@ const markdownComponents: Components = {
   th: ({ node: _node, children, ...props }) => <th className="xn-md__table-cell xn-md__table-cell--head" {...props}>{children}</th>,
   td: ({ node: _node, children, ...props }) => <td className="xn-md__table-cell" {...props}>{children}</td>,
   a: ({ node: _node, href, children, ...props }) => {
+    const file = href?.startsWith(FILE_LINK) ? linkedFile(href.slice(FILE_LINK.length)) : null;
+    if (file) return <FileLink reference={file}>{children}</FileLink>;
     const safeHref = href ? safeMarkdownUrl(href) : "";
     if (!safeHref) return <span>{children}</span>;
     const external = /^https?:\/\//iu.test(safeHref);
@@ -175,7 +195,11 @@ const markdownComponents: Components = {
     );
   },
   img: ({ node: _node, ...props }) => <MarkdownImage {...props} />,
-  code: ({ node: _node, children, className, ...props }) => <code className={`xn-md__inline-code ${className ?? ""}`.trim()} {...props}>{children}</code>,
+  code: ({ node: _node, children, className, ...props }) => {
+    const code = <code className={`xn-md__inline-code ${className ?? ""}`.trim()} {...props}>{children}</code>;
+    const reference = className ? null : parseFileReference(markdownNodeText(children));
+    return reference ? <FileLink reference={reference}>{code}</FileLink> : code;
+  },
   strong: ({ node: _node, children, ...props }) => <strong className="xn-md__bold" {...props}>{children}</strong>,
   em: ({ node: _node, children, ...props }) => <em className="xn-md__italic" {...props}>{children}</em>,
   del: ({ node: _node, children, ...props }) => <del className="xn-md__strike" {...props}>{children}</del>,
@@ -219,7 +243,7 @@ function compileMarkdown(source: string): React.JSX.Element {
     remarkPlugins: REMARK_PLUGINS,
     components: markdownComponents,
     skipHtml: true,
-    urlTransform: safeMarkdownUrl,
+    urlTransform: markdownUrl,
   });
 }
 
