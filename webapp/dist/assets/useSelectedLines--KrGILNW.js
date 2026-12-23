@@ -1,0 +1,7 @@
+import{c as p}from"./xuenessShortcutDisplay-ImeOVfAg.js";import{r as f}from"./react-vendor-Cf5_sXED.js";/**
+ * @license lucide-react v1.17.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */const v=[["path",{d:"M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z",key:"rib7q0"}],["path",{d:"M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z",key:"1ymkrd"}]],S=p("quote",v);function h(n){var t;const c=(t=n instanceof Element?n:n.parentElement)==null?void 0:t.closest(".line");if(c)return c;let e=n.previousSibling;for(;e&&!(e instanceof Element);)e=e.previousSibling;return e instanceof Element&&e.matches(".line")?e:null}function d(n){const[c,e]=f.useState(null);return f.useEffect(()=>{let t=0;const g=()=>{const o=document.getSelection(),a=n.current,r=o&&!o.isCollapsed&&o.rangeCount?o.getRangeAt(0):null,u=r&&(a!=null&&a.contains(r.commonAncestorContainer))?h(r.startContainer):null;if(!r||!a||!u)return e(null);const s=[...a.querySelectorAll(".line")].indexOf(u)+1,m=s+r.toString().replace(/\n$/u,"").split(`
+`).length-1;e(i=>(i==null?void 0:i[0])===s&&i[1]===m?i:[s,m])},l=()=>{cancelAnimationFrame(t),t=requestAnimationFrame(g)};return document.addEventListener("selectionchange",l),()=>{cancelAnimationFrame(t),document.removeEventListener("selectionchange",l)}},[n]),c}export{S as Q,d as u};
