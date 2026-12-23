@@ -159,16 +159,26 @@ export function collectAssets(downloads: string, yaml: Yaml, out: string): { ass
   return { assets, sums };
 }
 
+/**
+ * Versions the owner agreed to publish without a code signature, one decision each (0.2.8: 2026-12-23, no certificate
+ * yet). Every other version still needs signed builds; a version listed here says in its notes that it is unsigned.
+ */
+export const UNSIGNED_RELEASES: ReadonlySet<string> = new Set(["0.2.8"]);
+
 /** Native builders run the private verifier against the exact release assets. */
 export function verifyNativePackages(downloads: string, commit: string, version: string): void {
   for (const target of ["windows-x64", "macos-x64", "macos-arm64"]) {
     const dir = join(downloads, "Xueness-" + target);
     const receipt = join(dir, "verified-package.json");
-    // Unsigned builds write no receipt, so say what is missing instead of "no such file".
-    if (!existsSync(receipt)) fail(target + ": this build was not signed. Releases need the repository variable XUENESS_SIGN_DESKTOP=1 and the signing secrets.");
-    const result = JSON.parse(readFileSync(receipt, "utf8"));
     const prefix = "Xueness-" + version + "-" + target;
     const names = target === "windows-x64" ? [prefix + "-setup.exe", prefix + "-portable.zip"] : [prefix + ".dmg", prefix + ".zip"];
+    if (!existsSync(receipt)) {
+      // Unsigned builds write no receipt, so say what is missing instead of "no such file".
+      if (!UNSIGNED_RELEASES.has(version)) fail(target + ": this build was not signed. Releases need the repository variable XUENESS_SIGN_DESKTOP=1 and the signing secrets.");
+      for (const name of names) if (!existsSync(join(dir, name))) fail(target + ": " + name + " is missing");
+      continue;
+    }
+    const result = JSON.parse(readFileSync(receipt, "utf8"));
     if (result.commit !== commit || result.target !== target || result.passed !== true || result.signed !== true ||
         names.some(name => result.sha256?.[name] !== digest("sha256", join(dir, name)))) {
       fail(target + ": missing signed package verification for this commit or asset");
@@ -206,7 +216,8 @@ export function stage(options: StageOptions = {}): { tag: string; files: string[
   const { assets, sums } = collectAssets(downloads, yaml, join(work, "release"));
   for (const file of assets.keys()) if (/\d+\.\d+\.\d+/.test(file) && !file.includes(version)) fail(`${file} is not version ${version}`);
   const notes = join(work, "notes.md");
-  writeFileSync(notes, `Xueness ${version}\n\nBuilt by workflow run ${runId} from ${commit}.\n\nSHA-256:\n\n${[...sums].map(([file, sum]) => `- \`${file}\`: \`${sum}\``).join("\n")}\n`);
+  const unsigned = UNSIGNED_RELEASES.has(version) ? "These installers are not code signed: Windows shows an unknown publisher, and macOS needs the application replaced by hand. Check them against the sums below.\n\n" : "";
+  writeFileSync(notes, `Xueness ${version}\n\n${unsigned}Built by workflow run ${runId} from ${commit}.\n\nSHA-256:\n\n${[...sums].map(([file, sum]) => `- \`${file}\`: \`${sum}\``).join("\n")}\n`);
   const files = [...assets.values()];
   if (existing) {
     gh(["release", "upload", tag, "--clobber", ...files]); gh(["release", "edit", tag, "--notes-file", notes]);

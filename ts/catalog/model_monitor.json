@@ -2,7 +2,7 @@
   "id": "model_monitor",
   "name": "返回模型监测",
   "description": "随会话记录请求型号与上游返回型号，标记一致、不同及未报告。不会自动发起额外模型请求。",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "apiVersion": 1,
   "defaultEnabled": false,
   "installPackage": "xueness-model-monitor",
@@ -38,6 +38,11 @@
       "id": "model_monitor.history",
       "name": "本机监测记录、筛选与清理",
       "nameEn": "Local observations, filtering and clearing"
+    },
+    {
+      "id": "model_monitor.timeline",
+      "name": "最近响应的时间线，相同的对比合成一条",
+      "nameEn": "A timeline of recent responses, with equal comparisons joined into one"
     },
     {
       "id": "model_monitor.home",

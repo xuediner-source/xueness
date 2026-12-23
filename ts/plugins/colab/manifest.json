@@ -3,7 +3,7 @@
   "id": "colab",
   "name": "Google Colab 模型部署",
   "description": "直接连接 Google Colab 服务（不需要 Colab CLI，Windows / macOS / Linux 通用）：Agent 可创建 GPU/TPU 运行时、运行 Python 或 Shell、上传下载文件，按 GPU 档位排序推荐模型并一键部署 Ollama / vLLM / llama-server / Strata，经本机回环 SSH 隧道接入 Xueness 会话模型。使用 Colab 内部接口，Google 可能随时更改。",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "defaultEnabled": false,
   "installPackage": "xueness-colab",
   "dependencies": ["providers"],
@@ -59,6 +59,11 @@
       "id": "colab.models",
       "name": "将已部署的 Colab 模型自动接入 Xueness 会话模型选择器",
       "nameEn": "Expose deployed Colab models directly in Xueness conversation model selection"
+    },
+    {
+      "id": "colab.levels",
+      "name": "GPU 能级图：各档显存、推荐模型的占用、在线模型与部署进度，直接在图上选档位",
+      "nameEn": "GPU level diagram: each shape's memory, what the picks need, connected models and deployment progress; choose a shape on it"
     }
   ]
 }
