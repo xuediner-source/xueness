@@ -8,7 +8,9 @@
   "dependencies": [],
   "tools": [
     "memory_remember",
-    "memory_recall"
+    "memory_recall",
+    "memory_list",
+    "memory_forget"
   ],
   "commands": [
     "memory-tracks",
@@ -33,7 +35,8 @@
   ],
   "features": [
     {"id": "memory.ocean", "name": "记忆之海：智能体保存、合并与取代跨会话记忆", "nameEn": "Memory Ocean: cross-session memories the agent saves, merges and supersedes"},
-    {"id": "memory.ocean_recall", "name": "按任务召回记忆（本地词法排序，每轮固定）", "nameEn": "Task-matched memory recall (local lexical ranking, fixed per run)"},
+    {"id": "memory.ocean_recall", "name": "按每条消息召回记忆（本地词法排序，放在该消息之前并保持不动）", "nameEn": "Memories matched to each message (local lexical ranking, placed before it and kept there)"},
+    {"id": "memory.ocean_manage", "name": "智能体列出与归档记忆", "nameEn": "The agent can list and archive memories"},
     {"id": "memory.ocean_view", "name": "记忆星图：关联、星座、召回脉冲与编辑", "nameEn": "Memory star map: links, constellations, recall pulses and editing"},
     {"id": "memory.ocean_dream", "name": "记忆整理：重读最近对话，提出合并、更正、归档与补充，经确认后应用", "nameEn": "Memory dream: reread recent conversations and propose merges, corrections, archives and additions, applied on confirmation"},
     {"id": "memory.injection", "name": "只读记忆轨道与上下文注入", "nameEn": "Read-only memory tracks and context injection"},

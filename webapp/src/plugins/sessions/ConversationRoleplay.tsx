@@ -143,8 +143,8 @@ export function ReplyEditor({ row, text, onAction, onClose }: { row: Assistant; 
     <div className="xn-rp-editor__actions">
       {error && <span role="alert" className="xn-zc-action-error">{error}</span>}
       <span className="xn-rp-editor__hint">{tr('保存后原回复会作为另一个版本保留')}</span>
-      <button type="button" className="xn-rp-button" disabled={saving} onClick={onClose}>{tr('取消')}</button>
-      <button type="button" className="xn-rp-button xn-rp-button--primary" disabled={saving || !draft.trim()} onClick={() => void save()}>{tr('保存为新版本')}</button>
+      <button type="button" className="xn-zc-button" disabled={saving} title="Esc" onClick={onClose}>{tr('取消')}</button>
+      <button type="button" className="xn-zc-button xn-zc-button--primary" disabled={saving || !draft.trim()} onClick={() => void save()}>{tr('保存为新版本')}</button>
     </div>
   </div>;
 }
@@ -157,13 +157,13 @@ export function RewindAction({ onConfirm }: { onConfirm(): Promise<boolean> }) {
   if (!asking) return <button type="button" className="xn-zc-action xn-rp-rewind" aria-label={tr('从这里删除')} title={tr('删除这条消息及之后的对话')} onClick={() => setAsking(true)}><Trash2 size={14} /></button>;
   return <span className="xn-rp-confirm" role="group" aria-label={tr('删除这条消息及之后的对话')}>
     <span>{tr('删除这条及之后的消息？')}</span>
-    <button type="button" className="xn-rp-button xn-rp-button--danger" disabled={working} onClick={async () => {
+    <button type="button" className="xn-zc-button xn-zc-button--danger" disabled={working} onClick={async () => {
       setWorking(true); setError('');
       try { if (!await onConfirm()) setError(tr('操作没有完成，请刷新后重试。')); else setAsking(false); }
       catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
       finally { setWorking(false); }
     }}>{tr('删除')}</button>
-    <button type="button" className="xn-rp-button" disabled={working} onClick={() => setAsking(false)}>{tr('取消')}</button>
+    <button type="button" className="xn-zc-button" disabled={working} onClick={() => setAsking(false)}>{tr('取消')}</button>
     {error && <span role="alert" className="xn-zc-action-error">{error}</span>}
   </span>;
 }

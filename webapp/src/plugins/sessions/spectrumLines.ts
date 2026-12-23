@@ -13,8 +13,8 @@ export type SpectrumLine = { key: string; kind: SpectrumKind; state: SpectrumSta
 /** Past this many lines, neighbours of one kind share a wider line. */
 export const SPECTRUM_LINE_LIMIT = 160;
 
-const LOOK = new Set(['read', 'list', 'glob', 'grep', 'search_web', 'web_search', 'web_fetch', 'todo_read', 'memory_recall', 'exec_output', 'task_collect']);
-const EDIT = new Set(['write', 'edit', 'todo_write', 'memory_remember']);
+const LOOK = new Set(['read', 'list', 'glob', 'grep', 'search_web', 'web_search', 'web_fetch', 'todo_read', 'memory_recall', 'memory_list', 'inspect_image', 'exec_output', 'task_collect']);
+const EDIT = new Set(['write', 'edit', 'todo_write', 'memory_remember', 'memory_forget']);
 
 function toolKind(name: string): SpectrumKind {
   if (EDIT.has(name)) return 'edit';

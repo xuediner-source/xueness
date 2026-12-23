@@ -46,6 +46,9 @@ export type JournalMessage = { role: string; content: unknown; tools: string[] }
 export type SwarmLimits = {
   maxMembers: number; maxActive: number | null; memberMaxSteps: number; memberMaxTurns: number; nudgeLimit: number; wallMinutes: number;
 };
+export type SwarmModelChoice = { providerId: string; model: string | null };
+/** Models by role; null and an empty list mean the conversation's own model. */
+export type SwarmSettingsValue = SwarmLimits & { coordinatorModel: SwarmModelChoice | null; workerModels: SwarmModelChoice[]; verifierModel: SwarmModelChoice | null; planMayChooseModels: boolean };
 
 const base = (sid: string, id?: string) => `/api/sessions/${encodeURIComponent(sid)}/swarms${id ? `/${encodeURIComponent(id)}` : ""}`;
 
@@ -100,9 +103,9 @@ export const reassignMember = (sid: string, id: string, from: string, body: { to
 export const readMemberJournal = (sid: string, id: string, name: string, signal?: AbortSignal) =>
   get<{ member: string; messages: JournalMessage[] }>(`${base(sid, id)}/members/${encodeURIComponent(name)}/journal`, signal);
 
-export const readSwarmSettings = async (): Promise<SwarmLimits> => (await get<{ settings: SwarmLimits }>("/api/swarm/settings")).settings;
-export const saveSwarmSettings = async (patch: Partial<SwarmLimits>): Promise<SwarmLimits> =>
-  (await post<{ settings: SwarmLimits }>("/api/swarm/settings", patch)).settings;
+export const readSwarmSettings = async (): Promise<SwarmSettingsValue> => (await get<{ settings: SwarmSettingsValue }>("/api/swarm/settings")).settings;
+export const saveSwarmSettings = async (patch: Partial<SwarmSettingsValue>): Promise<SwarmSettingsValue> =>
+  (await post<{ settings: SwarmSettingsValue }>("/api/swarm/settings", patch)).settings;
 
 export const STATUS_LABELS: Record<SwarmStatus, string> = {
   running: "运行中", paused: "已暂停", interrupted: "已中断（重启后需继续）", stalled: "停滞",

@@ -52,11 +52,6 @@ export type LocalRuntimeSession = {
   tool_timings?: { step: number; name: string; tool_call_id: string; seconds: number; ok: boolean }[];
 };
 
-/** Inert footprint of the collapsed request telemetry bar (no text, not focusable). */
-export function RequestTimingPlaceholder() {
-  return <div className="xn-request-telemetry-placeholder" aria-hidden="true" />;
-}
-
 export function RequestTiming({ session }: { session: LocalRuntimeSession | null }) {
   const rows = (session?.runtime_activity_history ?? []).slice(-24);
   const activity = session?.runtime_activity ?? null;
@@ -70,10 +65,9 @@ export function RequestTiming({ session }: { session: LocalRuntimeSession | null
   const showDetailsLabel = status.phase !== 'completed';
   // The lightweight footer already reports a normal completed turn. Keep the
   // request timing panel for errors/stalls, where its details are actionable.
-  // A hidden panel still keeps its collapsed footprint, so starting or
-  // finishing a run does not push the conversation by one bar height.
+  // It leaves no empty strip behind: the conversation is held at its end, so nothing being read moves.
   // A finished turn already says how it ended in its folded summary; step timing stays in the context lens.
-  if (status.phase === 'completed') return <RequestTimingPlaceholder />;
+  if (status.phase === 'completed') return null;
   return <details className="xn-request-telemetry" data-testid="request-telemetry" open={status.phase === 'provider_error' || status.phase === 'stalled'}>
     <summary className="xn-request-telemetry__summary" title={t('本轮用时与用量')}>
       <Activity size={13} aria-hidden="true" />

@@ -82,6 +82,7 @@ export const XUENESS_PLUGIN_REGISTRY = {
   tools: { name: "工具执行策略", description: "对其他插件注册的工具调用施加可选执行策略：干跑预览与单轮调用预算均默认关闭。", panels: [] },
   tool_judge: { name: "工具调用判定", description: "可选的判定模型在高风险工具调用执行前先看一眼：每步一次批量请求，默认只给建议，可选修正参数或拦下一次；判定失败就放行，并统计它有没有帮上忙。", panels: [] },
   swarm: { name: "蜂群", description: "协调者、工作者和验证者在同一块看板上并行完成一个目标：计划只批准一次，各自只能写自己的路径、只能运行列出的命令；没被提及的成员不消耗模型，面板里能看看板、成员和可回放的关系图。", panels: ["swarm"] },
+  vision: { name: "图片识别", description: "主模型看不了图时，把截图、附件或工作区图片连同问题发给你选的识图模型，拿回文字答案。未选模型前不工作，发送前默认先问你。", panels: [] },
   phone_remote: { name: "手机遥控", description: "配对的安卓手机经局域网或 Tailscale 使用这台电脑上的 Xueness：会话、审批、模型切换、拍照发图与酒馆", panels: [] },
   deepseek_harness: { name: "DeepSeek Harness", description: "通用扩展包导入里的 DeepSeek Harness 入口：能认出已发布的 DSH 代码插件并说明为什么不能导入，其中的技能文件夹可以当技能导入。只处理数据，不运行包里的任何代码。", panels: [] },
 } as const satisfies Record<string, { name: string; description: string; panels: readonly PluginPanel[] }>;

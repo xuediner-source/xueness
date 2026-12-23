@@ -43,17 +43,17 @@
   background: var(--warn-bg); color: var(--warn-fg); font-size: 12px;
 }
 
-.xn-swarm-btn, .xn-swarm-settings button {
+.xn-swarm-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   min-height: 30px; padding: 5px 11px; border: 1px solid var(--border-strong); border-radius: 8px;
   background: var(--bg-card); color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
   transition: background var(--dur-fast) ease, border-color var(--dur-fast) ease;
 }
-.xn-swarm-btn:hover:not(:disabled), .xn-swarm-settings button:hover:not(:disabled) { background: var(--bg-hover); }
+.xn-swarm-btn:hover:not(:disabled) { background: var(--bg-hover); }
 .xn-swarm-btn--primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
 .xn-swarm-btn--primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
 .xn-swarm-btn--xs { min-height: 28px; padding: 3px 10px; font-size: 12px; border-radius: 7px; }
-.xn-swarm-btn:disabled, .xn-swarm-settings button:disabled { opacity: .5; cursor: not-allowed; }
+.xn-swarm-btn:disabled { opacity: .5; cursor: not-allowed; }
 .xn-swarm-linkbtn {
   min-height: 24px; border: 0; padding: 0; background: transparent; color: var(--fg); font: inherit; font-size: 12px;
   font-weight: 550; cursor: pointer; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px;
@@ -401,10 +401,41 @@
 /* Settings */
 .xn-swarm-settings { display: grid; gap: 14px; max-width: 760px; }
 .xn-swarm-settings > p { margin: 0; color: var(--fg-muted); font-size: 13px; line-height: 1.6; }
-.xn-swarm-settings__form { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
-.xn-swarm-settings__form label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
-.xn-swarm-settings__form input { width: 100%; max-width: 220px; min-height: 34px; padding: 6px 9px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface-raised); color: var(--fg); font: inherit; font-weight: 400; }
-.xn-swarm-settings button { justify-self: start; }
+.xn-swarm-settings > h2 { margin: 10px 0 -4px; font-size: 14px; font-weight: 600; }
+.xn-swarm-settings .xn-swarm-settings__row[data-wide] { grid-template-columns: minmax(0, 1fr) minmax(0, 300px); }
+.xn-swarm-settings .xn-model-field { flex: 1; min-width: 0; }
+.xn-swarm-settings__pool { display: grid; flex: 1; gap: 8px; min-width: 0; }
+.xn-swarm-settings__pool > div { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.xn-swarm-settings__pool > .xn-swarm-btn { justify-self: start; }
+.xn-swarm-settings__icon { display: grid; flex: none; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-card); color: var(--fg); cursor: pointer; }
+.xn-swarm-settings__icon:hover:not(:disabled) { background: var(--bg-hover); }
+.xn-swarm-settings__icon:disabled { opacity: .4; cursor: not-allowed; }
+.xn-swarm-settings__stepper { display: flex; align-items: center; gap: 6px; }
+.xn-setting-control .xn-swarm-settings__stepper input[type="number"] { width: 64px; height: 32px; padding: 0 6px; border-radius: 8px; text-align: center; font-variant-numeric: tabular-nums; appearance: textfield; }
+.xn-swarm-settings__stepper input::-webkit-inner-spin-button { display: none; }
+.xn-swarm-settings__segments { display: flex; overflow: hidden; border: 1px solid var(--border-strong); border-radius: 8px; }
+.xn-swarm-settings__segments button { min-width: 34px; min-height: 30px; padding: 0 9px; border: 0; border-left: 1px solid var(--border); background: none; color: var(--fg-muted); font: inherit; font-size: 12.5px; cursor: pointer; }
+.xn-swarm-settings__segments button:first-child { border-left: 0; }
+.xn-swarm-settings__segments button:hover:not(:disabled) { background: var(--bg-hover); }
+.xn-swarm-settings__segments button[aria-pressed="true"] { background: var(--primary); color: var(--primary-fg); }
+.xn-swarm-settings__segments button:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
+.xn-swarm-settings__state { min-height: 1.6em; }
+
+.xn-swarm-plan { margin: 0; gap: 10px; padding: 16px 18px 14px; }
+.xn-swarm-plan ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.xn-swarm-plan li { display: grid; grid-template-columns: 18px 76px minmax(40px, 1fr) minmax(0, 190px); align-items: center; gap: 10px; min-height: 30px; }
+.xn-swarm-plan strong { color: #eef1f7; font-size: 12.5px; font-weight: 550; white-space: nowrap; }
+.xn-swarm-plan small { overflow: hidden; color: #aab2c2; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.xn-swarm-plan i { position: relative; height: 9px; opacity: .5; background: repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px calc(100% / var(--turns))); }
+.xn-swarm-plan i::before { position: absolute; inset: 4px 0 auto; border-top: 1px dashed currentColor; content: ""; }
+.xn-swarm-plan li:is([data-running], :first-child) i { opacity: 1; }
+.xn-swarm-plan li:is([data-running], :first-child) i::before { border-top: 1.6px solid currentColor; }
+.xn-swarm-plan figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 18px; padding-top: 10px; border-top: 1px solid rgb(255 255 255 / .13); color: #aab2c2; font-size: 12px; }
+@media (max-width: 620px) {
+  .xn-swarm-settings .xn-swarm-settings__row[data-wide], .xn-swarm-settings .xn-swarm-settings__row { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .xn-swarm-settings .xn-setting-control { justify-content: flex-start; }
+  .xn-swarm-plan li { grid-template-columns: 18px 70px minmax(24px, 1fr) minmax(0, 116px); }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .xn-swarm-live__dot { animation: none; }

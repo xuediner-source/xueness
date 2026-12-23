@@ -171,6 +171,17 @@ export class SessionStore implements HistoryHost {
   }
 
   /**
+   * Publish a reply in progress: the snapshot only, for a restart and for viewers in other
+   * processes. No revision is logged and the backup keeps the last saved state.
+   */
+  async saveProgress(session: Session): Promise<void> {
+    const sid = this.#sessionId(session);
+    this.pathFor(sid);
+    await this.withJournalLock(sid, () => this.writeJournal(session, { preserveBackup: true }));
+    this.#changed?.(sid);
+  }
+
+  /**
    * Atomically mutate the latest journal under its locks. `mutate` returns
    * whether it changed the session; `false` skips publication.
    */

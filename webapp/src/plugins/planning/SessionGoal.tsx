@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { del, post } from '../../xuenessApi';
-import { t } from '../../i18n';
+import { t, tf } from '../../i18n';
 import './SessionGoal.css';
 
 export type SessionGoalHistoryEntry = {
@@ -19,7 +19,9 @@ export type SessionGoalRecord = {
   updatedAt: string;
   history: SessionGoalHistoryEntry[];
   budget?: { maxRounds?: number; maxWallSeconds?: number; maxTokens?: number };
-  runtime?: { reason?: string };
+  runtime?: { reason?: string; rounds?: number; elapsedSeconds?: number; reportedTokens?: number };
+  /** Set by persistent mode from the message itself (planning.persistent_mode). */
+  mode?: 'persistent';
 };
 
 const STATUS_LABEL: Record<SessionGoalRecord['status'], string> = {
@@ -44,6 +46,15 @@ const ACTION_LABEL: Record<SessionGoalHistoryEntry['action'], string> = {
   budget_limited: '达到目标预算',
   budget: '调整目标预算',
 };
+
+const minutes = (seconds: number): string => seconds < 60 ? tf('{0} 秒', [Math.round(seconds)]) : tf('{0} 分钟', [Math.round(seconds / 60)]);
+/** What a persistent task has used so far; the larger share of a limit fills the line under the bar. */
+function persistentProgress(goal: SessionGoalRecord): { text: string; share: number } {
+  const rounds = goal.runtime?.rounds ?? 0, seconds = goal.runtime?.elapsedSeconds ?? 0;
+  const share = Math.max(goal.budget?.maxRounds ? rounds / goal.budget.maxRounds : 0, goal.budget?.maxWallSeconds ? seconds / goal.budget.maxWallSeconds : 0);
+  return { text: rounds ? tf('{0} 轮 · {1}', [rounds, minutes(seconds)]) : t('第 1 轮'), share: Math.min(1, share) };
+}
+const stamp = (at: string): string => { const date = new Date(at); return Number.isNaN(date.valueOf()) ? at : date.toLocaleString(undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
 
 /** 会话目标的一行徽标：摘要只显示状态与文本，展开后查看完整目标、变更历史和清除。 */
 export function SessionGoal({ sessionId, goal, disabled, running, onChanged }: {
@@ -81,14 +92,20 @@ export function SessionGoal({ sessionId, goal, disabled, running, onChanged }: {
       setBusy(false);
     }
   };
+  const lasting = goal.mode === 'persistent', progress = lasting ? persistentProgress(goal) : null;
   const canPause = goal.status === 'active';
-  const canResume = ['paused', 'blocked', 'budget_limited'].includes(goal.status);
+  const stopped = ['paused', 'blocked', 'budget_limited'].includes(goal.status);
+  // Persistent work goes on with the next message, with fresh limits; there is nothing to switch on first.
+  const canResume = stopped && !lasting;
   return (
-    <details className="xn-session-goal" data-status={goal.status} data-testid="session-goal">
+    <details className="xn-session-goal" data-status={goal.status} data-mode={goal.mode} data-testid="session-goal">
       <summary className="xn-session-goal__bar">
-        <span className="xn-session-goal__label">{t('会话目标')}</span>
+        {lasting && <svg className="xn-session-goal__wave" viewBox="0 0 24 16" width="24" height="16" aria-hidden="true"><path d="M-8 8c1.3-4 2.7-4 4 0s2.7 4 4 0 2.7-4 4 0 2.7 4 4 0 2.7-4 4 0 2.7 4 4 0 2.7-4 4 0 2.7 4 4 0 2.7-4 4 0" /></svg>}
+        <span className="xn-session-goal__label">{t(lasting ? '持续' : '会话目标')}</span>
         <span className="xn-session-goal__text" title={goal.text}>{goal.summaryTitle || goal.text}</span>
-        <span className="xn-session-goal__status">{t(STATUS_LABEL[goal.status])}</span>
+        {progress && <span className="xn-session-goal__progress">{progress.text}</span>}
+        <span className="xn-session-goal__status">{t(lasting && goal.status === 'active' && !running ? '等你' : STATUS_LABEL[goal.status])}</span>
+        {progress && goal.status === 'active' && <span className="xn-session-goal__meter" style={{ transform: `scaleX(${progress.share})` }} aria-hidden="true" />}
       </summary>
       <div className="xn-session-goal__body">
         <p className="xn-session-goal__full">{goal.text}</p>
@@ -97,13 +114,16 @@ export function SessionGoal({ sessionId, goal, disabled, running, onChanged }: {
             {goal.history.slice(-6).reverse().map((entry, index) => (
               <li key={`${entry.at}-${index}`}>
                 <span>{t(ACTION_LABEL[entry.action] ?? entry.action)}</span>
-                <time dateTime={entry.at}>{entry.at}</time>
+                <time dateTime={entry.at}>{stamp(entry.at)}</time>
               </li>
             ))}
           </ul>
         )}
         <p className="xn-session-goal__scope">
-          {t('目标受轮次和时间预算限制；完成需要独立核验与交付检查。')}
+          {lasting ? goal.budget?.maxRounds && goal.budget.maxWallSeconds
+            ? tf('最多 {0} 轮、{1} 分钟；每轮结束由独立核验判断是否真的完成。', [goal.budget.maxRounds, Math.round(goal.budget.maxWallSeconds / 60)]) : t('每轮结束由独立核验判断是否真的完成。')
+            : t('目标受轮次和时间预算限制；完成需要独立核验与交付检查。')}
+          {lasting && stopped && ' ' + t('发下一条消息就会接着做，上限重新计算。')}
         </p>
         {goal.runtime?.reason && <p className="xn-session-goal__reason">{goal.runtime.reason}</p>}
         {canPause && <button className="xn-session-goal__button" type="button"

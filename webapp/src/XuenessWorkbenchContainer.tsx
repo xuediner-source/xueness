@@ -151,7 +151,8 @@ export function XuenessWorkbenchContainer() {
   const { composerShared, composerStartActions, composerModelRecovery, hydrateEmptyPrimaryDraftScope } = useWorkbenchComposerProps({ composer, isPluginEffective, activeId,
     setPanel, setGoalEditorOpen, composerRunning, composerModelReady, composerDraftStore, heroInputRef, settingsValues, shortcutBindings, files: filesPanel.files,
     controls: <WorkbenchComposerControls composer={composer} defaultModel={defaultModel} isPluginEffective={isPluginEffective} setPanel={setPanel} activeId={activeId}
-      session={session} busy={busy} branchBusy={workspace.branchBusy} composerRunning={composerRunning} livePermissions={livePermissions} contextReading={contextReading} /> });
+      session={session} busy={busy} branchBusy={workspace.branchBusy} composerRunning={composerRunning} livePermissions={livePermissions} contextReading={contextReading}
+      settingsValues={settingsValues} openSettings={section => { settings.setSettingsSection(section); setPanel("settings"); }} /> });
   const workspaceContext = <WorkbenchWorkspaceContext composer={composer} workspace={workspace} isPluginEffective={isPluginEffective} busy={busy} setRunError={setRunError} />;
 
   const { capSections, loadCapSlot, capDialog, setCapDialog, capDialogError, capDialogBusy, handleCapSubmit } = useCapabilitySections({
@@ -160,9 +161,9 @@ export function XuenessWorkbenchContainer() {
   });
 
   const viewSwitcher = <WorkbenchViewSwitcher<WorkbenchPanel> value={panel} onChange={setPanel} options={panelOptions(lightweightLayout)} />;
-  const sessionHeader = (splitControls?: React.ReactNode, groupSwitcher?: React.ReactNode) => <WorkbenchSessionHeader splitControls={splitControls} groupSwitcher={groupSwitcher}
-    session={session} activeId={activeId} panel={panel} panelLabel={panelLabels[panel]} viewSwitcher={viewSwitcher} agentsAvailable={canShowPanel("subagents")}
-    lightweightLayout={lightweightLayout} busy={busy} activeSessionRunning={activeSessionRunning} isPluginEffective={isPluginEffective} setPanel={setPanel}
+  const sessionHeader = (splitControls?: React.ReactNode) => <WorkbenchSessionHeader splitControls={splitControls}
+    session={session} activeId={activeId} panel={panel} panelLabel={panelLabels[panel]} viewSwitcher={viewSwitcher}
+    lightweightLayout={lightweightLayout} busy={busy} activeSessionRunning={activeSessionRunning} isPluginEffective={isPluginEffective}
     beginFork={fork.beginFork} contextSidepaneOpen={contextSidepaneOpen} setContextSidepaneOpen={setContextSidepaneOpen}
     setDeliveryEditorRequest={setDeliveryEditorRequest} setShareDialogOpen={setShareDialogOpen} listActions={listActions} sessions={liveSessions} selectSession={selectSession} />;
 
@@ -208,7 +209,8 @@ export function XuenessWorkbenchContainer() {
       <DesktopWorkbenchBridges isPluginEffective={isPluginEffective} busy={busy} activeId={activeId} locale={locale}
         dark={settings.darkTheme} sessions={liveSessions} onNew={startNewTask} onSession={panes.selectTraySession} />
       <Shell
-        titlebar={buildDesktopTitlebar({ isPluginEffective, busy, historyPosition, navigateHistory, panel, tavernSpace, setSidebarToggleToken, setPanel, viewSwitcher })}
+        titlebar={buildDesktopTitlebar({ isPluginEffective, busy, historyPosition, navigateHistory, panel, tavernSpace, setSidebarToggleToken, setPanel,
+          viewSwitcher: <WorkbenchViewSwitcher<WorkbenchPanel> layout="list" value={panel} onChange={setPanel} options={panelOptions(lightweightLayout)} /> })}
         visualizationsEnabled={isPluginEffective("skills")}
         navigationKey={`${panel}:${activeId ?? ""}:${palette.commandOpen}:${workspace.workspacePicking}:${heroFocusTick}`}
         sidebarToggleToken={sidebarToggleToken}
@@ -272,7 +274,7 @@ export function XuenessWorkbenchContainer() {
                 effectivePluginIds={pluginAvailability.effectiveIds} isSessionsEffective={isSessionsEffective} settingsValues={settingsValues}
                 shortcutBindings={shortcutBindings} lightweightLayout={lightweightLayout} claudexAppearance={claudexAppearance}
                 composerShared={composerShared} composerModelRecovery={composerModelRecovery} hydrateEmptyPrimaryDraftScope={hydrateEmptyPrimaryDraftScope}
-                onConfigureModels={composerStartActions.onModels} viewSwitcher={viewSwitcher} workspaceContext={workspaceContext}
+                onConfigureModels={composerStartActions.onModels} workspaceContext={workspaceContext}
                 startNotice={isPluginEffective("updates") && isPluginEffective("settings") && settings.settingsHaveLoaded.current && liveSessions.length > 0
                   ? <Suspense fallback={null}><WhatsNewNotice seen={settingsValues.whatsNewSeen} onSeen={id => { void handleUpdateSetting("whatsNewSeen", id); }} onOpen={setPanel} canOpen={canShowPanel} /></Suspense> : null}
                 sessionHeader={sessionHeader} secondaryContent={secondaryContent} tavernSpace={tavernSpace} stagePresentation={stagePresentation}

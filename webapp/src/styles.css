@@ -950,87 +950,6 @@ code, kbd, samp, pre {
   min-height: 0;
 }
 
-.xn-conv-header {
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg);
-}
-
-.xn-conv-header__main {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.xn-conv-header__glyph {
-  color: var(--fg-muted);
-}
-
-.xn-conv-header__title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--fg);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.xn-conv-header__spacer {
-  flex: 1;
-}
-
-.xn-conv-header__action {
-  border: none;
-  background: transparent;
-  color: var(--fg-muted);
-  font-size: 13px;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  padding: 3px 6px;
-}
-
-.xn-conv-header__action:hover {
-  color: var(--fg);
-  background: var(--bg-hover);
-}
-
-.xn-conv-header__action--danger:hover {
-  color: var(--error-fg);
-  background: var(--error-bg);
-}
-
-.xn-conv-header__meta {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  font-size: 12px;
-  color: var(--fg-muted);
-}
-
-.xn-conv-header__meta strong {
-  color: var(--fg);
-  font-weight: 600;
-}
-
-.xn-view-switcher {
-  color: var(--fg);
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  padding: 2px 6px;
-}
-
-.xn-view-switcher:focus-visible {
-  outline: 2px solid var(--border-focus);
-}
-
 /* Docked above the composer (see sessions.css .xn-composer-dock). */
 .xn-conversation__approvals {
   padding: 0 0 8px;
@@ -1042,17 +961,6 @@ code, kbd, samp, pre {
   overflow-y: auto;
 }
 
-/* Same box as the collapsed request telemetry bar (28px summary + 6px gap),
-   kept in the main bundle so the lazy panel's fallback reserves it too. */
-.xn-request-telemetry-placeholder {
-  box-sizing: border-box;
-  width: calc(100% - 40px);
-  max-width: 896px;
-  height: 28px;
-  margin: 0 auto 6px;
-  flex: 0 0 auto;
-  pointer-events: none;
-}
 
 .xn-run-error {
   margin: 0;
@@ -1264,7 +1172,6 @@ code, kbd, samp, pre {
 }
 
 .xn-hero__intro { display: contents; }
-.xn-conv-header__project-icon { display: none; }
 
 .xn-hero__hint {
   margin: 0 0 14px;
@@ -1960,9 +1867,6 @@ code, kbd, samp, pre {
 .xn-composer__select:hover {
   color: var(--fg);
   border-color: var(--border-strong);
-}
-.xn-conv-header__action--pinned {
-  color: var(--primary);
 }
 .xn-secondary-view__back {
   display: inline-flex;

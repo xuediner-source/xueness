@@ -3,7 +3,7 @@ import type { ProviderLightweightOptions } from '../../xuenessApi';
 import { Select } from '../../ui/Select';
 import { t as tr, tf } from '../../i18n';
 import { LocalRuntimeMonitor } from './LocalRuntimeMonitor';
-import { lightweightBudgetPreview } from './providerDraft';
+import { discoveryDefaults, lightweightBudgetPreview } from './providerDraft';
 import type { NumericLightweightOptionKey, ProviderDraft } from './providerDraft';
 
 export function ProviderLightweightAdvanced({ draft, locked, runtimeProfile, advancedOpen, onAdvancedToggle, runtimeMonitorEnabled, onDraftChange }: {
@@ -47,6 +47,7 @@ export function ProviderLightweightAdvanced({ draft, locked, runtimeProfile, adv
     </label>;
   };
   const budgetPreview = lightweightBudgetPreview(draft);
+  const discovery = discoveryDefaults(budgetPreview.contextWindow);
 
   return <details className="xn-provider-advanced" data-testid="provider-lightweight-advanced" open={advancedOpen} onToggle={event => onAdvancedToggle(event.currentTarget.open)}>
         <summary>{tr('轻量配置高级选项')}</summary>
@@ -65,8 +66,8 @@ export function ProviderLightweightAdvanced({ draft, locked, runtimeProfile, adv
           <h5>{tr('工具与文件结果')}</h5>
           <div className="xn-provider-fields">
             {lightweightNumberField('toolResultChars', '工具结果字符上限', 400, 12000, 1, '1400', '允许范围 400–12000；默认 1400。')}
-            {lightweightNumberField('maxDiscoveredTools', '可发现工具数量上限', 0, 12, 1, '6', '允许范围 0–12；默认 6，设为 0 会隐藏 tool_search。')}
-            {lightweightNumberField('toolSearchResults', '工具搜索结果数量', 1, 6, 1, '3', '允许范围 1–6；默认 3。')}
+            {lightweightNumberField('maxDiscoveredTools', '可发现工具数量上限', 0, 32, 1, String(discovery.maxDiscoveredTools), '允许范围 0–32；默认随上下文窗口为 6、12（32K 起）或 20（64K 起），设为 0 会隐藏 tool_search。')}
+            {lightweightNumberField('toolSearchResults', '工具搜索结果数量', 1, 6, 1, String(discovery.toolSearchResults), '允许范围 1–6；默认 3，32K 上下文起为 5。')}
             {lightweightNumberField('resultPageChars', '分页结果字符上限', 128, 4000, 1, '1200', '允许范围 128–4000；默认 1200。')}
             {lightweightNumberField('fileReadChars', '文件读取字符上限', 128, 12000, 1, '4000', '允许范围 128–12000；默认 4000。')}
           </div>

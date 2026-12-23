@@ -96,6 +96,8 @@ export type ComposerCatalog = {
   capabilities?: ComposerCapability[];
   models: ComposerModel[];
   allowReal: boolean;
+  /** Limits of persistent mode while it is switched on in the settings. */
+  persistentMode?: { rounds: number; minutes: number } | null;
   planningEnabled?: boolean;
   backgroundCount?: number;
   git?: { branch: string; branches: string[] };

@@ -155,4 +155,7 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); o
 .xn-m-modal__card { position: relative; z-index: 1; width: 100%; max-width: 380px; max-height: calc(100dvh - 32px); overflow-y: auto; margin: 0; box-shadow: var(--shadow-lg); }
 
 .xn-m-stage__older { display: grid; justify-items: center; gap: 6px; padding: 10px 12px 4px; }
+/* The conversation's own buttons, tall enough for a finger. */
+.xn-m-app .xn-zc-button { height: auto; min-height: 40px; padding: 0 14px; font-size: 14px; }
+.xn-m-app .xn-zc-editor .xn-zc-button--icon { width: 40px; padding: 0; }
 }

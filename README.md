@@ -118,9 +118,9 @@ node ts/apps/server/src/main.ts --port 8138
 | :-- | :-- |
 | 安装与运行 | [桌面端](docs/xueness-desktop.md) · [CLI 安装](docs/xueness-cli-install.md) · [终端聊天](docs/xueness-terminal-chat.md) · [部署](docs/deploy.md) · [GitHub 源码与发布](docs/github-publishing.md) |
 | 模型与运行方式 | [本地轻量模式](docs/xueness-local-lightweight-mode.md) · [权限模式](docs/xueness-permission-modes.md) · [可靠性与更新](docs/xueness-reliability-and-updates.md) |
-| 会话与上下文 | [对话体验](docs/xueness-conversation-experience.md) · [输入能力与上下文](docs/xueness-composer-capabilities.md) · [目标与上下文压缩](docs/session-goals-and-context-compaction.md) · [消息队列](docs/xueness-message-queue.md) · [恢复与取消](docs/sessions-resume-cancel.md) · [事件协议 v1](docs/xueness-event-protocol-v1.md) |
+| 会话与上下文 | [对话体验](docs/xueness-conversation-experience.md) · [输入能力与上下文](docs/xueness-composer-capabilities.md) · [持续模式与任务清单](docs/xueness-persistent-mode.md) · [目标与上下文压缩](docs/session-goals-and-context-compaction.md) · [消息队列](docs/xueness-message-queue.md) · [恢复与取消](docs/sessions-resume-cancel.md) · [事件协议 v1](docs/xueness-event-protocol-v1.md) |
 | 记忆与协作 | [记忆之海](docs/xueness-memory-ocean.md) · [蜂群](docs/xueness-swarm.md) · [子代理协作](docs/xueness-subagent-coordination.md) |
-| 工具与频道 | [工具调用判定](docs/xueness-tool-judge.md) · [工具结果统计](docs/xueness-tool-outcomes.md) · [网络工具](docs/xueness-network-tools.md) · [浏览器工具](docs/xueness-browser-tools.md) · [浏览器配置](docs/xueness-browser-profiles.md) · [频道收件箱 (bots)](docs/xueness-bots.md) |
+| 工具与频道 | [图片识别](docs/xueness-image-reading.md) · [工具调用判定](docs/xueness-tool-judge.md) · [工具结果统计](docs/xueness-tool-outcomes.md) · [网络工具](docs/xueness-network-tools.md) · [浏览器工具](docs/xueness-browser-tools.md) · [浏览器配置](docs/xueness-browser-profiles.md) · [频道收件箱 (bots)](docs/xueness-bots.md) |
 | 插件与扩展 | [插件架构](docs/xueness-plugin-architecture.md) · [插件 SDK](docs/xueness-plugin-sdk.md) · [插件与技能](docs/optional-plugins-and-folder-skills.md) · [插件适配状态](docs/XUENESS-PLUGIN-ADAPTERS.md) · [Seagull 技能](docs/SEAGULL-SKILLS.md) · [DeepSeek Harness 指南](docs/DEEPSEEK-HARNESS-GUIDE.md) |
 | 远程与协议 | [远程握手](docs/remote-handshake.md) · [宿主能力票据](docs/host-capability.md) |
 | 界面 | [工作区面板](docs/xueness-workspace-panels.md) · [界面设计](docs/xueness-ui-design.md) · [设置与工作区](docs/xueness-settings-workspaces.md) · [起始界面](docs/xueness-start-interface.md) |

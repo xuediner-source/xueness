@@ -34,9 +34,18 @@ export const LIGHTWEIGHT_DEFAULTS: Readonly<Dict> = Object.freeze({
   fileReadChars: 4000, overflowRetry: true, overflowRetryRatio: 0.6,
   jsonRepairAttempts: 1, stepLimit: 64, requestTimeoutSeconds: 300, transportRetries: 0,
 });
+/**
+ * Tool discovery defaults by context window, used where the profile states none. Six slots are
+ * for a 16K window: with a larger one, two searches in a row pushed each other's tools out.
+ */
+export function discoveryDefaults(contextWindow: number): { maxDiscoveredTools: number; toolSearchResults: number } {
+  if (contextWindow >= 65536) return { maxDiscoveredTools: 20, toolSearchResults: 5 };
+  if (contextWindow >= 32768) return { maxDiscoveredTools: 12, toolSearchResults: 5 };
+  return { maxDiscoveredTools: LIGHTWEIGHT_DEFAULTS.maxDiscoveredTools as number, toolSearchResults: LIGHTWEIGHT_DEFAULTS.toolSearchResults as number };
+}
 const INTEGER_RANGES: Record<string, [number, number]> = {
   reserveTokens: [0, 8192], optionalContextChars: [0, 6000],
-  toolResultChars: [400, 12000], maxDiscoveredTools: [0, 12],
+  toolResultChars: [400, 12000], maxDiscoveredTools: [0, 32],
   toolSearchResults: [1, 6], resultPageChars: [128, 4000],
   fileReadChars: [128, 12000], jsonRepairAttempts: [0, 2],
   stepLimit: [1, 64], wallTimeSeconds: [1, 3600], seed: [0, 2147483647],
@@ -95,8 +104,8 @@ export interface EffectiveOptionsInput {
 
 /** `lightweight_config.effective_options` (the provider fields are passed explicitly). */
 export function effectiveOptions(input: EffectiveOptionsInput = {}): Dict {
-  const options: Dict = { ...LIGHTWEIGHT_DEFAULTS, ...validateOptions(input.value ?? {}) };
   const context = input.context || LIGHTWEIGHT_CONTEXT_WINDOW;
+  const options: Dict = { ...LIGHTWEIGHT_DEFAULTS, ...discoveryDefaults(context), ...validateOptions(input.value ?? {}) };
   const output = input.output || Math.min(1024, Math.floor(context / 4));
   if (!has(options, "reserveTokens")) options["reserveTokens"] = context < 4096 ? 128 : 512;
   if (context - output - (options["reserveTokens"] as number) < 256) {

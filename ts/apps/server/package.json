@@ -54,6 +54,7 @@
     "@xueness/plugin-tools": "0.2.1",
     "@xueness/plugin-updates": "0.2.1",
     "@xueness/plugin-usage": "0.2.1",
+    "@xueness/plugin-vision": "0.2.1",
     "@xueness/plugin-workflows": "0.2.1",
     "@xueness/providers": "0.2.1",
     "@xueness/sessions": "0.2.1",

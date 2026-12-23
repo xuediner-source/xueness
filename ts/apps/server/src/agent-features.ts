@@ -52,7 +52,8 @@ export function configuredAgentFeatures(session: Session, request: Row, options:
     const paths = [...explicitOutputPaths(task), ...(Array.isArray(session.delivery_requirements) ? session.delivery_requirements.filter(isDict).flatMap((item) => typeof item.path === "string" ? [item.path] : []) : [])];
     if (enabled("office") && paths.some((path) => OFFICE_SUFFIXES.has(extname(path).toLowerCase()))) needed.add("office.delivery");
   }
-  if (enabled("memory") && general.memoryEnabled !== false && process.env.XUENESS_MEMORY_ROOT?.trim()) needed.add("memory.context");
+  // Both kinds of memory reach a run through the same extension: the operator's track files and Memory Ocean.
+  if (enabled("memory") && general.memoryEnabled !== false && (process.env.XUENESS_MEMORY_ROOT?.trim() || existsSync(join(options.stateDir, "memory", "ocean.json")))) needed.add("memory.context");
   if (enabled("skills") && (request.skill_catalog === true || session.skill_catalog === true || populated(join(options.stateDir, "resources", "skills"))
     || populated(join(options.stateDir, "skills")) || populated(join(String(session.root), ".xueness", "skills")) || populated(join(String(session.root), ".zcode", "skills")))) needed.add("skills.context");
   if (enabled("files")) {

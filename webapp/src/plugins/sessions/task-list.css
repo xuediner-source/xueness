@@ -24,7 +24,6 @@
 .xn-sidebar-account summary::-webkit-details-marker { display:none; }.xn-sidebar-account summary>svg:last-child { margin-left:auto; }
 .xn-sidebar-account__avatar { display:grid; place-items:center; width:32px; height:32px; border-radius:50%; background:var(--bg); }
 .xn-sidebar-account__menu { position:absolute; left:0; bottom:40px; min-width:200px; display:flex; flex-direction:column; gap:2px; padding:4px; border:1px solid var(--border); border-radius:8px; background:var(--bg-popover); z-index:60; }.xn-sidebar-account__menu button { padding:6px 8px; border:0; border-radius:6px; background:transparent; color:var(--fg); text-align:left; cursor:pointer; font:14px var(--font-sans); }.xn-sidebar-account__menu button:hover { background:var(--bg-hover); }
-.xn-workbench-menu { position:relative; }.xn-workbench-menu summary { display:grid; place-items:center; height:32px; width:32px; list-style:none; cursor:pointer; color:var(--fg); }.xn-workbench-menu summary::-webkit-details-marker { display:none; }.xn-workbench-menu>div { position:absolute; right:0; z-index:50; background:var(--bg-popover); border:1px solid var(--border); border-radius:8px; padding:6px; }
 
 .xn-task-list__context { max-height:calc(100vh - 8px); overflow:auto; }
 .xn-task-list__context button { min-height:32px; padding:5px 8px; }

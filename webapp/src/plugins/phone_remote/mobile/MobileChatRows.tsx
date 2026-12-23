@@ -7,6 +7,7 @@ import type { TimelineRow } from "../../../xuenessWorkbench";
 import type { PendingApproval } from "../../sessions/approvalTypes";
 import { completionPresentation, isDuplicateCompletionAnswer, shouldHideCompletionCard } from "../../sessions/completionPresentation";
 import { cachedMarkdownElements } from "../../sessions/markdownRenderer";
+import { ContinuationLine } from "../../sessions/ContinuationLine";
 import { formatSubject } from "../../sessions/diffPreview";
 import { toolKindLabel, toolTarget } from "../../sessions/toolLabels";
 
@@ -21,6 +22,7 @@ export function MobileChatRow({
 }: {
   row: TimelineRow; pendingToolIds: ReadonlySet<string>; pending?: readonly PendingApproval[]; turnAnswer: string;
 }): React.JSX.Element | null {
+  if (row.kind === "user" && row.continuation) return <ContinuationLine value={row.continuation} />;
   if (row.kind === "user") return <div className="xn-m-msg xn-m-msg--user">{row.displayText ?? row.text}</div>;
   if (row.kind === "assistant") {
     const content = row.displayText ?? row.text;

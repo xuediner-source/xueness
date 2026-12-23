@@ -4,7 +4,7 @@ const tail = (text: string, count: number): string => Array.from(text).slice(-co
 export function boundedGoalValue(value: unknown, limit = 3200): string { let raw: string; try { raw = pyJsonDumps(value, { ensureAscii: false, separators: [",", ":"] }); } catch { raw = pyStr(value); } return pyLen(raw) > limit ? pySlice(raw, limit) + "… [truncated]" : raw; }
 export function currentGoalTurn(session: Row): [number, Row][] {
   if (!Array.isArray(session.messages)) return [];
-  const messages = session.messages; let last = messages.findLastIndex((row) => isDict(row) && row.role === "user"); if (last < 0) last = 0;
+  const messages = session.messages; let last = messages.findLastIndex((row) => isDict(row) && row.role === "user" && row._input_kind !== "background_notice" && row._input_kind !== "guide"); if (last < 0) last = 0;
   return messages.slice(last).flatMap((row, i) => isDict(row) ? [[i + last, row] as [number, Row]] : []);
 }
 export function goalEvidence(session: Row): [string, Row[], Set<string>] {

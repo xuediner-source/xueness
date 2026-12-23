@@ -2,6 +2,7 @@
  * The conversation on the phone: one line runs down it, every request is a node on it, and the work between two
  * answers is folded into a spectrum. What a turn changed comes at its end, file by file, with its undo.
  */
+import { ContinuationLine } from "../../sessions/ContinuationLine";
 import React, { lazy, Suspense, useMemo, useState } from "react";
 import { Check, ChevronDown, Copy } from "lucide-react";
 import { t as tr, tf } from "../../../i18n";
@@ -63,7 +64,7 @@ export function MobileTurns({ rows, sessionId, root, running, waiting, files, pe
     const latest = index === turns.length - 1, live = latest && running;
     const changes = !live && files ? summarizeTurnChanges(turn.work.flatMap(row => row.kind === "tool" ? [{ name: row.name, ok: row.status === "ok", input: row.input }] : [])) : [];
     return <section key={turn.key} className="xn-m-turn" data-state={live ? (waiting ? "wait" : "running") : "settled"}>
-      {turn.ask && <h2 className="xn-m-turn__ask">{turn.ask.displayText ?? turn.ask.text}</h2>}
+      {turn.ask?.continuation ? <ContinuationLine value={turn.ask.continuation} /> : turn.ask && <h2 className="xn-m-turn__ask">{turn.ask.displayText ?? turn.ask.text}</h2>}
       {turn.parts.map((part, at) => {
         if (part.kind === "work") return <Work key={part.key} rows={part.rows} live={live && at === turn.parts.length - 1} pending={pending} pendingToolIds={pendingToolIds} />;
         const { row } = part, text = row.kind === "assistant" && !row.streaming ? (row.displayText ?? row.text).trim() : "";

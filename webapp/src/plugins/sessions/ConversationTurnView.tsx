@@ -1,3 +1,4 @@
+import { ContinuationLine } from './ContinuationLine';
 import React from 'react';
 import { Check, ChevronRight, TrendingUpDown } from 'lucide-react';
 import { completionPresentation, shouldHideCompletionCard } from './completionPresentation';
@@ -142,7 +143,7 @@ function TurnView({ turn, latest, props, activeFindRowKey, compactionMarker }: {
     {!chat && <TurnClock at={firstTime} />}
     {compactionMarker && <CompactionBoundary marker={compactionMarker} />}
     <ConversationMarkers facts={props.timelineMarkers} rows={turn.rows} placement="before_user" enabled={effectivePluginIds?.has('sessions') === true} />
-    {turn.rows.filter((row): row is User => row.kind === 'user').map(row => <div key={`user:${row.messageId ?? row.messageIndex ?? row.seq}`} {...rowData(row)}><UserMessage editSessionId={props.messageEditSessionId} previewTransport={props.messageEditPreviewTransport} attachmentTransport={props.messageEditTransport} row={row} onEdit={onEdit} enabled={effectivePluginIds?.has('sessions') === true} isSessionsEffective={props.isSessionsEffective}
+    {turn.rows.filter((row): row is User => row.kind === 'user').map(row => row.continuation ? <ContinuationLine key={`user:${row.messageId ?? row.seq}`} value={row.continuation} /> : <div key={`user:${row.messageId ?? row.messageIndex ?? row.seq}`} {...rowData(row)}><UserMessage editSessionId={props.messageEditSessionId} previewTransport={props.messageEditPreviewTransport} attachmentTransport={props.messageEditTransport} row={row} onEdit={onEdit} enabled={effectivePluginIds?.has('sessions') === true} isSessionsEffective={props.isSessionsEffective}
       label={chat && presentation?.user ? <SpeakerLabel speaker={presentation.user} side="user" /> : undefined}
       extraActions={chat && onRewind && row.messageId && row.messageRevision ? <RewindAction onConfirm={() => onRewind(row)} /> : undefined}
       fileRewindAvailable={effectivePluginIds?.has('files') === true} /></div>)}

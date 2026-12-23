@@ -48,6 +48,7 @@ export class AgentRunner {
       deadline: options.maxWallSeconds === undefined ? Infinity : now() + options.maxWallSeconds, options, hostSignal: settings.hostSignal,
       enabled(id) { try { return settings.hooks.enabled(id) === true; } catch { return false; } },
       async save() { ensureMessageIdentity(session); await settings.store.save(session); },
+      async saveProgress() { if (typeof settings.store.saveProgress === "function") await settings.store.saveProgress(session); else await settings.store.save(session); },
       emit(event) {
         for (const extension of effectiveExtensions(context, extensions)) extension.recordEvent?.(context, event);
         try { settings.onEvent?.(event); } catch { /* observational callbacks never change the run outcome */ }

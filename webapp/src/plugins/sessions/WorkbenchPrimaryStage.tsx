@@ -38,7 +38,6 @@ export type WorkbenchPrimaryStageProps = {
   composerModelRecovery: ComposerModelRecovery | undefined;
   hydrateEmptyPrimaryDraftScope: boolean;
   onConfigureModels: () => void;
-  viewSwitcher: React.ReactNode;
   workspaceContext: React.ReactNode;
   /** Shown under the start page's greeting. */
   startNotice?: React.ReactNode;
@@ -68,7 +67,7 @@ export type WorkbenchPrimaryStageProps = {
 export function WorkbenchPrimaryStage({
   panel, setPanel, activeId, locale, isPluginEffective, effectivePluginIds, isSessionsEffective, settingsValues, shortcutBindings,
   lightweightLayout, claudexAppearance, composerShared, composerModelRecovery, hydrateEmptyPrimaryDraftScope, onConfigureModels,
-  viewSwitcher, workspaceContext, startNotice, sessionHeader, secondaryContent, tavernSpace, stagePresentation, activeStagePanel, activeStagePanelLabel, tavernPanel, openTavernSession,
+  workspaceContext, startNotice, sessionHeader, secondaryContent, tavernSpace, stagePresentation, activeStagePanel, activeStagePanelLabel, tavernPanel, openTavernSession,
   receiveFocusedIdentity, activity, sessionCore, workspace, filesPanel, shareDialogOpen, setShareDialogOpen, goalEditorOpen,
   setGoalEditorOpen, deliveryEditorRequest, contextSidepaneOpen, setContextSidepaneOpen,
 }: WorkbenchPrimaryStageProps): React.JSX.Element {
@@ -173,7 +172,7 @@ export function WorkbenchPrimaryStage({
         <div className="xn-empty-state-shell" data-testid="xn-hero">
           <WorkbenchStartView
             isPluginEffective={isPluginEffective} lightweightLayout={lightweightLayout} claudexAppearance={claudexAppearance} locale={locale}
-            viewSwitcher={viewSwitcher} workspaceContext={workspaceContext} composerCatalog={composerCatalog} draftRoot={draftRoot} choices={choices}
+            workspaceContext={workspaceContext} composerCatalog={composerCatalog} draftRoot={draftRoot} choices={choices}
             selectedComposerModel={selectedComposerModel} startPageActions={workspace.startPageActions} recentProjects={workspace.recentProjects} liveSessions={liveSessions}
             selectSession={selectSession} chooseWorkspace={chooseWorkspace} remoteDialogOpen={workspace.remoteDialogOpen} setRemoteDialogOpen={setRemoteDialogOpen}
             setRemoteAdapter={workspace.setRemoteAdapter} updateChoices={updateChoices} setPanel={setPanel} busy={busy} runError={runError}

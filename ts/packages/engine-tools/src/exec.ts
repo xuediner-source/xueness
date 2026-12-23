@@ -235,7 +235,7 @@ export function createExecTool(options: ExecOptions = {}): ToolDefinition<ExecIn
       }
       const wait = !input.background && options.tasks && input.command !== undefined ? foregroundWaitRefusal(input.command) : null;
       if (wait) return failure("foreground_wait", wait);
-      const cwd = await resolveWorkspacePath(input.cwd ?? ".", env.cwd, env.roots);
+      const cwd = await resolveWorkspacePath(input.cwd?.trim() || ".", env.cwd, env.roots);
       const cwdInfo = await statOrNull(cwd.absolute);
       if (!cwdInfo?.isDirectory()) return failure("not_a_directory", `working directory not found: ${cwd.display}`);
       const shell = options.shell ?? defaultShell();

@@ -11,6 +11,7 @@ import type { WorkbenchPanel } from "../../xuenessPluginRegistry";
 import type { SettingsMap } from "../../xuenessSettings";
 import { resolveHostPlatform } from "../../xuenessShortcutDisplay";
 import { Select } from "../../ui/Select";
+import { persistentLimits, revealPersistentSettings } from "../planning/persistentLimits";
 import { XuenessUsageQuickCard } from "../usage/XuenessUsageQuickCard";
 import { sessionContextUsedTokens, type sessionContextUsage } from './sessionContextUsage';
 import { XuenessComposerToolbar } from "./XuenessComposerToolbar";
@@ -115,15 +116,20 @@ type ComposerControlsProps = {
   composerRunning: boolean;
   livePermissions: ReturnType<typeof useLivePermissionMode>;
   contextReading: ReturnType<typeof sessionContextUsage>;
+  settingsValues: SettingsMap;
+  openSettings: (section: string) => void;
 };
 
 /** `controls` of both primary composers. */
-export function WorkbenchComposerControls({ composer, defaultModel, isPluginEffective, setPanel, activeId, session, busy, branchBusy, composerRunning, livePermissions, contextReading }: ComposerControlsProps) {
+export function WorkbenchComposerControls({ composer, defaultModel, isPluginEffective, setPanel, activeId, session, busy, branchBusy, composerRunning, livePermissions, contextReading, settingsValues, openSettings }: ComposerControlsProps) {
   const { choices, updateChoices, composerCatalog, composerCatalogLoading, composerCatalogError, refreshComposerCatalog } = composer;
   const { openModelSettings, saveDefaultModel, defaultSaved } = defaultModel;
   // Without a known window the ring still names the latest request's input size.
   const contextUsedTokens = contextReading ? null : sessionContextUsedTokens(session?.id === activeId ? session : null,
     composerCatalog.models.find(model => model.id === (choices.provider_id ?? "")), choices);
+  // planning.persistent_mode: the stop exists only while the setting is on.
+  const limits = isPluginEffective("planning") ? persistentLimits(settingsValues) : null;
+  const persistentMode = limits && { ...limits, onSettings: () => { openSettings("general"); revealPersistentSettings(); } };
   // 用量速览属于 usage 插件：插件生效才挂载入口，会话数据由容器透传。
   const usageQuickCard = <XuenessUsageQuickCard
     enabled={isPluginEffective("usage")}
@@ -134,6 +140,7 @@ export function WorkbenchComposerControls({ composer, defaultModel, isPluginEffe
     <XuenessComposerToolbar
       choices={choices} onChange={updateChoices} models={composerCatalog.models}
       loading={composerCatalogLoading} error={composerCatalogError}
+      persistentMode={persistentMode}
       onReload={() => void refreshComposerCatalog()}
       onManageModels={openModelSettings}
       onSaveDefault={isPluginEffective("providers") ? model => void saveDefaultModel(model) : undefined}

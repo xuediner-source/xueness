@@ -14,6 +14,7 @@ import type { WorkbenchPanel } from "../../xuenessPluginRegistry";
 import type { CapabilitySectionProps } from "../../XuenessCapabilitiesPanel";
 import { FeatureUnavailable } from "../shared";
 import { RegionBoundary } from "../../ui/primitives";
+import { PersistentSettings } from "../planning/PersistentSettings";
 import { ToolExecutionSettings } from "../tools/ToolExecutionSettings";
 import type { ComposerCatalogState } from "../sessions/useComposerCatalog";
 import type { WorkbenchSettings } from "./useWorkbenchSettings";
@@ -37,6 +38,7 @@ const SubSessionSettings = lazy(() => import("../sessions/SubSessionSettings").t
 const XuenessWorkspaceSettings = lazy(() => import('./XuenessWorkspaceSettings').then(module => ({ default: module.XuenessWorkspaceSettings })));
 const PackageImports = lazy(() => import('../extensions/PackageImports').then(module => ({ default: module.PackageImports })));
 const ToolJudgeSettings = lazy(() => import('../tool_judge/ToolJudgeSettings').then(module => ({ default: module.ToolJudgeSettings })));
+const VisionSettings = lazy(() => import('../vision/VisionSettings').then(module => ({ default: module.VisionSettings })));
 const SwarmSettings = lazy(() => import('../swarm/SwarmSettings').then(module => ({ default: module.SwarmSettings })));
 const PhoneRemoteSettings = lazy(() => import('../phone_remote/PhoneRemoteSettings').then(module => ({ default: module.PhoneRemoteSettings })));
 
@@ -96,6 +98,7 @@ function settingsContent({ settings, isPluginEffective, capabilityKinds, capSect
   if (settingsSection === "about") return <DesktopAbout enabled={isPluginEffective("desktop")} onboardingEnabled={isPluginEffective("onboarding")} />;
   if (settingsSection === "network") return <NetworkSettings enabled={isPluginEffective('network')} disabled={busy || settingsSaving || pluginCatalogLoading} />;
   if (settingsSection === "tool-judge") return <ToolJudgeSettings enabled={isPluginEffective('tool_judge')} disabled={busy || settingsSaving || pluginCatalogLoading} />;
+  if (settingsSection === "vision") return <VisionSettings enabled={isPluginEffective('vision')} disabled={busy || settingsSaving || pluginCatalogLoading} />;
   if (settingsSection === "swarm") return <SwarmSettings enabled={isPluginEffective('swarm')} disabled={busy || settingsSaving || pluginCatalogLoading} />;
   if (settingsSection === "phone-remote") {
     const phonePlugin = pluginCatalog.find(plugin => plugin.id === "phone_remote");
@@ -128,6 +131,7 @@ function settingsContent({ settings, isPluginEffective, capabilityKinds, capSect
     sessionScopedCommands={isPluginEffective("sessions") && isPluginEffective("settings")}
     terminalEffective={isPluginEffective("terminal")} browserEffective={isPluginEffective("browser")}
     desktopEffective={isPluginEffective("desktop")} remoteEffective={isPluginEffective("remote")}
+    leadingSettings={settingsSection === "general" && isPluginEffective("planning") ? <PersistentSettings values={settingsValues} disabled={settingsSaving} onUpdate={handleUpdateSetting} /> : undefined}
     onToggleCapability={handleToggleCapability} onUpdateSetting={handleUpdateSetting} saving={settingsSaving}
     pluginSettings={settingsSection === "general" ? <>
       {isPluginEffective("sessions") && <SessionExperimentSettings values={settingsValues} disabled={settingsSaving} onUpdate={handleUpdateSetting} />}

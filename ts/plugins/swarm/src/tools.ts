@@ -17,7 +17,7 @@ import type { ToolDefinition, ToolEnv, ToolResult } from "@xueness/engine-tools"
 import { describeAddress, detailedEdges, POST_CHARS, type Post } from "./board.ts";
 import { THREAD_SCHEMA } from "./channels.ts";
 import { diagnoseStall, memberStats } from "./engine.ts";
-import { normalizeChannelName, normalizeModel, normalizePlan, PlanError, renderPlanSubject, type SwarmPlan } from "./plan.ts";
+import { normalizeChannelName, normalizeModel, normalizePlan, PlanError, renderPlanSubject, withMemberModels, type ModelChoice, type SwarmPlan } from "./plan.ts";
 import type { SwarmModelOption } from "./roster.ts";
 import { memberRosterTools, parentRosterTools } from "./roster-tools.ts";
 import { SwarmServiceError, type SwarmService } from "./service.ts";
@@ -109,11 +109,19 @@ const MEMBER_SCHEMA: JsonSchema = { type: "object", additionalProperties: false,
   channels: { type: "array", items: { type: "string" }, description: "Extra channels this member follows besides main (e.g. \"review\", \"api\")." },
   count: { type: "integer", minimum: 1, maximum: 6, description: "Workers only: spawn <name>-1..N shards sharing one group prefix." },
   tasks: { type: "array", items: { type: "string" }, description: "Workers only: per-shard slice tasks spawning <name>-1..K sharing one group prefix." },
-  model: { type: "object", properties: { provider_id: { type: "string" }, model: { type: "string" } }, description: "Optional saved model profile for this member." },
+  model: { type: "object", properties: { provider_id: { type: "string" }, model: { type: "string" } }, description: "Optional saved model profile for this member. Models the user set per role in the swarm settings come first." },
 } };
 
 function parentTools(binding: SwarmBinding): ToolDefinition[] {
-  const plan = (input: Row): SwarmPlan => normalizePlan(input, { foldCase: binding.foldCase, commandIssue: binding.commandIssue, ...binding.maxMembers ? { maxMembers: binding.maxMembers() } : {} });
+  const plan = (input: Row): SwarmPlan => {
+    const drafted = normalizePlan(input, { foldCase: binding.foldCase, commandIssue: binding.commandIssue, ...binding.maxMembers ? { maxMembers: binding.maxMembers() } : {} });
+    const models = binding.service()?.memberModels?.();
+    return models ? withMemberModels(drafted, models) : drafted;
+  };
+  const nameOf = (model: ModelChoice): string | null => {
+    const found = (binding.listModels?.() ?? []).find((item) => item.providerId === model.providerId && (!model.model || item.model === model.model));
+    return found?.name ? found.model && !found.name.includes(found.model) ? `${found.name}（${found.model}）` : found.name : null;
+  };
   const owned = (env: ToolEnv, id: unknown): SwarmRecord => {
     const service = binding.service();
     if (!service) throw new SwarmServiceError(503, "the swarm service is unavailable in this runtime");
@@ -133,7 +141,7 @@ function parentTools(binding: SwarmBinding): ToolDefinition[] {
         threads: { type: "array", maxItems: 8, items: THREAD_SCHEMA, description: "Optional workstream threads grouping swarm members." },
       } },
       gate: "exec", subjectKind: "text", mutating: false, readOnly: false, concurrencySafe: false, requires: STATE,
-      subject: (input) => { try { return renderPlanSubject(plan(input)); } catch (error) { return `invalid swarm plan: ${(error as Error).message}`; } },
+      subject: (input) => { try { return renderPlanSubject(plan(input), nameOf); } catch (error) { return `invalid swarm plan: ${(error as Error).message}`; } },
       precheck: (input) => {
         if (!binding.service()) return fail("unavailable", "the swarm service is unavailable in this runtime");
         try { plan(input); return null; } catch (error) { if (error instanceof PlanError) return fail("invalid_plan", error.message); throw error; }

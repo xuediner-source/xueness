@@ -7,8 +7,14 @@ export type NewThing = { title: string; detail: string; /** The view it lives in
  * its id with each release: a new id is what brings the notice back once.
  */
 export const WHATS_NEW: { id: string; items: readonly NewThing[] } = {
-  id: "2026-12-23",
+  id: "2026-12-24",
   items: [
+    { title: "任务清单", detail: "步骤多的任务会在对话末尾列出每一步：做完的打勾，正在做的那步标出来。轻量模式和手机也有。" },
+    { title: "持续模式", detail: "发一次消息就一直做到核验通过。先在「设置 → 常规」里打开，再到思考强度最上面选「持续」。" },
+    { title: "思考强度换成能级图", detail: "拖动电子选挡位，越往上想得越多。" },
+    { title: "顶栏重做了", detail: "视图收成一排图标，常用的可以钉住。分屏不会再自己变多，还能一次全部关掉。" },
+    { title: "看不了图的模型也能看图", detail: "选一个识图模型，或填自己的接口，截图和附件就能带着问题发过去。" },
+    { title: "蜂群可以指定模型", detail: "协调者、工作者和验证者各用哪个模型，在蜂群设置里选。" },
     { title: "手机页重做了", detail: "打开先看到等你批准的事，直接点就行；任务按项目分组，酒馆收进「电脑」里。" },
     { title: "蜂群画成一张图", detail: "每个成员一条线，谁叫了谁、谁停在哪一步，一眼看清；点一下跳到那条帖子。", view: "swarm" },
     { title: "对话再多也不拖慢", detail: "列表只读有变化的对话，生成回复时不再跟着停顿；引用对话时最近的排在最前。" },

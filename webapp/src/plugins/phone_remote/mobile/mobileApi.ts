@@ -17,7 +17,8 @@ import { answerQuestion as submitQuestionText, answerQuestionCards, parseQuestio
 import type { ConversationSnapshot, Result, SessionSummary } from "../../sessions/workbenchTypes";
 
 export type { ComposerCatalog, ComposerModel, DefaultModelSelection, PermissionMode };
-export type MobileChoices = { providerId: string; model: string; effort: string; permission: PermissionMode };
+/** `persistent` belongs to the message being written, so it is never stored on the phone. */
+export type MobileChoices = { providerId: string; model: string; effort: string; permission: PermissionMode; persistent?: boolean };
 export type PhoneAuthBlock = { kind: "revoked" | "paused" | "disabled"; detail?: string };
 
 const STORE = "xn-phone-choices";
@@ -41,7 +42,7 @@ export function readChoices(): Partial<MobileChoices> {
 }
 
 export function saveChoices(choices: MobileChoices): void {
-  const persisted: MobileChoices = { ...choices, permission: safePermission(choices.permission) };
+  const { persistent: _persistent, ...kept } = choices, persisted: MobileChoices = { ...kept, permission: safePermission(choices.permission) };
   try { localStorage.setItem(STORE, JSON.stringify(persisted)); } catch { /* private mode */ }
 }
 
@@ -72,6 +73,7 @@ export function runChoices(choices: MobileChoices, acknowledgeYolo = false): Run
     provider_id: choices.providerId,
     model: choices.model,
     ...(choices.effort ? { reasoning_effort: choices.effort } : {}),
+    ...(choices.persistent !== undefined ? { persistent: choices.persistent } : {}),
     permission_mode: mode,
     ...(mode === "yolo" && acknowledgeYolo ? { acknowledge_yolo: true } : {}),
   };

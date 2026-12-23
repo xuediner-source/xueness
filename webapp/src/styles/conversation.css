@@ -17,65 +17,6 @@
 }
 
 /* Keep the compact session toolbar in flow so it cannot cover checks or messages. */
-.xn-shell-layout .xn-conversation > .xn-conv-header {
-  position: relative;
-  z-index: 30;
-  inset: auto;
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 12px;
-  flex: 0 0 auto;
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 100%;
-  min-height: 44px;
-  height: auto;
-  padding: 6px 12px;
-  overflow: visible;
-  border: 0;
-  background: transparent;
-  pointer-events: auto;
-}
-
-.xn-shell-layout .xn-conv-header__title {
-  position: static;
-  flex: 1 1 auto;
-  min-width: 0;
-  width: auto;
-  height: auto;
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
-  font-weight: 600;
-  text-align: start;
-}
-
-.xn-shell-layout .xn-conv-header__main {
-  flex: 0 0 auto;
-  min-width: 0;
-  flex-wrap: nowrap;
-  justify-content: flex-end;
-  pointer-events: auto;
-}
-
-.xn-shell-layout .xn-conv-header__spacer { display: none; }
-
-.xn-shell-layout .xn-conv-header__tools {
-  display: flex;
-  min-width: 0;
-  max-width: 100%;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: nowrap;
-  gap: 6px;
-  pointer-events: auto;
-}
-
-.xn-shell-layout .xn-conv-header__meta { display: none; }
 
 .xn-shell-layout .xn-conversation__stream {
   scroll-padding-block: 24px;
@@ -89,11 +30,6 @@
   min-height: 0;
   max-height: none;
   overflow: hidden;
-}
-
-.xn-shell-layout--sidebar-collapsed .xn-conversation > .xn-conv-header { padding-inline-start: 52px; }
-@media (max-width: 900px) {
-  .xn-shell-layout .xn-conversation > .xn-conv-header { padding-inline-start: 52px; }
 }
 
 .xn-shell-layout .xn-timeline-stream {
@@ -317,52 +253,6 @@
 .xn-shell-layout .xn-msg__copy-feedback { color: var(--fg-muted); font-size: 11px; line-height: 1.3; }
 .xn-shell-layout .xn-msg__copy-feedback--error { color: var(--error-fg); }
 .xn-shell-layout .xn-msg__copy-button:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
-
-.xn-shell-layout .xn-conv-header__more { position: relative; pointer-events: auto; }
-.xn-shell-layout .xn-conv-header__more > summary {
-  display: inline-flex;
-  width: 30px;
-  height: 30px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 7px;
-  color: var(--fg-muted);
-  font-size: 23px;
-  line-height: 1;
-  list-style: none;
-  cursor: pointer;
-}
-.xn-shell-layout .xn-conv-header__more > summary::-webkit-details-marker { display: none; }
-.xn-shell-layout .xn-conv-header__more[open] > summary,
-.xn-shell-layout .xn-conv-header__more > summary:hover { background: var(--bg-hover); color: var(--fg); }
-.xn-shell-layout .xn-conv-header__menu {
-  position: absolute;
-  z-index: 31;
-  top: 34px;
-  right: 0;
-  display: flex;
-  min-width: 168px;
-  flex-direction: column;
-  padding: 5px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg-card);
-  box-shadow: var(--shadow-lg);
-}
-.xn-shell-layout .xn-conv-header__menu .xn-conv-header__action {
-  display: flex;
-  min-height: 30px;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 8px;
-  padding: 6px 8px;
-  color: var(--fg);
-  font-size: 12px;
-  text-align: left;
-  white-space: nowrap;
-}
-.xn-shell-layout .xn-conv-header__menu .xn-conv-header__action--danger { color: var(--error-fg); }
-.xn-shell-layout .xn-conv-header__menu .xn-conv-header__action--danger:hover { background: var(--error-bg); }
 
 @media (hover: none) {
   .xn-shell-layout .xn-timeline-item--user .xn-msg__actions,
@@ -923,12 +813,6 @@
   .xn-shell-layout .xn-msg__bubble {
     max-width: min(100%, 576px);
   }
-
-  .xn-shell-layout .xn-conversation > .xn-conv-header { padding-inline-end: 8px; }
-  .xn-shell-layout .xn-conv-header__main { flex-wrap: nowrap; }
-  .xn-shell-layout .xn-conv-header__tools { flex-wrap: nowrap; }
-  .xn-shell-layout .xn-conv-header__subagents > span,
-  .xn-shell-layout .xn-conv-header__fork > span { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -45,4 +45,6 @@ export const BUILTIN_TOOLS: readonly ToolDefinition<never, unknown>[] = [
   readTool, listTool, globTool, grepTool, writeTool, editTool, applyPatchTool, execTool,
 ] as readonly ToolDefinition<never, unknown>[];
 export * from "./filesystem.ts";
+export { detectImageMediaType, READ_IMAGE_MAX_INPUT_BYTES, type PreparedImage } from "./image/prepare.ts";
+export { prepareImageTiles } from "./image/prepare-async.ts";
 export * from "./zcode-text.ts";

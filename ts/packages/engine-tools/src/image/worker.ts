@@ -1,12 +1,14 @@
-/** Worker thread entry for `prepareImage`: decode and re-encode off the event loop. */
+/** Worker thread entry for `prepareImage` and `prepareImageTiles`: decode and re-encode off the event loop. */
 import { parentPort, workerData } from "node:worker_threads";
 import { ImagePrepareError, prepareImageForModel } from "./prepare.ts";
+import { prepareImageTilesForModel } from "./tiles.ts";
 
-const { data, mediaType } = workerData as { data: Uint8Array; mediaType: string };
+const { data, mediaType, maxTiles } = workerData as { data: Uint8Array; mediaType: string; maxTiles?: number };
 try {
-  const result = prepareImageForModel(data, mediaType);
-  const bytes = result.data === data ? result.data.slice() : result.data;
-  parentPort!.postMessage({ result: { ...result, data: bytes } }, [bytes.buffer as ArrayBuffer]);
+  const prepared = maxTiles === undefined ? [prepareImageForModel(data, mediaType)] : prepareImageTilesForModel(data, mediaType, maxTiles);
+  // Own, exactly sized buffers: the input's cannot be transferred, and an encoder may return a view.
+  const results = prepared.map((item) => ({ ...item, data: item.data.slice() }));
+  parentPort!.postMessage({ results }, results.map((item) => item.data.buffer as ArrayBuffer));
 } catch (error) {
   const prepare = error instanceof ImagePrepareError;
   parentPort!.postMessage({ error: { code: prepare ? error.code : "processing_failed", message: prepare ? error.message : "Unable to decode image data" } });

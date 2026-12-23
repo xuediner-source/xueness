@@ -7,9 +7,9 @@
 import { CHANNEL_LIMIT } from "./channels.ts";
 import { clip, SwarmServiceError } from "./errors.ts";
 import {
-  NAME, normalizeChannelName, normalizeModel, normalizeOwnedPath,
+  modelForRole, NAME, normalizeChannelName, normalizeModel, normalizeOwnedPath,
   ownershipOverlaps, pathWithinApproved, PLAN_LIMITS, PlanError, RESERVED_NAMES, validateReassignment,
-  type ModelChoice, type Role,
+  type MemberModels, type ModelChoice, type Role,
 } from "./plan.ts";
 import { TERMINAL, type MemberRecord, type SwarmRecord } from "./store.ts";
 
@@ -128,6 +128,8 @@ export function prepareAddedMembers(
   by: string,
   options: {
     maxMembers: number;
+    /** The user's models by role; a member the user adds by hand keeps the model picked for it. */
+    models?: MemberModels;
     foldCase: boolean;
     commandIssue?(rule: string): string | null;
     requireApprovedModel(model: ModelChoice | null, by: string): void;
@@ -171,8 +173,12 @@ export function prepareAddedMembers(
   const baseTask = typeof input.task === "string" ? clip(input.task.trim(), PLAN_LIMITS.task) : "";
   if (!baseTask && !slices) throw new PlanError("task is required");
 
-  const model = normalizeModel(input.model, "model");
-  options.requireApprovedModel(model, byUser ? "user" : by);
+  const asked = normalizeModel(input.model, "model");
+  const settled = options.models && (input.model === undefined || !byUser) && !(asked && options.models.planMayChooseModels) ? options.models : null;
+  const workersBefore = record.members.filter((m) => m.role === "worker").length;
+  const modelAt = (index: number): ModelChoice | null => (settled ? modelForRole(settled, role, workersBefore + index) : null) ?? asked;
+  // The settings are the user's own choice, so only a model the caller named needs to be in the approved plan.
+  if (modelAt(0) === asked) options.requireApprovedModel(asked, byUser ? "user" : by);
 
   const forkSessionId = resolveForkSession(record, input.fork);
   const existingNames = new Set(record.members.map((m) => m.name));
@@ -241,7 +247,7 @@ export function prepareAddedMembers(
   }
 
   const added: MemberRecord[] = [];
-  for (const spec of specs) {
+  for (const [index, spec] of specs.entries()) {
     if (!NAME.test(spec.name) || RESERVED_NAMES.has(spec.name)) throw new PlanError(`name ${spec.name} is invalid or reserved`);
     if (existingNames.has(spec.name) || existingGroups.has(spec.name)) throw new PlanError(`member or group @${spec.name} already exists`);
     for (const grp of spec.groups) if (existingNames.has(grp)) throw new PlanError(`group ${grp} collides with an existing member name`);
@@ -266,7 +272,7 @@ export function prepareAddedMembers(
       commands,
       groups: spec.groups,
       channels,
-      model,
+      model: modelAt(index),
       sessionId: null,
       state: "waiting",
       delivered: 0,
@@ -300,11 +306,11 @@ export function prepareAddedMembers(
   if (byUser) {
     record.approvedOwns = [...new Set([...(record.approvedOwns ?? []), ...added.flatMap((m) => m.owns)])];
     record.approvedCommands = [...new Set([...(record.approvedCommands ?? []), ...commands])];
-    if (model) {
-      const models = record.approvedModels ?? [];
-      if (!models.some((item) => item.providerId === model.providerId && (item.model ?? null) === (model.model ?? null))) {
-        record.approvedModels = [...models, { providerId: model.providerId, model: model.model ?? null }];
-      }
+  }
+  if (byUser || settled) for (const { model } of added) {
+    const models = record.approvedModels ?? [];
+    if (model && !models.some((item) => item.providerId === model.providerId && (item.model ?? null) === (model.model ?? null))) {
+      record.approvedModels = [...models, { providerId: model.providerId, model: model.model ?? null }];
     }
   }
 

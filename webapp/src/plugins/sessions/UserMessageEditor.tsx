@@ -1,5 +1,6 @@
 import type { AttachmentPreviewTransport } from './composerAttachmentPreviewModel';
 import React from 'react';
+import { Check, CornerDownLeft, LoaderCircle, Paperclip, Undo2 } from 'lucide-react';
 import { t as tr } from '../../i18n';
 import { deferCompositionEnd } from '../../xuenessShortcutDisplay';
 import type { TimelineRow } from '../../xuenessWorkbench';
@@ -46,6 +47,10 @@ export default function UserMessageEditor({ row, sessionId, enabled, attachmentT
   const effectiveRef = React.useRef(isSessionsEffective);
   effectiveRef.current = isSessionsEffective;
   const textEdited = React.useRef(false);
+  const field = React.useRef<HTMLTextAreaElement>(null), picker = React.useRef<HTMLInputElement>(null);
+  // Continue at the end of the message, in a field exactly as tall as its text (the style sheet bounds it).
+  React.useLayoutEffect(() => { const at = field.current?.value.length ?? 0; field.current?.setSelectionRange(at, at); }, []);
+  React.useLayoutEffect(() => { const el = field.current; if (el) { el.style.height = '0'; el.style.height = `${el.scrollHeight}px`; } }, [draft.text]);
   const alive = React.useRef(true);
   React.useEffect(() => {
     alive.current = true;
@@ -135,8 +140,10 @@ export default function UserMessageEditor({ row, sessionId, enabled, attachmentT
       if (alive.current) setError(reason instanceof Error ? reason.message : tr('修改失败，输入已保留。'));
     } finally { if (alive.current) setSaving(false); }
   };
+  const attachable = !!onEdit && !saving && !uploading && !restoring && !draft.unavailable;
   return <form className="xn-zc-editor" data-testid="message-edit-composer" onSubmit={event => { event.preventDefault(); void save(); }}>
-    <textarea aria-label={tr('编辑消息')} value={draft.text} autoFocus disabled={saving || uploading}
+    <div className="xn-zc-editor__card">
+    <textarea ref={field} className="xn-zc-editor__field" rows={1} aria-label={tr('编辑消息')} value={draft.text} autoFocus disabled={saving || uploading}
       onChange={event => { textEdited.current = true; setDraft(previous => ({ ...previous, text: event.target.value })); }}
       onCompositionStart={event => { compositionActive.current = true; event.currentTarget.setAttribute('data-composing', 'true'); }}
       onCompositionEnd={event => {
@@ -148,25 +155,28 @@ export default function UserMessageEditor({ row, sessionId, enabled, attachmentT
         if (action === 'cancel') { event.preventDefault(); onClose(); }
         else if (action === 'save') { event.preventDefault(); void save(); }
       }} />
-    {enabled && draft.attachments.length > 0 && <div className="xn-composer__context" data-testid="message-edit-attachments">
+    {enabled && draft.attachments.length > 0 && <div className="xn-composer__context xn-zc-editor__attachments" data-testid="message-edit-attachments">
       {draft.attachments.map(attachment => <ComposerAttachmentChip key={attachment.ref!.id} attachment={attachment}
         enabled={enabled} onRemove={!saving && !uploading && onEdit ? () => {
           attachmentEdited.current = true; prepared.current = null;
           setDraft(previous => ({ ...previous, attachments: previous.attachments.filter(item => item.ref!.id !== attachment.ref!.id) }));
         } : undefined} previewTransport={previewTransport} root={draft.root} sessionId={sessionId} />)}
     </div>}
-    {enabled && <label>{tr('添加附件')}<input type="file" multiple aria-label={tr('添加附件')}
-      disabled={!onEdit || saving || uploading || restoring || draft.unavailable} onChange={event => {
-        const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; void addFiles(files);
-      }} /></label>}
-    {uploading && <p role="status">{tr('正在上传附件…')}</p>}
-    {canRewind ? <label className="xn-zc-editor-note xn-zc-editor-rewind">
-      <input type="checkbox" checked={rewindFiles} disabled={saving} onChange={event => setRewindFiles(event.currentTarget.checked)} data-testid="message-edit-rewind-files" />
-      {tr('同时撤销这条消息之后的文件修改')}<small>{tr(rewindFiles ? '重新发送前，先把之后改过的文件恢复到这条消息发出时的内容。' : '重新发送会替换这条消息及其后续对话。工作区文件保持当前状态。')}</small></label>
-      : <p className="xn-zc-editor-note">{tr('重新发送会替换这条消息及其后续对话。工作区文件保持当前状态。')}</p>}
-    {enabled && !restoring && draft.unavailable && <p role="alert">{tr('附件无法完整恢复，暂不能重新发送。请取消编辑以保留原消息及附件。')}</p>}
-    {error && <p role="alert">{error}</p>}
-    <div><button type="button" disabled={saving} onClick={onClose}>{tr('取消')}</button>
-      <button type="submit" disabled={!onEdit || !enabled || saving || uploading || restoring || draft.unavailable || !draft.text.trim()}>{tr(saving ? '正在发送…' : '发送')}</button></div>
+    <div className="xn-zc-editor__bar">
+      {enabled && <><button type="button" className="xn-zc-button xn-zc-button--icon" aria-label={tr('添加附件')} title={tr('添加附件')} disabled={!attachable} onClick={() => picker.current?.click()}>
+        {uploading ? <LoaderCircle size={16} className="xn-zc-spin" aria-hidden="true" /> : <Paperclip size={16} aria-hidden="true" />}</button>
+        <input ref={picker} type="file" multiple hidden tabIndex={-1} onChange={event => { const picked = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''; void addFiles(picked); }} /></>}
+      {canRewind && <button type="button" className="xn-zc-button xn-zc-editor__rewind" aria-pressed={rewindFiles} disabled={saving} title={tr('同时撤销这条消息之后的文件修改')} data-testid="message-edit-rewind-files" onClick={() => setRewindFiles(value => !value)}>
+        {rewindFiles ? <Check size={14} aria-hidden="true" /> : <Undo2 size={14} aria-hidden="true" />}{tr('还原文件')}</button>}
+      <span className="xn-zc-editor__end">
+        <button type="button" className="xn-zc-button" disabled={saving} title="Esc" onClick={onClose}>{tr('取消')}</button>
+        <button type="submit" className="xn-zc-button xn-zc-button--primary" title={tr('重新发送（Ctrl+Enter）')} disabled={!attachable || !enabled || !draft.text.trim()}>
+          {saving ? <LoaderCircle size={14} className="xn-zc-spin" aria-hidden="true" /> : <CornerDownLeft size={14} aria-hidden="true" />}{tr(saving ? '正在发送…' : '重新发送')}</button>
+      </span>
+    </div>
+    </div>
+    {error ? <p className="xn-zc-editor__note" role="alert">{error}</p>
+      : enabled && !restoring && draft.unavailable ? <p className="xn-zc-editor__note" role="alert">{tr('附件无法完整恢复，暂不能重新发送。请取消编辑以保留原消息及附件。')}</p>
+      : <p className="xn-zc-editor__note" role="status">{tr(uploading ? '正在上传附件…' : rewindFiles ? '会替换这条消息之后的对话，之后改过的文件也恢复到当时的样子。' : canRewind ? '会替换这条消息之后的对话，文件保持现在的样子。' : '会替换这条消息之后的对话。')}</p>}
   </form>;
 }

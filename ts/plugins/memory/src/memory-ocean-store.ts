@@ -77,9 +77,11 @@ export function normalizeDraft(draft: MemoryDraft): { text: string; summary: str
   const kind = (OCEAN_KINDS as readonly unknown[]).includes(draft.kind) ? draft.kind as OceanKind : "fact";
   const tags = [...new Set((Array.isArray(draft.tags) ? draft.tags : []).filter((tag): tag is string => typeof tag === "string")
     .map((tag) => cut(oneLine(tag).toLowerCase().replace(/^#/u, ""), 32)).filter(Boolean))].slice(0, MAX_TAGS);
-  const rank = typeof draft.importance === "number" && Number.isFinite(draft.importance) ? Math.round(draft.importance) : 3;
+  // A preference is about the person, not one folder: unless told otherwise it applies everywhere and always comes along.
+  const preference = kind === "preference";
+  const rank = typeof draft.importance === "number" && Number.isFinite(draft.importance) ? Math.round(draft.importance) : preference ? 4 : 3;
   const importance = Math.min(5, Math.max(1, rank));
-  const scope: OceanScope = draft.scope === "global" ? "global" : "project";
+  const scope: OceanScope = draft.scope === "global" || draft.scope === "project" ? draft.scope : preference ? "global" : "project";
   return { text, summary, kind, tags, importance, scope };
 }
 

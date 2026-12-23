@@ -6,7 +6,7 @@ import { evidenceAliases } from "./completion.ts";
 import { internalToolName } from "./tool-contract/names.ts";
 import { similarToolNames } from "./tool-suggest.ts";
 import { effectiveExtensions } from "./finalize.ts";
-import { saveToolMedia } from "./tool-media.ts";
+import { modelInputOf, saveToolMedia } from "./tool-media.ts";
 import type { AgentContext, AgentRunnerOptions, Row } from "./types.ts";
 
 /**
@@ -35,6 +35,12 @@ export async function runTools(context: AgentContext, runner: AgentRunnerOptions
     const hint = near.length ? `unknown tool: there is no \`${name}\`. Did you mean ${near.join(" or ")}? ` : "unknown tool: ";
     return { ok: false, error: `${hint}${near.length ? "Use" : "use"} a tool from the current request schemas. If a long tool call was truncated, retry with smaller arguments.`, error_code: "unknown_tool", retryable: false,
       user_reason: "模型请求的工具未注册；请使用当前可用工具。过长调用应拆小后重试。" };
+  };
+  /** A deferred tool called by its own name: say how it is called, with its parameters. */
+  const deferredHint = (name: string): Row | null => {
+    const definition = runner.hooks.toolDefinition?.(name), wrapper = runner.hooks.toolOwner(DEFERRED_TOOL_CALL);
+    if (!definition || toolExposure(definition) !== "deferred" || !wrapper || !context.enabled(wrapper)) return null;
+    return { ok: false, error: `tool not active: call ${name} as ${DEFERRED_TOOL_CALL}({"tool": "${name}", "input": {...}}) with these input parameters: ${pyJsonDumps(definition.inputSchema)}`, error_code: "tool_not_active", retryable: true };
   };
   let halt: Row | null = null;
   let stopTurn: Row | null = null;
@@ -111,8 +117,13 @@ export async function runTools(context: AgentContext, runner: AgentRunnerOptions
     if (!context.enabled(owner)) return { call: bridgeCall, result: { ok: false, error: "plugin disabled", error_code: "plugin_disabled", retryable: false,
       user_reason: "工具所属插件已关闭；请在插件管理中启用后继续。" } };
     // A deferred target never sits in the request's tool view; its admission above
-    // stands in for the active check and cannot admit a non-deferred tool.
-    if (admittedInput === null && !active.has(bridgeCall.name)) return { call: bridgeCall, result: { ok: false, error: "tool not active; discover it with tool_search first" } };
+    // stands in for the active check and cannot admit a non-deferred tool. A tool the
+    // model was told about but that left the view is admitted by the view's owner.
+    if (admittedInput === null && !active.has(bridgeCall.name)) {
+      let decision: true | Row | null = null;
+      for (const extension of effectiveExtensions(context, extensions)) if ((decision = await extension.admitTool?.(context, bridgeCall.name) ?? null)) break;
+      if (decision !== true) return { call: bridgeCall, result: decision ?? deferredHint(bridgeCall.name) ?? { ok: false, error: "tool not active; discover it with tool_search first" } };
+    }
     let input: Row;
     if (admittedInput !== null) input = admittedInput;
     else { try { input = argumentsObject(fn.arguments); } catch { return { call: bridgeCall, result: { ok: false, error: "invalid tool arguments", error_code: "invalid_tool_arguments" } }; } }
@@ -127,6 +138,12 @@ export async function runTools(context: AgentContext, runner: AgentRunnerOptions
     // Media bytes never enter results or the journal: a sidecar holds them (tool-media.ts).
     const { media, _read_state, ...rest } = original;
     let result: Row = rest;
+    const refs = media === undefined ? [] : await saveToolMedia(context.stateDir, String(session.id), media);
+    if (refs.length && !modelInputOf(context.provider).image) for (const extension of effectiveExtensions(context, extensions)) {
+      const note = extension.unseenMedia?.(context, refs);
+      // First, so a shortened view of a long result still carries it.
+      if (note) { result = { ...result, output: [note, result.output].filter((part) => typeof part === "string" && part).join("\n") }; break; }
+    }
     for (const extension of effectiveExtensions(context, extensions)) if (extension.afterTool) result = await extension.afterTool(context, call, result);
     for (const extension of effectiveExtensions(context, extensions)) { try { extension.toolFinished?.(context, call, result, Math.max(0, performance.now() / 1000 - (started.get(call.id) ?? performance.now() / 1000))); } catch { /* telemetry is observational */ } }
     delete result.evidence_id;
@@ -139,7 +156,6 @@ export async function runTools(context: AgentContext, runner: AgentRunnerOptions
     message.content = pyJsonDumps(result);
     if (!placed) (session.messages as Row[]).push(message);
     if (_read_state !== undefined) message._read_state = _read_state;
-    const refs = media === undefined ? [] : await saveToolMedia(context.stateDir, String(session.id), media);
     if (refs.length) message._tool_media = refs;
     const data = isDict(result.data) ? result.data : {};
     const error = isDict(result.error) ? result.error : {};

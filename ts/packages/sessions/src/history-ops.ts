@@ -56,6 +56,24 @@ export function jsonEquals(left: unknown, right: unknown): boolean {
   return false;
 }
 
+const MAX_SHIFT = 32;
+/**
+ * How many entries left the front of a list that keeps its newest N (`slice(-N)`), or 0.
+ * Without this a full window is written again entry by entry on every step of a long run.
+ */
+function windowShift(before: readonly unknown[], after: readonly unknown[]): number {
+  if (before.length < 4 || !after.length || jsonEquals(before[0], after[0])) return 0;
+  for (let shift = 1; shift <= Math.min(MAX_SHIFT, before.length - 2); shift += 1) {
+    const kept = before.length - shift;
+    if (after.length < kept || !jsonEquals(before[shift], after[0])) continue;
+    // The newest entry may have been filled in since; everything older must be untouched.
+    let same = true;
+    for (let index = 1; index < kept - 1 && same; index += 1) same = jsonEquals(before[shift + index], after[index]);
+    if (same) return shift;
+  }
+  return 0;
+}
+
 /** Bounded-path operations from `before` to `after`, using suffixes for growing text and lists. */
 export function difference(before: unknown, after: unknown, path: readonly HistoryKey[] = []): HistoryOperation[] {
   if (jsonEquals(before, after)) return [];
@@ -73,6 +91,11 @@ export function difference(before: unknown, after: unknown, path: readonly Histo
   }
   if (typeof before === "string" && typeof after === "string" && pyStartsWith(after, before)) {
     return [{ op: "append", path: [...path], value: after.slice(before.length) }];
+  }
+  const shift = Array.isArray(before) && Array.isArray(after) ? windowShift(before, after) : 0;
+  if (shift) {
+    const dropped: HistoryOperation[] = Array.from({ length: shift }, () => ({ op: "delete", path: [...path, 0] }));
+    return [...dropped, ...difference((before as unknown[]).slice(shift), after, path)];
   }
   if (Array.isArray(before) && Array.isArray(after) && after.length >= before.length) {
     const out: HistoryOperation[] = [];

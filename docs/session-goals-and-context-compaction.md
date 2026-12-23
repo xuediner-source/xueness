@@ -10,6 +10,8 @@
 
 CLI 也能管理目标：`xueness goal --session <session-id> show`、`set <text>`、`replace <text>`、`pause`、`resume` 和 `clear`。替换现有目标必须使用 `replace`。
 
+不想另外填写目标时，可以用[持续模式](xueness-persistent-mode.md)：你的消息直接成为目标。目标的轮数上限最高 200，时间上限最高 24 小时。
+
 ## 历史整理
 
 标准模式优先使用模型配置里的 `contextWindow`，其次查询内置模型表。窗口已知时，`providers` 插件按 ZCode 规则预留输出空间（最多 21,000 token）和 13,000 token 缓冲。请求达到剩余输入额度且有足够历史可整理时，插件会在发送前压缩。

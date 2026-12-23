@@ -20,6 +20,7 @@ const SECTION_OF_KEY: Record<string, string> = {
   codePreviewSettings: "appearance",
   bindings: "shortcuts", shortcutScopes: "shortcuts", sendShortcut: "shortcuts", browserControlEnabled: "browser",
   allowMcp: "agent", allowSubagents: "agent", allowHooks: "agent", allowSubSessions: "agent", autoContinueParent: "agent", subagentCancelOneEnabled: "agent", subagentMaxWallSeconds: "agent", subagentMaxSteps: "agent",
+  persistentMode: "agent", persistentMaxRounds: "agent", persistentMaxMinutes: "agent", persistentMaxTokens: "agent",
 };
 
 function mergeSettings(settings: Record<string, unknown>, defaults: SettingsMap): SettingsMap {

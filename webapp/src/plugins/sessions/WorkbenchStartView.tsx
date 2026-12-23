@@ -4,7 +4,7 @@
  * timeline code loads lazily on demand.
  */
 import React, { lazy, Suspense } from "react";
-import { CircleHelp, Monitor } from "lucide-react";
+import { Monitor } from "lucide-react";
 import { t as tr, tf, type useLocale } from "../../i18n";
 import type { RunChoices } from "../../xuenessBridge";
 import type { ComposerCatalog, ComposerModel } from "../../xuenessComposer";
@@ -59,7 +59,6 @@ export type WorkbenchStartViewProps = {
   lightweightLayout: boolean;
   claudexAppearance: boolean;
   locale: ReturnType<typeof useLocale>;
-  viewSwitcher: React.ReactNode;
   workspaceContext: React.ReactNode;
   composerCatalog: ComposerCatalog;
   draftRoot: string | undefined;
@@ -99,7 +98,7 @@ export type WorkbenchStartViewProps = {
 
 /** Body of `.xn-empty-state-shell`: the start page with the docked new-task composer. */
 export function WorkbenchStartView({
-  isPluginEffective, lightweightLayout, claudexAppearance, locale, viewSwitcher, workspaceContext, composerCatalog, draftRoot,
+  isPluginEffective, lightweightLayout, claudexAppearance, locale, workspaceContext, composerCatalog, draftRoot,
   choices, selectedComposerModel, startPageActions, recentProjects, liveSessions, selectSession, chooseWorkspace, remoteDialogOpen, setRemoteDialogOpen,
   setRemoteAdapter, updateChoices, setPanel, busy, runError, creatingSession, activeId, stoppingSessions, handleStop, sessionCommands, handleRefreshAll,
   composer, workspaceKey, commandRoot, starterWorkspaceKey, composerModelReady, composerCatalogLoading, composerCatalogError, refreshComposerCatalog, onSend,
@@ -114,14 +113,6 @@ export function WorkbenchStartView({
       centerEmptyStateWithDock
       emptyState={
         <div className="xn-empty-state-content">
-          {!lightweightLayout && (
-            <div className="xn-hero__bar">
-              <details className="xn-workbench-menu">
-                <summary aria-label={tr("工作台")}><CircleHelp size={16} /></summary>
-                <div>{viewSwitcher}</div>
-              </details>
-            </div>
-          )}
           <div className="xn-hero__intro">
             {claudexAppearance || lightweightLayout
               ? <div className="xn-hero__brand" aria-hidden="true"><IconXuenessMark size={34} className="xn-hero__brand-mark" /></div>

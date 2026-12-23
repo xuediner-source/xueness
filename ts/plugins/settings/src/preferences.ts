@@ -122,11 +122,16 @@ export function validate(section: string, values: Record<string, unknown>): Reco
   }
   if (section === "browser" && has(values, "browserControlEnabled") && typeof values.browserControlEnabled !== "boolean") fail("browserControlEnabled must be boolean");
   if (section === "agent" && has(values, "subagentCancelOneEnabled") && typeof values.subagentCancelOneEnabled !== "boolean") fail("subagentCancelOneEnabled must be boolean");
-  if (section === "agent") for (const key of ["allowSubSessions", "autoContinueParent"]) {
+  if (section === "agent") for (const key of ["allowSubSessions", "autoContinueParent", "persistentMode"]) {
     if (has(values, key) && typeof values[key] !== "boolean") fail(`${key} must be boolean`);
   }
   if (section === "agent" && has(values, "subagentMaxWallSeconds") && !isInt(values.subagentMaxWallSeconds, 60, 3600)) fail("subagentMaxWallSeconds must be an integer from 60 to 3600");
   if (section === "agent" && has(values, "subagentMaxSteps") && !isInt(values.subagentMaxSteps, 2, 40)) fail("subagentMaxSteps must be an integer from 2 to 40");
+  if (section === "agent") {
+    if (has(values, "persistentMaxRounds") && !isInt(values.persistentMaxRounds, 2, 200)) fail("persistentMaxRounds must be an integer from 2 to 200");
+    if (has(values, "persistentMaxMinutes") && !isInt(values.persistentMaxMinutes, 5, 1440)) fail("persistentMaxMinutes must be an integer from 5 to 1440");
+    if (has(values, "persistentMaxTokens") && values.persistentMaxTokens !== null && !isInt(values.persistentMaxTokens, 10_000, 10_000_000)) fail("persistentMaxTokens must be null or an integer from 10000 to 10000000");
+  }
   if (section === "appearance") {
     if (has(values, "appZoom") && !(isPyNumeric(values.appZoom) && (numericValue(values.appZoom) as number) >= 0.75 && (numericValue(values.appZoom) as number) <= 1.5)) fail("appZoom must be .75..1.5");
     if (has(values, "theme") && !oneOf(values.theme, ["system", "light", "dark"])) fail("theme must be system, light or dark");

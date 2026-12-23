@@ -13,6 +13,7 @@ import {
 import type { SessionSummary } from "../../sessions/workbenchTypes";
 import { useMobileConversation } from "./useMobileConversation";
 import { projectSnapshotTimelineRows } from "../../sessions/paneConversation";
+import { TaskPlan } from "../../planning/TaskPlan";
 import { PendingQuestion, QuestionResume } from "../../sessions/PendingQuestion";
 import {
   approvePending, createSession, rewindConversation, runSession, sendTurn, stopSession,
@@ -274,6 +275,7 @@ export function MobileChat({
     answerOf={row => row.kind === "completion" ? (row.turnId ? turnAnswers.map.get(row.turnId) ?? "" : turnAnswers.lastAssistantText) : ""} />;
 
   const notices = <>
+    {session && <TaskPlan todos={session.todos ?? []} intro={session.todo_intro} running={running} />}
     {pending.map(item => <MobileApprovalCard key={item.tool_call_id} item={item} busy={busy}
       onAnswer={(decision, scope) => void act(async () => {
         const result = await approvePending(sessionId!, item, undefined, decision, scope ? { scope } : {});

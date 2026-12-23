@@ -3,7 +3,7 @@ import { post } from '../../xuenessApi';
 import { t } from '../../i18n';
 import './CompletionChecks.css';
 
-export type DeliveryRequirement = { id: string; label: string; path?: string | null; contains: string[]; min_links: number };
+export type DeliveryRequirement = { id: string; label: string; path?: string | null; contains: string[]; min_links: number; headings?: string[]; unchecked?: string[] };
 export type CompletionAssessment = {
   verified?: boolean; tool_execution_success?: boolean; delivery_status?: string;
   status?: "verified" | "unverified" | "not_applicable" | "incomplete";
@@ -96,6 +96,7 @@ export function CompletionChecks({ sessionId, completion, items, disabled, onSav
       {check?.items?.map(item => <div className="xn-delivery-checks__item" data-status={item.passed ? 'passed' : 'failed'} key={item.id}>
         <strong>{item.passed ? '✓ ' : '○ '}{item.label}</strong>
         {(item.missing ?? []).length > 0 && <ul>{(item.missing ?? []).map(reason => <li key={reason}>{reason}</li>)}</ul>}
+        {(item.unchecked ?? []).length > 0 && <small>{t('这些是描述，无法自动核对，请自己看一眼：')}{(item.unchecked ?? []).join('；')}</small>}
       </div>)}
       {check?.scope && <small className="xn-delivery-checks__scope">{check.scope}</small>}
       {!completion && items.map(item => <p className="xn-delivery-checks__listed-item" key={item.id}>
@@ -110,7 +111,8 @@ export function CompletionChecks({ sessionId, completion, items, disabled, onSav
           <legend>{item.label || t('交付项目')}</legend>
           <label>{t('交付项目')}<input value={item.label} maxLength={500} onChange={event => update(index, { label: event.target.value })} /></label>
           <label>{t('目标文件（可选）')}<input value={item.path ?? ''} onChange={event => update(index, { path: event.target.value || null })} /></label>
-          <label>{t('必需人物或内容（每行一项）')}<textarea value={(item.contains ?? []).join('\n')} onChange={event => update(index, { contains: event.target.value.split('\n').filter(Boolean) })} /></label>
+          <label>{t('必须原样出现的文字（每行一项）')}<textarea value={(item.contains ?? []).join('\n')} onChange={event => update(index, { contains: event.target.value.split('\n').filter(Boolean) })} /></label>
+          <label>{t('必须有的章节标题（每行一项）')}<textarea value={(item.headings ?? []).join('\n')} onChange={event => update(index, { headings: event.target.value.split('\n').filter(Boolean) })} /></label>
           <label>{t('最少来源链接')}<input type="number" min={0} max={100} value={item.min_links} onChange={event => update(index, { min_links: Number(event.target.value) })} /></label>
           <button className="xn-delivery-checks__button xn-delivery-checks__button--quiet" type="button"
             onClick={() => setDraft(current => current.filter((_, i) => i !== index))}>{t('移除')}</button>

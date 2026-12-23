@@ -11,6 +11,7 @@ import { OS_CUA_TOOL_NAMES } from "@xueness/plugin-os_cua";
 import { guardedPermission } from "@xueness/plugin-planning";
 import { auxiliaryModelAdmission, loadSettings, ProfileStore, requestConversationTitle, resolveSavedProvider, titleProviderSupported } from "@xueness/plugin-providers";
 import { remoteLocalTools } from "@xueness/plugin-remote";
+import { unseenAttachments, visionAllowRules, visionReady, type VisionResolver } from "./vision-host.ts";
 import { bindMediaPrompt, captureShutdownApprovals, createAutoTitleWorker, loadProjectPermissionRules, recordApproval, restoreShutdownApprovals, switchableProvider, type ApprovalBuckets, type MediaArtifactStore, type PermissionControl, type RunPolicy, type RuntimeSelection, type SwitchableAgentProvider } from "@xueness/plugin-sessions";
 import type { RuntimeConfigPatch } from "@xueness/plugin-settings";
 import { TaskCoordinator, type TaskRegistry } from "@xueness/plugin-subagents";
@@ -50,6 +51,8 @@ export interface AgentServiceOptions {
   resolveProvider?: (selection: RuntimeSelection, sid: string) => AgentProvider;
   /** The tool-call judge's model. It is not the conversation's, so it is resolved without the conversation's observers. */
   judgeProvider?: ToolJudgeHostOptions["resolveProvider"];
+  /** Resolves the image model the vision plugin's settings name (plugin-supplied models included). */
+  visionProvider?: VisionResolver;
   /** Shared with session task HTTP so list/cancel see this process's foreground children. */
   taskRegistry?: TaskRegistry;
   extensions?: (session: Session, policy: RunPolicy) => readonly AgentExtension[];
@@ -111,7 +114,7 @@ export function createAgentService(options: AgentServiceOptions) {
         const runtimeFingerprint = pyJsonDumps(runtimeConfig, { sortKeys: true });
         if (runtimeFingerprint !== environment.runtimeFingerprint && environment.current.session) active.get(String(environment.current.session.id))?.cancel(String(environment.current.session.id));
         if (environment.current.session?.permission_mode === 'guarded' && !enabled('planning')) active.get(String(environment.current.session.id))?.cancel(String(environment.current.session.id));
-        const gates = { enabled, desktopCuaEnabled, memoryAllowed, remoteConnection: !!environment.current.session?.remote_connection };
+        const gates = { enabled, desktopCuaEnabled, memoryAllowed, visionReady: () => visionReady(options.stateDir), remoteConnection: !!environment.current.session?.remote_connection };
         for (const id of RECONCILED_AGENT_PLUGINS) {
           const current = environment.host.status(id);
           const effective = pluginEffectiveForRun(id, gates);
@@ -142,7 +145,7 @@ export function createAgentService(options: AgentServiceOptions) {
       session, stateDir: options.stateDir, store: options.store, enabled, desktopCuaEnabled, memoryAllowed,
       configurationFor, allowModelRequests: options.allowModelRequests, networkNet: options.networkNet,
       workflowLauncher: options.workflowLauncher, dynamicWorkflows: options.dynamicWorkflows,
-      swarms: options.swarms, swarmModels: options.swarmModels,
+      swarms: options.swarms, swarmModels: options.swarmModels, visionProvider: options.visionProvider,
     });
     const entry = { promise: created, lastUsed: now };
     environments.set(sid, entry);
@@ -213,7 +216,7 @@ export function createAgentService(options: AgentServiceOptions) {
           if (policy.permissionMode === 'guarded' && !enabled('planning')) throw new UnsupportedAgentConfiguration(['planning.guarded']);
           const permissions = new PermissionSession({ mode: policy.permissionMode === "yolo" ? "yolo" : policy.mode === "plan" ? "plan" : policy.permissionMode,
             guarded: request => { if (!enabled('planning')) throw new UnsupportedAgentConfiguration(['planning.guarded']); return guardedPermission(request, environment.shell.dialect === 'posix' ? 'posix' : environment.shell.dialect === 'cmd' ? 'cmd' : 'powershell'); },
-            allow: enabled("sessions") ? loadProjectPermissionRules(options.stateDir, String(value.root)) : [],
+            allow: [...enabled("sessions") ? loadProjectPermissionRules(options.stateDir, String(value.root)) : [], ...enabled("vision") ? visionAllowRules(options.stateDir) : []],
             // A swarm plan is approved once and explicitly; it can never become a remembered rule.
             alwaysAsk: [...options.desktopComputerUse ? OS_CUA_TOOL_NAMES : [], "swarm_start"],
             disallow: [...policy.disallowed, ...remoteBound ? remoteLocalTools(environment.kernel.tools.list().map((tool) => tool.name)) : []], ...executionShell,
@@ -222,6 +225,7 @@ export function createAgentService(options: AgentServiceOptions) {
               denial: (kind) => `${kind} denied：当前是计划模式（Plan mode），只允许读取与搜索；请先写出计划并保存到本会话的计划草稿文件 ${draft}（此模式下唯一可写路径）。需要改动工作区或执行命令时，请让操作员切换到 build/edit/yolo 权限模式。 / Plan mode is read-only: write the plan to this session's draft file ${draft} — the only writable path in this mode — and ask the operator to switch to build, edit or full access before changing workspace files or running commands.`,
             } : null, hostWritable: visualizations ? [visualizations] : [] });
           environment.current.planMode = planModePort(value, permissions, policy.permissionMode);
+          environment.vision.canRead = (display) => permissions.preview({ tool: "read", kind: "read", subject: display, subjectKind: "path" }).behavior === "allow";
           permissionControls.set(sid, { session: value,
             setMode(mode) { policy.permissionMode = mode; permissions.setMode(mode === "yolo" ? "yolo" : policy.mode === "plan" ? "plan" : mode); environment.current.planMode = planModePort(value, permissions, mode); },
             reconsider() {
@@ -238,6 +242,7 @@ export function createAgentService(options: AgentServiceOptions) {
           const runtimeProvider = switchableProvider(provider, value);
           environment.current.provider = runtimeProvider;
           Object.defineProperty(environment.env, "modelInput", { configurable: true, enumerable: true, get: () => modelInputOf(runtimeProvider) });
+          Object.defineProperty(environment.env, "imageReader", { configurable: true, enumerable: true, get: () => !remoteBound && enabled("vision") && visionReady(options.stateDir) });
           const productExtensions = options.extensions?.(value, policy) ?? [];
           const delegation = enabled("subagents") && !!(policy.request.allow_subagents || policy.request.allowSubagents) && !value.remote_connection;
           // Background delegation: the coordinator owns task ids, the turn records and
@@ -274,7 +279,8 @@ export function createAgentService(options: AgentServiceOptions) {
             showReasoning: () => { const general = settings().general; return !isDict(general) || (general.messageStreamShowReasoning ?? true) === true; },
             propagateCancellation: () => { const general = settings().general; return isDict(general) && general.sessionsCancelPropagateEnabled === true; } });
           const runner = new AgentRunner({ root: String(value.root), store: options.store, stateDir: options.stateDir, provider: runtimeProvider, toolBridge: bridge, hooks, hostSignal: shutdown.signal,
-            bindPrompt: options.mediaStore ? (context, messages) => bindMediaPrompt(options.mediaStore!, context.session, messages, enabled) : undefined,
+            bindPrompt: options.mediaStore ? (context, messages) => bindMediaPrompt(options.mediaStore!, context.session, messages, enabled,
+              modelInputOf(context.provider).image || !environment.env.imageReader ? undefined : (attachments) => unseenAttachments(options.stateDir, sid, attachments)) : undefined,
             onEvent: (event) => options.onEvent?.(sid, event) });
           active.set(sid, runner);
           liveSessions.set(sid, value);

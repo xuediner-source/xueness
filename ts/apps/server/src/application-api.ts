@@ -18,7 +18,7 @@ import { effectivePlugins } from "./plugin-state.ts";
 import { createContextLensHttp, ownersFromManifests } from "@xueness/plugin-context_lens";
 import { BUNDLED_TS_PLUGINS } from "./bundled-plugins.ts";
 import { createAgentService, type AgentServiceOptions } from "./agent-service.ts";
-import { createPlanningApi, publicGoal, stageGoal } from "@xueness/plugin-planning";
+import { applyPersistentRun, createPlanningApi, persistentSettings, publicGoal, stageGoal } from "@xueness/plugin-planning";
 import { createGitApi } from "@xueness/plugin-git";
 import { createHooksHttp } from "@xueness/plugin-hooks";
 import { createSkillsHttp, skillPackageImporter } from "@xueness/plugin-skills";
@@ -30,6 +30,8 @@ import { createMcpRuntimeApi } from "@xueness/plugin-mcp";
 import { legacyRuntimeConfig, validateAgentRuntimeConfig } from "./runtime-configuration.ts";
 import { createNetworkHttp, fetchPage, nodeNet } from "@xueness/plugin-network";
 import { toolJudgeHttpFor } from "./tool-judge-host.ts";
+import { createVisionHttp } from "@xueness/plugin-vision";
+import { visionTester } from "./vision-host.ts";
 import { createSwarmSessionApi, createSwarmSettingsHttp, memberSessionsDirectory, readSwarmSettings, SwarmService } from "@xueness/plugin-swarm";
 import { commandRuleIssue, createSwarmMemberRunner } from "./swarm-members.ts";
 import { createExtensionsHttp, downloadIndex, textPackageStore } from "@xueness/plugin-extensions";
@@ -113,11 +115,13 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const browseRoots = [...workspaces.options.declaredRoots, projectDir, options.webRuns];
   const integrations = createIntegrations({ stateDir: options.stateDir, projectDir, enabled, store, locks, providers: providers.store, createRoots: () => browseRoots, env, switchBus });
   const { commands, composer } = createComposerFeatures({ projectRoot: options.projectRoot, projectDir, stateDir: options.stateDir, webRuns: options.webRuns, store, providers: providers.store,
-    running, enabled, allowedRoots, defaultRoot, allowReal: options.allowReal === true, env, remote: integrations.composerRemote, refineText: () => auxText });
+    running, enabled, allowedRoots, defaultRoot, allowReal: options.allowReal === true, env, remote: integrations.composerRemote, refineText: () => auxText,
+    persistentMode: () => { const mode = persistentSettings(loadSettings(options.stateDir).agent); return mode.enabled && enabled("planning") ? { rounds: mode.maxRounds, minutes: mode.maxMinutes } : null; } });
   const consumePrepared = (token: string, root: string): Promise<Record<string, unknown>> => composer.consumePrepared(token, root);
   const expandCommands = composer.expandCommands;
   const media = new MediaArtifactStore(options.stateDir, locks);
   const applyGoal = (session: Session, text: string): void => { stageGoal(session, text, { enabled, replace: true, source: "composer" }); };
+  const applyPersistent = (session: Session, requested: unknown): void => applyPersistentRun(session, requested, { settings: persistentSettings(loadSettings(options.stateDir).agent), enabled });
   const taskRegistry = new TaskRegistry();
   const listSwarmModels = () => hostModels(providers.store);
   const judgeProvider = (selection: { providerId: string; model: string | null }) => providers.resolve({ ...selection, reasoningEffort: null });
@@ -156,9 +160,12 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   // The Tavern's story memory asks the chat's own model in the background, only where real model calls are allowed.
   const tavernRoleplay = createOptionalTavernRoleplay({ stateDir: options.stateDir, enabled, env: process.env, ...options.allowReal === true ? {
     text: (provider, prompt, signal, maxOutputTokens) => requestAuxiliaryText(provider, prompt, signal, { admission: auxiliaryModelAdmission(options.stateDir), maxOutputTokens, timeoutMs: 180_000, maxChars: 40_000 }) } : {} });
-  const agent = createAgentService({ ...options.agent, switchBus, extensions: () => [tavernRoleplay.afterViews], viewExtensions: () => [tavernRoleplay.beforeViews], afterRun: (session, provider) => tavernRoleplay.afterRun(session as Record<string, unknown>, provider), store, stateDir: options.stateDir, configEnv: env, enabled, approvals, mediaStore: media, desktopComputerUse: !!options.desktopToken && !!options.desktopBridge, allowModelRequests: options.allowReal, taskRegistry, workflowLauncher: workflowsAutomation.launcher, dynamicWorkflows, swarms, swarmModels: listSwarmModels, judgeProvider, configuredModels: () => configuredModelIds(providers.store),
+  const agent = createAgentService({ ...options.agent, switchBus, extensions: () => [tavernRoleplay.afterViews], viewExtensions: () => [tavernRoleplay.beforeViews], afterRun: (session, provider) => tavernRoleplay.afterRun(session as Record<string, unknown>, provider), store, stateDir: options.stateDir, configEnv: env, enabled, approvals, mediaStore: media, desktopComputerUse: !!options.desktopToken && !!options.desktopBridge, allowModelRequests: options.allowReal, taskRegistry, workflowLauncher: workflowsAutomation.launcher, dynamicWorkflows, swarms, swarmModels: listSwarmModels, judgeProvider, visionProvider: judgeProvider, configuredModels: () => configuredModelIds(providers.store),
     preparedRemote: integrations.preparedRemote,
-    appendQueued: (session, item) => appendAcceptedQueuedTurn({ store, stateDir: options.stateDir, webRuns: options.webRuns, enabled, applyGoal, expandCommands }, session, item),
+    appendQueued: async (session, item) => {
+      await appendAcceptedQueuedTurn({ store, stateDir: options.stateDir, webRuns: options.webRuns, enabled, applyGoal, expandCommands }, session, item);
+      if (session.persistent_mode === true) applyPersistent(session, true);
+    },
     resolveProvider(selection, sid) {
       // Opaque conversation identity preserves subscription thread continuity.
       const provider = providers.resolve(selection);
@@ -170,7 +177,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const busyRoot = (root: string): boolean => [...running].some((sid) => { try { const at = store.readJournal(sid).root; return typeof at === "string" && within(resolve(at), resolve(root)); } catch { return false; } });
   const lifecycle: LifecycleOptions = { store, stateDir: options.stateDir, enabled, allowReal: options.allowReal === true,
     approvals, liveApprovals: agent.liveApprovals, running, activeContext, resolveProvider: agent.resolveProvider, createRunner: agent.createRunner, knownTools: agent.knownTools, tasks: (sid) => taskRegistry.list(sid),
-    supports: (session, request) => agent.supports(session, request), goalView: publicGoal, presentation: (session) => tavernRoleplay.presentation(session as Record<string, unknown>), settings: () => loadSettings(options.stateDir), runQueue: (session, _policy, run) => run(session), checkRemote: integrations.checkRemote };
+    supports: (session, request) => agent.supports(session, request), goalView: publicGoal, presentation: (session) => tavernRoleplay.presentation(session as Record<string, unknown>), settings: () => loadSettings(options.stateDir), applyPersistent, runQueue: (session, _policy, run) => run(session), checkRemote: integrations.checkRemote };
   const attachmentOptions = { store, stateDir: options.stateDir, webRuns: options.webRuns, projectDir, enabled,
     allowedRoots };
   const attachments = createAttachmentsApi(attachmentOptions);
@@ -265,6 +272,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const networkHttp = createNetworkHttp({ stateDir: options.stateDir, enabled, env });
   const swarmSettingsHttp = createSwarmSettingsHttp({ stateDir: options.stateDir, enabled });
   const toolJudgeHttp = toolJudgeHttpFor(store, enabled);
+  const visionHttp = createVisionHttp({ stateDir: options.stateDir, enabled, ...(options.allowReal === true ? { ask: visionTester(options.stateDir, judgeProvider) } : {}) });
   const catalogNet = nodeNet();
   const extensionsHttp = createExtensionsHttp({ stateDir: options.stateDir, projectRoot: options.projectRoot, enabled, env, locks, importers: [skillPackageImporter({ stateDir: options.stateDir }), rulePackImporter({ store: textPackageStore(options.stateDir, "cursor-rules") }), mcpPackageImporter({ stateDir: options.stateDir }), harnessImporter({ stateDir: options.stateDir })], writeResource: (kind, data) => (kind === "skills" ? skillsHttp : kind === "hooks" ? hooksHttp : commands).dispatch("POST", ["api", "resources", kind], {}, data), optionalChanged: async () => { await switchBus.emit({ reason: "optional" }); await integrations.syncOptional(); }, downloadIndex, fetchUrl: async (url) => {
     if (!enabled("network")) throw new NetworkPluginDisabledError("plugin disabled or dependency unavailable: network");
@@ -315,7 +323,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
       dispatch: async (m, p, q, d) => { const r = await (enabled("settings") ? runtimeConfigApiForRequest() : runtimeConfigApi).dispatch(m, p, q, d); onConfigMutation(m); return r; },
     },
     { id: "shell", routes: shellHttp.routes, owns: shellHttp.owns, dispatch: async (m, p, q, d) => { const r = await shellHttp.dispatch(m, p, q, d); onConfigMutation(m); return r; } },
-    networkHttp, swarmSettingsHttp, toolJudgeHttp, memoryHttp, filesHttp,
+    networkHttp, swarmSettingsHttp, toolJudgeHttp, visionHttp, memoryHttp, filesHttp,
     {
       id: "extensions", routes: extensionsHttp.routes, owns: extensionsHttp.owns, lossless: extensionsHttp.lossless,
       dispatch: async (m, p, q, d) => {

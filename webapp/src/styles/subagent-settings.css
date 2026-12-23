@@ -18,7 +18,7 @@
 .xn-subagent-settings__list-header { display:flex; align-items:center; justify-content:space-between; gap:14px; min-height:28px; color:var(--fg); font-size:14px; }
 .xn-subagent-settings__list-header strong { color:var(--fg); font-variant-numeric:tabular-nums; }
 .xn-subagent-settings__list-header > div:last-child { display:flex; align-items:center; gap:8px; }
-.xn-subagent-settings__list-header button { min-height:34px; }
+.xn-subagent-settings__list-header button { height:34px; min-width:34px; padding-block:0; }
 .xn-subagent-settings__list { overflow:hidden; border:1px solid var(--border); border-radius:12px; background:var(--bg-card); }
 .xn-subagent-settings__row { display:flex; align-items:center; gap:16px; min-width:0; padding:12px 14px; }
 .xn-subagent-settings__row + .xn-subagent-settings__row { border-top:1px solid color-mix(in srgb,var(--border) 65%,transparent); }

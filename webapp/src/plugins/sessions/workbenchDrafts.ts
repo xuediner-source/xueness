@@ -194,10 +194,12 @@ export function useStartNewTask({
       remote: undefined,
       browser: settingsValues.browserControlEnabled === true && isPluginEffective("browser"),
       ...(choices.permission_mode === "yolo" ? { permission_mode: "build", acknowledge_yolo: false } : {}),
+      // Persistent mode belongs to the task it was chosen for: it can run for a long time.
+      ...(choices.persistent ? { persistent: false, reasoning_effort: undefined } : {}),
     });
     setRows([]);
     setDataErrors(previous => ({ ...previous, active: "" }));
     setPanel("chat");
     setHeroFocusTick((tick) => tick + 1);
-  }, [settingsValues.browserControlEnabled, isPluginEffective, updateChoices, composerRequests, choices.permission_mode]);
+  }, [settingsValues.browserControlEnabled, isPluginEffective, updateChoices, composerRequests, choices.permission_mode, choices.persistent]);
 }

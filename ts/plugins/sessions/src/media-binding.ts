@@ -7,7 +7,9 @@ import { MediaArtifactStore } from "./media-store.ts";
 type Dict = Record<string, unknown>;
 
 /** Prepare exact journal objects; a cloned message never conveys attachment authority. */
-export async function bindMediaPrompt(store: MediaArtifactStore, session: Session, selected: readonly Dict[], enabled: (id: string) => boolean): Promise<{ messages: Dict[]; media: MediaBinding; release(): Promise<void> }> {
+export async function bindMediaPrompt(store: MediaArtifactStore, session: Session, selected: readonly Dict[], enabled: (id: string) => boolean,
+  /** Set when the model takes no images: turns a message's pictures into a line of text, or null to send them as usual. */
+  unseen?: (attachments: readonly Dict[]) => Promise<string | null>): Promise<{ messages: Dict[]; media: MediaBinding; release(): Promise<void> }> {
   const accepted = new Set(Array.isArray(session.messages) ? session.messages : []);
   const messages: Dict[] = [];
   const bindings = new Map<Dict, { refs: MediaRef[]; attachments: Dict[] }>();
@@ -21,7 +23,6 @@ export async function bindMediaPrompt(store: MediaArtifactStore, session: Sessio
       if (!source._media_refs || Array.isArray(source._media_refs) && source._media_refs.length === 0) continue;
       if (source.role !== "user" || !accepted.has(source)) throw new PyValueError("media message is not an accepted journal member");
       if (typeof source._message_id !== "string" || !source._message_id) throw new PyValueError("media message identity is missing");
-      markBoundMediaMessage(item);
       for (const id of ["providers", "sessions"]) if (!enabled(id)) throw new PyValueError("plugin disabled: " + id);
       const refs = pyDeepCopy(source._media_refs) as MediaRef[];
       if (!Array.isArray(refs) || !refs.length || refs.length > MAX_SELECTION) throw new PyValueError("invalid trusted media selection");
@@ -38,6 +39,9 @@ export async function bindMediaPrompt(store: MediaArtifactStore, session: Sessio
         if (!validMediaSignature(raw, actual.mimeType)) throw new PyValueError("trusted media signature mismatch");
         attachments.push({ mimeType: actual.mimeType, data: raw.toString("base64") });
       }
+      const note = await unseen?.(attachments);
+      if (note) { item.content = [item.content, note].filter((part) => typeof part === "string" && part).join("\n\n"); continue; }
+      markBoundMediaMessage(item);
       bindings.set(item, { refs, attachments });
     }
     const media: MediaBinding = { resolve(message: Dict, provider: MediaProvider, request: RequestMedia): Dict[] {

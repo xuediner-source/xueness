@@ -26,6 +26,8 @@ export type RunChoices = {
   skill_catalog?: boolean;
   browser?: boolean;
   goal?: boolean;
+  /** Persistent mode (planning.persistent_mode): work on until verified done, within the limits in the settings. */
+  persistent?: boolean;
   remote?: string;
 };
 let runChoices: RunChoices = { provider: "real", mode: "build", permission_mode: "build", browser: false };
@@ -57,6 +59,7 @@ export function setRunChoices(choices: RunChoices): void {
       choices.runtime_profile !== "standard" && choices.runtime_profile !== "lightweight") {
     throw new Error("invalid runtime profile");
   }
+  if (choices.persistent !== undefined && typeof choices.persistent !== "boolean") throw new Error("invalid persistent choice");
   runChoices = { ...choices };
 }
 export function getRunChoices(): RunChoices { return { ...runChoices }; }

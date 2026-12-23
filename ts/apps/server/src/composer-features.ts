@@ -28,6 +28,7 @@ export interface ComposerFeatureOptions {
   /** One text request with the model selected in the composer; undefined where no model calls are made. */
   refineText?(): AuxText | undefined;
   env: NodeJS.ProcessEnv;
+  persistentMode?(): { rounds: number; minutes: number } | null;
   /** Skills shipped with the TypeScript skills plugin; `null` lists none, as Python does. */
   bundledSkills?: string | null;
   /** Saved SSH targets and their live phases, from the remote plugin. */
@@ -51,6 +52,7 @@ export function createComposerFeatures(o: ComposerFeatureOptions) {
     resolveModel: (providerId, model, effort) => resolveSavedProvider(o.providers, { providerId, model, reasoningEffort: effort }),
     configurationGuidance: CONFIGURATION_GUIDANCE,
     refineText: o.refineText,
+    ...o.persistentMode ? { persistentMode: o.persistentMode } : {},
     ...o.remote ? { remote: o.remote } : {},
     expand(text, root, language) {
       const [expanded, invocation] = expandCommand(loadCommands({ stateDir: o.stateDir, root, language, manifestCommands, env: o.env }), text, o.env);

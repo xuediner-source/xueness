@@ -39,6 +39,7 @@ export function validateRun(data: Row, knownTools: readonly string[]): { policy:
   const acknowledgeYolo = data.acknowledge_yolo ?? false;
   if (typeof acknowledgeYolo !== "boolean") throw new PyValueError("acknowledge_yolo must be a boolean");
   if (acknowledgeYolo && permissionMode !== "yolo") throw new PyValueError("acknowledge_yolo requires permission_mode=yolo");
+  if (data.persistent != null && typeof data.persistent !== "boolean") throw new PyValueError("persistent must be a boolean");
   if (data.remote != null && (typeof data.remote !== "string" || !data.remote)) throw new PyValueError("remote must be a configured connection id");
   return { policy: { mode, disallowed: [...new Set(disallowed)], ...(typeof browser === "boolean" ? { browser } : {}), request: data }, options, permissionMode, acknowledgeYolo };
 }

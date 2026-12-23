@@ -6,6 +6,14 @@ Xueness is an independent local coding workbench. This notice records source att
 
 The 2026-10-27 Context Lens plugin adapts [dsh-context](https://github.com/bowenliang123/dsh-context) 0.77.0, commit `7ddaae4cae5aef0fe3d7fbe3ca28029bbe598f4b`, by bowenliang123, under Apache License 2.0. `src/shared/estimate.ts` and `src/shared/fileOps.ts` were adapted as `ts/plugins/context_lens/src/upstream-estimate.ts` and `upstream-fileOps.ts`, with attribution and local type imports. Xueness implements its own plugin lifecycle, journal projections, HTTP endpoints and React interface. The upstream license is retained in `ts/plugins/context_lens/LICENSE.dsh-context`; provenance and supported scope are in `ts/plugins/context_lens/UPSTREAM.md`. DeepSeek Harness and Cordis are not bundled by this adaptation.
 
+## OpenAI Codex source attribution
+
+The 2026-12-23 persistent mode (`ts/plugins/planning/src/persistent.ts`) adapts the continuation rules of [OpenAI Codex](https://github.com/openai/codex), `codex-rs/ext/goal/templates/goals/continuation.md` at commit `91475bb8c5fd85e22f067ccdb87a7eb2efc74432`, Apache License 2.0, Copyright 2025 OpenAI: working from current evidence, the no-progress check, the verified wait, fidelity to the full objective, the completion audit and the three-round blocked audit. The rules are shortened and rewritten in Chinese for Xueness's own goal driver, independent verification, budgets and permissions. No Codex code, model instructions served by OpenAI, branding, accounts or telemetry are included.
+
+## luma-mcp source attribution
+
+The 2026-12-23 image reading plugin (`vision`) ports parts of [luma-mcp](https://github.com/JochenYang/luma-mcp) 1.6.1, commit `e686dd8675340ca95e5deccd7d71e48e75109a02`, MIT License, Copyright (c) 2025 Jochen: the base analysis prompt and text-heavy pattern from `src/constants.ts` and the task kinds, focus texts and task detection from `src/task-types.ts` in `ts/plugins/vision/src/prompt.ts`; the large-image thresholds, crop layout and reading-order note from `src/image-processor.ts` in `ts/packages/engine-tools/src/image/tiles.ts` and `prompt.ts`. The texts were shortened and changed as the file headers say. Model access, image codecs, permissions, settings and interface are Xueness's own; axios, sharp, the MCP server and the provider clients of luma-mcp are not included. Its license is retained in `ts/plugins/vision/LICENSE.luma-mcp`.
+
 ## ZCode source attribution
 
 Xueness adapts interface material from [ZCode](https://github.com/zai-org/ZCode), licensed under Apache License 2.0, Copyright 2026 Z.AI Co., Ltd. The current comparison and adaptation reference is v3.14.3, commit `29628c9acdb81b703bbd4080c207a0e7ce5e276e`. Earlier interface material was pinned to commit `328c1a0c0ffaa5a4f65e8fa199af5e4c20706e5f`.

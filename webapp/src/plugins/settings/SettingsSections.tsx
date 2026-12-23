@@ -37,6 +37,8 @@ export type SettingsSectionsProps = {
   browserEffective?: boolean;
   desktopEffective?: boolean;
   remoteEffective?: boolean;
+  /** A plugin's group shown right after the conversation settings. */
+  leadingSettings?: React.ReactNode;
 };
 
 function SettingsToggle({ label, checked, disabled, onChange }: {
@@ -138,7 +140,7 @@ export function SettingsSections({
   saving = false,
   embedded = false,
   pluginSettings,
-  sessionScopedCommands, terminalEffective, browserEffective, desktopEffective, remoteEffective,
+  sessionScopedCommands, terminalEffective, browserEffective, desktopEffective, remoteEffective, leadingSettings,
 }: SettingsSectionsProps): React.ReactElement {
   const shortcutCommands = useMemo(() => {
     if (sessionScopedCommands === undefined) return undefined;
@@ -211,9 +213,10 @@ export function SettingsSections({
       <SettingsGroup title={tr("对话行为")} description={tr("控制消息到达时的显示方式。")}>
         <SettingsRow label={tr("新消息自动滚动")} description={tr("收到新消息时保持对话在最新位置。")} control={toggle("autoScroll", "新消息自动滚动")} />
         <SettingsRow label={tr("显示推理内容")} description={tr("展示模型通过流式接口返回的推理文本；模型未返回时不会显示。")} control={toggle("messageStreamShowReasoning", "显示推理内容", true)} />
-        <SettingsRow label={tr("显示任务待办")} description={tr("在对话中显示模型创建的待办事项。")} control={toggle("showTodos", "显示任务待办")} />
+        <SettingsRow label={tr("显示任务清单")} description={tr("步骤多的任务会在对话末尾列出每一步：做完的打勾，正在做的那步标出来。")} control={toggle("showTodos", "显示任务清单")} />
         <SettingsRow label={tr("默认收起工具详情")} description={tr("工具调用保留在时间线中，展开后查看详情。")} control={toggle("collapseTools", "默认收起工具详情")} />
       </SettingsGroup>
+      {leadingSettings}
       <SettingsGroup title={tr("自动归档旧任务")} description={tr("仅归档已完成、已查看且长期未更新的任务；归档可在历史记录中恢复。")}>
         <SettingsRow
           label={tr("启用自动归档")}

@@ -17,6 +17,8 @@ type Row = Record<string, unknown>;
 export interface PluginEntry { id: string; name?: unknown; description?: unknown }
 export interface ComposerCatalogOptions extends ComposerScope {
   allowReal: boolean;
+  /** Limits of persistent mode while the user has it switched on, else null (planning plugin). */
+  persistentMode?: () => { rounds: number; minutes: number } | null;
   /** Effective plugins in catalogue order (`plugin_runtime.catalog`, `effective` only). */
   plugins(): readonly PluginEntry[];
   /** Python `skills.catalog` text for the enabled skills. */
@@ -159,7 +161,7 @@ export async function composerCatalog(o: ComposerCatalogOptions, root: string): 
   branches.catch(() => undefined);
   const roots = o.allowedRoots().map((path) => ({ path, name: basename(path) || path }));
   const response: Row = { root, roots, isolatedRoot: realish(o.webRuns), files: fileCatalog(o, root), sessions: await sessionCatalog(o, root), skills: skillsCatalog(o),
-    plugins: pluginCatalog(o), capabilities: capabilityCatalog(o), models: providersOn && o.models ? [...o.models().options] : [], allowReal: o.allowReal === true && providersOn };
+    plugins: pluginCatalog(o), capabilities: capabilityCatalog(o), models: providersOn && o.models ? [...o.models().options] : [], allowReal: o.allowReal === true && providersOn, persistentMode: o.persistentMode?.() ?? null };
   if (o.enabled("remote")) response.remoteConnections = remoteCatalog(o);
   const background = backgroundCount(o, root);
   if (background !== null) response.backgroundCount = background;

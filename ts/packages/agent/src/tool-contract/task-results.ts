@@ -74,6 +74,8 @@ export function todoReadText(data: unknown): string | undefined {
 /** ZCode TodoWrite output: old and new lists and the status summary, as JSON. */
 export function todoWriteText(data: unknown): string | undefined {
   if (!isDict(data)) return undefined;
+  // A finished step needs one line back, not the old and the new list.
+  if (typeof data.position === "string") return data.position;
   const todos = modelTodos(data.todos);
   const count = (status: string): number => todos.filter((todo) => todo.status === status).length;
   return JSON.stringify({

@@ -1,9 +1,10 @@
 /**
  * ZCode-aligned turn-loop guards, adapted from ZCode v3.15.1 core runtime
  * (`runtime/helpers/model-anomaly.ts`, `runtime/methods/turn-output-token-continuation.ts`;
- * Apache-2.0, Copyright 2026 Z.AI Co., Ltd.). No guard here ends a turn by itself:
- * repeated identical tool calls or results only add a reminder, and an output-token cut
- * resumes with a turn-local prompt at most three times.
+ * Apache-2.0, Copyright 2026 Z.AI Co., Ltd.). Repeated identical tool calls or results
+ * add a reminder, and an output-token cut resumes with a turn-local prompt at most three
+ * times. Xueness adds one brake of its own: a model that keeps making the very same call
+ * after the reminders is paused (`stuckOnCall`); small local models do get caught in this.
  */
 import { createHash } from "node:crypto";
 import { argumentsObject } from "@xueness/providers";
@@ -52,6 +53,15 @@ export function repeatedToolCallReminders(calls: Row[], state: RepeatedCallState
     ].join("\n"));
   }
   return reminders;
+}
+
+/** Identical calls in a row after which the turn pauses: a reminder at the third did not help, and nothing will change. */
+export const REPEATED_CALL_LIMIT = 25;
+/** Waiting for something means asking again with the same words. */
+const WAITING = /(?:_poll|_output|_collect|_wait|_status|_read|_list)$|^(?:task_|exec_|workflow_|swarm_|browser_|computer_|os_)|^mcp__/u;
+export function stuckOnCall(calls: Row[], state: RepeatedCallState, limit = REPEATED_CALL_LIMIT): string | null {
+  const name = String(((calls.at(-1)?.function ?? {}) as Row).name ?? "");
+  return state.streak >= limit && name && !WAITING.test(name) ? name : null;
 }
 
 const RESULT_WINDOW = 10;

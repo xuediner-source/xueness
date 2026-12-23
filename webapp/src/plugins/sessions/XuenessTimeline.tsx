@@ -138,12 +138,3 @@ export function terminalResultForDisplay(value: unknown, depth = 0): { output: s
   return null;
 }
 
-export function TaskTodos({ todos }: { todos: unknown[] }): React.JSX.Element | null {
-  const items = todos.filter((item): item is { id: string; text: string; status: string } =>
-    Boolean(item && typeof item === "object" && "id" in item && "text" in item && "status" in item
-      && typeof item.id === "string" && typeof item.text === "string" && typeof item.status === "string"));
-  if (!items.length) return null;
-  return <section className="xn-task-todos" aria-label={tr("任务待办")}><h3>{tr("任务待办")} <span>{items.filter(item => item.status === "done").length}/{items.length}</span></h3>
-    <ul>{items.map(item => <li key={item.id} data-status={item.status}><span aria-hidden="true">{item.status === "done" ? "✓" : item.status === "in_progress" ? "◉" : "○"}</span><span>{item.text}</span></li>)}</ul>
-  </section>;
-}

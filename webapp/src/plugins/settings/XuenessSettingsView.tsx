@@ -17,6 +17,7 @@ import {
   Cpu,
   FolderOpen,
   Globe2,
+  Image as ImageIcon,
   Info,
   Keyboard,
   MoreHorizontal,
@@ -72,7 +73,7 @@ type SettingsGroup = {
 
 const PRIMARY_GROUPS = [
   { id: "basics", label: "基础设置", sectionIds: ["general", "appearance", "providers", "browser", "network", "shortcuts"] },
-  { id: "agentCapabilities", label: "Agent 能力", sectionIds: ["memory", "subagents", "swarm", "tool-judge", "plugins", "mcp", "skills", "commands", "hooks"] },
+  { id: "agentCapabilities", label: "Agent 能力", sectionIds: ["memory", "subagents", "swarm", "tool-judge", "vision", "plugins", "mcp", "skills", "commands", "hooks"] },
   { id: "dataAndStats", label: "数据与统计", sectionIds: ["usage"] },
 ] as const;
 
@@ -88,6 +89,7 @@ const ICONS: Record<string, LucideIcon> = {
   subagents: Bot,
   swarm: Boxes,
   "tool-judge": Scale,
+  vision: ImageIcon,
   plugins: Blocks,
   mcp: Cable,
   skills: WandSparkles,

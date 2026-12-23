@@ -89,10 +89,10 @@ export function browserTools(options: BrowserToolsOptions): ToolDefinition<Row>[
     async run(input, env): Promise<ToolResult> {
       const policy = options.stateDir ? readBrowserPolicy(options.stateDir) : undefined;
       checkArguments(action, input, policy);
-      if (action === "screenshot" && env.modelInput?.image === false) {
+      if (action === "screenshot" && env.modelInput?.image === false && !env.imageReader) {
         return failure(
           "browser_image_unsupported",
-          "This model cannot see screenshots. Use browser_snapshot, browser_find or browser_inspect instead.",
+          "This model cannot see screenshots. Use browser_snapshot, browser_find or browser_inspect instead. If only a picture can answer, tell the user they can choose an image model in Settings > Image reading.",
         );
       }
       let commandInput = input;

@@ -18,12 +18,6 @@
 .xn-rp-editor textarea:focus-visible { outline: none; border-color: var(--fg-muted); box-shadow: 0 0 0 3px var(--primary-light); }
 .xn-rp-editor__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .xn-rp-editor__hint { margin-right: auto; color: var(--fg-muted); font-size: 12px; }
-.xn-rp-button { min-height: 28px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-md, 8px); background: var(--bg-card); color: var(--fg); font: inherit; font-size: 12.5px; cursor: pointer; }
-.xn-rp-button:hover:not(:disabled) { background: var(--bg-hover); }
-.xn-rp-button:disabled { opacity: .5; cursor: default; }
-.xn-rp-button--primary { border-color: var(--primary); background: var(--primary); color: var(--primary-fg); }
-.xn-rp-button--primary:hover:not(:disabled) { background: var(--primary-hover); }
-.xn-rp-button--danger { border-color: var(--error-border); background: var(--error-bg); color: var(--error-fg); }
 .xn-rp-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--fg-muted); font-size: 12px; }
 .xn-rp-status { margin-top: 12px; border: 1px solid var(--border); border-radius: var(--radius-md, 8px); background: var(--bg-surface, var(--bg-subtle)); }
 .xn-rp-status > summary { padding: 8px 12px; color: var(--fg-muted); font-size: 12px; font-weight: 600; cursor: pointer; }

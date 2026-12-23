@@ -142,10 +142,15 @@ export function validateProviderDraft(draft: ProviderDraft): string | null {
 
 const INTEGER_LIGHTWEIGHT_OPTIONS: [keyof ProviderLightweightOptions, number, number][] = [
   ['reserveTokens', 0, 8192], ['optionalContextChars', 0, 6000], ['toolResultChars', 400, 12000],
-  ['maxDiscoveredTools', 0, 12], ['toolSearchResults', 1, 6], ['resultPageChars', 128, 4000],
+  ['maxDiscoveredTools', 0, 32], ['toolSearchResults', 1, 6], ['resultPageChars', 128, 4000],
   ['fileReadChars', 128, 12000], ['jsonRepairAttempts', 0, 2], ['stepLimit', 1, 64],
   ['wallTimeSeconds', 1, 3600], ['requestTimeoutSeconds', 1, 300], ['transportRetries', 0, 2], ['seed', 0, 2147483647],
 ];
+
+/** Same numbers as `discoveryDefaults` in ts/packages/providers/src/options.ts. */
+export function discoveryDefaults(contextWindow: number): { maxDiscoveredTools: number; toolSearchResults: number } {
+  return { maxDiscoveredTools: contextWindow >= 65536 ? 20 : contextWindow >= 32768 ? 12 : 6, toolSearchResults: contextWindow >= 32768 ? 5 : 3 };
+}
 
 export function lightweightBudgetPreview(draft: ProviderDraft) {
   const contextWindow = draft.contextWindow ?? LIGHTWEIGHT_DEFAULT_CONTEXT;

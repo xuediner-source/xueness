@@ -1,0 +1,72 @@
+/* Reasoning effort as an atom's energy levels (levelGeometry.ts). Ink on the
+ * popover; the only hue is the emission line that marks thinking elsewhere. */
+@layer plugins {
+.xn-levels { --xn-level-ink: color-mix(in oklab, var(--xn-line-think) 82%, var(--fg)); position: relative; width: 280px; max-width: 100%; border-radius: 10px; outline: none; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
+.xn-levels svg { display: block; width: 100%; height: auto; overflow: visible; }
+/* The electron is the handle, so it carries the keyboard focus. */
+.xn-shell-layout .xn-levels:focus-visible { outline: none; }
+.xn-levels:focus-visible .xn-levels__electron { stroke: color-mix(in oklab, var(--fg) 32%, var(--bg-popover)); stroke-width: 4; r: 7.5px; }
+.xn-levels[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+.xn-levels[data-dragging="true"] { cursor: grabbing; }
+
+.xn-levels__wall { fill: none; stroke: color-mix(in oklab, var(--fg) 30%, transparent); stroke-width: 1.25; stroke-linecap: round; }
+.xn-levels__limit { stroke: color-mix(in oklab, var(--fg) 34%, transparent); stroke-width: 1; stroke-dasharray: 2 4; stroke-linecap: round; }
+.xn-levels__continuum { fill: color-mix(in oklab, var(--fg) 4%, transparent); transition: fill .2s ease; }
+.xn-levels[data-free] .xn-levels__continuum { fill: color-mix(in oklab, var(--xn-line-think) 12%, transparent); }
+
+.xn-levels__hit { fill: transparent; }
+.xn-levels__line { stroke: color-mix(in oklab, var(--fg) 34%, transparent); stroke-width: 1.5; stroke-linecap: round; transition: stroke .16s ease; }
+.xn-levels__row[data-open] .xn-levels__line { stroke-dasharray: .1 4.5; stroke-width: 2; }
+.xn-levels__row text { fill: var(--fg-muted); font-size: 12.5px; font-family: inherit; transition: fill .16s ease; }
+.xn-levels:not([aria-disabled="true"]) .xn-levels__row:hover .xn-levels__line { stroke: color-mix(in oklab, var(--fg) 66%, transparent); }
+.xn-levels:not([aria-disabled="true"]) .xn-levels__row:hover text { fill: var(--fg); }
+.xn-levels__row[data-current] .xn-levels__line { stroke: var(--fg); }
+.xn-levels__row[data-current] text { fill: var(--fg); font-weight: 600; }
+
+.xn-levels__wave { animation: xn-level-stand 1.6s ease-in-out infinite alternate; }
+.xn-levels__wave path, .xn-levels__travel { fill: none; stroke: var(--xn-level-ink); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.xn-levels__envelope { fill: color-mix(in oklab, var(--xn-line-think) 20%, transparent); stroke: none; pointer-events: none; }
+.xn-levels__travel { animation: xn-level-travel .95s linear infinite; }
+@keyframes xn-level-stand { from { transform: scaleY(1); } to { transform: scaleY(-1); } }
+@keyframes xn-level-travel { to { transform: translateX(var(--xn-wave)); } }
+
+.xn-levels__electron { fill: var(--fg); stroke: var(--bg-popover); stroke-width: 3; transition: transform .26s cubic-bezier(.2, .9, .25, 1.12); }
+.xn-levels[data-dragging="true"] .xn-levels__electron { transition-duration: .12s; }
+.xn-levels:not([aria-disabled="true"]):hover .xn-levels__electron { r: 7.5px; }
+.xn-levels__ghost { fill: var(--bg-popover); stroke: color-mix(in oklab, var(--fg) 42%, transparent); stroke-width: 1.25; stroke-dasharray: 1.5 2.4; stroke-linecap: round; }
+
+.xn-levels__jump { fill: none; stroke: var(--xn-level-ink); stroke-width: 1.5; stroke-linecap: round; animation: xn-level-fade .62s ease-out both; pointer-events: none; }
+.xn-levels__jump line { stroke-dasharray: 1 4; }
+.xn-levels__photon { animation: xn-level-photon-in .5s ease-out both; }
+.xn-levels__photon[data-out] { animation-name: xn-level-photon-out; }
+@keyframes xn-level-fade { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes xn-level-photon-in { from { transform: translateX(-12px); } to { transform: translateX(22px); } }
+@keyframes xn-level-photon-out { from { transform: translateX(22px); } to { transform: translateX(-12px); } }
+
+.xn-level-glyph { flex: none; }
+.xn-level-glyph path { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; opacity: .62; }
+.xn-level-glyph path[data-open] { stroke-dasharray: .1 2.7; stroke-width: 1.7; }
+.xn-level-glyph path:only-child { opacity: 1; }
+.xn-level-glyph circle { fill: currentColor; }
+
+.xn-effort-popover { width: min(318px, calc(100vw - 32px)); padding: 14px 18px 13px; }
+.xn-effort-popover__heading { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.xn-effort-popover__heading strong { font-size: 17px; font-weight: 600; line-height: 1.3; }
+.xn-effort-popover__state { color: var(--fg-muted); font-family: var(--font-mono); font-size: 11.5px; }
+.xn-effort-popover__reset { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; margin: 0 -6px 0 auto; padding: 0; border: 0; border-radius: 7px; color: var(--fg-muted); background: transparent; cursor: pointer; }
+.xn-effort-popover__reset:hover { color: var(--fg); background: var(--bg-hover); }
+.xn-effort-popover__model { display: block; margin: 1px 0 12px; color: var(--fg-muted); font-size: 12px; text-align: start; overflow-wrap: anywhere; }
+.xn-effort-popover p { margin: 11px 0 0; color: var(--fg-muted); font-size: 12px; line-height: 1.55; text-wrap: pretty; }
+/* Room for the longer sentence of persistent mode, so that the diagram does not jump while dragging. */
+.xn-effort-popover[data-persistent-offered] .xn-levels + p { min-height: 3.1em; }
+.xn-effort-popover p + p { margin-top: 6px; }
+.xn-effort-popover__link { padding: 0; border: 0; color: var(--fg); background: none; font: inherit; text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--fg) 30%, transparent); text-underline-offset: 3px; cursor: pointer; }
+.xn-effort-popover__link:hover { text-decoration-color: currentColor; }
+.xn-effort-control__trigger[data-persistent] { color: var(--fg); }
+
+@media (prefers-reduced-motion: reduce) {
+  .xn-levels__wave, .xn-levels__travel { animation: none; }
+  .xn-levels__jump { display: none; }
+  .xn-levels__electron { transition: none; }
+}
+}

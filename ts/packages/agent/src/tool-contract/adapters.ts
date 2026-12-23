@@ -142,12 +142,16 @@ const STATUS_TO_INTERNAL: Readonly<Record<string, string>> = { pending: "pending
 const STATUS_TO_MODEL: Readonly<Record<string, string>> = { pending: "pending", in_progress: "in_progress", done: "completed" };
 const todoWrite: InputAdapter = {
   toInternal(input) {
+    const extra = defined({ intro: input.intro, advance: input.advance });
+    if (!Array.isArray(input.todos)) return extra;
     const todos = (input.todos as Row[]).map((todo, index) => defined({ id: String(index + 1), text: todo.content, status: STATUS_TO_INTERNAL[String(todo.status)] ?? "pending", priority: todo.priority }));
-    return { todos };
+    return { todos, ...extra };
   },
   toModel(input) {
-    const todos = Array.isArray(input.todos) ? input.todos : [];
-    return { todos: todos.map((todo) => { const row = (todo ?? {}) as Row; return { content: row.text ?? row.content ?? "", status: STATUS_TO_MODEL[String(row.status)] ?? "pending", priority: row.priority ?? "medium" }; }) };
+    const extra = defined({ intro: input.intro, advance: input.advance });
+    if (!Array.isArray(input.todos)) return extra;
+    const todos = input.todos;
+    return { ...extra, todos: todos.map((todo) => { const row = (todo ?? {}) as Row; return { content: row.text ?? row.content ?? "", status: STATUS_TO_MODEL[String(row.status)] ?? "pending", priority: row.priority ?? "medium" }; }) };
   },
 };
 

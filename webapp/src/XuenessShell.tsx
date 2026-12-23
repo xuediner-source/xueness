@@ -94,6 +94,8 @@ export function Shell({
   // in parallel with the first session reads, so a transcript rarely waits for it.
   React.useEffect(() => { void loadMarkdownRenderer().catch(() => undefined); }, []);
   const previousCollapsed = React.useRef(false);
+  /** Set by the sidebar's own buttons. A layout restored on start, or a shortcut pressed while typing, must not take the focus. */
+  const followFocus = React.useRef(false);
   const previousDrawer = React.useRef(false);
   const drawerFocus = React.useRef<"main" | "toggle" | null>(null);
   const closeDrawer = React.useCallback(() => {
@@ -111,7 +113,9 @@ export function Shell({
     previousNavigation.current = navigationKey;
   }, [navigationKey]);
   React.useEffect(() => {
-    if (!narrow && previousCollapsed.current !== sidebarCollapsed) {
+    const follow = followFocus.current || asideRef.current?.contains(document.activeElement) === true;
+    followFocus.current = false;
+    if (!narrow && follow && previousCollapsed.current !== sidebarCollapsed) {
       if (sidebarCollapsed) toggleRef.current?.focus();
       else asideRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
     }
@@ -234,7 +238,7 @@ export function Shell({
               </div>
               <button type="button" className="xn-sidebar-collapse" aria-label={tr("收起侧栏")}
                 aria-expanded={expanded} aria-controls="xn-shell-sidebar"
-                onClick={() => narrow ? closeDrawer() : setSidebarCollapsed(true)}>
+                onClick={() => { if (narrow) closeDrawer(); else { followFocus.current = true; setSidebarCollapsed(true); } }}>
                 <IconMenu size={16} />
               </button>
             </div>
@@ -262,7 +266,7 @@ export function Shell({
             aria-label={expanded ? tr("收起侧栏") : tr("展开侧栏")}
             aria-expanded={expanded}
             aria-controls="xn-shell-sidebar"
-            onClick={() => narrow ? setSidebarOpen((prev) => !prev) : setSidebarCollapsed((prev) => !prev)}
+            onClick={() => { if (narrow) setSidebarOpen((prev) => !prev); else { followFocus.current = true; setSidebarCollapsed((prev) => !prev); } }}
             data-testid="xn-shell-sidebar-toggle"
           >
             <IconMenu size={16} />

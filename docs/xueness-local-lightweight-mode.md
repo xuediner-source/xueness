@@ -2,7 +2,11 @@
 
 在供应商配置或 CLI 使用 `--lightweight` 启用。轻量模式提供精简工具、按需发现、分页结果和有界上下文，适合本地模型工作流。
 
-开始时提供的工具：`read`、`write`、`edit`、`glob`、`exec`、`ask_user`，以及 `tool_search`、`tool_result_read`、`deferred_tool_call`；只读会话改为 `read`、`list`、`glob`、`grep` 与后三个。其余工具（例如 `list`、`grep`、`memory_remember` 和 `native_ops` 的 `xops_*` 文件工具）通过 `tool_search` 按需加入，插件声明为始终加载的工具除外。`glob` 在 2026-11-14 加入开始工具：实测中没有文件搜索工具时，模型约一半的命令只是用 shell 列出文件，每次都多花一轮请求，还容易写错命令（例如在 PowerShell 中用 `ls -la`）。上下文小于 4096 或 `initialTools` 设为 `minimal` 时工具更少。
+开始时提供的工具：`read`、`write`、`edit`、`glob`、`exec`、`ask_user`，以及 `tool_search`、`tool_result_read`、`deferred_tool_call`；上下文从 16K 起再加上 `memory_remember`（记住一件事）和 `todo_write`（[任务清单](xueness-persistent-mode.md)）。只读会话改为 `read`、`list`、`glob`、`grep` 与 `tool_search` 等三个。其余工具（例如 `list`、`grep` 和 `native_ops` 的 `xops_*` 文件工具）通过 `tool_search` 按需加入，插件声明为始终加载的工具除外。`glob` 在 2026-11-14 加入开始工具：实测中没有文件搜索工具时，模型约一半的命令只是用 shell 列出文件，每次都多花一轮请求，还容易写错命令（例如在 PowerShell 中用 `ls -la`）。上下文小于 4096 或 `initialTools` 设为 `minimal` 时工具更少。
+
+`tool_search` 找到的工具在同一轮的下一次请求就能直接调用。能同时留在列表里的工具数随上下文窗口增加（6、12 或 20 个），最近用过的留得更久；任务里点名的工具有自己的名额，不会被搜索结果挤掉。模型叫错名字，或直接调用还没加入的工具时，回复会说明怎样拿到它。
+
+工作区的 `AGENTS.md` 在轻量模式下先只给一行提示，对话真正涉及这个工作区时才放入全文；文件开头可以写 `paths` 和 `keywords`，限定什么时候生效。
 
 上下文窗口按实际部署的模型填写，范围 16384–262144 tokens（项目所有者 2026-11-14 确定：8K 已不足以完成实际工作）。轻量配置留空时按 16384。窗口不能大于推理服务实际加载的窗口，否则服务端会截断提示而不告诉 Xueness；对本机地址，对话测试后的探测会读出实际窗口，低于 16384 时提示先在推理服务中调大。此前保存的小于 16384 的配置照常读取和运行，再次保存时需要改到 16384 以上。Magpie 网关的模型使用其上报的窗口，不受此范围限制。
 

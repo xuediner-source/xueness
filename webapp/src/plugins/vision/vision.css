@@ -1,0 +1,37 @@
+@layer plugins {
+.xn-vision-settings { display: grid; gap: 16px; max-width: 760px; color: var(--fg); }
+.xn-vision-settings p { margin: 0; color: var(--fg-muted); font-size: 13px; line-height: 1.6; }
+.xn-vision-settings__form { display: grid; gap: 18px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card); }
+.xn-vision-settings small { display: block; margin-top: 3px; color: var(--fg-muted); font-size: 12px; font-weight: 400; line-height: 1.55; }
+
+.xn-vision-settings__source { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.xn-vision-settings__source button { padding: 11px 14px; border: 1px solid var(--border); border-radius: 10px; background: none; color: var(--fg); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.xn-vision-settings__source button:hover:not(:disabled) { background: var(--bg-hover); }
+.xn-vision-settings__source button[aria-checked="true"] { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+.xn-vision-settings__source strong { font-weight: 600; }
+
+.xn-vision-settings__endpoint { display: grid; gap: 14px; }
+.xn-vision-settings__endpoint label { display: grid; gap: 6px; font-size: 13px; }
+.xn-vision-settings__endpoint label > span:first-child { font-weight: 600; }
+.xn-vision-settings__endpoint input { box-sizing: border-box; width: 100%; min-height: 36px; padding: 7px 11px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--bg-input, var(--bg-card)); color: var(--fg); font: inherit; }
+.xn-vision-settings__endpoint .xn-select { width: 100%; min-height: 36px; padding: 0 11px; border-radius: 9px; font-size: 13px; }
+.xn-vision-settings__chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: -6px; }
+.xn-vision-settings__chips button { min-height: 28px; padding: 3px 11px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--fg-muted); font: inherit; font-size: 12px; cursor: pointer; }
+.xn-vision-settings__chips button:hover:not(:disabled) { color: var(--fg); background: var(--bg-hover); }
+.xn-vision-settings__chips button[aria-pressed="true"] { border-color: var(--primary); color: var(--fg); }
+.xn-vision-settings__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.xn-vision-settings__actions button, .xn-vision-settings__test button { min-height: 34px; padding: 6px 14px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--bg-card); color: var(--fg); font: inherit; font-size: 13px; cursor: pointer; }
+.xn-vision-settings__actions button[type="submit"]:not(:disabled) { border-color: var(--primary); background: var(--primary); color: var(--primary-fg); }
+.xn-vision-settings__actions button[data-quiet] { border-color: transparent; background: none; color: var(--fg-muted); }
+.xn-vision-settings button:disabled { opacity: .5; cursor: not-allowed; }
+.xn-vision-settings :is(button, input):focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+
+.xn-vision-settings__test { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 12px; padding-top: 16px; border-top: 1px solid var(--border); }
+.xn-vision-settings__swatch { width: 44px; height: 22px; border-radius: 4px; background: linear-gradient(90deg, #dc1e1e 50%, #1e3cdc 50%); }
+.xn-vision-settings__test p { overflow-wrap: anywhere; }
+.xn-vision-settings__test p[data-ok="true"] { color: var(--fg); }
+.xn-vision-settings__test p[data-ok="false"] { color: var(--error-fg); }
+.xn-vision-settings__state { min-height: 1.6em; }
+.xn-vision-settings p.xn-vision-settings__feedback.is-error { padding: 10px 12px; border: 1px solid var(--error-border); border-radius: 9px; background: var(--error-bg); color: var(--error-fg); overflow-wrap: anywhere; }
+@media (max-width: 560px) { .xn-vision-settings__test { grid-template-columns: auto auto; } .xn-vision-settings__test p { grid-column: 1 / -1; } }
+}

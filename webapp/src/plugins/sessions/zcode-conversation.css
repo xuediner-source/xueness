@@ -17,6 +17,8 @@
 .xn-zc-find__match[data-xueness-find-active] { background: var(--warning-bg); outline: 1px solid color-mix(in oklab, var(--warning-fg) 65%, transparent); }
 .xn-zc-selection-action { position: sticky; top: 42px; z-index: 4; display: flex; justify-content: center; width: fit-content; max-width: 100%; margin: 0 auto; }
 .xn-zc-turn { min-width: 0; display: flex; flex-direction: column; gap: 20px; padding: 56px 24px 20px; }
+.xn-zc-turn__clock { display: block; color: var(--fg-muted); font-size: 12px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.xn-zc-turn__clock small { margin-left: 6px; font-size: inherit; }
 .xn-zc-user { display: flex; flex-direction: column; align-items: flex-end; min-width: 0; }
 .xn-zc-user-bubble { box-sizing: border-box; max-width: min(100%, 576px); padding: 12px 16px; border: 1px solid var(--border); border-radius: 12px 2px 12px 12px; background: var(--conversation-user-surface); white-space: pre-wrap; overflow-wrap: anywhere; }
 .xn-zc-actions { display: flex; align-items: center; gap: 4px; margin-top: 4px; min-height: 24px; opacity: 0; transition: opacity 150ms; }
@@ -28,14 +30,36 @@
 .xn-zc-action:disabled { cursor: default; opacity: .5; }
 .xn-zc-action[data-feedback="like"][aria-pressed="true"] { background: var(--ok-bg); color: var(--ok-fg); }
 .xn-zc-action[data-feedback="dislike"][aria-pressed="true"] { background: var(--warn-bg); color: var(--warn-fg); }
-.xn-zc-editor { width: min(100%, 576px); box-sizing: border-box; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-input); }
-.xn-zc-editor textarea { width: 100%; min-height: 100px; max-height: 280px; padding: 4px; box-sizing: border-box; resize: vertical; border: 0; outline: none; background: transparent; color: var(--conversation-fg); font: inherit; }
-.xn-zc-editor > div { display: flex; justify-content: flex-end; gap: 8px; }
-.xn-zc-editor button { padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-card); color: var(--fg); cursor: pointer; font: inherit; }
-.xn-zc-editor button[type="submit"] { background: var(--primary); color: var(--primary-fg); }
-.xn-zc-editor button:disabled { opacity: .5; cursor: default; }
-.xn-zc-editor-note { color: var(--fg-muted); font-size: 12px; margin: 4px 0 12px; }
-.xn-zc-editor [role="alert"] { color: var(--error-fg); }
+/* Text buttons of the conversation: 30px tall, one filled, the rest quiet until pointed at. */
+.xn-zc-button { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; height: 30px; padding: 0 12px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--fg-muted); font: 500 13px/1 var(--font-sans); white-space: nowrap; cursor: pointer; transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease; }
+.xn-zc-button:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg); }
+.xn-zc-button[aria-pressed="true"] { border-color: var(--border-strong); background: var(--bg-hover); color: var(--fg); }
+.xn-zc-button:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.xn-zc-button:disabled { opacity: .45; cursor: default; }
+.xn-zc-button > svg { flex: none; }
+.xn-zc-button--icon { width: 30px; padding: 0; }
+.xn-zc-button--primary { border-color: var(--primary); background: var(--primary); color: var(--primary-fg); }
+.xn-zc-button--primary:hover:not(:disabled) { border-color: var(--primary-hover); background: var(--primary-hover); color: var(--primary-fg); }
+.xn-zc-button--danger { border-color: var(--error-border); background: var(--error-bg); color: var(--error-fg); }
+.xn-zc-button--danger:hover:not(:disabled) { border-color: var(--error-fg); background: var(--error-bg); color: var(--error-fg); }
+.xn-zc-spin { animation: xn-spin 900ms linear infinite; }
+/* What the host reports about a conversation: one column, as wide as its text. */
+.xn-conversation__status { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; flex: none; box-sizing: border-box; width: min(var(--xn-reading-width, 848px), calc(100% - 48px)); margin-inline: auto; padding-top: 6px; }
+html[data-xn-palette="claudex"] .xn-conversation { --xn-reading-width: var(--claudex-column); }
+.xn-conversation__status:not(:has(> :not(:empty))) { display: none; }
+.xn-conversation__status > * { box-sizing: border-box; width: 100% !important; max-width: none !important; margin-inline: 0 !important; }
+.xn-conversation__status > .xn-run-recovery { padding-inline: 8px; }
+@media (max-width: 620px) { .xn-conversation__status { width: calc(100% - 28px); } }
+.xn-zc-editor { width: min(100%, 576px); }
+.xn-zc-editor__card { display: grid; box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg-input, var(--bg-card)); transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease; }
+.xn-zc-editor__card:focus-within { border-color: color-mix(in oklab, var(--fg) 45%, transparent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--fg) 6%, transparent); }
+.xn-zc-editor .xn-zc-editor__card textarea { width: 100%; min-height: 46px; max-height: min(320px, 45vh); padding: 12px 14px 6px; box-sizing: border-box; resize: none; border: 0; border-radius: 12px; outline: 0; background: transparent; box-shadow: none; color: var(--conversation-fg); font: inherit; line-height: 1.6; }
+.xn-zc-editor__attachments { padding: 4px 12px 0; }
+.xn-zc-editor__bar { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 6px 8px 8px; }
+.xn-zc-editor__rewind { padding: 0 10px 0 8px; }
+.xn-zc-editor__end { display: inline-flex; gap: 6px; margin-left: auto; }
+.xn-zc-editor__note { margin: 8px 2px 0; color: var(--fg-muted); font-size: 12px; line-height: 1.5; }
+.xn-zc-editor__note[role="alert"] { color: var(--error-fg); }
 .xn-zc-action-error { font-size: 12px; color: var(--error-fg); }
 .xn-run-recovery { display: flex; justify-content: flex-start; margin: 0 auto; width: min(100%, 896px); box-sizing: border-box; padding: 8px 24px; }
 .xn-run-recovery .xn-zc-retry, .xn-run-error .xn-zc-retry { padding: 6px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); color: var(--fg-subtle); font: var(--xn-ui-font-size, 14px)/1.5 var(--font-sans); cursor: pointer; }
@@ -96,8 +120,6 @@
 .xn-zc-ref pre { flex: 1 0 100%; box-sizing: border-box; max-height: 180px; margin: 4px 0 0; overflow: auto; padding: 8px; border-radius: 6px; background: var(--bg); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--font-mono); }
 .xn-zc-ref__image { display: block; flex: 1 0 100%; max-width: min(100%, 480px); max-height: 240px; margin-top: 4px; object-fit: contain; }
 .xn-zc-work-check { display: inline-flex; flex: none; align-items: center; gap: 4px; white-space: nowrap; margin-left: 8px; color: var(--ok-fg, var(--success)); font-size: .92em; }
-.xn-zc-editor-rewind { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; cursor: pointer; }
-.xn-zc-editor-rewind > small { flex-basis: 100%; color: var(--conversation-muted); }
 
 /* "Result came from": chips after a collect step that jump to the child's card. */
 .xn-zc-subagent-sources { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin: 4px 0 0 26px; font-size: 12px; color: var(--conversation-muted); }

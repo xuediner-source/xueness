@@ -77,7 +77,7 @@ export function fitsImageBudget(byteLength: number): boolean {
     && Math.ceil(base64Bytes * READ_IMAGE_TOKEN_TO_BASE64_CHAR_RATIO) <= READ_IMAGE_MAX_TOKENS;
 }
 
-function decode(data: Uint8Array): Raster {
+export function decodeImage(data: Uint8Array): Raster {
   if (isPng(data)) return decodePng(data);
   if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) {
     const { raster, orientation } = decodeJpeg(data);
@@ -158,7 +158,7 @@ export function prepareImageForModel(input: Uint8Array, mediaType: string): Prep
   }
   let image: Raster;
   try {
-    image = decode(input);
+    image = decodeImage(input);
   } catch {
     throw new ImagePrepareError("processing_failed", "Unable to decode image data");
   }

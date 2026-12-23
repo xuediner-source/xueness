@@ -66,7 +66,6 @@
 .xn-session-fork__button:disabled { opacity: .45; cursor: not-allowed; }
 .xn-session-fork__sr-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .xn-session-fork__spin { animation: xn-session-fork-spin 1s linear infinite; }
-.xn-shell-layout .xn-conv-header__fork:disabled { opacity: .45; cursor: not-allowed; }
 .xn-session-fork-provenance { display: flex; max-width: 100%; align-items: center; flex-wrap: wrap; gap: 6px; margin: -3px 24px 6px; color: var(--fg-muted); font-size: 11px; line-height: 16px; overflow-wrap: anywhere; }
 .xn-session-fork-provenance__open { border: 0; padding: 0; background: transparent; color: var(--accent, #6377d9); font: inherit; text-decoration: underline; cursor: pointer; white-space: nowrap; }
 .xn-session-fork-provenance__open:disabled { opacity: .55; cursor: default; }

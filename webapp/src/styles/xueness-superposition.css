@@ -14,12 +14,6 @@
  * exactly (the palette guard sits in :where()) so its weight is unchanged. */
 :where(html:not([data-xn-palette])) .xn-shell-layout .xn-composer--with-top-content:focus-within { border: revert-layer; background: revert-layer; }
 :where(html:not([data-xn-palette])) .xn-shell-layout .xn-md__heading:first-child { margin-top: revert-layer; }
-:where(html:not([data-xn-palette])) .xn-shell-layout .xn-conv-header__menu .xn-conv-header__action,
-:where(html:not([data-xn-palette])) .xn-shell-layout .xn-conv-header__menu .xn-conv-header__action--danger { color: revert-layer; }
-:where(html:not([data-xn-palette])) .xn-shell-layout .xn-conv-header__menu .xn-conv-header__action--danger:hover { background: revert-layer; }
-:where(html:not([data-xn-palette])) .xn-shell-layout .xn-conv-header__more[open] > summary { background: revert-layer; color: revert-layer; }
-:where(html:not([data-xn-palette])) .xn-shell-layout .xn-session-header.xn-conv-header { border: revert-layer; background: revert-layer; backdrop-filter: revert-layer; }
-:where(html:not([data-xn-palette])) .xn-shell-layout .xn-session-header .xn-conv-header__title { font-size: revert-layer; font-weight: revert-layer; }
 
 html:not([data-xn-palette]) {
   --xn-tile: #111111;
@@ -59,7 +53,7 @@ html:not([data-xn-palette]) ::selection { background: color-mix(in oklab, var(--
 html:not([data-xn-palette]) body { background: var(--bg-window); font-feature-settings: "tnum" 0; }
 html:not([data-xn-palette]) * { scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--fg) 20%, transparent) transparent; }
 html:not([data-xn-palette]) :is(button, summary, a, [role="option"], [role="tab"]):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-html:not([data-xn-palette]) :is(input, textarea, select):not([type="checkbox"]):not([type="radio"]):not(.xn-composer__input):focus-visible { outline: none; border-color: color-mix(in oklab, var(--accent-brand) 55%, transparent); box-shadow: var(--xn-ring); }
+html:not([data-xn-palette]) :is(input, textarea, select):not([type="checkbox"]):not([type="radio"]):not(.xn-composer__input):not(.xn-zc-editor__field):focus-visible { outline: none; border-color: color-mix(in oklab, var(--accent-brand) 55%, transparent); box-shadow: var(--xn-ring); }
 html:not([data-xn-palette]) kbd { font-family: var(--font-mono); }
 html:not([data-xn-palette]) time { font-variant-numeric: tabular-nums; }
 
@@ -145,19 +139,7 @@ html:not([data-xn-palette]) .xn-sidebar-footer__action:hover { color: var(--fg);
 html:not([data-xn-palette]) .xn-sidebar-resizer:hover,
 html:not([data-xn-palette]) .xn-sidebar-resizer:active { background: linear-gradient(to right, transparent 2px, color-mix(in oklab, var(--accent-brand) 45%, transparent) 2px 4px, transparent 4px); }
 
-/* ---------- Split groups and panes ---------- */
-html:not([data-xn-palette]) .xn-pane-workbench__groups { box-sizing: border-box; align-items: center; gap: 4px; height: 40px; min-height: 40px; padding: 0 10px; border-bottom: 1px solid var(--border); background: transparent; scrollbar-width: none; }
-html:not([data-xn-palette]) .xn-pane-workbench__group { position: relative; align-items: center; border-radius: 9px 9px 0 0; }
-html:not([data-xn-palette]) .xn-pane-workbench__group button { height: 30px; color: var(--fg-muted); font-size: 12.5px; font-weight: 500; transition: color var(--dur-fast) ease, background var(--dur-fast) ease; }
-html:not([data-xn-palette]) .xn-pane-workbench__group button:first-child { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 4px 0 12px; border-radius: 8px 0 0 8px; }
-html:not([data-xn-palette]) .xn-pane-workbench__group button + button { width: 24px; padding: 0; border-radius: 0 8px 8px 0; opacity: .55; font-size: 14px; }
-html:not([data-xn-palette]) .xn-pane-workbench__group:hover button { color: var(--fg); }
-html:not([data-xn-palette]) .xn-pane-workbench__group:hover button + button { opacity: 1; }
-html:not([data-xn-palette]) .xn-pane-workbench__group button + button:hover { background: var(--bg-hover); }
-html:not([data-xn-palette]) .xn-pane-workbench__group:has(> button[aria-pressed="true"]) { background: var(--bg-subtle); box-shadow: inset 0 0 0 1px var(--border); border-radius: 9px; }
-html:not([data-xn-palette]) .xn-pane-workbench__group:has(> button[aria-pressed="true"])::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -5px; height: 2px; border-radius: 2px; background: var(--fg); }
-html:not([data-xn-palette]) .xn-pane-workbench__group button[aria-pressed="true"] { color: var(--fg); }
-html:not([data-xn-palette]) .xn-pane-workbench__groups:has(> .xn-pane-workbench__group:only-child) .xn-pane-workbench__group:has(> button[aria-pressed="true"]) { background: transparent; box-shadow: none; }
+/* ---------- Panes of a split ---------- */
 
 html:not([data-xn-palette]) .xn-workbench-leaf { padding: 0; }
 html:not([data-xn-palette]) .xn-workbench-leaf[data-pane-focused="true"] { box-shadow: none; }
@@ -165,51 +147,22 @@ html:not([data-xn-palette]) .xn-pane-workbench__canvas:has(> .xn-workbench-leaf 
 html:not([data-xn-palette]) .xn-pane-workbench__canvas:has(> .xn-workbench-leaf ~ .xn-workbench-leaf) .xn-workbench-leaf + .xn-workbench-leaf { border-left: 1px solid var(--border); }
 html:not([data-xn-palette]) .xn-workbench-leaf__toolbar { gap: 2px; min-height: 30px; padding: 0 6px 0 14px; border-bottom: 1px solid color-mix(in oklab, var(--fg) 6%, transparent); color: var(--fg-muted); font-size: 11.5px; letter-spacing: .01em; }
 html:not([data-xn-palette]) .xn-workbench-leaf__toolbar > span { opacity: .9; }
-/* Split controls are drawn as pane glyphs; the text arrows stay as accessible fallback. */
-html:not([data-xn-palette]) .xn-workbench-leaf__toolbar > button { display: inline-grid; place-items: center; flex: 0 0 auto; width: 26px; height: 26px; padding: 0; border-radius: 7px; color: var(--fg-muted); font-size: 0; line-height: 0; transition: background var(--dur-fast) ease, color var(--dur-fast) ease, opacity var(--dur-fast) ease; }
-html:not([data-xn-palette]) .xn-workbench-leaf__toolbar > button::before { content: ""; width: 16px; height: 16px; background: currentColor; -webkit-mask: var(--xn-split-left) center / 16px 16px no-repeat; mask: var(--xn-split-left) center / 16px 16px no-repeat; }
-html:not([data-xn-palette]) .xn-workbench-leaf__toolbar > button:nth-of-type(2)::before { -webkit-mask-image: var(--xn-split-right); mask-image: var(--xn-split-right); }
-html:not([data-xn-palette]) .xn-workbench-leaf__toolbar > button:nth-of-type(3)::before { -webkit-mask-image: var(--xn-split-up); mask-image: var(--xn-split-up); }
-html:not([data-xn-palette]) .xn-workbench-leaf__toolbar > button:nth-of-type(4)::before { -webkit-mask-image: var(--xn-split-down); mask-image: var(--xn-split-down); }
-html:not([data-xn-palette]) .xn-workbench-leaf__toolbar > button:nth-of-type(5) { margin-left: 4px; }
-html:not([data-xn-palette]) .xn-workbench-leaf__toolbar > button:nth-of-type(5)::before { -webkit-mask-image: var(--xn-close); mask-image: var(--xn-close); }
+html:not([data-xn-palette]) .xn-workbench-leaf__toolbar > button { display: inline-grid; place-items: center; flex: 0 0 auto; width: 26px; height: 26px; padding: 0; border-radius: 7px; color: var(--fg-muted); transition: background var(--dur-fast) ease, color var(--dur-fast) ease; }
 html:not([data-xn-palette]) .xn-workbench-leaf__toolbar > button:hover:not(:disabled) { color: var(--fg); background: var(--bg-hover); }
-html:not([data-xn-palette]) .xn-workbench-leaf__toolbar > button:nth-of-type(5):hover { color: var(--error-fg); background: var(--error-bg); }
-html:not([data-xn-palette]) .xn-workbench-leaf__toolbar > button:disabled { opacity: .35; }
-/* A single pane needs no second header: its split controls join the group strip
- * (the pane title is already the tab and the conversation header). */
 html:not([data-xn-palette]) .xn-pane-workbench__canvas > .xn-workbench-leaf:only-of-type { overflow: visible; }
-html:not([data-xn-palette]) .xn-pane-workbench__canvas > .xn-workbench-leaf:only-of-type > .xn-workbench-leaf__toolbar { position: absolute; z-index: 3; top: -40px; right: 8px; height: 39px; min-height: 0; padding: 0; border: 0; background: transparent; }
-html:not([data-xn-palette]) .xn-pane-workbench__canvas > .xn-workbench-leaf:only-of-type > .xn-workbench-leaf__toolbar > span:first-child { display: none; }
-html:not([data-xn-palette]) .xn-pane-workbench:has(> .xn-pane-workbench__canvas > .xn-workbench-leaf:only-of-type) > .xn-pane-workbench__groups { padding-right: 128px; }
 html:not([data-xn-palette]) .xn-workbench-leaf[data-drop-side]::after { background: color-mix(in oklab, var(--fg) 6%, transparent); border: 2px dashed color-mix(in oklab, var(--fg) 45%, transparent); border-radius: 10px; }
 
-/* Secondary pane: its option strip sits on one line above the composer. */
-html:not([data-xn-palette]) .xn-pane-secondary-composer { border-top: 1px solid var(--border); background: linear-gradient(to bottom, transparent, color-mix(in oklab, var(--bg-subtle) 60%, transparent)); }
-html:not([data-xn-palette]) .xn-pane-secondary-composer > .xn-composer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding: 8px 12px 0; }
-html:not([data-xn-palette]) .xn-pane-secondary-composer > .xn-composer-toolbar > div { display: flex; align-items: center; gap: 4px; min-width: 0; width: auto; }
+/* A second pane: what it still has to say or ask stands above its composer. */
 html:not([data-xn-palette]) .xn-pane-secondary-composer > button,
-html:not([data-xn-palette]) .xn-pane-secondary-composer > p[role] { margin: 8px 12px 0; }
+html:not([data-xn-palette]) .xn-pane-secondary-composer > p[role] { margin: 0 24px 8px; }
 html:not([data-xn-palette]) .xn-pane-secondary-composer > button { height: 28px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 8px; color: var(--fg); background: var(--bg-panel); font-size: 12px; cursor: pointer; }
 html:not([data-xn-palette]) .xn-pane-secondary-composer > button:hover:not(:disabled) { background: var(--bg-subtle); }
 html:not([data-xn-palette]) .xn-pane-secondary-composer > p[role] { color: var(--fg-muted); font-size: 12px; }
-html:not([data-xn-palette]) .xn-pane-secondary-composer > .xn-composer-toolbar .xn-composer-toolbar__model-trigger { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-panel); color: var(--fg-subtle); font-family: inherit; font-size: 12px; letter-spacing: 0; }
-html:not([data-xn-palette]) .xn-pane-secondary-composer > .xn-composer-toolbar .xn-composer-toolbar__model-trigger::after { content: ""; width: 12px; height: 12px; background: currentColor; opacity: .7; -webkit-mask: var(--xn-chevron) center / 12px no-repeat; mask: var(--xn-chevron) center / 12px no-repeat; }
-html:not([data-xn-palette]) .xn-pane-secondary-composer > .xn-composer-toolbar .xn-composer-toolbar__model-trigger:hover { color: var(--fg); border-color: var(--border-strong); background: var(--bg-panel); }
 /* An empty pane shows the ψ emblem instead of a blank sheet. */
 html:not([data-xn-palette]) .xn-pane-conversation .xn-session-timeline-viewport__scroll:empty::before { content: ""; display: block; width: 132px; height: 132px; margin: max(40px, 18%) auto 0; background: var(--fg); -webkit-mask: var(--xn-emblem) center / contain no-repeat; mask: var(--xn-emblem) center / contain no-repeat; opacity: .14; pointer-events: none; }
 
 /* ---------- Conversation ---------- */
 html:not([data-xn-palette]) .xn-conversation { background: var(--bg-panel); }
-html:not([data-xn-palette]) .xn-conv-header { border-bottom: 1px solid color-mix(in oklab, var(--fg) 6%, transparent); background: color-mix(in oklab, var(--bg-panel) 86%, transparent); backdrop-filter: saturate(1.4) blur(10px); }
-html:not([data-xn-palette]) .xn-conv-header__title { font-size: 14px; font-weight: 650; letter-spacing: -.005em; }
-html:not([data-xn-palette]) .xn-conv-header__action,
-html:not([data-xn-palette]) .xn-conv-header__more > summary { border-radius: 8px; color: var(--fg-subtle); }
-html:not([data-xn-palette]) .xn-conv-header__action:hover,
-html:not([data-xn-palette]) .xn-conv-header__more > summary:hover { background: var(--bg-hover); color: var(--fg); }
-html:not([data-xn-palette]) .xn-conv-header__menu,
-html:not([data-xn-palette]) .xn-workbench-menu > div { border: 1px solid var(--border); border-radius: 12px; background: var(--bg-popover); box-shadow: var(--shadow-lg); }
-html:not([data-xn-palette]) .xn-conv-header__action--danger { color: var(--error-fg); }
 
 /* Optional-plugin entry: a one-line invitation in the reading column, not a banner. */
 html:not([data-xn-palette]) .xn-plugin-home-entry { box-sizing: border-box; min-height: 0; padding: 6px 10px 6px 12px; gap: 10px; border: 1px dashed var(--xn-dash); border-radius: 10px; background: var(--bg-subtle); color: var(--fg-muted); box-shadow: none; transition: border-color var(--dur-normal) ease, background var(--dur-normal) ease; }
@@ -333,7 +286,6 @@ html:not([data-xn-palette]) .xn-start-page__workspace-popover { border: 1px soli
 html:not([data-xn-palette]) .xn-empty-state-shell .xn-session-empty-composite { position: relative; box-sizing: border-box; justify-content: center; padding: clamp(18px, 6vh, 64px) 24px clamp(20px, 5vh, 48px); }
 html:not([data-xn-palette]) .xn-empty-state-shell .xn-session-timeline-empty--centered,
 html:not([data-xn-palette]) .xn-empty-state-shell .xn-empty-state-content { display: contents; }
-html:not([data-xn-palette]) .xn-empty-state-shell .xn-hero__bar { order: 0; }
 html:not([data-xn-palette]) .xn-empty-state-shell .xn-hero__intro { order: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; width: min(720px, 100%); padding-top: 16px; margin-bottom: 26px; }
 html:not([data-xn-palette]) .xn-empty-state-shell .xn-session-composer-dock--centered { order: 2; flex: 0 0 auto; padding: 0; }
 html:not([data-xn-palette]) .xn-empty-state-shell .xn-start-page { order: 3; width: min(672px, 100%); margin-top: 18px; }
@@ -394,7 +346,6 @@ html:not([data-xn-palette]) .xn-start-page__recent-meta > time { grid-column: 2;
 }
 
 /* ---------- Leftover hues from feature plugins, folded into ink ---------- */
-html:not([data-xn-palette]) .xn-reasoning-slider__energy { background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--fg) 46%, transparent), color-mix(in oklab, var(--fg) 72%, transparent)), linear-gradient(100deg, transparent 30%, rgb(255 255 255 / .35) 50%, transparent 70%); background-size: 100% 100%, 200% 100%; }
 html:not([data-xn-palette]) .xn-model-monitor-home { border-color: var(--border); background: var(--bg-card); }
 html:not([data-xn-palette]) .xn-model-monitor-home.is-different { border-color: var(--border-strong); border-style: dashed; }
 html:not([data-xn-palette]) .xn-model-monitor-home__icon { border-color: var(--border); background: var(--bg-subtle); }
@@ -432,10 +383,6 @@ html:not([data-xn-palette]) .xn-command-option[data-active="true"] { box-shadow:
 html:not([data-xn-palette]) { --xn-aurora-color: var(--xn-run-fg); }
 
 /* The header hairline is earned by scrolling (motion.css draws it). */
-html:not([data-xn-palette]) .xn-conv-header { border-bottom-color: transparent; }
-@supports not (animation-timeline: scroll()) {
-  html:not([data-xn-palette]) .xn-conv-header { border-bottom-color: color-mix(in oklab, var(--fg) 6%, transparent); }
-}
 
 /* Work-log nodes: observed (ink), waiting (sodium), still open (H-beta, with a ripple). */
 html:not([data-xn-palette]) .xn-zc-work-content > :is(.xn-zc-tool, .xn-zc-reasoning)::before { transition: background-color 260ms var(--xn-ease), box-shadow 260ms var(--xn-ease), scale 260ms var(--ease-spring); }

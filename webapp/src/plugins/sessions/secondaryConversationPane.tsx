@@ -12,7 +12,8 @@ import { ConversationTimelineViewport } from './ConversationTimelineViewport';
 import { projectSnapshotTimelineRows } from './paneConversation';
 import { SecondaryPaneComposer, PaneComposer, type PaneComposerProps } from './secondaryPaneComposer';
 import { paneBindingKey, paneSubscriberId, type PaneIdentity } from './paneIdentity';
-import type { PaneRunOptions } from './paneRunOptions';
+import { updatePaneRunOptions, type PaneRunOptions } from './paneRunOptions';
+import { sessionRunChoices } from './sessionChoices';
 import { getRunChoices, setRunChoices, type RunChoices } from '../../xuenessBridge';
 import { ZCodeConversation } from './ZCodeConversation';
 import { createRemoteWorkflowTransport } from '../remote/remoteWorkflowTransport';
@@ -25,6 +26,9 @@ import type { RemoteSessionAdapter } from '../remote/remoteSessionAdapter';
 
 const noRemoteSubscription = () => () => undefined;
 const remoteUnavailable = () => false;
+
+/** Bindings that already took over their conversation's own model and permission; what is picked afterwards stays. */
+const settledBindings = new Set<string>();
 
 /** Secondary conversation plus its own composer. The transport subscriber is independent of the primary pane. */
 export function SecondaryConversationPane({ sessionId, subscriberId, enabled, filesEffective, effectivePluginIds, workspaceRoot = '', sendShortcut = 'enter', shortcutBindings = {}, identity, choices, onChoicesChange, onConfigureModels, draftAlias, onCreateSession, onSessionPromoted, allowDraftCreation, remoteAdapter, safetyStopEnabled = false, onForkSession }: {
@@ -112,6 +116,11 @@ export function SecondaryConversationPane({ sessionId, subscriberId, enabled, fi
   const plugins = remote ? new Set([...(effectivePluginIds ?? ['sessions'])].filter(id => id !== 'files' && id !== 'subagents'))
     : effectivePluginIds ?? new Set(filesEffective ? ['files', 'sessions'] : ['sessions']);
   const session = snapshot?.session;
+  useEffect(() => {
+    if (!runtimeSessionId || !session || !choices || !onChoicesChange || settledBindings.has(bindingKey) || !isCurrent()) return;
+    settledBindings.add(bindingKey);
+    onChoicesChange(updatePaneRunOptions(choices, sessionRunChoices(session)));
+  }, [bindingKey, runtimeSessionId, session, choices, onChoicesChange, isCurrent]);
   const editTransport = useMemo(() => adapter ? createRemoteMessageEditAttachmentTransport(adapter, isCurrent) : undefined, [adapter, isCurrent]);
   const editPreviewTransport = useMemo<AttachmentPreviewTransport | undefined>(() => adapter ? (ref, signal, chunkIndex) => adapter.historyMedia.preview(sessionId, ref, signal, chunkIndex) : undefined, [adapter, sessionId]);
   const history = usePaneHistoryActions({ commands: sharedCommands, operationGate, bindingKey, session, enabled, remote, remoteAdapter: adapter, choices, onChoicesChange, onRefresh: transport.refresh });
@@ -146,7 +155,7 @@ export function SecondaryConversationPane({ sessionId, subscriberId, enabled, fi
       onRefresh={transport.refresh} readSession={readSession} onRestoreWithdrawal={value => setRestoredWithdrawal({ key: bindingKey, value })}
       guardedAvailable={!!effectivePluginIds?.has('planning')} />}
     {identity && choices && onChoicesChange ? <PaneComposer operationGate={operationGate} sharedCommands={sharedCommands} identity={identity} choices={choices} onChoicesChange={onChoicesChange} onConfigureModels={onConfigureModels}
-      restoreWithdrawal={restoredWithdrawal?.key === bindingKey ? restoredWithdrawal.value : undefined}
+      restoreWithdrawal={restoredWithdrawal?.key === bindingKey ? restoredWithdrawal.value : undefined} session={session}
       draftAlias={draftAlias} allowDraftCreation={allowDraftCreation} onCreateSession={onCreateSession} onSessionPromoted={onSessionPromoted}
       enabled={enabled} guidanceTransport={workflow?.guidance} readSession={readSession} remoteAdapter={adapter} onRemoteReceiptChecked={() => { void transport.refresh(); }} attachmentsEnabled={filesEffective} effectivePluginIds={effectivePluginIds} running={running} stopping={session?.status === 'stopping'}
       activeTurnId={typeof session?.active_turn_id === 'string' ? session.active_turn_id : null}

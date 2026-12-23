@@ -1,25 +1,23 @@
 import { usePaneControlShortcuts } from './paneShortcutActions';
 import React, { useEffect, useRef, useState } from 'react';
-import { Columns2 } from 'lucide-react';
-import { t as tr } from '../../i18n';
+import { X } from 'lucide-react';
+import { t as tr, tf } from '../../i18n';
 import type { RunChoices } from '../../xuenessBridge';
 import { ConversationPane } from './secondaryConversationPane';
 import type { PaneComposerProps } from './secondaryPaneComposer';
 import { usePaneWorkbench } from './usePaneWorkbench';
 import { paneScopeKey, PRIMARY_PANE_ID, clampPaneRatio, setTreeSplitRatio, type PaneScope, type PaneSide, type TreeBinding } from './paneTree';
-import { resolveSessionPlacement, type PaneGroups } from './paneGroups';
+import { isSplitGroup, resolveSessionPlacement, type PaneGroups } from './paneGroups';
 import { paneBindingKey, paneScopeIdentity, type PaneIdentity } from './paneIdentity';
 import { paneRestoreAllowsWrites } from './paneRestore';
 import { paneTreeGeometry, type PaneSplitGeometry } from './paneGeometry';
 import { PANE_SESSION_DRAG_MIME } from './paneLayout';
 import { paneDropSide, readTreePaneDrop } from './paneDrop';
 import { useScopedSessionCommands } from './scopedCommands';
-import { PaneGroupSwitcher } from './PaneGroupSwitcher';
+import { SplitMenu } from './SplitMenu';
 import type { RemoteSessionAdapter } from '../remote/remoteSessionAdapter';
 import './pane-workbench.css';
 
-const SIDES: readonly PaneSide[] = ['left', 'right', 'up', 'down'];
-const LABELS: Record<PaneSide, string> = { left: '向左分屏', right: '向右分屏', up: '向上分屏', down: '向下分屏' };
 
 export const paneLeafReactKey = (groupId: string | undefined, paneId: string): string => paneId === PRIMARY_PANE_ID ? PRIMARY_PANE_ID : JSON.stringify([groupId, paneId]);
 
@@ -38,7 +36,7 @@ export type PaneSelectionHandler = (sessionId: string) => boolean;
 type PaneSessionRow = { id: string; root?: string; title?: string; task?: string };
 export type SessionPaneWorkbenchProps = {
   enabled: boolean; primaryBinding: TreeBinding; children: React.ReactNode;
-  renderHeader?: (splitControls: React.ReactNode, groupSwitcher: React.ReactNode) => React.ReactNode;
+  renderHeader?: (splitControls: React.ReactNode) => React.ReactNode;
   auxiliaryView?: React.ReactNode;
   initialRunOptions: Readonly<RunChoices>; filesEffective: boolean; settingsEffective: boolean;
   effectivePluginIds: ReadonlySet<string>; sendShortcut: 'enter' | 'mod-enter'; shortcutBindings: Record<string, string>;
@@ -202,17 +200,13 @@ export function SessionPaneWorkbench(props: SessionPaneWorkbenchProps) {
     const session = sessionsForScope(binding.scope).find(item => item.id === binding.sessionId);
     return session?.title || session?.task || (binding.sessionId ?? tr('新会话'));
   };
-  // Quiet header: splitting is an icon, and it is not offered where the window is too narrow to split.
-  const splitControls = !controller.wide ? null : <details className="xn-session-header__splits" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.open = false; }}
-      onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); } }}>
-      <summary aria-label={tr('分屏')} title={tr('分屏')}><Columns2 size={15} aria-hidden="true" /></summary><div>{SIDES.map(side => <button type="button" key={side} title={tr(LABELS[side])} aria-label={tr(LABELS[side])}
-        disabled={!controller.wide || geometry.leaves.length >= 4} onClick={event => { event.currentTarget.closest('details')!.open = false; controller.focus(focused); controller.split(side); }}>{tr(LABELS[side])}</button>)}</div></details>;
-  const groupSwitcher = <PaneGroupSwitcher value={group?.groupId} groups={controller.state.groups.map((item, index) => ({ id: item.groupId,
-    title: sessionsForScope(item.tree.bindings.primary.scope).find(session => session.id === item.tree.bindings.primary.sessionId)?.title || `${tr('分屏组')} ${index + 1}`,
-    panes: paneTreeGeometry(item.tree.root).leaves.length }))}
-    onSelect={id => selectRequiredPrimary(controller.activateGroup(id))} onClose={id => selectRequiredPrimary(controller.closeGroup(id))} />;
+  const name = (binding: TreeBinding) => sessionsForScope(binding.scope).find(item => item.id === binding.sessionId)?.title || sessionsForScope(binding.scope).find(item => item.id === binding.sessionId)?.task || tr('新会话');
+  const splitControls = <SplitMenu wide={controller.wide} full={geometry.leaves.length >= 4} activeId={group?.groupId ?? null}
+    splits={controller.state.groups.filter(isSplitGroup).map(item => ({ id: item.groupId, leaves: paneTreeGeometry(item.tree.root).leaves.map(leaf => ({ ...leaf, title: name(item.tree.bindings[leaf.paneId]!) })) }))}
+    onSplit={side => { controller.focus(focused); controller.split(side); }} onSelect={id => selectRequiredPrimary(controller.activateGroup(id))}
+    onClose={id => selectRequiredPrimary(controller.closeGroup(id))} onCloseAll={() => selectRequiredPrimary(controller.closeAllSplits())} />;
   return <div className="xn-pane-workbench" aria-label={tr('会话工作区')} data-testid="xn-pane-workbench">
-    {props.renderHeader?.(splitControls, groupSwitcher) ?? <header className="xn-pane-workbench__fallback-header"><span>{title(PRIMARY_PANE_ID)}</span>{groupSwitcher}{splitControls}</header>}
+    {props.renderHeader?.(splitControls) ?? <header className="xn-pane-workbench__fallback-header"><span>{title(PRIMARY_PANE_ID)}</span>{splitControls}</header>}
     {['invalid', 'pendingLegacy', 'unavailable'].includes(controller.storageStatus) && <p role="status" className="xn-pane-workbench__notice">{tr(controller.storageStatus === 'unavailable' ? '分屏布局未能保存' : '原有分屏记录已保留，当前布局仅在此窗口有效。')}</p>}
     {!props.auxiliaryView && !controller.wide && geometry.leaves.length > 1 && <div className="xn-pane-workbench__tabs" role="toolbar" aria-label={tr('显示此分屏')}>
       {geometry.leaves.map(leaf => <button type="button" key={leaf.paneId} aria-pressed={focused === leaf.paneId} onClick={() => focus(leaf.paneId)}>{title(leaf.paneId)}</button>)}
@@ -261,9 +255,12 @@ export function SessionPaneWorkbench(props: SessionPaneWorkbenchProps) {
               {remoteSessions.map(item => <option key={item.id} value={item.id}>{item.title || item.task || item.id}</option>)}
             </select>}
             {remoteAdapter?.indexTruncated && <span role="status">{tr('仅显示最近 1000 个远程会话，已保存的分屏会话仍会保留。')}</span>}
-            {SIDES.map(side => <button type="button" key={side} title={tr(LABELS[side])} aria-label={tr(LABELS[side])}
-              disabled={!controller.wide || geometry.leaves.length >= 4} onClick={() => { controller.focus(leaf.paneId); controller.split(side); }}>{ {left:'←',right:'→',up:'↑',down:'↓'}[side] }</button>)}
-            {!primary && <button type="button" aria-label={tr('关闭分屏')} onClick={() => controller.close(leaf.paneId)}>×</button>}
+            {(!primary || geometry.leaves.length === 2) && <button type="button" aria-label={tf('关闭分屏：{0}', [title(leaf.paneId)])} title={tr('关闭分屏')} onClick={() => {
+              if (!primary) { controller.close(leaf.paneId); return; }
+              // Closing the main pane of two leaves the other one as the conversation on screen.
+              const other = geometry.leaves.find(item => item.paneId !== leaf.paneId);
+              if (other && group) { controller.focus(other.paneId); selectRequiredPrimary(controller.closeGroup(group.groupId)); }
+            }}><X size={14} aria-hidden="true" /></button>}
           </div>}
           <div className="xn-workbench-leaf__content">
             {!primary && restore?.kind === 'unknown' && restore.reason !== 'remote-route-required' && <p role="status">{tr('会话连接尚未确认')} <button type="button" onClick={() => controller.retryRestore(leaf.paneId)}>{tr('重试连接')}</button></p>}

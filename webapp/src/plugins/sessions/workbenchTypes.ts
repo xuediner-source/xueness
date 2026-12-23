@@ -59,6 +59,8 @@ export type WorkbenchSession = {
   guidance_history?: PendingGuidance[];
   current_queue_item_id?: string | null;
   todos?: unknown[];
+  /** One sentence above the task list, written by the model. */
+  todo_intro?: string | null;
   pending_question?: string | null;
   /** Bounded provider reasoning, keyed by the assistant message's journal index. */
   reasoning_history?: ReasoningHistoryEntry[];
@@ -99,6 +101,8 @@ export type WorkbenchSession = {
   pause_code?: string | null;
   permission_mode?: PermissionMode;
   browser_enabled?: boolean;
+  /** The conversation last ran in persistent mode. */
+  persistent_mode?: boolean;
   remote_connection?: { id: string; digest: string } | null;
   forkParent?: ForkParentInfo | null;
   /** Set on a sub-session: the session it was started from (`sessions.sub_sessions`). */
@@ -212,7 +216,7 @@ export type ReferenceAnchorRole = "user" | "assistant";
 
 export type TimelineRow =
   | { kind: "subagent"; seq: number; turnId: string; toolCallId: string; taskId: string; agent: string; label: string; status: "running" | "completed" | "failed" | "cancelled" | "paused" | "unknown"; summary: string; childSessionId?: string; steps?: number; startedAt?: number; endedAt?: number }
-  | { kind: "user"; seq: number; turnId: string; text: string; displayText?: string; messageId?: string; messageIndex?: number; messageRevision?: string }
+  | { kind: "user"; /** Written by the host to go on with a goal, not by the person. */ continuation?: import('./continuation').Continuation; seq: number; turnId: string; text: string; displayText?: string; messageId?: string; messageIndex?: number; messageRevision?: string }
   | { kind: "assistant"; seq: number; turnId: string; text: string; displayText?: string; reasoning?: string; messageId?: string; streamId?: string; messageIndex?: number; messageRevision?: string; feedback?: 'like' | 'dislike'; streaming?: boolean; startedAt?: number; endedAt?: number; interrupted?: boolean }
   | {
       kind: "tool";

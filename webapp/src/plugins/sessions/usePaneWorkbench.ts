@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { RunChoices } from '../../xuenessBridge';
-import { addPaneGroup, focusGroupPane, initialPaneGroups, openGroupSession, removePaneGroup, resolveSessionPlacement, updatePaneGroup, type PaneGroups } from './paneGroups';
+import { closeSplits, focusGroupPane, initialPaneGroups, openGroupSession, removePaneGroup, resolveSessionPlacement, showPaneGroup, tidyPaneGroups, unsplitGroup, updatePaneGroup, type PaneGroups } from './paneGroups';
 import { bindCreatedPaneSession, closeTreePane, paneLeafIds, replaceTreeBinding, setTreeSplitRatio, validTreeBinding, type PaneSide, type PaneTree, type TreeBinding } from './paneTree';
 import { decodePaneGroups, encodePaneGroups, PANE_GROUP_STORAGE_KEY } from './panePersistence';
 import { getWorkbenchStorage } from '../desktop/desktopStorage';
@@ -74,8 +74,9 @@ export class PaneWorkbenchController {
     }
     return keys;
   }
-  private commit(state: PaneGroups, preserve?: string): TreeBinding | null {
+  private commit(next: PaneGroups, preserve?: string): TreeBinding | null {
     if (!this.allowed()) return null;
+    const state = next === this.snapshot.state ? next : tidyPaneGroups(next);
     if (state !== this.snapshot.state) {
       // Set the tree before reconciliation so identities point to the new ownership.
       this.snapshot = { ...this.snapshot, state };
@@ -114,11 +115,12 @@ export class PaneWorkbenchController {
     if (result.kind === 'ok') {
       // A v1 record under the v2 key must be preserved byte-for-byte too.
       this.writable = !result.migrated || legacy;
-      this.snapshot = { ...this.snapshot, state: result.state };
-      this.reconcileRuntime(result.state); this.publish(result.state, this.writable ? 'ready' : 'pendingLegacy');
-      if (result.migrated && this.writable && this.storage) {
-        try { this.storage.setItem(PANE_GROUP_STORAGE_KEY, encodePaneGroups(result.state)); }
-        catch { this.publish(result.state, 'unavailable'); }
+      const state = tidyPaneGroups(result.state);
+      this.snapshot = { ...this.snapshot, state };
+      this.reconcileRuntime(state); this.publish(state, this.writable ? 'ready' : 'pendingLegacy');
+      if ((result.migrated || state !== result.state) && this.writable && this.storage) {
+        try { this.storage.setItem(PANE_GROUP_STORAGE_KEY, encodePaneGroups(state)); }
+        catch { this.publish(state, 'unavailable'); }
       }
     } else if (result.kind === 'empty') {
       this.snapshot = { ...this.snapshot, state: initialPaneGroups() }; this.reconcileRuntime(this.snapshot.state);
@@ -143,7 +145,7 @@ export class PaneWorkbenchController {
     const state = this.snapshot.state, existing = resolveSessionPlacement(state, binding);
     // A repeated draft selection is still its current owner, not a new empty group.
     if (binding.sessionId === null && this.activeGroup() && sameBinding(this.activeGroup()!.tree.bindings.primary, binding)) return this.requiredPrimaryBinding();
-    return this.commit(existing ? focusGroupPane(state, existing, this.now()) : addPaneGroup(state, this.createId('group'), binding, this.now()));
+    return this.commit(existing ? focusGroupPane(state, existing, this.now()) : showPaneGroup(state, this.createId('group'), binding, this.now()));
   };
   selectPrimary = this.ensureGroup;
   /** Automatic detail hydration must not turn a restored secondary focus into a selection. */
@@ -170,7 +172,10 @@ export class PaneWorkbenchController {
     const group = this.group(groupId);
     return !this.allowed() || !group ? null : this.commit(focusGroupPane(this.snapshot.state, { groupId, paneId: group.tree.focus }, this.now()));
   };
-  closeGroup = (groupId: string): TreeBinding | null => this.commit(removePaneGroup(this.snapshot.state, groupId));
+  /** The split on screen ends in its focused pane; another one simply goes. */
+  closeGroup = (groupId: string): TreeBinding | null => this.commit(groupId === this.snapshot.state.activeGroupId
+    ? unsplitGroup(this.snapshot.state, groupId, this.now()) : removePaneGroup(this.snapshot.state, groupId));
+  closeAllSplits = (): TreeBinding | null => this.commit(closeSplits(this.snapshot.state, this.now()));
   openSession = (binding: TreeBinding, side: PaneSide = 'right', anchor?: string): TreeBinding | null => {
     if (!this.allowed()) return null;
     const group = this.activeGroup();
@@ -306,7 +311,7 @@ export function usePaneWorkbench(options: PaneWorkbenchOptions) {
     wide: options.enabled && wide, storageStatus: snapshot.storageStatus,
     ensureGroup: controller.ensureGroup, selectPrimary: controller.selectPrimary, syncPrimary: controller.syncPrimary, openSession: controller.openSession,
     split: controller.split, close: controller.close, focus: controller.focus, resize: controller.resize,
-    activateGroup: controller.activateGroup, closeGroup: controller.closeGroup, replaceBinding: controller.replaceBinding,
+    activateGroup: controller.activateGroup, closeGroup: controller.closeGroup, closeAllSplits: controller.closeAllSplits, replaceBinding: controller.replaceBinding,
     identity: controller.identity, runOptions: controller.runOptions, updateRunOptions: controller.updateRunOptions,
     promotionCallback: controller.promotionCallback, restoreStatus: controller.restoreStatus, retryRestore: controller.retryRestore,
   };

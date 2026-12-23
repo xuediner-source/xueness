@@ -40,6 +40,7 @@
     { "id": "swarm.verifier", "name": "验证者检查改动并给出结论，可用不同模型", "nameEn": "Verifier checks changes and reports a verdict, on any model" },
     { "id": "swarm.pane", "name": "蜂群面板：看板与成员", "nameEn": "Swarm pane: board and members" },
     { "id": "swarm.graph_replay", "name": "提及关系图与回放", "nameEn": "Mention graph with replay" },
+    { "id": "swarm.role_models", "name": "按角色指定成员模型：协调者、工作者（可多个轮流）、验证者", "nameEn": "Models by role: coordinator, workers (several take turns) and verifier" },
     { "id": "swarm.judge_per_swarm", "name": "每个蜂群可选工具调用判定模型", "nameEn": "Tool-call judge selectable per swarm" },
     { "id": "swarm.dynamic_roster", "name": "运行中动态增员、分片扩容、助手归属与温上下文分叉", "nameEn": "Mid-flight worker/shard addition, worker-owned helpers, and warm context forking" },
     { "id": "swarm.threads_and_channels", "name": "工作线程分组与频道管理（创建、归档、订阅）", "nameEn": "Workstream threads and channel management (create, archive, subscribe)" },
@@ -59,6 +60,7 @@
     "plugins/swarm/swarmMarkdown.tsx",
     "plugins/swarm/swarmApi.ts",
     "plugins/swarm/SwarmSettings.tsx",
+    "plugins/swarm/SwarmPlanFigure.tsx",
     "plugins/swarm/SwarmDiagram.tsx",
     "plugins/swarm/swarmTimeline.ts"
   ]
