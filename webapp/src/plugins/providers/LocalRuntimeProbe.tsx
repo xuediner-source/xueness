@@ -2,7 +2,8 @@
  * After a successful connection test on a loopback endpoint: ask the server
  * what the local runtime is really running (context window, native tool
  * support), compare it with the saved profile, and offer the suggested
- * values. Applying only edits the draft; the person still saves.
+ * values. Applying only edits the draft; the person still saves (`savesNow`:
+ * the caller stores it at once, as the local deployment page does).
  */
 import { useEffect, useState } from 'react';
 import { Cpu, TriangleAlert } from 'lucide-react';
@@ -37,7 +38,7 @@ function findingText(finding: Finding): string {
   }
 }
 
-export function LocalRuntimeProbe({ providerId, runKey, disabled, onApply }: { providerId: string; runKey: unknown; disabled?: boolean; onApply(suggestion: RuntimeSuggestion): void }) {
+export function LocalRuntimeProbe({ providerId, runKey, disabled, savesNow = false, onApply }: { providerId: string; runKey: unknown; disabled?: boolean; savesNow?: boolean; onApply(suggestion: RuntimeSuggestion): void }) {
   const [probe, setProbe] = useState<Probe | null>(null);
   const [applied, setApplied] = useState(false);
   useEffect(() => {
@@ -60,6 +61,6 @@ export function LocalRuntimeProbe({ providerId, runKey, disabled, onApply }: { p
       : <p key={finding.code} className="xn-provider-hint">{findingText(finding)}</p>)}
     {parts.length > 0 && <p className="xn-provider-hint">
       <button type="button" className="xn-provider-button" disabled={disabled || applied} onClick={() => { onApply(suggestion); setApplied(true); }}>
-        {applied ? tr('已填入，保存后生效') : tf('采用建议：{0}', [parts.join('、')])}</button></p>}
+        {applied ? tr(savesNow ? '正在保存…' : '已填入，保存后生效') : tf('采用建议：{0}', [parts.join('、')])}</button></p>}
   </div>;
 }

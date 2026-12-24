@@ -12,6 +12,8 @@ export const WhatsNewList = lazy(() => import("../updates/WhatsNew").then(module
 export const WhatsNewNotice = lazy(() => import("../updates/WhatsNew").then(module => ({ default: module.WhatsNewNotice })));
 export const DesktopUpdates = lazy(() => import("../updates/DesktopUpdates").then(module => ({ default: module.DesktopUpdates })));
 export const ModelManager = lazy(() => import("../providers").then(module => ({ default: module.ModelManager })));
+export const LocalDeployPage = lazy(() => import("../providers/localDeploy/LocalDeployPage"));
+export const LocalDeployEntry = lazy(() => import("../providers/localDeploy/LocalDeployEntry"));
 // Marketplace plugins: their interface comes from the package the user downloaded (see optionalFrontend.ts).
 export const MagpiePanel = optionalComponent<{ embedded?: boolean; onModelsChanged?: () => void; onSelectModel?: (profileId: string) => void }>('magpie', 'MagpiePanel');
 export const ColabPanel = optionalComponent<{ embedded?: boolean; onModelsChanged?: () => void; onSelectModel?: (profileId: string) => void }>('colab', 'ColabPanel');

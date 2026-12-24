@@ -50,7 +50,7 @@ function writeCache(stateDir: string | null, key: string, value: Inspection): vo
 }
 
 /** Other variants of the same model reuse the reference's structure at their own size. */
-function scaledVariant(reference: ModelProfile, v: GgufVariant): ModelProfile {
+export function scaledVariant(reference: ModelProfile, v: GgufVariant): ModelProfile {
   // The body's parameter count from the reference's own body bpw; lookup tables keep their size (scaleSplit).
   const lookup = reference.weights.ramOnly, refBody = reference.weights.total - lookup;
   const bodyParams = reference.quant.bpw && refBody > 0 ? (refBody * 8) / reference.quant.bpw : null;
@@ -65,7 +65,7 @@ function scaledVariant(reference: ModelProfile, v: GgufVariant): ModelProfile {
   };
 }
 
-function siblingsToFiles(info: RepoInfo): FileRef[] {
+export function siblingsToFiles(info: RepoInfo): FileRef[] {
   return info.siblings.map((s) => ({ path: s.rfilename, bytes: s.lfs?.size ?? s.size ?? 0, sha256: s.lfs?.sha256 ?? null }));
 }
 

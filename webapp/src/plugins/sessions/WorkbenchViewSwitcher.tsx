@@ -7,7 +7,7 @@
  */
 import { useState } from 'react';
 import {
-  Activity, Beer, Blocks, Bot, BrainCircuit, Bug, CalendarClock, ChartNoAxesColumn, CloudCog, FileDiff, Files, FolderTree, GitBranch, Globe, LayoutGrid, MessageSquare,
+  Activity, Atom, Beer, Blocks, Bot, BrainCircuit, Bug, CalendarClock, ChartNoAxesColumn, CloudCog, FileDiff, Files, FolderTree, GitBranch, Globe, LayoutGrid, MessageSquare,
   Orbit, Pin, Puzzle, Radar, ScanSearch, Server, Settings, SquareTerminal, Store, Waves, Waypoints, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { getWorkbenchStorage } from '../desktop/desktopStorage';
@@ -17,7 +17,7 @@ import './session-header.css';
 
 const ICONS: Record<string, LucideIcon> = {
   chat: MessageSquare, files: Files, changes: FileDiff, git: GitBranch, directory: FolderTree, terminal: SquareTerminal, 'context-lens': ScanSearch, subagents: Bot, swarm: Orbit, memory: Waves,
-  browser: Globe, usage: ChartNoAxesColumn, workflows: Workflow, automations: CalendarClock, providers: BrainCircuit, magpie: Waypoints, colab: CloudCog, 'model-monitor': Radar,
+  browser: Globe, usage: ChartNoAxesColumn, workflows: Workflow, automations: CalendarClock, providers: BrainCircuit, 'local-deploy': Atom, magpie: Waypoints, colab: CloudCog, 'model-monitor': Radar,
   capabilities: Blocks, marketplace: Store, diagnostics: Activity, remote: Server, tavern: Beer, plugins: Puzzle, settings: Settings,
 };
 /** Views of this conversation first, then what belongs to the whole workbench. */

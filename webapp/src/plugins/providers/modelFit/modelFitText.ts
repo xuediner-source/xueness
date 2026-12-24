@@ -15,6 +15,9 @@ export function fitTokens(n: number | null | undefined): string {
   return n >= 1024 && n % 1024 === 0 ? `${n / 1024}K` : String(n);
 }
 
+/** Names in a row, with the separator of the interface language. */
+export function listText(items: readonly string[]): string { return items.join(getLocale() === "en" ? ", " : "、"); }
+
 const BYTES = new Set(["need", "have", "pool", "free", "bytes"]);
 
 /** code → Chinese template ({0}, {1} … filled from the named params in order) and its param names. */
@@ -96,6 +99,12 @@ const MESSAGES: Record<string, [string, string[]]> = {
   kv_per_token: ["每个 token 的 KV 约 {0}。", ["bytes"]],
   device_map_spill: ["放不进显存的层会放到内存（device_map=\"auto\"），非常慢。", []],
   npu_estimate_coarse: ["只按系统内存粗算，没有计入 NPU 编译限制。", []],
+  // local deployment
+  disk_short: ["磁盘不够：要下载 {0}，只剩 {1}。", ["need", "free"]],
+  vram_busy: ["其它程序正占着显存：方案要 {0}，现在空闲 {1}。启动前先关掉它们。", ["need", "free"]],
+  ram_busy: ["现在空闲的内存不够：方案要 {0}，空闲 {1}。启动前先关掉一些程序。", ["need", "free"]],
+  starters_no_card: ["没有独立显卡，下面的方案都用处理器计算，会比有显卡慢不少。", []],
+  starters_none: ["目录里没有能在这台电脑上跑到 {0}K 上下文的模型。可以换一台看看，或用云端模型。", ["ctx"]],
   // recommendation reasons
   needs_conversion: ["需要先转换格式", []],
   verified: ["Xueness 实测跑通过", []],
@@ -140,6 +149,7 @@ const ERRORS: Array<[RegExp, string]> = [
   [/^source\.repo must be/, "仓库名格式不对，应为「所有者/名称」。"],
   [/^unknown hardware preset$/, "找不到这个硬件预设。"],
   [/^manual hardware needs/, "手动填写的显存或内存不正确。"],
+  [/^the catalog has no such file$/, "目录已更新，这个文件不在了；请重新选择。"],
 ];
 
 export function fitErrorText(message: string): string {

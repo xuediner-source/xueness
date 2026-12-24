@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { t, tf } from '../../../i18n';
 import type { FitEngineInfo, FitEngineResult, FitEvaluation, FitPickQuality } from './modelFitApi';
-import { fitBytes, fitMessage, fitTokens, GROUP_LABEL, PLACEMENT_LABEL, retentionText, SPEED_LABEL, STATUS_LABEL } from './modelFitText';
+import { fitBytes, fitMessage, fitTokens, GROUP_LABEL, listText, PLACEMENT_LABEL, retentionText, SPEED_LABEL, STATUS_LABEL } from './modelFitText';
 import { ModelFitPlan } from './ModelFitPlan';
 
 const GROUP_ORDER = ['gguf', 'moe-hybrid', 'gpu-serving', 'unified', 'npu', 'cpu'];
@@ -26,7 +26,7 @@ function placementText(r: FitEngineResult): string {
 function QualityLine({ q }: { q: FitPickQuality | undefined }) {
   if (!q || q.score === null || q.capability === null) return null;
   const capValue = Number(q.capability.toFixed(1));
-  const cap = q.capabilityBasis === 'derived' ? tf('{0}（按模型卡换算）', [capValue]) : String(capValue);
+  const cap = q.capabilityBasis === 'derived' ? tf('{0}（按共有跑分换算）', [capValue]) : q.capabilityBasis === 'interpolated' ? tf('{0}（按 AA Progress Index 换算）', [capValue]) : String(capValue);
   return <small className="xn-fit-pick__quality">
     {tf('质量 {0} = 能力 {1} × 保留 {2}', [q.score.toFixed(1), cap, retentionText(q.retention, q.retentionBasis)])}
     {q.codingDrop !== null && <span className="xn-fit-note">{tf('编程代理任务损失 {0}%，高于平均', [Math.round(q.codingDrop * 100)])}</span>}
@@ -69,7 +69,7 @@ export function ModelFitResults({ result, engines, askedFile = false }: { result
       <p>{[profile.arch ?? profile.hfModelType, tf('参数 {0}', [compactParams(profile.params.total)]), profile.experts ? tf('MoE {0} 选 {1}，激活 {2}', [profile.experts.count, profile.experts.used, compactParams(profile.params.active)]) : null, tf('{0} 层', [profile.nLayer || '—']), tf('训练上下文 {0}', [fitTokens(profile.ctxTrain)]), profile.multimodal ? t('多模态') : null].filter(Boolean).join(' · ')}</p>
       <small className="xn-fit-muted">{inspection.source.kind !== 'hf' ? t('只读取了本地文件头') : !inspection.cached ? tf('读取了 {0}，{1} 次请求，未下载模型', [fitBytes(inspection.bytesRead), inspection.requests]) : t('这个版本的文件头已缓存，只查了一次仓库信息')}{inspection.gated ? ` · ${t('受限仓库')}` : ''}</small>
       {[...inspection.notes, ...profile.notes].map((n, i) => <small key={i} className="xn-fit-note">{fitMessage(n)}</small>)}
-      {!!inspection.derivatives.length && <small className="xn-fit-muted">{tf('这个仓库没有 GGUF；可以看这些量化版本：{0}', [inspection.derivatives.slice(0, 5).join('、')])}</small>}
+      {!!inspection.derivatives.length && <small className="xn-fit-muted">{tf('这个仓库没有 GGUF；可以看这些量化版本：{0}', [listText(inspection.derivatives.slice(0, 5))])}</small>}
     </section>}
 
     <section className="xn-fit-picks" aria-label={t('推荐')}>
@@ -83,7 +83,7 @@ export function ModelFitResults({ result, engines, askedFile = false }: { result
             <span className="xn-fit-pick__main"><strong>{name(p.engine)}</strong><span>{p.variant}</span></span>
             {r?.plan && <span className="xn-fit-pick__meta">{t(STATUS_LABEL[r.status])} · {t(SPEED_LABEL[r.plan.speed])} · {fitTokens(r.maxCtx ?? r.plan.ctx)} · {fitBytes(r.plan.vramTotal)}</span>}
             <QualityLine q={p.quality} />
-            {!!p.alsoWith.length && <small>{tf('同样适用：{0}', [p.alsoWith.map(name).join('、')])}</small>}
+            {!!p.alsoWith.length && <small>{tf('同样适用：{0}', [listText(p.alsoWith.map(name))])}</small>}
           </button>
         </li>;
       })}</ol>

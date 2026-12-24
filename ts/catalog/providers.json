@@ -15,7 +15,8 @@
     "providers"
   ],
   "panels": [
-    "providers"
+    "providers",
+    "local-deploy"
   ],
   "resources": [],
   "capabilities": [
@@ -104,6 +105,7 @@
     {"id": "providers.durable_media_input", "name": "授权持久媒体输入与请求期物化", "nameEn": "Authorized durable media input and request-time materialization"},
     {"id": "providers.tool_outcomes", "name": "主会话、子代理及工作流角色的工具调用结果与失败耗时", "nameEn": "Tool outcomes and failure time for conversations, subagents and workflow actors"},
     {"id": "providers.model_fit", "name": "模型适配评估：只读 HF 文件头，按显存与内存判断各推理引擎能否运行及量化选择", "nameEn": "Model fit check: read Hugging Face headers only and judge, per inference engine, whether video memory and RAM can run a model and which quantisation to pick"},
+    {"id": "providers.local_deploy", "name": "本机部署：扫描这台电脑，从模型目录直接推荐该跑的模型、量化与上下文，并带你启动和接入", "nameEn": "Local deployment: scan this computer, recommend a model, quantisation and context from the catalog, then start and connect it"},
     {"id": "providers.repetition_guard", "name": "重复输出守护：回复陷入重复时丢弃并重新请求，最多两次", "nameEn": "Repetition guard: drops a reply that loops and asks again, at most twice"},
     {"id": "providers.stuck_reminder", "name": "卡住提醒：相同调用拿到相同结果时提醒模型换思路，工具名写错时给出相近名称", "nameEn": "Stuck reminders: a nudge when the same call returns the same result, and close names for a mistyped tool"}
   ],
@@ -131,6 +133,19 @@
     "plugins/providers/modelFit/ModelFitGpuCard.tsx",
     "plugins/providers/modelFit/ModelFitPanel.tsx",
     "plugins/providers/modelFit/ModelFitResults.tsx",
-    "plugins/providers/modelFit/ModelFitPlan.tsx"
+    "plugins/providers/modelFit/ModelFitPlan.tsx",
+    "plugins/providers/modelFit/HardwareFields.tsx",
+    "plugins/providers/modelFit/ModelFitCheck.tsx",
+    "plugins/providers/localDeploy/localDeployApi.ts",
+    "plugins/providers/localDeploy/deployGeometry.ts",
+    "plugins/providers/localDeploy/deployText.ts",
+    "plugins/providers/localDeploy/localDeployEnglish.ts",
+    "plugins/providers/localDeploy/StarChart.tsx",
+    "plugins/providers/localDeploy/WellFigure.tsx",
+    "plugins/providers/localDeploy/DeployDials.tsx",
+    "plugins/providers/localDeploy/DeploySteps.tsx",
+    "plugins/providers/localDeploy/DeployDetailView.tsx",
+    "plugins/providers/localDeploy/LocalDeployPage.tsx",
+    "plugins/providers/localDeploy/LocalDeployEntry.tsx"
   ]
 }

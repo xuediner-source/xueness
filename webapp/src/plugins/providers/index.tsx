@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Check, Cpu, Plus, RefreshCw } from 'lucide-react';
 import { adoptProviderCompatibility, deleteProvider, discoverProviderModels, getDefaultModelSelection, listProviders, saveDefaultModelSelection, saveProvider, testProviderCompatibility, testProviderConnection } from '../../xuenessApi';
 import type { ProviderCompatibilityTest, ProviderCompatibilityTestMode, ProviderConnectionTest, ProviderDiscoveredModel, ProviderSummary } from '../../xuenessApi';
@@ -14,8 +14,8 @@ import type { ProviderDraft } from './providerDraft';
 import '../../styles/operations.css';
 import '../../styles/provider-settings.css';
 
-// Load setup translations with the providers panel, not the startup bundle.
-
+/** providers.local_deploy: the way into the local deployment page. */
+const LocalDeployEntry = lazy(() => import('./localDeploy/LocalDeployEntry'));
 
 export type { ProviderDraft } from './providerDraft';
 export {
@@ -26,7 +26,7 @@ export {
 export { CUSTOM_MODEL_DOCS_HREF, ModelProviderNavigation, ProviderEmptyState, ProviderSetupGuide } from './ProviderPanels';
 export { ProviderEditor } from './ProviderEditor';
 
-export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusProviderId, onManageSource, onRefreshExternal }: {
+export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusProviderId, onManageSource, onRefreshExternal, onOpenLocalDeploy }: {
   onSelect: (id: string) => void;
   runtimeMonitorEnabled?: boolean;
   /** When set, select this saved profile once the catalog includes it. */
@@ -34,6 +34,7 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
   /** Open the plugin that supplies a read-only profile (`subscriptionId`, e.g. "magpie"). */
   onManageSource?: (subscriptionId: string) => void;
   onRefreshExternal?: () => Promise<void>;
+  onOpenLocalDeploy?: () => void;
 }) {
   const [items, setItems] = useState<ProviderSummary[]>([]);
   // Profiles a plugin supplies (Magpie) are listed read-only beside the editable ones.
@@ -340,6 +341,7 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
 
   return <section className="xn-operations xn-provider-settings" data-testid="model-provider-settings">
     <OperationHeader icon={<Cpu size={21} />} title={tr('模型配置')} description={tr('保存常用模型，随时切换当前运行的配置。')} />
+    {onOpenLocalDeploy && <Suspense fallback={null}><LocalDeployEntry variant="band" onOpen={onOpenLocalDeploy} /></Suspense>}
     <div className="xn-provider-resource-intro">
       <p>{tr('管理服务器默认模型和自定义 API 配置。更改仅在保存后生效。')}</p>
       <div className="xn-provider-resource-actions">
