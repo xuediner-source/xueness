@@ -3,7 +3,9 @@
  * model a small built-in picture, so a wrong address, key or a text-only model is
  * found here and not in the middle of a task. A disabled plugin answers 403.
  */
-import { publicVisionSettings, readVisionSettings, VisionSettingsError, visionTarget, writeVisionSettings, type VisionTarget } from "./settings.ts";
+import { EndpointSettingsError, refusalFacts, refusalText } from "@xueness/sessions";
+import { refusesPictures } from "./inspect.ts";
+import { publicVisionSettings, readVisionSettings, visionTarget, writeVisionSettings, type VisionTarget } from "./settings.ts";
 
 type Row = Record<string, unknown>;
 export const VISION_HTTP_ROUTES = ["GET /api/vision/settings", "POST /api/vision/settings", "POST /api/vision/test"] as const;
@@ -20,20 +22,9 @@ export interface VisionHttpOptions {
   ask?(target: VisionTarget, question: string, image: string): Promise<{ text: string }>;
 }
 
-/** 64×32, left half red, right half blue. */
-export const TEST_PICTURE = "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAgCAIAAAAt/+nTAAAAUUlEQVR4AdXBQQEAIBCAMCTIhTG4SQxjCh9s687w057DTxIncRIncRIncRIncRIncRIncRIncRIncRIncRIncRIncRIncRIncRIncRIncRL3AAa+AnbXjOj2AAAAAElFTkSuQmCC";
+/** 256×128, left half red, right half blue. At 64×32 a working GLM-4V-Flash named the halves the wrong way round in 3 of 4 tries. */
+export const TEST_PICTURE = "iVBORw0KGgoAAAANSUhEUgAAAQAAAACACAIAAABr1yBdAAABUklEQVR4Ae3BQQGAMADEsHJCJgbhKEEMMni0yfWeQ/5zn4f8ZyRiIxEbidhIxEYiNhKxkYiNRGwkYiMRG4nYSMRGIjYSsZGIjURsJGIjERuJ2EjERiI2ErGRiI1EbCRiIxEbidhIxEYiNhKxkYiNRGwkYiMRG4nYSMRGIjYSsZGIjURsJGIjERuJ2EjERiI2ErGRiI1EbCRiIxEbidhIxEYiNhKxkYiNRGwkYiMRG4nYSMRGIjYSsZGIjURsJGIjERuJ2EjERiI2ErGRiI1EbCRiIxEbidhIxEYiNhKxkYiNRGwkYiMRG4nYSMRGIjYSsZGIjURsJGIjERuJ2EjERiI2ErGRiI1EbCRiIxEbidhIxEYiNhKxkYiNRGwkYiMRG4nYSMRGIjYSsZGIjURsJGIjERuJ2EjERiI2ErGRiI1EbCRiIxEbidhIxEYiNhKxkYh9Z2QDNs3o1D0AAAAASUVORK5CYII=";
 const TEST_QUESTION = "Which two colours does this picture show, from left to right? Answer in a few words.";
-
-function reason(error: unknown): string {
-  const status = (error as { status?: unknown } | null)?.status;
-  if ((error as Error | null)?.name === "TimeoutError") return "等了太久没有回答。请检查地址，或确认本机模型已经启动。";
-  if (status === 401 || status === 403) return "接口拒绝了这个密钥，请检查密钥和模型权限。";
-  if (status === 404) return "找不到这个地址或模型，请检查接口地址和模型名。";
-  if (status === 400 || status === 415 || status === 422) return `接口不接受这个请求（HTTP ${status}），这个模型可能不支持图片。`;
-  if (status === 429) return "接口说请求太多或额度用完了，稍后再试。";
-  if (typeof status === "number") return `接口出错了（HTTP ${status}）。`;
-  return "连不上这个接口，请检查地址和网络。";
-}
 
 export function createVisionHttp(options: VisionHttpOptions): VisionHttp {
   const owns = (_method: string, parts: readonly string[]): boolean => parts.length === 3 && parts[0] === "api" && parts[1] === "vision" && (parts[2] === "settings" || parts[2] === "test");
@@ -54,13 +45,13 @@ export function createVisionHttp(options: VisionHttpOptions): VisionHttp {
           try {
             const { text } = await options.ask(target, TEST_QUESTION, TEST_PICTURE);
             const answer = Array.from(text.trim()).slice(0, 300).join("");
-            return [200, answer ? { ok: true, answer, seconds: Math.round((performance.now() - began) / 100) / 10 } : { ok: false, error: "模型没有给出回答，换一个模型试试。" }];
-          } catch (error) { return [200, { ok: false, error: reason(error) }]; }
+            return [200, answer ? { ok: true, answer, seconds: Math.round((performance.now() - began) / 100) / 10 } : { ok: false, error: "模型没有给出回答，换一个模型试试。", refusal: { kind: "silent", status: null, reason: null } }];
+          } catch (error) { return [200, { ok: false, error: refusalText(error, refusesPictures(error) ? "，这个模型可能不支持图片" : ""), refusal: { ...refusalFacts(error), pictures: refusesPictures(error) } }]; }
         }
         if (verb === "GET") return [200, { settings: publicVisionSettings(options.stateDir) }];
         if (verb === "POST") return [200, { settings: publicVisionSettings(options.stateDir, writeVisionSettings(options.stateDir, data)) }];
       } catch (error) {
-        if (error instanceof VisionSettingsError) return [400, { error: error.message }];
+        if (error instanceof EndpointSettingsError) return [400, { error: error.message }];
         if (error instanceof Error && typeof (error as NodeJS.ErrnoException).code === "string") return [500, { error: "无法读写图片识别设置，请检查本地目录权限。" }];
         throw error;
       }

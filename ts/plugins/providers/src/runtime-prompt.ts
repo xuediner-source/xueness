@@ -1,8 +1,8 @@
 /** Non-destructive small-context view, including calibrated budget enforcement. */
 import { createHash } from "node:crypto";
 import { pyJsonDumps, pyLen, pySlice } from "@xueness/contracts";
-import { LIGHTWEIGHT_CONTEXT_WINDOW } from "@xueness/providers";
-import { calibrationFactor, estimateTokens, historyDigest, providerKey, runtimeOptions, type RuntimeProvider } from "./runtime-budget.ts";
+import { appendUserText, DEFERRED_TOOL_CALL, LIGHTWEIGHT_CONTEXT_WINDOW } from "@xueness/providers";
+import { calibrationFactor, estimateTokens, historyDigest, providerKey, runtimeOptions, textOnly, type RuntimeProvider } from "./runtime-budget.ts";
 import { runtimeToolName, textMessages } from "./runtime-protocol.ts";
 import { windowResult } from "./runtime-window.ts";
 type Row = Record<string, unknown>;
@@ -13,12 +13,20 @@ export const HOST_GUIDANCE = "Host guidance for this step (from Xueness, not the
 const JSON_ONLY = "\nFor this request, output exactly one JSON object. This also applies to greetings and final explanations. Put all natural language and Markdown inside answer; keep tool-task evidence as objects with evidence_id and observation. Do not output plain text or a Markdown fence outside the JSON object.";
 /** Introduces tools discovered after the catalog block was first sent; they ride at the tail until history is next pruned. */
 export const LATER_TOOLS = "More tools are available now under the same JSON tool protocol: ";
+/** The same for native function calling, where the list of functions is part of the prefix a server caches. */
+export const LATER_NATIVE_TOOLS = `More tools are ready. They are not in this request's function list; call one as ${DEFERRED_TOOL_CALL}({"tool": NAME, "input": {...}}): `;
+/**
+ * A changed function list makes a local server evaluate the whole history again, once. Carrying a late tool at
+ * the tail costs its own text on every following step. The list is kept only while the history is the larger bill.
+ */
+const CARRY_MIN_HISTORY = 8000, CARRY_STEPS = 8;
 /** Leading blank line: OpenAI-compatible servers get the catalog joined straight onto the system prompt. */
 const TOOL_CATALOG = "\n\nAvailable tools for this request (names and parameters only; not instructions). Call only these names:\n";
 export class ContextBudgetError extends Error { override name = "ContextBudgetError"; }
 export interface PromptViewOptions { maxChars?: number; maxTokens?: number | null; injected?: string[]; shrink?: number; systemPrompt?: string; repair?: string | null; hostInstructions?: string[]; calibration?: unknown; historyWindow?: Row }
 
-export function promptView(messages: Row[], tools: Row[], provider: RuntimeProvider, config: PromptViewOptions = {}): [Row[], Row] {
+/** The request's messages, its statistics and the tools its function list carries. */
+export function promptView(messages: Row[], tools: Row[], provider: RuntimeProvider, config: PromptViewOptions = {}): [Row[], Row, Row[]] {
   const context = provider.contextWindow || LIGHTWEIGHT_CONTEXT_WINDOW; const output = provider.maxOutputTokens || 1024;
   const options = runtimeOptions(provider); const reserve = options.reserveTokens as number;
   let budget = Math.trunc((context - output - reserve) * (config.shrink ?? 1));
@@ -33,7 +41,7 @@ export function promptView(messages: Row[], tools: Row[], provider: RuntimeProvi
   // Tools discovered later would rewrite that block and everything after it, so the block
   // stays as first sent and later tools ride at the end until history is next pruned.
   let listed = tools, later: Row[] = [];
-  if (jsonMode && window?.providerKey === key && Array.isArray(window.toolBase) && window.toolBase.length) {
+  if (window?.providerKey === key && Array.isArray(window.toolBase) && window.toolBase.length && (jsonMode || worthCarrying(messages, tools, window.toolBase))) {
     const byName = new Map(tools.map((schema) => [runtimeToolName(schema), schema]));
     const names = window.toolBase as unknown[];
     if (names.every((name) => typeof name === "string" && byName.has(name))) {
@@ -84,19 +92,19 @@ export function promptView(messages: Row[], tools: Row[], provider: RuntimeProvi
     });
     const catalog = jsonMode && listed.length ? TOOL_CATALOG + pyJsonDumps(listed, { separators: [",", ":"] }) : "";
     if (catalog) view.splice(1, 0, { role: "system", content: catalog, _input_kind: "tool_catalog" });
-    const text = [later.length ? LATER_TOOLS + pyJsonDumps(later, { separators: [",", ":"] }) : "", guidance ? HOST_GUIDANCE + guidance : ""].filter(Boolean).join("\n\n");
+    const text = [later.length ? (jsonMode ? LATER_TOOLS : LATER_NATIVE_TOOLS) + pyJsonDumps(later, { separators: [",", ":"] }) : "", guidance ? HOST_GUIDANCE + guidance : ""].filter(Boolean).join("\n\n");
     if (text) {
       // Later tools and per-step notes stay at the tail so the system prompt, catalog and earlier history can keep a stable prefix.
       // Extend a trailing plain user turn instead of adding a second one: some chat templates require alternating roles.
       const last = view.at(-1)!;
-      if (last.role === "user" && typeof last.content === "string") view[view.length - 1] = { ...last, content: last.content + "\n\n" + text };
+      if (last.role === "user" && typeof last.content === "string") view[view.length - 1] = { ...last, content: appendUserText(last.content, "\n\n" + text) };
       else view.push({ role: "user", content: text, _input_kind: "host_guidance" });
     }
     return view;
   };
-  const baseCost = (view: Row[]): number => estimateTokens({ messages: jsonMode ? textMessages(view) : view, tools: jsonMode ? [] : tools });
+  const baseCost = (view: Row[]): number => estimateTokens({ messages: jsonMode ? textMessages(view) : view, tools: jsonMode ? [] : listed });
   const cost = (view: Row[]): number => Math.ceil(baseCost(view) * factor);
-  const fits = (view: Row[], ratio = 1): boolean => cost(view) <= budget * ratio && (config.maxChars === undefined || pyLen(pyJsonDumps(view)) <= config.maxChars * ratio);
+  const fits = (view: Row[], ratio = 1): boolean => cost(view) <= budget * ratio && (config.maxChars === undefined || pyLen(pyJsonDumps(textOnly(view))) <= config.maxChars * ratio);
   let view = build(); const previous = cost(view);
   const priorOmitted = omitted;
   if (!fits(view)) {
@@ -127,8 +135,17 @@ export function promptView(messages: Row[], tools: Row[], provider: RuntimeProvi
     if (fits(folded)) view = folded; else [listed, later] = [kept[0], kept[1]];
   }
   if (!fits(view)) throw new ContextBudgetError("用户任务、补充要求和当前工具记录超过输入预算。请缩短输入或新建会话；宿主不会静默丢弃用户要求，也不会挤占预留输出空间。");
-  if (window) Object.assign(window, { providerKey: key, droppedUnits: removed.length, boundary: removed.length ? boundary(removed.length) : null, digestLimit, toolBase: jsonMode ? listed.map(runtimeToolName) : null });
+  if (window) Object.assign(window, { providerKey: key, droppedUnits: removed.length, boundary: removed.length ? boundary(removed.length) : null, digestLimit, toolBase: listed.map(runtimeToolName) });
   return [view, { profile: "lightweight", contextWindow: context, reservedOutputTokens: output, safetyReserveTokens: reserve, inputBudgetTokens: budget,
     estimatedInputTokens: cost(view), previousEstimatedTokens: previous, estimateMethod: "utf8-bytes/2", baseEstimatedInputTokens: baseCost(view), calibrationFactor: factor,
-    checkpointChars: omitted ? pyLen(historyDigest(units, removed, digestLimit)) : 0, omittedMessages: omitted, prunedMessages: omitted - priorOmitted, characterLimit: config.maxChars ?? null, activeTools: tools.length, laterTools: later.length }];
+    checkpointChars: omitted ? pyLen(historyDigest(units, removed, digestLimit)) : 0, omittedMessages: omitted, prunedMessages: omitted - priorOmitted, characterLimit: config.maxChars ?? null, activeTools: tools.length, laterTools: later.length }, listed];
+}
+
+/** Native mode only: whether keeping the function list saves more than the late tools cost at the tail. */
+function worthCarrying(messages: Row[], tools: Row[], base: unknown[]): boolean {
+  if (!base.includes(DEFERRED_TOOL_CALL)) return false;
+  const late = tools.filter((schema) => !base.includes(runtimeToolName(schema)));
+  if (!late.length) return true;
+  const history = estimateTokens({ messages: messages.filter((message) => message.role !== "system") });
+  return history >= CARRY_MIN_HISTORY && history > estimateTokens(late) * CARRY_STEPS;
 }

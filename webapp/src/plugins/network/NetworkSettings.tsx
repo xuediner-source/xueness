@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { get, post } from "../../xuenessApi";
 import { useLocale } from "../../i18n";
-import { Select } from "../../ui/Select";
 import { ConfirmActionDialog } from "../shared";
+import { ChoiceCards } from "../providers/ModelSource";
 import "./network.css";
 
 export type SearchProvider = "brave" | "tavily" | "searxng";
@@ -97,9 +97,9 @@ export async function diagnoseNetwork(operation: "dns" | "search"): Promise<Netw
   return post<NetworkDiagnostic>("/api/network/diagnostics", { operation });
 }
 
-type Props = { enabled: boolean; disabled?: boolean };
+type Props = { enabled: boolean; disabled?: boolean; onSaved?(): void };
 
-export function NetworkSettings({ enabled, disabled = false }: Props): React.JSX.Element {
+export function NetworkSettings({ enabled, disabled = false, onSaved }: Props): React.JSX.Element {
   const locale = useLocale();
   const en = locale === "en";
   const tr = (zh: string, english: string) => en ? english : zh;
@@ -120,6 +120,7 @@ export function NetworkSettings({ enabled, disabled = false }: Props): React.JSX
   const [result, setResult] = useState<NetworkDiagnostic | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [more, setMore] = useState(false);
   const selectedService = selectedSearchService(settings, searchProvider);
   const unsavedSelection = settings !== null && (searchProvider !== (settings.searchProvider ?? "brave")
     || searchMode !== settings.searchMode || searchEndpoint !== settings.searchEndpoint
@@ -150,6 +151,7 @@ export function NetworkSettings({ enabled, disabled = false }: Props): React.JSX
       setSearchMode(value.searchMode);
       setSearchModelEndpoint(value.searchModelEndpoint);
       setSearchModel(value.searchModel);
+      if (value.imageSearchEndpoint || value.dohEndpoint) setMore(true);
       setError("");
     }).catch(cause => {
       if (!disposed) setError(cause instanceof Error ? cause.message : String(cause));
@@ -170,7 +172,7 @@ export function NetworkSettings({ enabled, disabled = false }: Props): React.JSX
       setSettings(updated);
       setSearchKey("");
       setSearchModelKey("");
-      setNotice(tr("设置已保存。密钥只保存在本机服务端，不会回显。", "Settings saved. The key stays on this server and is never returned."));
+      setNotice(tr("已保存", "Saved")); onSaved?.();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -186,7 +188,7 @@ export function NetworkSettings({ enabled, disabled = false }: Props): React.JSX
     try {
       const updated = await clearSavedSearchModelKey();
       setSettings(updated);
-      setNotice(tr("已删除本地保存的搜索模型密钥。", "Saved SearchModel key removed."));
+      setNotice(tr("密钥已删除", "Key removed")); onSaved?.();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -203,8 +205,9 @@ export function NetworkSettings({ enabled, disabled = false }: Props): React.JSX
       const updated = await clearSavedNetworkKey(searchProvider);
       setSettings(updated);
       setNotice(updated.hasEnvironmentSearchKey
-        ? tr("已删除本地保存的密钥；服务端环境变量仍可提供密钥。", "Saved key removed; the server environment variable can still provide a key.")
-        : tr("已删除本地保存的搜索密钥。", "Saved search key removed."));
+        ? tr("密钥已删除；服务端环境变量仍会提供密钥。", "Key removed; the server environment variable still provides one.")
+        : tr("密钥已删除", "Key removed"));
+      onSaved?.();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -221,6 +224,8 @@ export function NetworkSettings({ enabled, disabled = false }: Props): React.JSX
     try {
       const checked = await diagnoseNetwork(operation);
       setResult(checked);
+      // The way out of a FakeIP answer is the resolver field, which is folded away.
+      if (checked.error_code === "fakeip_dns_blocked") setMore(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -234,140 +239,101 @@ export function NetworkSettings({ enabled, disabled = false }: Props): React.JSX
     void executeDiagnostic(operation);
   };
 
-  return <section className="xn-network-settings" data-testid="network-settings">
-    {!enabled ? <p className="xn-network-settings__disabled">{tr("网络工具已关闭；保存的设置仍保留。", "Network tools are disabled; saved settings are retained.")}</p> : <>
-      <p className="xn-network-settings__intro">{tr(
-        "网页搜索支持 Tavily、Brave 和 SearXNG，普通模式与轻量模式使用相同配置。也可使用独立搜索模型。",
-        "Web search supports Tavily, Brave, and SearXNG. Standard and lightweight modes share these settings. A separate search model is also available.",
-      )}</p>
-      {error && <p className="xn-network-settings__feedback is-error" role="alert">{error}</p>}
-      {notice && <p className="xn-network-settings__feedback is-success" role="status">{notice}</p>}
+  const locked = disabled || saving;
+  const serviceKey = searchProvider !== "searxng" && <label>
+    <span>{tr("搜索服务密钥", "Search service key")}</span>
+    <input type="password" maxLength={4096} value={searchKey} disabled={locked}
+      onChange={event => setSearchKey(event.currentTarget.value)} autoComplete="new-password"
+      placeholder={selectedService?.hasSavedSearchKey
+        ? tr("已保存，留空就不改", "Saved; leave blank to keep it")
+        : selectedService?.hasEnvironmentSearchKey
+          ? tr("由服务端环境变量提供", "Provided by the server environment")
+          : tr("输入搜索服务提供的密钥", "Enter the key from the search service")} />
+    <small>{tr("只存在这台电脑上，不会再显示出来。", "Stored on this computer only and never shown again.")}</small>
+  </label>;
+  return <section className="xn-helper" data-testid="network-settings">
+    {!enabled ? <p>{tr("网络工具已关闭；保存的设置仍保留。", "Network tools are disabled; saved settings are retained.")}</p> : <>
+      <p>{tr("模型需要查资料时用它上网搜索。主模型的设置不受影响。", "Used when a model needs to look something up. The main model's settings are not affected.")}</p>
+      {error && <p className="xn-helper__error" role="alert">{error}</p>}
       {loading ? <p role="status">{tr("正在读取网络工具设置…", "Loading network settings…")}</p> : <>
-        <form className="xn-network-settings__form" onSubmit={event => void save(event)}>
-          <label>
-            <span>{tr("搜索方式", "Search provider")}</span>
-            <Select value={searchMode} disabled={disabled || saving} onChange={event => setSearchMode(event.currentTarget.value as "service" | "model")}>
-              <option value="service">{tr("网页搜索服务", "Web search service")}</option>
-              <option value="model">{tr("独立搜索模型", "Separate SearchModel")}</option>
-            </Select>
-          </label>
-          {searchMode === "service" ? <>
-            <label><span>{tr("搜索服务", "Search service")}</span>
-              <Select value={searchProvider} disabled={disabled || saving} onChange={event => {
-                const next = event.currentTarget.value as SearchProvider;
-                setSearchProvider(next);
-                setSearchEndpoint(selectedSearchService(settings, next)?.searchEndpoint ?? SEARCH_ENDPOINTS[next]);
-                setSearchKey(""); setResult(null); setNotice("");
-              }}>
-                <option value="tavily">Tavily</option><option value="brave">Brave Search</option><option value="searxng">SearXNG</option>
-              </Select>
-            </label>
-            <p className="xn-network-settings__help">{searchProvider === "tavily"
-              ? tr("使用基础搜索，每次最多 5 条结果；关闭自动参数、深度搜索和原文下载。", "Uses basic search with up to 5 results. Automatic parameters, advanced search, and raw content are disabled.")
-              : searchProvider === "searxng"
-                ? tr("不需要 API 密钥。填写允许 JSON 输出的公网 HTTPS 实例搜索地址，例如 https://你的实例/search。", "No API key is needed. Enter a public HTTPS instance search endpoint with JSON enabled, such as https://your-instance/search.")
-                : tr("兼容 Brave Web Search JSON 接口。", "Compatible with the Brave Web Search JSON API.")}</p>
-            <label>
-              <span>{tr("搜索服务 HTTPS 地址", "Search service HTTPS endpoint")}</span>
-              <input type="url" required maxLength={2048} value={searchEndpoint} disabled={disabled || saving}
-                onChange={event => setSearchEndpoint(event.currentTarget.value)} autoComplete="url" />
-            </label>
-          </> : <>
-            <label>
-              <span>{tr("OpenAI-compatible Chat Completions HTTPS 地址", "OpenAI-compatible Chat Completions HTTPS endpoint")}</span>
-              <input type="url" required maxLength={2048} value={searchModelEndpoint} disabled={disabled || saving}
-                onChange={event => setSearchModelEndpoint(event.currentTarget.value)} autoComplete="url" />
-            </label>
-            <label>
-              <span>{tr("搜索模型 ID", "SearchModel ID")}</span>
-              <input type="text" required maxLength={200} value={searchModel} disabled={disabled || saving}
-                onChange={event => setSearchModel(event.currentTarget.value)} autoComplete="off" />
-            </label>
-            <label>
-              <span>{tr("搜索模型 API 密钥", "SearchModel API key")}</span>
-              <input type="password" maxLength={4096} value={searchModelKey} disabled={disabled || saving}
-                onChange={event => setSearchModelKey(event.currentTarget.value)} autoComplete="new-password"
-                placeholder={settings?.hasSavedSearchModelKey
-                  ? tr("已保存；留空以保留当前密钥", "Saved; leave blank to keep the current key")
-                  : tr("输入搜索模型服务提供的密钥", "Enter the key for the SearchModel service")} />
-            </label>
-            <div className="xn-network-settings__key-state" aria-live="polite">
-              {settings?.hasSearchModelKey
-                ? tr("独立搜索模型密钥已配置，且不会覆盖主模型设置。", "A separate SearchModel key is configured; main model settings are unchanged.")
-                : tr("尚未配置搜索模型密钥。", "No SearchModel key is configured.")}
-              {settings?.hasSavedSearchModelKey && <button type="button" disabled={disabled || saving} onClick={() => void clearModelKey()}>
-                {tr("删除搜索模型密钥", "Remove SearchModel key")}
-              </button>}
+        <form className="xn-model-source" onSubmit={event => void save(event)}>
+          <ChoiceCards label={tr("搜索方式", "How to search")} value={searchMode} disabled={locked} onChange={next => { setSearchMode(next); setResult(null); setNotice(""); }} options={[
+            { id: "service", title: tr("网页搜索服务", "Web search service"), hint: tr("Tavily、Brave 或自己的 SearXNG", "Tavily, Brave or your own SearXNG") },
+            { id: "model", title: tr("会联网的模型", "A model that searches"), hint: tr("填地址、密钥和模型名", "Enter address, key and model name") },
+          ]} />
+          <div className="xn-fields">
+            {searchMode === "service" ? <>
+              <div className="xn-fields__chips xn-network-settings__services" role="radiogroup" aria-label={tr("搜索服务", "Search service")}>
+                {([["tavily", "Tavily"], ["brave", "Brave Search"], ["searxng", "SearXNG"]] as const).map(([id, name]) => <button key={id} type="button" role="radio" aria-checked={searchProvider === id} disabled={locked}
+                  onClick={() => { if (id === searchProvider) return; setSearchProvider(id); setSearchEndpoint(selectedSearchService(settings, id)?.searchEndpoint ?? SEARCH_ENDPOINTS[id]); setSearchKey(""); setResult(null); setNotice(""); }}>{name}</button>)}
+              </div>
+              {serviceKey}
+              <label>
+                <span>{tr("服务地址", "Service address")}</span>
+                <input type="url" required maxLength={2048} value={searchEndpoint} disabled={locked} placeholder={searchProvider === "searxng" ? "https://example.com/search" : SEARCH_ENDPOINTS[searchProvider]}
+                  onChange={event => setSearchEndpoint(event.currentTarget.value)} autoComplete="url" />
+                <small>{searchProvider === "tavily"
+                  ? tr("用基础搜索，每次最多 5 条结果。一般不用改。", "Basic search, up to 5 results each. Rarely needs changing.")
+                  : searchProvider === "searxng"
+                    ? tr("不需要密钥。填允许 JSON 输出的公网 HTTPS 实例，结尾是 /search。", "No key needed. A public HTTPS instance with JSON output enabled, ending in /search.")
+                    : tr("兼容 Brave Web Search JSON 接口。一般不用改。", "Compatible with the Brave Web Search JSON API. Rarely needs changing.")}</small>
+              </label>
+            </> : <>
+              <label>
+                <span>{tr("接口地址", "Address")}</span>
+                <input type="url" required maxLength={2048} value={searchModelEndpoint} disabled={locked} placeholder="https://example.com/v1/chat/completions"
+                  onChange={event => setSearchModelEndpoint(event.currentTarget.value)} autoComplete="url" />
+                <small>{tr("OpenAI 兼容的 Chat Completions 完整地址，只支持公网 HTTPS。", "The full OpenAI-compatible Chat Completions address; public HTTPS only.")}</small>
+              </label>
+              <label>
+                <span>{tr("模型名", "Model name")}</span>
+                <input type="text" required maxLength={200} value={searchModel} disabled={locked}
+                  onChange={event => setSearchModel(event.currentTarget.value)} autoComplete="off" spellCheck={false} />
+              </label>
+              <label>
+                <span>{tr("密钥", "Key")}</span>
+                <input type="password" maxLength={4096} value={searchModelKey} disabled={locked}
+                  onChange={event => setSearchModelKey(event.currentTarget.value)} autoComplete="new-password"
+                  placeholder={settings?.hasSavedSearchModelKey ? tr("已保存，留空就不改", "Saved; leave blank to keep it") : ""} />
+                <small>{tr("模型给出的摘要和来源会标明是模型说的：Xueness 无法确认它真的上网查过。", "Its summaries and sources are marked as the model's own words: Xueness cannot confirm that it really went online.")}</small>
+              </label>
+            </>}
+            <details className="xn-network-settings__more" open={more} onToggle={event => setMore(event.currentTarget.open)}><summary>{tr("更多：图片搜索、VPN 解析", "More: image search, VPN resolving")}</summary>
+              <div className="xn-fields">
+                <label>
+                  <span>{tr("图片搜索地址（可选）", "Image search address (optional)")}</span>
+                  <input type="url" maxLength={2048} value={imageSearchEndpoint} disabled={locked}
+                    onChange={event => setImageSearchEndpoint(event.currentTarget.value)} autoComplete="url" />
+                  <small>{tr("用 Brave 兼容的服务和上面单独保存的 Brave 密钥；Tavily 的密钥不会发过去。", "Uses a Brave-compatible service and the Brave key saved separately; Tavily keys are never sent there.")}</small>
+                </label>
+                {searchMode === "model" && serviceKey}
+                <label>
+                  <span>{tr("VPN 环境的域名解析地址（可选）", "Resolver for VPN setups (optional)")}</span>
+                  <input type="url" maxLength={2048} value={dohEndpoint} disabled={locked}
+                    onChange={event => setDohEndpoint(event.currentTarget.value)} placeholder="https://cloudflare-dns.com/dns-query" />
+                  <small>{tr("只在系统 DNS 全部返回 198.18.x.x（FakeIP）时才用它查真实地址；内网地址仍会被拦下。要填公开、支持 application/dns-json 的服务。", "Used only when every system DNS answer is 198.18.x.x (FakeIP); private addresses stay blocked. It must be public and support application/dns-json.")}</small>
+                </label>
+              </div>
+            </details>
+            <div className="xn-fields__actions">
+              <button type="submit" disabled={locked || loading || !unsavedSelection} aria-busy={saving}>{saving ? tr("正在保存…", "Saving…") : tr("保存", "Save")}</button>
+              {searchMode === "service" && selectedService?.hasSavedSearchKey && <button type="button" data-quiet="" disabled={locked || unsavedSelection} onClick={() => void clearKey()}>{tr("删除密钥", "Remove key")}</button>}
+              {searchMode === "model" && settings?.hasSavedSearchModelKey && <button type="button" data-quiet="" disabled={locked} onClick={() => void clearModelKey()}>{tr("删除密钥", "Remove key")}</button>}
+              {notice && <span className="xn-network-settings__notice" role="status">{notice}</span>}
             </div>
-            <p className="xn-network-settings__help">{tr(
-              "模型生成的摘要和来源不会视为已验证网页搜索；Xueness 不会验证模型是否访问互联网。模型端点只允许公网 HTTPS，本机或私网接口暂不支持。",
-              "Model-generated summaries and sources are not treated as verified web search. Xueness cannot confirm that the model accessed the internet. Only public HTTPS model endpoints are supported; local and private endpoints are not.",
-            )}</p>
-          </>}
-          <label>
-            <span>{tr("图片搜索服务 HTTPS 地址（可选）", "Image search service HTTPS endpoint (optional)")}</span>
-            <input type="url" maxLength={2048} value={imageSearchEndpoint} disabled={disabled || saving}
-              onChange={event => setImageSearchEndpoint(event.currentTarget.value)} autoComplete="url" />
-          </label>
-          <p className="xn-network-settings__help">{tr(
-            "图片搜索仍使用 Brave 兼容服务和单独保存的 Brave 密钥，Tavily 密钥不会发往图片服务。可切换 Brave 配置密钥，再切回当前网页搜索服务。搜索模型模式需要填写真实图片服务地址。",
-            "Image search uses a Brave-compatible service and the separately saved Brave key. Tavily keys are never sent to image services. Switch to Brave to configure its key, then return to your web-search provider. SearchModel mode requires an image-service endpoint.",
-          )}</p>
-          {searchProvider !== "searxng" && <><label>
-            <span>{tr("搜索服务密钥", "Search service key")}</span>
-            <input type="password" maxLength={4096} value={searchKey} disabled={disabled || saving}
-              onChange={event => setSearchKey(event.currentTarget.value)} autoComplete="new-password"
-              placeholder={selectedService?.hasSavedSearchKey
-                ? tr("已保存；留空以保留当前密钥", "Saved; leave blank to keep the current key")
-                : selectedService?.hasEnvironmentSearchKey
-                  ? tr("由服务端环境变量提供", "Provided by the server environment")
-                  : tr("输入搜索服务提供的密钥", "Enter the key from the search service")} />
-          </label>
-          <div className="xn-network-settings__key-state" aria-live="polite">
-            {selectedService?.hasSearchKey
-              ? tr("密钥已配置，界面不会读取或回显密钥。", "A key is configured. The interface never reads or displays it.")
-              : tr("尚未配置密钥。", "No key is configured.")}
-            {selectedService?.hasSavedSearchKey && <button type="button" disabled={disabled || saving || unsavedSelection} onClick={() => void clearKey()}>
-              {tr("删除本地密钥", "Remove saved key")}
-            </button>}
-          </div></>}
-          <label>
-            <span>{tr("FakeIP 代理的可选 DoH 解析地址", "Optional DoH resolver for FakeIP proxies")}</span>
-            <input type="url" maxLength={2048} value={dohEndpoint} disabled={disabled || saving}
-              onChange={event => setDohEndpoint(event.currentTarget.value)} placeholder="https://cloudflare-dns.com/dns-query" />
-          </label>
-          <p className="xn-network-settings__help">{tr(
-            "留空时只用系统 DNS。仅当系统 DNS 全部返回 198.18.0.0/15 FakeIP 地址时才会请求此解析服务；私人、混合或其他非公网地址仍会被阻止。解析服务必须公开、无凭据并支持 application/dns-json。",
-            "System DNS is used when this is blank. This resolver is contacted only when every system answer is a 198.18.0.0/15 FakeIP address. Private, mixed, and other non-public answers remain blocked. The resolver must be public, credential-free, and support application/dns-json.",
-          )}</p>
-          <button type="submit" disabled={disabled || saving || loading} aria-busy={saving}>
-            {saving ? tr("正在保存…", "Saving…") : tr("保存网络设置", "Save network settings")}
-          </button>
-        </form>
-        <section className="xn-network-settings__diagnostics" aria-labelledby="xn-network-diagnostics-title">
-          <h2 id="xn-network-diagnostics-title">{tr("按需诊断", "On-demand diagnostics")}</h2>
-          <p>{tr("打开页面和读取配置不会发起外部网络请求。选择下列操作后才会运行对应检查。", "Opening this page and reading settings make no external request. Choose an action below to run a check.")}</p>
-          <div className="xn-network-settings__actions">
-            <button type="button" disabled={disabled || saving || diagnostic !== null || loading || unsavedSelection}
-              aria-busy={diagnostic === "dns"} onClick={() => void runDiagnostic("dns")}>
-              {diagnostic === "dns" ? tr("正在检查 DNS…", "Checking DNS…") : tr("检查搜索服务 DNS", "Check search service DNS")}
-            </button>
-            <button type="button" disabled={disabled || saving || diagnostic !== null || loading || unsavedSelection || !searchReady}
-              aria-busy={diagnostic === "search"} onClick={() => void runDiagnostic("search")}>
-              {diagnostic === "search" ? tr("正在测试搜索…", "Testing search…") : tr("发送一次测试搜索", "Send one test search")}
-            </button>
           </div>
-          {unsavedSelection && <p className="xn-network-settings__help">{tr("先保存当前设置，再测试所选搜索服务。", "Save these settings before testing the selected service.")}</p>}
-          {!searchReady && searchProvider !== "searxng"
-            && <p className="xn-network-settings__help">{tr("配置当前所选搜索方式的密钥后才能测试。", "Configure a key for the selected search provider before testing.")}</p>}
-          {result && <div className={`xn-network-settings__result${result.ok ? " is-success" : " is-error"}`} role={result.ok ? "status" : "alert"}>
-            <strong>{result.ok ? tr("诊断完成", "Diagnostic complete") : tr("诊断失败", "Diagnostic failed")}</strong>
-            <span>{result.ok ? result.message : result.user_reason || result.error}</span>
-            {result.ok && result.operation === "dns" && <small>{result.host} · {result.addressCount} {tr("个公网地址", "public address(es)")} · {result.dnsSource === "configured_doh" ? "DoH" : tr("系统 DNS", "system DNS")}</small>}
-            {result.ok && result.operation === "search" && <small>{result.dnsSource === "configured_doh" ? "DoH" : tr("系统 DNS", "system DNS")}
-              {result.sourceType === "search_model" && ` · ${tr("联网能力未证实", "web access unverified")}`}</small>}
-          </div>}
-        </section>
+          <div className="xn-try xn-network-settings__try">
+            <div className="xn-network-settings__buttons">
+              <button type="button" disabled={locked || diagnostic !== null || unsavedSelection || !searchReady} aria-busy={diagnostic === "search"} onClick={() => runDiagnostic("search")}>
+                {diagnostic === "search" ? tr("正在搜索…", "Searching…") : tr("试搜一次", "Try one search")}</button>
+              <button type="button" disabled={locked || diagnostic !== null || unsavedSelection} aria-busy={diagnostic === "dns"} onClick={() => runDiagnostic("dns")}>
+                {diagnostic === "dns" ? tr("正在检查…", "Checking…") : tr("检查域名解析", "Check DNS")}</button>
+            </div>
+            {result ? <p role={result.ok ? "status" : "alert"} data-ok={result.ok}>{result.ok ? result.message : result.user_reason || result.error}
+              {result.ok && <> · {result.operation === "dns" && <>{result.host} · {result.addressCount} {tr("个公网地址", "public address(es)")} · </>}{result.dnsSource === "configured_doh" ? "DoH" : tr("系统 DNS", "system DNS")}{result.sourceType === "search_model" && ` · ${tr("没法确认它真的联网", "web access unverified")}`}</>}</p>
+              : <p>{unsavedSelection ? tr("先保存，再试。", "Save first, then try.") : !searchReady ? tr("填好密钥才能试搜。", "Add a key to try a search.") : tr("试搜会发出一次真实的搜索，可能按服务商规则计费。", "This sends one real search; the provider may charge for it.")}</p>}
+          </div>
+        </form>
       </>}
     </>}
     <ConfirmActionDialog

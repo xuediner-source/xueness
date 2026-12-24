@@ -8,8 +8,12 @@
 - **浏览器运行策略**（`设置 → 浏览器` -> `GET/POST /api/browser/settings`，按 `<stateDir>/browser-settings.json` 持久化，默认全关）：
   - `headed`：切换有头浏览器窗口或无头后台运行；
   - `allowLocalhost`：显式放行本机开发服务（`http://localhost`、`127.0.0.1`、`::1`）；其它私网/LAN IP 仍保持禁止；
-  - `allowProxyFakeIp`：在 TUN/FakeIP 代理下按需放行 `198.18.0.0/15` 及代理 HTTP 目标；
+  - `allowProxyFakeIp`：在 TUN/FakeIP 代理下按需放行 `198.18.0.0/15` 及代理 HTTP 目标。没开启时，工具会说明这是 VPN/TUN 代理的 DNS 造成的、重试没有用，并给出两个由用户决定的办法：打开这个开关（命令行用户在状态目录的 `browser-settings.json` 里写 `"allowProxyFakeIp": true`），或让代理返回真实地址；
   - `allowEvaluate`：显式开启后才允许 `browser_evaluate` 在页面上下文执行受控 JS 表达式（默认拒绝）。
+
+## 浏览器组件的位置
+
+桌面端会指明自带的 Playwright 组件。从命令行启动时按顺序自动查找：环境变量 `XUENESS_DESKTOP_PLAYWRIGHT`、源码目录的 `webapp/node_modules`、安装包的 `browser-runtime/node_modules`、本地构建对应的 `webapp/node_modules`；不会加载这些位置以外的组件。都没有时报 `driver_missing`，没有 Chrome 或 Edge 时报 `browser_missing`，并说明怎么处理。
 
 ## 工具清单（24 个）
 

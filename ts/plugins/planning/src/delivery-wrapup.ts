@@ -7,7 +7,8 @@ export function budgetLeft(steps: number, seconds: number): string {
   return `${steps} steps${Number.isFinite(seconds) ? `, ~${Math.max(0, Math.floor(seconds))}s` : ""} left.`;
 }
 
-export function deliveryWrapup(options: (context: AgentContext) => DeliveryCheckOptions, now = () => performance.now() / 1000) {
+/** `verified`: the work passed its check and nothing is missing; verified-finish.ts then asks for the answer, and a note that asks for more checks would undo it. */
+export function deliveryWrapup(options: (context: AgentContext) => DeliveryCheckOptions, now = () => performance.now() / 1000, verified: (context: AgentContext) => boolean = () => false) {
   const runs = new WeakMap<Row, { steps: number; messages: number; started: number; stage: number }>();
   return {
     runStarted(context: AgentContext): void {
@@ -35,7 +36,7 @@ export function deliveryWrapup(options: (context: AgentContext) => DeliveryCheck
       if (!context.enabled("planning") || context.signal.aborted) return;
       const pending = Array.isArray(checks.items) ? checks.items.filter(isDict).filter((item) => item.passed !== true).map((item) => ({ path: item.path, label: item.label, missing: item.missing })) : [];
       const files = Array.isArray(checks.items) ? checks.items.filter(isDict).filter(item => typeof item.path === "string") : [];
-      if (stage === 1 && (!files.length || files.some(item => item.passed === true)) || stage === 3 && run.stage >= 2 && !pending.length) { run.stage = stage; return; }
+      if (stage === 1 && (!files.length || files.some(item => item.passed === true)) || stage === 3 && run.stage >= 2 && !pending.length || stage >= 2 && !pending.length && verified(context)) { run.stage = stage; return; }
       const body = [
         `${stage === 1 ? "Checkpoint" : final ? "Final save" : "Wrap-up"}: ${budgetLeft(remaining, seconds)}`,
         stage === 1 ? "Quarter used. No requested file passed. Save reusable code and observed findings now. Use that code for later checks."

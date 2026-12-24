@@ -1,4 +1,5 @@
 export * from "./errors.ts";
+export * from "./rejection.ts";
 export * from "./failure-codes.ts";
 export * from "./failure.ts";
 export * from "./retry-policy.ts";

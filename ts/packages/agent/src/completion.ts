@@ -58,9 +58,28 @@ export function nativeEvidence(content: string): [string, Row[]] | null {
   return [body, refs.map((ref) => ({ evidence_id: ref, observation: pySlice(body, 2000) }))];
 }
 
+/** A line that only names host evidence, however the model dressed it: bold, a list item, a closing full stop. */
+const REFERENCE_LINE = /^[ \t>]*(?:[-*+][ \t]+)?[*_`（(【[]*(?:Evidence|证据)[*_`]*[ \t]*[：:][*_`]*[ \t]*[*_`]*E[1-9][0-9]*(?:(?:[ \t]*[,，、;；][ \t]*|[ \t]+(?:and|和)?[ \t]*)[*_`]*E[1-9][0-9]*)*[*_`]*[.。]?[*_`）)】\]]*[ \t]*$/iu;
+/**
+ * The answer without the model's evidence lines. The identifiers mean nothing to a reader, so they are hidden
+ * whether or not the references hold; whether they do is the completion's business. Code blocks stay as written.
+ */
+export function withoutEvidenceLines(content: string): string {
+  if (!/Evidence|证据/iu.test(content)) return content;
+  let fence = "", hidden = false;
+  const kept = content.split("\n").filter((line) => {
+    const mark = /^[ \t]*(`{3,}|~{3,})/u.exec(line)?.[1];
+    if (mark) { if (!fence) fence = mark; else if (mark[0] === fence[0] && mark.length >= fence.length) fence = ""; return true; }
+    if (fence || !REFERENCE_LINE.test(line.replace(/\r$/u, ""))) return true;
+    hidden = true; return false;
+  });
+  const text = kept.join("\n").trimEnd();
+  return hidden && text.trim() ? text : content;
+}
+
 export function assess(content: string, results: Row, aliases?: Record<string, string> | null, nativeReferences = false): Assessment {
   let [answer, evidence, structured] = completionPayload(content, aliases ? !!Object.keys(aliases).length : aliases == null && !!Object.keys(results).length);
-  if (nativeReferences && !structured) { const footer = nativeEvidence(content); if (footer) { [answer, evidence] = footer; structured = true; } }
+  if (nativeReferences && !structured) { const footer = nativeEvidence(content); if (footer) { [answer, evidence] = footer; structured = true; } else answer = withoutEvidenceLines(answer); }
   if (!structured || !evidence.length) return { verified: false, summary: answer, evidence: [] };
   const resolved: Row[] = [];
   for (const item of evidence) {

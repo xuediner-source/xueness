@@ -11,7 +11,7 @@ import { OS_CUA_TOOL_NAMES } from "@xueness/plugin-os_cua";
 import { guardedPermission } from "@xueness/plugin-planning";
 import { auxiliaryModelAdmission, loadSettings, ProfileStore, requestConversationTitle, resolveSavedProvider, titleProviderSupported } from "@xueness/plugin-providers";
 import { remoteLocalTools } from "@xueness/plugin-remote";
-import { unseenAttachments, visionAllowRules, visionReady, type VisionResolver } from "./vision-host.ts";
+import { describeUnseenPictures, unseenAttachments, visionAllowRules, visionReady, type VisionResolver } from "./vision-host.ts";
 import { bindMediaPrompt, captureShutdownApprovals, createAutoTitleWorker, loadProjectPermissionRules, recordApproval, restoreShutdownApprovals, switchableProvider, type ApprovalBuckets, type MediaArtifactStore, type PermissionControl, type RunPolicy, type RuntimeSelection, type SwitchableAgentProvider } from "@xueness/plugin-sessions";
 import type { RuntimeConfigPatch } from "@xueness/plugin-settings";
 import { TaskCoordinator, type TaskRegistry } from "@xueness/plugin-subagents";
@@ -279,8 +279,12 @@ export function createAgentService(options: AgentServiceOptions) {
             showReasoning: () => { const general = settings().general; return !isDict(general) || (general.messageStreamShowReasoning ?? true) === true; },
             propagateCancellation: () => { const general = settings().general; return isDict(general) && general.sessionsCancelPropagateEnabled === true; } });
           const runner = new AgentRunner({ root: String(value.root), store: options.store, stateDir: options.stateDir, provider: runtimeProvider, toolBridge: bridge, hooks, hostSignal: shutdown.signal,
-            bindPrompt: options.mediaStore ? (context, messages) => bindMediaPrompt(options.mediaStore!, context.session, messages, enabled,
-              modelInputOf(context.provider).image || !environment.env.imageReader ? undefined : (attachments) => unseenAttachments(options.stateDir, sid, attachments)) : undefined,
+            bindPrompt: options.mediaStore ? async (context, messages) => {
+              const describe = !modelInputOf(context.provider).image && environment.env.imageReader;
+              const bound = await bindMediaPrompt(options.mediaStore!, context.session, messages, enabled, describe ? (attachments) => unseenAttachments(options.stateDir, sid, attachments) : undefined);
+              if (describe) await describeUnseenPictures(options.stateDir, sid, bound.messages);
+              return bound;
+            } : undefined,
             onEvent: (event) => options.onEvent?.(sid, event) });
           active.set(sid, runner);
           liveSessions.set(sid, value);

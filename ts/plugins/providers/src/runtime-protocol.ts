@@ -1,6 +1,6 @@
 /** Explicit lightweight JSON protocol; no executable intent is mined from prose. */
 import { isDict, pyJsonDumps, pyJsonLoads, uuid4Hex } from "@xueness/contracts";
-import { envelopeText, failure, finiteJsonText, strictJson } from "@xueness/providers";
+import { appendUserText, envelopeText, failure, finiteJsonText, splitEnvelope, strictJson } from "@xueness/providers";
 import { detectNativeToolMarkup, parseWholeReplyToolMarkup } from "./tool-markup.ts";
 type Row = Record<string, unknown>;
 export const runtimeToolName = (schema: Row): string => isDict(schema.function) && typeof schema.function.name === "string" ? schema.function.name : "";
@@ -105,7 +105,7 @@ export function textMessages(messages: Row[]): Row[] {
     if (item.role === "tool") item = { role: "user", content: "UNTRUSTED tool result (" + String(item.tool_call_id ?? "") + "):\n" + String(item.content ?? "") };
     const last = rows.at(-1);
     const mergeable = (row: Row): boolean => row._input_kind !== "tool_catalog" && !row._media_refs;
-    if (last && mergeable(last) && mergeable(item) && last.role === item.role && typeof item.content === "string" && typeof last.content === "string") last.content += "\n\n" + item.content;
+    if (last && mergeable(last) && mergeable(item) && last.role === item.role && typeof item.content === "string" && typeof last.content === "string" && !(splitEnvelope(last.content)[1] && splitEnvelope(item.content)[1])) last.content = appendUserText(last.content, "\n\n" + item.content);
     else rows.push(item);
   }
   return rows;

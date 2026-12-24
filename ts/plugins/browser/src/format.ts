@@ -143,6 +143,9 @@ function formatDiagnostics(result: Row): string {
 export function nextStep(reason: string): string {
   if (/page unavailable|page closed|target closed/iu.test(reason)) return "No page is open for this. Call browser_navigate with a URL first, or browser_tabs to see which tabs are open.";
   if (/navigate to a public HTTPS page first/iu.test(reason)) return "Call browser_navigate with an https:// URL first.";
+  if (/fakeip DNS answer blocked/iu.test(reason)) return "This computer's DNS answers with a proxy's FakeIP addresses (198.18.x.x), as VPN and TUN proxies do, and the browser refuses them by default. Trying again or another site will not help. Tell the user the two ways out, which only they may choose: turn on FakeIP compatibility in Settings > Browser (on the command line: \"allowProxyFakeIp\": true in browser-settings.json of the Xueness state folder), or set the proxy's DNS to return real addresses.";
+  if (/could not start: driver_missing/iu.test(reason)) return "The browser component is not where Xueness looks for it. Do not retry; tell the user to reinstall Xueness, or to set XUENESS_DESKTOP_PLAYWRIGHT to the path of playwright/index.mjs.";
+  if (/could not start: browser_missing/iu.test(reason)) return "No Chrome or Edge was found. Do not retry; tell the user to install one, or to set XUENESS_BROWSER_EXECUTABLE to its path.";
   if (/public HTTPS URL required/iu.test(reason)) return "Give browser_navigate a complete public https:// address.";
   if (/invalid page id/iu.test(reason)) return "Call browser_tabs and use a tabId from its list, or leave tabId out to use the active tab.";
   if (/^target required/iu.test(reason)) return "Name the element: call browser_snapshot, then pass its ref (like e12).";

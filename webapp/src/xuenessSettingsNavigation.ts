@@ -8,7 +8,8 @@ type SectionDefinition = readonly [
   label: string,
   description: string,
   group: SettingsGroupId,
-  requiredPlugin?: string,
+  /** One plugin, or several of which any will do. */
+  requiredPlugin?: string | readonly string[],
 ];
 
 const GROUP_LABELS: Record<SettingsGroupId, string> = {
@@ -24,14 +25,12 @@ const definitions: readonly SectionDefinition[] = [
   ['general', '常规', '语言、对话显示与日常操作。', 'basics', 'settings'],
   ['appearance', '外观', '主题、字体与文件内容显示。', 'basics', 'settings'],
   ['providers', '模型设置', '管理模型连接、附件能力和思考强度；扫描本机，看适合部署哪个模型。', 'basics', 'providers'],
+  ['helpers', '辅助模型与搜索', '工具调用判定、图片识别和网络搜索：主模型的三个帮手，各自选模型，或填自己的接口和密钥。', 'basics', ['tool_judge', 'vision', 'network']],
   ['browser', '浏览器控制', '配置新任务的浏览器工具。', 'basics', 'browser'],
-  ['network', '网络搜索', '搜索服务、搜索模型 API 与真实 DNS 诊断。', 'basics', 'network'],
   ['shortcuts', '键盘快捷键', '自定义工作台快捷键。', 'basics', 'settings'],
   ['memory', '记忆之海', '跨会话记忆星图、自动召回与记忆轨道。', 'agentCapabilities', 'memory'],
   ['subagents', '子智能体', '允许模型启动子代理、运行时限，以及子代理的提示词与模型。', 'agentCapabilities', 'subagents'],
   ['swarm', '蜂群', '协调者、工作者与验证者并行协作的限制。', 'agentCapabilities', 'swarm'],
-  ['tool-judge', '工具调用判定', '选择判定模型，在高风险工具调用前给出建议。', 'agentCapabilities', 'tool_judge'],
-  ['vision', '图片识别', '主模型看不了图时，由你选的模型替它看。', 'agentCapabilities', 'vision'],
   ['plugins', '插件', '管理功能模块及依赖。', 'agentCapabilities'],
   ['mcp', 'MCP 服务器', '管理服务器、授权、资源和连接诊断。', 'agentCapabilities', 'mcp'],
   ['skills', '技能', '安装和编辑可供任务引用的技能。', 'agentCapabilities', 'skills'],
@@ -57,7 +56,10 @@ const definitions: readonly SectionDefinition[] = [
 
 export function settingsNavigation(effectiveIds: ReadonlySet<string>, installedIds: ReadonlySet<string> = effectiveIds): XuenessSettingsSection[] {
   return definitions
-    .filter(([id, , , group, requiredPlugin]) => !requiredPlugin || (group === 'extensions' && id !== 'phone-remote' ? effectiveIds : installedIds).has(requiredPlugin))
+    .filter(([id, , , group, requiredPlugin]) => {
+      const known = group === 'extensions' && id !== 'phone-remote' ? effectiveIds : installedIds;
+      return !requiredPlugin || (typeof requiredPlugin === 'string' ? [requiredPlugin] : requiredPlugin).some(plugin => known.has(plugin));
+    })
     .map(([id, label, description, group]) => ({
       id,
       label: tr(label),

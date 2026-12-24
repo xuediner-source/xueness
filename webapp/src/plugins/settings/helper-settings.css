@@ -1,0 +1,26 @@
+@layer plugins {
+.xn-helpers { display: grid; gap: 22px; max-width: 760px; }
+.xn-helpers__cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.xn-helper-card { display: grid; gap: 2px; min-width: 0; padding: 14px 16px 13px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-card); color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.xn-helper-card:hover { background: var(--bg-hover); }
+.xn-helper-card[aria-selected="true"] { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+.xn-helper-card:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.xn-helper-card strong { font-size: 14px; font-weight: 600; }
+.xn-helper-card > span { overflow: hidden; color: var(--fg-muted); font-size: 12.5px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The figure is the state: drawn in the accent when the helper works, faint while it does not. */
+.xn-helper-card__figure { width: 64px; height: 36px; margin-bottom: 8px; fill: none; stroke: var(--fg-subtle, var(--fg-muted)); stroke-width: 1.3; stroke-linecap: round; }
+.xn-helper-card__figure [data-strong] { stroke: var(--fg-muted); stroke-width: 2.2; }
+.xn-helper-card__figure [data-dot] { stroke: none; fill: var(--fg-muted); }
+.xn-helper-card[data-level="off"] .xn-helper-card__figure { opacity: .45; }
+.xn-helper-card[data-level="on"] .xn-helper-card__figure :is([data-strong]) { stroke: var(--primary); }
+.xn-helper-card[data-level="on"] .xn-helper-card__figure [data-dot] { fill: var(--primary); }
+.xn-helper-card[data-level="on"] > span { color: var(--fg); }
+
+@media (max-width: 640px) {
+  .xn-helpers__cards { grid-template-columns: minmax(0, 1fr); }
+  .xn-helper-card { grid-template-columns: 64px minmax(0, 1fr); column-gap: 14px; padding: 10px 14px; }
+  .xn-helper-card__figure { grid-row: 1 / 3; margin: 0; }
+  .xn-helper-card strong { align-self: end; }
+}
+}

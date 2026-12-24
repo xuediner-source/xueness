@@ -11,9 +11,13 @@ import { isIP } from 'node:net';
 import { createTabManager } from './bridge-tabs.mjs';
 import { createActor, failureReply } from './bridge-page.mjs';
 
-const driver = process.env.XUENESS_DESKTOP_PLAYWRIGHT
-  ? pathToFileURL(process.env.XUENESS_DESKTOP_PLAYWRIGHT)
-  : new URL('../../../webapp/node_modules/playwright/index.mjs', import.meta.url);
+// The desktop names its copy. The command line does not, so the places this file ships in are tried in turn:
+// a source checkout, an installed package (resources/backend-ts/node_modules/@xueness/plugin-browser) and a local build.
+const drivers = [
+  ...(process.env.XUENESS_DESKTOP_PLAYWRIGHT ? [pathToFileURL(process.env.XUENESS_DESKTOP_PLAYWRIGHT)] : []),
+  ...['../../../webapp', '../../../../browser-runtime', '../../../../../webapp'].map(place => new URL(`${place}/node_modules/playwright/index.mjs`, import.meta.url)),
+];
+const driver = drivers.find(url => existsSync(url)) ?? drivers[0];
 let chromium;
 try { ({ chromium } = await import(driver)); }
 catch { process.stdout.write(JSON.stringify({ available: false, ready: false, reason: 'driver_missing' }) + '\n'); process.exit(1); }

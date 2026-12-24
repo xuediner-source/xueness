@@ -179,6 +179,20 @@ export function splitMultimodal(content: unknown): [string, Dict[]] {
   return [text, items as Dict[]];
 }
 
+/**
+ * The user's words and the attachment envelope behind them ("" without attachments). The envelope is
+ * JSON up to the end of the message, so whatever a request view adds or wraps has to stay in front of it.
+ */
+export function splitEnvelope(content: string): [string, string] {
+  const cut = content.lastIndexOf(MULTIMODAL_MARKER);
+  return cut < 0 ? [content, ""] : [content.slice(0, cut), content.slice(cut)];
+}
+/** Adds text to a user message without touching its attachments. */
+export function appendUserText(content: string, added: string): string {
+  const [text, envelope] = splitEnvelope(content);
+  return text + added + envelope;
+}
+
 export interface MediaProvider {
   readonly capabilities: ReadonlySet<string>;
 }

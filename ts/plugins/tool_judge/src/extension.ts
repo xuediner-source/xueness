@@ -18,7 +18,7 @@ import type { AdapterContext, AgentContext, AgentExtension, AgentProvider, Model
 import { contractFor, internalToolName } from "@xueness/agent";
 import { decide, judgeMessages, MAX_JUDGED_CALLS, parseVerdicts, riskyCall, signature, verdictNote, type JudgedCall, type RecentResult } from "./verdicts.ts";
 import { JudgeStatsRecorder, markRejected, recordVerdict, rejectState, verdictFor, type VerdictRecord } from "./stats.ts";
-import type { JudgeSelection, JudgeSettings } from "./settings.ts";
+import { targetLabel, type JudgeSettings, type JudgeTarget } from "./settings.ts";
 import { checkInputSchema, RepeatedFailureTracker, runPreflight, type PreflightPorts } from "./preflight.ts";
 
 type Row = Record<string, unknown>;
@@ -28,8 +28,8 @@ export interface JudgePorts {
   /** Current settings; a throw means "judge off" for this step. */
   settings(): JudgeSettings;
   /** The judge model for this run (settings, or a swarm's own choice); null keeps the judge off. */
-  selection(settings: JudgeSettings): JudgeSelection | null;
-  provider(selection: JudgeSelection): AgentProvider;
+  selection(settings: JudgeSettings): JudgeTarget | null;
+  provider(selection: JudgeTarget): AgentProvider;
   /** One bounded, tool-free JSON request under model admission (`handoffModelJson`). */
   ask(provider: AgentProvider, messages: Row[], options: { timeoutSeconds: number; outputTokens: number; signal: AbortSignal }): Promise<[Row, Row]>;
   /** A registered tool's gate kind, by internal name. */
@@ -100,7 +100,7 @@ export function toolJudgeExtension(ports: JudgePorts): AgentExtension {
     },
     async afterModelResponse(context: AgentContext, response: Row): Promise<Row> {
       if (response._protocol_error || response._finish_reason === "length" || !Array.isArray(response.tool_calls) || !response.tool_calls.length) return response;
-      let settings: JudgeSettings, selection: JudgeSelection | null;
+      let settings: JudgeSettings, selection: JudgeTarget | null;
       try { settings = ports.settings(); selection = ports.selection(settings); } catch { return response; }
       if (!selection) return response;
       const session = context.session as Row;
@@ -122,7 +122,7 @@ export function toolJudgeExtension(ports: JudgePorts): AgentExtension {
         pending.push({ callIndex, modelName: deferred ? String(args.tool) : modelName, name, input, schema, deferred });
       });
       if (!pending.length) return response;
-      const model = `${selection.providerId}${selection.model ? `:${selection.model}` : ""}`;
+      const model = targetLabel(selection);
       const calls: JudgedCall[] = pending.map((item) => ({ name: item.modelName, input: item.input, schema: item.schema }));
       const started = performance.now();
       let answer: Row;

@@ -1,9 +1,13 @@
 import { get, post } from "../../xuenessApi";
+import type { FailedTest, SourcePatch, SourceValue } from "../providers/ModelSource";
 
-export type JudgeProfile = { providerId: string; model: string } | null;
-export type JudgeSettings = {
-  v: 1; profile: JudgeProfile; preflightEnabled: boolean; applyRepairs: boolean; applyRejects: boolean; timeoutMs: number; maxOutputTokens: number;
+export type JudgeSettings = SourceValue & {
+  v: 1; preflightEnabled: boolean; applyRepairs: boolean; applyRejects: boolean; timeoutMs: number; maxOutputTokens: number;
 };
+export type JudgePatch = SourcePatch & Partial<Pick<JudgeSettings, "preflightEnabled" | "applyRepairs" | "applyRejects" | "timeoutMs" | "maxOutputTokens">>;
+export type JudgeTest = { ok: true; verdict: "pass" | "advise" | "repair" | "reject"; reason: string; seconds: number; tooSlow: boolean } | FailedTest;
+/** A model is chosen, so the second check runs. */
+export const judgeOn = (settings: SourceValue): boolean => !!(settings.source === "endpoint" ? settings.endpoint : settings.profile);
 export type JudgeRange = "7d" | "30d" | "all";
 export type JudgeTotals = {
   judged: number; requests: number; failures: number; judgeMs: number;
@@ -17,7 +21,9 @@ export type JudgeStats = { sessions: number; total: JudgeTotals; models: JudgeMo
 export const readJudgeSettings = async (): Promise<JudgeSettings> =>
   (await get<{ settings: JudgeSettings }>("/api/tool_judge/settings")).settings;
 
-export const saveJudgeSettings = async (patch: Partial<Omit<JudgeSettings, "v">>): Promise<JudgeSettings> =>
+export const testJudge = (): Promise<JudgeTest> => post<JudgeTest>("/api/tool_judge/test", {});
+
+export const saveJudgeSettings = async (patch: JudgePatch): Promise<JudgeSettings> =>
   (await post<{ settings: JudgeSettings }>("/api/tool_judge/settings", patch)).settings;
 
 export const readJudgeStats = async (range: JudgeRange): Promise<JudgeStats | null> =>

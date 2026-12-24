@@ -5,9 +5,18 @@ import { isDict } from "@xueness/contracts";
 import { readRegularBeneath } from "@xueness/sessions";
 import { seedDelivery, MAX_DELIVERY_BYTES, type Row } from "./delivery.ts";
 
+/** Words that promise something to import: an importable module, named exports, "导出 `validate`", "导出 validate()". "导出 CSV" is a file. */
+const EXPORTS = /\bimportable\b|可导入|可被导入|模块导出|(?:具名|命名|默认)导出|导出(?:一个|以下|这些|两个|三个)?\s*(?:函数|常量|类(?![似型别]))|导出\s*[`「]\s*[A-Za-z_$][\w$]*|导出\s*[A-Za-z_$][\w$]*\s*(?:\(|函数)|\bexport(?:s|ed|ing)?\s+(?:an?\s+|the\s+)?(?:async\s+|default\s+|named\s+)*(?:functions?|class(?:es)?|const|let)\b|\bexport\s+(?:async|default)\b|\bnamed\s+exports?\b/i;
+
+/** Whether delivery_verify has something to look at: declared output files, or modules that must import. */
+export function verifiable(session: Row): boolean {
+  if (importContract(session).paths.length) return true;
+  return Array.isArray(session.delivery_requirements) && session.delivery_requirements.some(item => isDict(item) && typeof item.path === "string");
+}
+
 export function importContract(session: Row): { paths: string[]; silent: boolean } {
   const task = String(session.task ?? "");
-  const required = /\bimportable\b|可导入|模块导出|\bexport\s+(?:function|const|async)|\bimport\b[^\n]{0,80}(?:silent|no output|不产生输出|无输出)|silent[^\n]{0,30}\bimport\b/i.test(task);
+  const required = EXPORTS.test(task) || /\bimport\b[^\n]{0,80}(?:silent|no output|不产生输出|无输出)|silent[^\n]{0,30}\bimport\b/i.test(task);
   const silent = /\bimport\b[^\n]{0,80}(?:silent|no output|不产生输出|无输出)|silent[^\n]{0,30}\bimport\b/i.test(task);
   seedDelivery(session);
   const paths = (Array.isArray(session.delivery_requirements) ? session.delivery_requirements : []).filter(isDict).map(item => item.path)

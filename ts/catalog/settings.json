@@ -75,6 +75,7 @@
   "frontendModules": [
     "plugins/settings/SettingsSections.tsx",
     "plugins/settings/SettingsPrimitives.tsx",
+    "plugins/settings/HelperSettings.tsx",
     "plugins/settings/XuenessSettingsView.tsx",
     "plugins/settings/XuenessShortcutsPanel.tsx",
     "plugins/settings/XuenessWorkspacePickerDialog.tsx",
