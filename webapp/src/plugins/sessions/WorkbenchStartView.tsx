@@ -24,6 +24,8 @@ import type { ComposerProps } from "./composerTypes";
 import type { WorkbenchSessionData } from "./useWorkbenchSessionData";
 
 const StarterIdeas = lazy(() => import("./StarterIdeas").then(module => ({ default: module.StarterIdeas })));
+/** providers.local_deploy: on the lightweight start page, and anywhere no model is set up yet. */
+const LocalDeployEntry = lazy(() => import("../providers/localDeploy/LocalDeployEntry"));
 const StartPageRemoteDialog = lazy(() => import("./StartPageRemoteDialog"));
 const ModelMonitorHome = optionalComponent<{
   sessionId?: string;
@@ -106,6 +108,8 @@ export function WorkbenchStartView({
 }: WorkbenchStartViewProps) {
   // The Tavern keeps its own chats while it is on; they stay out of the workbench's start page.
   const orbitSessions = isPluginEffective("tavern") ? liveSessions.filter(item => item.plugin !== "tavern") : liveSessions;
+  // Lightweight mode needs a model first, so someone without any must see the way to one here as well.
+  const noModelYet = !composerCatalogLoading && !composerCatalogError && !composerCatalog.models.some(model => model.configured);
   return (
     <ConversationTimelineViewport
       autoScroll={false}
@@ -125,6 +129,9 @@ export function WorkbenchStartView({
             <p className="xn-hero__hint">{tr("描述你想完成的事，Xueness 会在你的工作区里执行。")}</p>
             {!lightweightLayout && notice}
           </div>
+          {(lightweightLayout || noModelYet) && isPluginEffective("providers") && (
+            <Suspense fallback={null}><LocalDeployEntry variant="home" onOpen={() => setPanel("local-deploy")} /></Suspense>
+          )}
           {!lightweightLayout && (
             <XuenessStartPage
               actions={startPageActions}

@@ -180,7 +180,7 @@ export class HubClient {
   }
 }
 
-/** Grow a prefix until the GGUF parser is satisfied. `read` returns bytes [start, end). */
+/** Grow a prefix until the GGUF parser is satisfied (window as in Plinth: double, then fixed steps). `read` returns bytes [start, end). */
 export async function readGgufPrefix(read: (start: number, end: number) => Promise<Uint8Array>, size: number | null, mode: "full" | "meta", first: number, max: number): Promise<GgufHeader> {
   let buf = new Uint8Array(0);
   let want = Math.min(first, size ?? first);
@@ -195,7 +195,8 @@ export async function readGgufPrefix(read: (start: number, end: number) => Promi
       if (parsed.done) return parsed.header;
       if (reachedEnd || (size !== null && buf.length >= size)) throw new Error("GGUF header is truncated");
       if (buf.length >= max) throw new Error(`GGUF header is larger than ${max} bytes`);
-      want = Math.min(max, size ?? max, Math.max(parsed.need, buf.length * 2));
+      // Doubling keeps the first steps few; past 4 MiB a fixed step avoids reading megabytes beyond a long tokenizer.
+      want = Math.min(max, size ?? max, Math.max(parsed.need, Math.min(buf.length * 2, buf.length + 4 * 1024 * 1024)));
       continue;
     }
     throw new Error("GGUF read made no progress");

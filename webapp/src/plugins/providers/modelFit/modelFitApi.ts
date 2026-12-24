@@ -56,7 +56,7 @@ export type FitRetentionBasis = "measured" | "vendor_estimate" | "estimate" | "u
 /** capability (third-party scale, or bridged from model cards) × the share this quantisation keeps. */
 export type FitPickQuality = {
   model: string | null; label: string | null;
-  capability: number | null; capabilityBasis: "third_party" | "derived" | null;
+  capability: number | null; capabilityBasis: "third_party" | "derived" | "interpolated" | null;
   retention: number | null; retentionBasis: FitRetentionBasis;
   score: number | null; codingDrop: number | null;
 };

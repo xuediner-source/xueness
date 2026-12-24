@@ -37,7 +37,7 @@ Xueness 是面向本机工作空间的开源 Agent 应用，提供**桌面、浏
 <tr>
 <td width="50%" valign="top">
 <h4>小模型也能干活</h4>
-<a href="docs/xueness-local-lightweight-mode.md">本地轻量模式</a>为 llama.cpp、Ollama、LM Studio 这类本机推理服务而做：稳定的提示前缀让服务复用缓存，长文件按行分页，历史按预算裁剪，JSON 工具协议可用约束解码。
+<a href="docs/xueness-local-lightweight-mode.md">本地轻量模式</a>为 llama.cpp、Ollama、LM Studio 这类本机推理服务而做：稳定的提示前缀让服务复用缓存，长文件按行分页，历史按预算裁剪，JSON 工具协议可用约束解码。不知道该跑哪个模型时，「本机部署」会扫描显卡和内存，直接给出模型、量化和启动命令。
 </td>
 <td width="50%" valign="top">
 <h4>记得住</h4>

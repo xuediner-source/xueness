@@ -2,14 +2,15 @@
  * How good a model file is: the base model's capability times the share a quantisation keeps.
  *
  * capability: one number per base model on a third-party scale (data/quality.json `scale`), read
- * from the site (anchor) or bridged from model-card benchmarks (median ratio over shared rows).
+ * from the site (anchor), bridged from benchmarks two models share (median ratio) or, for models the
+ * site lists only on its newer Progress Index, interpolated between the models that have both.
  * retention: measured by the file's publisher when a table exists, else estimated from bits per
  * weight. Every value says which of the two it is and where it came from.
  */
 import data from "./data/quality.json" with { type: "json" };
 
 export interface QualitySource { id: string; title: string; url: string }
-export type CapabilityBasis = "third_party" | "derived";
+export type CapabilityBasis = "third_party" | "derived" | "interpolated";
 export type RetentionBasis = "measured" | "vendor_estimate" | "estimate" | "unknown";
 
 export interface Capability {
@@ -57,7 +58,7 @@ export interface QualityInput {
 }
 
 type SourceRef = string | string[];
-interface ModelRow { id: string; label: string; paramsB: number; activeB: number; moe: boolean; match: string[]; anchor?: { value: number; setting?: string; source: string }; bridge?: { to: string; source: SourceRef; pairs: Array<[string, number, number]> } }
+interface ModelRow { id: string; label: string; paramsB: number; activeB: number; moe: boolean; match: string[]; progress?: number; anchor?: { value: number; setting?: string; source: string }; bridge?: { to: string; source: SourceRef; pairs: Array<[string, number, number]> } }
 interface VariantRow { model: string; id: string; label: string; match: string[]; bpw: number; bytes: number; source: string; domains?: Record<string, [number, number]>; evidence?: Record<string, number> }
 
 const SOURCES = data.sources as Record<string, { title: string; url: string }>;
@@ -103,9 +104,30 @@ export function capabilityOf(id: string, seen: string[] = []): Capability | null
       const ratio = median(m.bridge.pairs.map(([, mine, theirs]) => mine / theirs));
       out = { model: m.id, label: m.label, value: round(to.value * ratio, 2), basis: "derived", setting: null, chain: [m.id, ...to.chain], sources: [...sourcesOf(m.bridge.source), ...to.sources] };
     }
+  } else if (m?.progress !== undefined) {
+    out = { model: m.id, label: m.label, value: round(fromProgress(m.progress), 2), basis: "interpolated", setting: null, chain: [m.id], sources: [source(data.progressScale.source), source("aa")] };
   }
   capCache.set(id, out);
   return out;
+}
+
+let progressPoints: Array<[number, number]> | null = null;
+
+/**
+ * ESTIMATE: a Progress Index value on the capability scale, linear between the models that have both
+ * numbers. Below the lowest of them the line through the four lowest points continues, never under 1.
+ */
+export function fromProgress(value: number): number {
+  progressPoints ??= MODELS.filter((x) => x.progress !== undefined && (x.anchor || x.bridge))
+    .map((x): [number, number] => [x.progress!, capabilityOf(x.id)?.value ?? 0]).filter(([, y]) => y > 0).sort((a, b) => a[0] - b[0]);
+  const pts = progressPoints, last = pts[pts.length - 1]!, first = pts[0]!;
+  if (value >= last[0]) return last[1];
+  if (value <= first[0]) {
+    const far = pts[Math.min(3, pts.length - 1)]!;
+    return Math.max(1, first[1] - (first[0] - value) * ((far[1] - first[1]) / (far[0] - first[0])));
+  }
+  const i = pts.findIndex(([x]) => x >= value), [x1, y1] = pts[i - 1]!, [x2, y2] = pts[i]!;
+  return y1 + ((y2 - y1) * (value - x1)) / (x2 - x1);
 }
 
 /** ESTIMATE: retention of ordinary post-training quantisation at `bpw` (see data/quality.json `curve`). */

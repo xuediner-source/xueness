@@ -15,7 +15,7 @@ import type { WorkbenchSettings } from "./useWorkbenchSettings";
 import type { resolvePaneSidePanelBinding } from "../sessions/paneSidePanelBinding";
 import {
   BrowserPanel, CapabilitiesPanel, ContextLensPanel, DiffView, DirectoryBrowser, FileBrowser,
-  ColabPanel, MagpiePanel, MemoryOcean, ModelManager, ModelMonitorPanel, RemoteConnections, SubagentSidePane,
+  ColabPanel, LocalDeployPage, MagpiePanel, MemoryOcean, ModelManager, ModelMonitorPanel, RemoteConnections, SubagentSidePane,
   SwarmPanel, TavernPanel, TerminalPanel, WorkbenchSettingsPanel, WorkflowPanel,
   XuenessAutomationsPanel, XuenessDiagnosticsPanel, XuenessGitView, XuenessMarketplace, XuenessMcpTools,
   XuenessPluginManager, XuenessUsageSettings,
@@ -146,10 +146,12 @@ function renderSecondaryPanel({
         onNavigate={filesPanel.browseDirectory} onOpenFile={filesPanel.handleSelectFile} onCreateDir={filesPanel.handleCreateDir} />;
     case "providers":
       return (
-        <ModelManager focusProviderId={defaultModel.providerFocusId} runtimeMonitorEnabled={isPluginEffective("providers") && isPluginEffective("diagnostics")} onSelect={id => { composer.selectProviderForCurrentRun(id); setPanel("chat"); }}
+        <ModelManager onOpenLocalDeploy={() => setPanel("local-deploy")} focusProviderId={defaultModel.providerFocusId} runtimeMonitorEnabled={isPluginEffective("providers") && isPluginEffective("diagnostics")} onSelect={id => { composer.selectProviderForCurrentRun(id); setPanel("chat"); }}
           onRefreshExternal={isPluginEffective("magpie") ? async () => { const s = await get<{ state?: string }>("/api/magpie/status").catch(() => null); if (s?.state === "running") await get("/api/magpie/models").catch(() => null); } : undefined}
           onManageSource={isPluginEffective("magpie") || isPluginEffective("colab") ? source => { if (source === "magpie" && isPluginEffective("magpie")) setPanel("magpie"); if (source === "colab" && isPluginEffective("colab")) setPanel("colab"); } : undefined} />
       );
+    case "local-deploy":
+      return <LocalDeployPage onModelsChanged={() => void refreshComposerCatalog()} onUse={id => { composer.selectProviderForCurrentRun(id); setPanel("chat"); }} />;
     case "context-lens":
       return <ContextLensPanel enabled={isPluginEffective("context_lens")} settingsEnabled={isPluginEffective("settings")} sessionId={activeId} onOpenSession={selectSession} onSelectSession={id => { selectSession(id); setPanel("context-lens"); }} />;
     case "usage":

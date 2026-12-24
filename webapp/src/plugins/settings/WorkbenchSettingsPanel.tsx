@@ -18,7 +18,7 @@ import { PersistentSettings } from "../planning/PersistentSettings";
 import { ToolExecutionSettings } from "../tools/ToolExecutionSettings";
 import type { ComposerCatalogState } from "../sessions/useComposerCatalog";
 import type { WorkbenchSettings } from "./useWorkbenchSettings";
-import { CapabilitiesPanel, ColabPanel, DesktopUpdates, MagpiePanel, ModelManager, ModelMonitorPanel, RemoteConnections, TavernPanel,
+import { CapabilitiesPanel, ColabPanel, DesktopUpdates, MagpiePanel, LocalDeployEntry, ModelManager, ModelMonitorPanel, RemoteConnections, TavernPanel,
   XuenessAutomationsPanel, XuenessDiagnosticsPanel, XuenessMarketplace, XuenessMcpTools, XuenessPluginManager,
   XuenessPluginSettingsPanel, XuenessUsageSettings, WhatsNewList } from "./workbenchSettingsViews";
 
@@ -141,6 +141,7 @@ function settingsContent({ settings, isPluginEffective, capabilityKinds, capSect
   if (settingsSection === "workspace") return <><Suspense fallback={null}><XuenessWorkspaceSettings currentRoot={session?.root ?? draftRoot ?? composerCatalog.root}
     onDefaultChanged={() => { if (!activeId) { setDraftRoot(undefined); setIsolatedWorkspace(false); updateChoices({remote:undefined}); } void refreshComposerCatalog(); }} /></Suspense><SettingsSections embedded sections={[]} activeSection="workspace-display" values={settingsValues} capabilities={capabilities} onUpdateSetting={handleUpdateSetting} saving={settingsSaving} /></>;
   if (settingsSection === "providers") return <>
+    <Suspense fallback={null}><LocalDeployEntry variant="band" onOpen={() => setPanel("local-deploy")} /></Suspense>
     <PluginProfilePicker enabled={isPluginEffective("extensions")} onCatalogChanged={() => void refreshPluginCatalog()} />
     <ModelManager focusProviderId={providerFocusId} runtimeMonitorEnabled={isPluginEffective("providers") && isPluginEffective("diagnostics")} onSelect={selectProviderForCurrentRun}
       onRefreshExternal={isPluginEffective("magpie") ? async () => { const s = await get<{ state?: string }>("/api/magpie/status").catch(() => null); if (s?.state === "running") await get("/api/magpie/models").catch(() => null); } : undefined}

@@ -327,9 +327,10 @@ function RuntimeActivityView({ session }: { session: LocalRuntimeSession | null 
   </section>;
 }
 
-export function RuntimeMonitorDetails({ lightweight, session }: {
+export function RuntimeMonitorDetails({ lightweight, session, onOpenLocalDeploy }: {
   lightweight: boolean;
   session: LocalRuntimeSession | null;
+  onOpenLocalDeploy?: () => void;
 }) {
   const [visible, setVisible] = useState(() => typeof document === 'undefined' || document.visibilityState !== 'hidden');
   const [paused, setPaused] = useState(false);
@@ -401,12 +402,12 @@ export function RuntimeMonitorDetails({ lightweight, session }: {
         value={`${formatRuntimeBytes(diskUsed)} / ${formatRuntimeBytes(disk?.totalBytes)}`}
         detail={`${t('可用')} ${formatRuntimeBytes(disk?.availableBytes)}`} percent={diskPercent} />
     </div>
-    <Suspense fallback={<div className="xn-runtime-monitor__gpu"><span>{t('加载中…')}</span></div>}><ModelFitGpuCard /></Suspense>
+    <Suspense fallback={<div className="xn-runtime-monitor__gpu"><span>{t('加载中…')}</span></div>}><ModelFitGpuCard onOpenLocalDeploy={onOpenLocalDeploy} /></Suspense>
     <RuntimeActivityView session={session} />
   </section>;
 }
 
-export function LocalRuntimeMonitor({ lightweight, session }: { lightweight: boolean; session: LocalRuntimeSession | null }) {
+export function LocalRuntimeMonitor({ lightweight, session, onOpenLocalDeploy }: { lightweight: boolean; session: LocalRuntimeSession | null; onOpenLocalDeploy?: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const id = React.useId();
   if (!lightweight) return null;
@@ -417,7 +418,7 @@ export function LocalRuntimeMonitor({ lightweight, session }: { lightweight: boo
       <ChevronDown size={14} aria-hidden="true" className={expanded ? 'xn-runtime-monitor__chevron--expanded' : ''} />
     </button>
     <div id={id} hidden={!expanded}>
-      {expanded && <RuntimeMonitorDetails lightweight session={session} />}
+      {expanded && <RuntimeMonitorDetails lightweight session={session} onOpenLocalDeploy={onOpenLocalDeploy} />}
     </div>
   </section>;
 }

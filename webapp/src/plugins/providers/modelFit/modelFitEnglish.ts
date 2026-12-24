@@ -89,7 +89,7 @@ const english: Readonly<Record<string, string>> = {
   '按位数估计': 'estimated from bits',
   '未知': 'unknown',
   '质量 {0} = 能力 {1} × 保留 {2}': 'Quality {0} = capability {1} × kept {2}',
-  '{0}（按模型卡换算）': '{0} (bridged from model cards)',
+  '{0}（按共有跑分换算）': '{0} (converted over shared benchmarks)',
   '编程代理任务损失 {0}%，高于平均': 'Agentic coding loses {0}%, more than average',
   '能跑': 'Runs',
   '能跑（部分卸载）': 'Runs with offload',
@@ -230,6 +230,15 @@ const english: Readonly<Record<string, string>> = {
   '需要先转换格式': 'needs conversion first',
   'Xueness 实测跑通过': 'run end to end by Xueness',
   '保留率是发布者实测的': 'the publisher measured how much quality this file keeps',
+  '{0}（按 AA Progress Index 换算）': '{0} (converted from the AA Progress Index)',
+  '看这台电脑适合跑什么模型': 'See which models suit this computer',
+  'Apple（统一内存）': 'Apple (unified memory)',
+  '磁盘不够：要下载 {0}，只剩 {1}。': 'Not enough disk space: the download is {0}, only {1} is free.',
+  '其它程序正占着显存：方案要 {0}，现在空闲 {1}。启动前先关掉它们。': 'Other programs are using video memory: the plan needs {0}, {1} is free now. Close them before starting.',
+  '现在空闲的内存不够：方案要 {0}，空闲 {1}。启动前先关掉一些程序。': 'Not enough free RAM right now: the plan needs {0}, {1} is free. Close some programs before starting.',
+  '没有独立显卡，下面的方案都用处理器计算，会比有显卡慢不少。': 'There is no discrete graphics card, so every plan below computes on the processor and is a good deal slower.',
+  '目录里没有能在这台电脑上跑到 {0}K 上下文的模型。可以换一台看看，或用云端模型。': 'No model in the catalog reaches {0}K context on this computer. Try the figures of another one, or use a cloud model.',
+  '目录已更新，这个文件不在了；请重新选择。': 'The catalog was updated and this file is gone. Choose again.',
 };
 
 export default english;

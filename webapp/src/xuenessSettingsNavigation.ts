@@ -23,7 +23,7 @@ const GROUP_LABELS: Record<SettingsGroupId, string> = {
 const definitions: readonly SectionDefinition[] = [
   ['general', '常规', '语言、对话显示与日常操作。', 'basics', 'settings'],
   ['appearance', '外观', '主题、字体与文件内容显示。', 'basics', 'settings'],
-  ['providers', '模型设置', '管理模型连接、附件能力和思考强度。', 'basics', 'providers'],
+  ['providers', '模型设置', '管理模型连接、附件能力和思考强度；扫描本机，看适合部署哪个模型。', 'basics', 'providers'],
   ['browser', '浏览器控制', '配置新任务的浏览器工具。', 'basics', 'browser'],
   ['network', '网络搜索', '搜索服务、搜索模型 API 与真实 DNS 诊断。', 'basics', 'network'],
   ['shortcuts', '键盘快捷键', '自定义工作台快捷键。', 'basics', 'settings'],

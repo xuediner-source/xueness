@@ -43,7 +43,7 @@ Xueness is an open-source agent application for the workspace on your own machin
 <tr>
 <td width="50%" valign="top">
 <h4>Small models can do real work</h4>
-<a href="docs/xueness-local-lightweight-mode.md">Lightweight mode</a> is built for local inference servers such as llama.cpp, Ollama and LM Studio: a stable prompt prefix the server can cache, long files paged by line, history trimmed to a budget, and constrained decoding for the JSON tool protocol.
+<a href="docs/xueness-local-lightweight-mode.md">Lightweight mode</a> is built for local inference servers such as llama.cpp, Ollama and LM Studio: a stable prompt prefix the server can cache, long files paged by line, history trimmed to a budget, and constrained decoding for the JSON tool protocol. Not sure which model to run? Local deployment scans your graphics card and memory and gives you the model, the quantisation and the start command.
 </td>
 <td width="50%" valign="top">
 <h4>It remembers</h4>

@@ -7,8 +7,9 @@ export type NewThing = { title: string; detail: string; /** The view it lives in
  * its id with each release: a new id is what brings the notice back once.
  */
 export const WHATS_NEW: { id: string; items: readonly NewThing[] } = {
-  id: "2026-12-24",
+  id: "2026-12-24b",
   items: [
+    { title: "本机部署", detail: "扫描这台电脑的显卡和内存，直接告诉你该跑哪个模型、用哪个量化，并带你启动和接入。", view: "local-deploy" },
     { title: "任务清单", detail: "步骤多的任务会在对话末尾列出每一步：做完的打勾，正在做的那步标出来。轻量模式和手机也有。" },
     { title: "持续模式", detail: "发一次消息就一直做到核验通过。先在「设置 → 常规」里打开，再到思考强度最上面选「持续」。" },
     { title: "思考强度换成能级图", detail: "拖动电子选挡位，越往上想得越多。" },

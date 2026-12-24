@@ -43,7 +43,7 @@
 .xn-fit-results h3 { margin: 0 0 6px; font-size: 13px; }
 .xn-fit-results h4 { margin: 8px 0 4px; color: var(--fg-muted); font-size: 11px; font-weight: 500; }
 .xn-fit-model p { margin: 0 0 4px; }
-.xn-fit-model, .xn-fit-model small { display: flex; flex-direction: column; gap: 3px; }
+.xn-fit-model { display: flex; flex-direction: column; gap: 3px; }
 .xn-fit-note { color: var(--fg-muted); font-size: 11px; }
 .xn-fit-note::before { content: '∂ '; font-family: Georgia, serif; font-style: italic; }
 
