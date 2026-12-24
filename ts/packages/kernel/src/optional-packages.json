@@ -987,9 +987,9 @@
     "id": "comfyui",
     "packageId": "xueness-comfyui",
     "version": "1.0.0",
-    "sha256": "85ceec842c44f174b5c066e1f32e2adfc26cd307f5c2b92ddf4fc031a872369e",
-    "bytes": 1177623,
-    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-comfyui-1.0.0-85ceec842c44f174.json.gz",
+    "sha256": "b3329f9e56515f65fd5cb990c94c781e63c61cb6cac959b92b5fc2151f741e27",
+    "bytes": 1180675,
+    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-comfyui-1.0.0-b3329f9e56515f65.json.gz",
     "files": [
       {
         "path": "backend/assets/catalog.json",
@@ -1053,8 +1053,8 @@
       },
       {
         "path": "backend/src/director.ts",
-        "bytes": 11890,
-        "sha256": "63766d83459c0ce746efdc8602568bf3be46743687b6a191e9f94235aee22bab",
+        "bytes": 12707,
+        "sha256": "f8256636d51a11c97012242940951f8beb08f2c7d95d2b021aa2d933b19af040",
         "executable": false
       },
       {
@@ -1137,8 +1137,8 @@
       },
       {
         "path": "backend/src/prompts.ts",
-        "bytes": 7764,
-        "sha256": "0bb6f468b12a1ac81c86ea230c0096663f3a216fb8a0ac851d199fca8ddab735",
+        "bytes": 9089,
+        "sha256": "dffe73162ea5bcc48052492e59c06985549b2d68efc24927b60262214ceee58f",
         "executable": false
       },
       {
@@ -1191,8 +1191,8 @@
       },
       {
         "path": "backend/src/tools.ts",
-        "bytes": 19251,
-        "sha256": "707b9cfc4ca30a4baeeefea0b3dedc221fa84cf11e78302b71c58353799a0793",
+        "bytes": 19397,
+        "sha256": "3d5d9949c393da7b90ce5423077b58134ba29ac6124b737eb6e04d1842ab0ee8",
         "executable": false
       },
       {
