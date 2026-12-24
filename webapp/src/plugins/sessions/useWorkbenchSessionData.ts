@@ -167,7 +167,8 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
       setSession(prev => stabilizeSession(prev, detail.value));
       if (detail.value.status !== "running" && detail.value.streaming?.status !== "streaming") {
         trackSessionId(stoppingSessionsRef, setStoppingSessions, id, false);
-      }
+      // A stop asked for before a reload, or in another window, is still on its way.
+      } else if (detail.value.stopping === true) trackSessionId(stoppingSessionsRef, setStoppingSessions, id, true);
     }
     if (snapshot.ok && timeline.ok && projection) {
       const nextRows = projection.projectSnapshotTimelineRows(snapshot.value, pluginEffectiveRef.current('files'));

@@ -15,6 +15,8 @@ import type { BrowserDriver } from "./worker.ts";
 type Row = Record<string, unknown>;
 const TAB_ID = /^[A-Za-z0-9_-]{1,96}$/;
 const CHANGES = new Set(["navigate", "back", "forward", "reload", "click", "hover", "scroll", "drag", "fill", "type", "fill_form", "select", "press", "dialog", "upload", "resize", "wait"]);
+/** Input that can open another page. */
+const MAY_LEAVE = new Set(["click", "press", "type", "fill"]);
 const enc = (id: string): string => encodeURIComponent(id);
 const sleep = (ms: number): Promise<void> => new Promise((done) => { const t = setTimeout(done, ms); t.unref(); });
 const str = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
@@ -171,6 +173,17 @@ export class IabBrowserWorker implements BrowserDriver {
     };
   }
 
+  /** A click or Enter may open another page; what is read next, and judged, has to be that page. */
+  async #arrived(tabId: string, meta: Row): Promise<Row> {
+    for (let wait = 0; wait < 60; wait += 1) {
+      await sleep(wait ? 150 : 200);
+      const now = await this.#req("GET", `/tabs/${enc(tabId)}/telemetry`).catch(() => null);
+      if (!now) return meta;
+      if ((now.tab as Row | undefined)?.isLoading !== true) return { ...now, ...(meta.openedTabs ? { openedTabs: meta.openedTabs } : {}) };
+    }
+    return meta;
+  }
+
   async #dispatch(command: Row): Promise<Row> {
     const action = typeof command.action === "string" ? command.action : "";
     if (!action) throw new Error("invalid action");
@@ -270,6 +283,7 @@ export class IabBrowserWorker implements BrowserDriver {
     } else {
       const acted = await runIabPageAction(this.#host(), tabId, action, command);
       if (acted !== null) meta = acted;
+      if (command.after === "snapshot" && MAY_LEAVE.has(action)) meta = await this.#arrived(tabId, meta);
     }
 
     const tel = meta.url !== undefined ? meta : await this.#req("GET", `/tabs/${enc(tabId)}/telemetry`).catch(() => meta);

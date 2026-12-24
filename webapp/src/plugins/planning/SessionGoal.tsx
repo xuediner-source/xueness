@@ -4,7 +4,7 @@ import { t, tf } from '../../i18n';
 import './SessionGoal.css';
 
 export type SessionGoalHistoryEntry = {
-  action: 'set' | 'replace' | 'clear' | 'achieved' | 'complete' | 'pause' | 'resume' | 'blocked' | 'budget_limited' | 'budget';
+  action: 'set' | 'replace' | 'clear' | 'achieved' | 'complete' | 'pause' | 'resume' | 'blocked' | 'budget_limited' | 'needs_review' | 'amend' | 'budget';
   at: string;
   text?: string;
   source?: string;
@@ -14,12 +14,14 @@ export type SessionGoalRecord = {
   id?: string;
   summaryTitle?: string;
   text: string;
-  status: 'active' | 'paused' | 'blocked' | 'budget_limited' | 'complete' | 'achieved' | 'cleared';
+  status: 'active' | 'paused' | 'blocked' | 'budget_limited' | 'needs_review' | 'complete' | 'achieved' | 'cleared';
   setAt: string;
   updatedAt: string;
   history: SessionGoalHistoryEntry[];
   budget?: { maxRounds?: number; maxWallSeconds?: number; maxTokens?: number };
   runtime?: { reason?: string; rounds?: number; elapsedSeconds?: number; reportedTokens?: number };
+  /** Why there is no verdict, when the independent check itself failed or ran out of time. */
+  verification?: { passed?: boolean; kind?: string; reason?: string };
   /** Set by persistent mode from the message itself (planning.persistent_mode). */
   mode?: 'persistent';
 };
@@ -29,6 +31,7 @@ const STATUS_LABEL: Record<SessionGoalRecord['status'], string> = {
   paused: '已暂停',
   blocked: '受阻',
   budget_limited: '达到预算',
+  needs_review: '待复核',
   complete: '已完成',
   achieved: '已达成',
   cleared: '已清除',
@@ -44,8 +47,16 @@ const ACTION_LABEL: Record<SessionGoalHistoryEntry['action'], string> = {
   resume: '继续目标',
   blocked: '目标受阻',
   budget_limited: '达到目标预算',
+  needs_review: '核验没有结论',
+  amend: '补充要求',
   budget: '调整目标预算',
 };
+
+/** A check without a verdict is neither done nor failed work; the bar says which of the two happened. */
+function statusLabel(goal: SessionGoalRecord): string {
+  if (goal.status !== 'needs_review') return STATUS_LABEL[goal.status];
+  return goal.verification?.kind === 'verifier_timeout' ? '核验超时，待复核' : goal.verification?.kind === 'verifier_error' ? '核验失败，待复核' : STATUS_LABEL.needs_review;
+}
 
 const minutes = (seconds: number): string => seconds < 60 ? tf('{0} 秒', [Math.round(seconds)]) : tf('{0} 分钟', [Math.round(seconds / 60)]);
 /** What a persistent task has used so far; the larger share of a limit fills the line under the bar. */
@@ -94,7 +105,7 @@ export function SessionGoal({ sessionId, goal, disabled, running, onChanged }: {
   };
   const lasting = goal.mode === 'persistent', progress = lasting ? persistentProgress(goal) : null;
   const canPause = goal.status === 'active';
-  const stopped = ['paused', 'blocked', 'budget_limited'].includes(goal.status);
+  const stopped = ['paused', 'blocked', 'budget_limited', 'needs_review'].includes(goal.status);
   // Persistent work goes on with the next message, with fresh limits; there is nothing to switch on first.
   const canResume = stopped && !lasting;
   return (
@@ -104,7 +115,7 @@ export function SessionGoal({ sessionId, goal, disabled, running, onChanged }: {
         <span className="xn-session-goal__label">{t(lasting ? '持续' : '会话目标')}</span>
         <span className="xn-session-goal__text" title={goal.text}>{goal.summaryTitle || goal.text}</span>
         {progress && <span className="xn-session-goal__progress">{progress.text}</span>}
-        <span className="xn-session-goal__status">{t(lasting && goal.status === 'active' && !running ? '等你' : STATUS_LABEL[goal.status])}</span>
+        <span className="xn-session-goal__status">{t(lasting && goal.status === 'active' && !running ? '等你' : statusLabel(goal))}</span>
         {progress && goal.status === 'active' && <span className="xn-session-goal__meter" style={{ transform: `scaleX(${progress.share})` }} aria-hidden="true" />}
       </summary>
       <div className="xn-session-goal__body">

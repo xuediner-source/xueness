@@ -81,6 +81,12 @@ let shuttingDown = false;
 let watchdog = null;
 let tabs = null;
 
+/** A page stuck in a script outlives a browser that merely lost its worker. While this process still is the root, its whole tree can go. */
+function reapOwnTree() {
+  if (process.platform !== 'win32') return;
+  try { spawnSync('taskkill', ['/PID', String(process.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 3000 }); } catch {}
+}
+
 function reapBrowserProcess() {
   if (!browserPid) return;
   try { process.kill(browserPid, 0); } catch (err) { if (err?.code === 'ESRCH') return; }
@@ -95,11 +101,12 @@ async function shutdownAndExit(code = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
   if (watchdog) { clearInterval(watchdog); watchdog = null; }
-  await Promise.race([
-    Promise.allSettled([tabs?.dispose?.(), context.close()]),
-    new Promise((done) => setTimeout(done, 2500)),
+  const closed = await Promise.race([
+    Promise.allSettled([tabs?.dispose?.(), context.close()]).then(() => true),
+    new Promise((done) => setTimeout(() => done(false), 2500)),
   ]);
   reapBrowserProcess();
+  if (!closed) reapOwnTree();
   process.exit(code);
 }
 

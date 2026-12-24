@@ -2,6 +2,7 @@
 import { pyJsonDumps, pySlice } from "@xueness/contracts";
 import { formatFind, formatSnapshot, MAX_AFTER_ACTION_CHARS } from "./snapshot.ts";
 import type { BrowserAction } from "./schemas.ts";
+import { outcomeLines } from "./page-outcome.ts";
 
 type Row = Record<string, unknown>;
 export const MAX_SCREENSHOT_PNG = 900 * 1024;
@@ -141,6 +142,9 @@ function formatDiagnostics(result: Row): string {
 
 /** What to do next, for failures whose reason alone leaves a model stuck. */
 export function nextStep(reason: string): string {
+  if (/^HTTP [45]\d\d/u.test(reason)) return "The server did not deliver this page. Check the address and the server's side of it; do not report the page as working.";
+  if (/^the page opened with errors/iu.test(reason)) return "Fix what the page reports, then reload it. browser_diagnostics has the details.";
+  if (/browser was restarted/iu.test(reason)) return "";
   if (/page unavailable|page closed|target closed/iu.test(reason)) return "No page is open for this. Call browser_navigate with a URL first, or browser_tabs to see which tabs are open.";
   if (/navigate to a public HTTPS page first/iu.test(reason)) return "Call browser_navigate with an https:// URL first.";
   if (/public HTTPS URL required/iu.test(reason)) return "Give browser_navigate a complete public https:// address.";
@@ -163,14 +167,16 @@ export function modelText(action: BrowserAction, input: Row, result: Row): strin
   if (result.ok !== true) {
     const reason = typeof result.error === "string" ? result.error : "browser action failed";
     const filled = Number.isInteger(result.filled) ? ` (${String(result.filled)} field(s) were filled before it stopped)` : "";
-    const next = nextStep(reason);
-    return `Browser ${action} failed: ${reason}${filled}${next ? `. ${next}` : ""}`;
+    const next = nextStep(reason), said = `Browser ${action} failed: ${reason}${filled}${next ? `. ${next}` : ""}`;
+    if (result.pageFailure !== true) return said;
+    // The page did open; what it shows often says why it does not work.
+    return [said, `Page: ${text(result.title, 500) || "(untitled)"}`, `URL: ${text(result.url, 4096)}`, ...outcomeLines(result), ...telemetryLines(result), NOTICE, ...(typeof result.tree === "string" ? [result.tree] : [])].join("\n");
   }
   if (action === "tabs") return formatTabs(result);
   const lines: string[] = [];
   const done = doneLine(action, input);
   if (done) lines.push(done);
-  lines.push(`Page: ${text(result.title, 500) || "(untitled)"}`, `URL: ${text(result.url, 4096)}`, ...telemetryLines(result), NOTICE);
+  lines.push(`Page: ${text(result.title, 500) || "(untitled)"}`, `URL: ${text(result.url, 4096)}`, ...outcomeLines(result), ...telemetryLines(result), NOTICE);
   if (typeof result.tree === "string") lines.push(result.tree);
   else if (action === "find") lines.push(formatFind(result.matches, result.total, result.truncated === true));
   else if (action === "diagnostics") lines.push(formatDiagnostics(result));

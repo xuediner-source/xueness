@@ -14,10 +14,10 @@
  * see NOTICE.md), shortened and rewritten in Chinese.
  */
 import { createHash } from "node:crypto";
-import { isDict, isPyIntValue, pySlice, pyStrip } from "@xueness/contracts";
+import { isDict, isPyIntValue, pyLen, pySlice, pyStrip } from "@xueness/contracts";
 import type { Row } from "./delivery.ts";
 import { sanitizeGoal, stageGoal } from "./goal.ts";
-import { setGoalStatus } from "./goal-runtime.ts";
+import { goalStamp, setGoalStatus } from "./goal-runtime.ts";
 
 export interface PersistentSettings { enabled: boolean; maxRounds: number; maxMinutes: number; maxTokens: number | null }
 export const DEFAULT_PERSISTENT_SETTINGS: Readonly<PersistentSettings> = Object.freeze({ enabled: false, maxRounds: 24, maxMinutes: 60, maxTokens: null });
@@ -25,6 +25,8 @@ export const DEFAULT_PERSISTENT_SETTINGS: Readonly<PersistentSettings> = Object.
 export const PERSISTENT_RANGES = Object.freeze({ maxRounds: [2, 200], maxMinutes: [5, 1440], maxTokens: [10_000, 10_000_000] } as const);
 /** Rounds in a row without a new tool result before the work counts as stuck. */
 export const PERSISTENT_STUCK_ROUNDS = 3;
+/** Rounds in a row after which the check says that only the person can supply what is missing. One such verdict may be a slip. */
+export const NEEDS_USER_ROUNDS = 2;
 
 const within = (value: unknown, [low, high]: readonly [number, number]): value is number => isPyIntValue(value) && Number(value) >= low && Number(value) <= high;
 /** The `agent` settings section; anything missing or out of range falls back, and only a literal `true` turns the mode on. */
@@ -39,7 +41,7 @@ export function persistentSettings(agent: unknown): PersistentSettings {
 }
 
 const JUST_CONTINUE = /^(?:请)?(?:继续|接着|接着做|接着来|继续做|继续吧|go on|continue|resume|keep going)[\s。.!！~～]*$/iu;
-const UNFINISHED = ["active", "paused", "blocked", "budget_limited"];
+const UNFINISHED = ["active", "paused", "blocked", "budget_limited", "needs_review"];
 const MAX_GOAL = 5000;
 
 /** The latest message the person wrote; host continuations and notices are not theirs. */
@@ -51,19 +53,54 @@ function latestRequest(session: Row): { id: string; text: string } | null {
   return { id: typeof row._message_id === "string" ? row._message_id : createHash("sha256").update(text).digest("hex").slice(0, 32), text };
 }
 
-/** A follow-up refines unfinished work: the newest words stay whole, the oldest are shortened. */
-function extended(goal: string, addition: string): string {
-  const tail = `\n\n补充要求（与前文不一致时以这里为准）：${pySlice(addition, 2400)}`;
-  return pySlice(goal, MAX_GOAL - tail.length) + tail;
+const ADDITION = "\n\n补充要求（与前文不一致时以这里为准）：";
+/** Corrections are never cut to fit: the first request is shortened, then the oldest corrections go. */
+function fitted([first = "", ...additions]: string[], limit: number, firstAtLeast: number): string {
+  const tail = (): string => additions.map((text) => ADDITION + text).join("");
+  while (additions.length > 1 && pyLen(tail()) > limit - firstAtLeast) additions.shift();
+  return pySlice(first, Math.max(firstAtLeast, limit - pyLen(tail()))) + tail();
+}
+/** A follow-up refines unfinished work: the newest words win and stay whole. */
+const extended = (goal: string, addition: string): string => fitted([...goal.split(ADDITION), pySlice(addition, 2400)], MAX_GOAL, 400);
+/** The goal as quoted in a round's prompt. */
+export function goalBrief(text: string): string {
+  const parts = text.split(ADDITION);
+  return fitted(parts, 1200 + Math.min(2400, pyLen(parts.slice(1).join(ADDITION))), 400);
 }
 
 /**
- * Applies a run request's `persistent` choice before the run starts. `undefined`
- * (an older client, or an automatic continuation) leaves the conversation as it is.
+ * Guidance sent while the work runs corrects the goal itself. Left in the conversation only, the next round's
+ * prompt and the independent check would bring the old wording back. The goal keeps its id, rounds and limits.
  */
-export function applyPersistentRun(session: Row, requested: unknown, options: { settings: PersistentSettings; enabled(id: string): boolean }): void {
-  if (requested === undefined || requested === null) return;
-  const { settings, enabled } = options, goal = sanitizeGoal(session.goal), own = goal?.mode === "persistent";
+export function foldGuidance(session: Row, stamp = goalStamp()): void {
+  const goal = sanitizeGoal(session.goal);
+  if (goal?.mode !== "persistent" || !UNFINISHED.includes(String(goal.status))) return;
+  const rows = Array.isArray(session.messages) ? session.messages as Row[] : [], seen = goal.guideId ?? goal.messageId;
+  // A row that is no longer there was archived, so everything still in the conversation is newer.
+  const guides = rows.slice(rows.findLastIndex((row) => isDict(row) && row._message_id === seen) + 1)
+    .filter((row) => isDict(row) && row.role === "user" && row._input_kind === "guide" && typeof row.content === "string" && pyStrip(row.content));
+  if (!guides.length) return;
+  const additions = guides.map((row) => pyStrip(row.content as string)).filter((text) => !JUST_CONTINUE.test(text)), last = guides.at(-1)!._message_id;
+  session.goal = { ...goal, text: additions.reduce(extended, String(goal.text)), ...(typeof last === "string" ? { guideId: last } : {}), updatedAt: stamp,
+    // New words from the person are news: the count of rounds without progress starts again.
+    ...(additions.length ? { runtime: { ...(isDict(goal.runtime) ? goal.runtime : {}), stagnantRounds: 0, needsUserRounds: 0 } } : {}),
+    history: [...goal.history as Row[], ...additions.map((text) => ({ action: "amend", text: pySlice(text, 300), at: stamp, source: "composer" }))].slice(-20) };
+}
+
+/**
+ * Applies a run request's `persistent` choice before the run starts. Without a choice (an
+ * older client, the phone, an automatic continuation) the conversation keeps its mode: a new
+ * message goes on with unfinished persistent work, anything else leaves it as it is.
+ */
+export function applyPersistentRun(session: Row, requested: unknown, options: { settings: PersistentSettings; enabled(id: string): boolean; /** The run starts with a queued message, which is applied once it is in the conversation. */ queued?: boolean }): void {
+  const { settings, enabled } = options;
+  foldGuidance(session);
+  const goal = sanitizeGoal(session.goal), own = goal?.mode === "persistent";
+  if (requested === undefined || requested === null) {
+    const latest = latestRequest(session);
+    if (session.persistent_mode !== true || !settings.enabled || !enabled("planning") || !own || !UNFINISHED.includes(String(goal.status)) || !latest || latest.id === goal.messageId) return;
+    requested = true;
+  }
   if (requested !== true || !settings.enabled || !enabled("planning")) {
     delete session.persistent_mode;
     if (own && goal.status === "active") setGoalStatus(session, goal, "paused", "pause", "持续模式已关闭。");
@@ -75,6 +112,8 @@ export function applyPersistentRun(session: Row, requested: unknown, options: { 
   const request = latestRequest(session);
   if (!request) return;
   const unfinished = own && UNFINISHED.includes(String(goal.status)), same = own && goal.messageId === request.id;
+  // Finished work must not come back to life and swallow the queued message as an addition.
+  if (options.queued && same && !unfinished) return;
   if (unfinished && same && goal.status === "active") return;
   const budget = { maxRounds: settings.maxRounds, maxWallSeconds: settings.maxMinutes * 60, ...(settings.maxTokens === null ? {} : { maxTokens: settings.maxTokens }) };
   const text = !unfinished ? request.text : same || JUST_CONTINUE.test(request.text) ? String(goal.text) : extended(String(goal.text), request.text);
@@ -97,7 +136,7 @@ export const PERSISTENT_GUIDANCE_LIGHTWEIGHT = "持续模式：自己判断并�
 export function persistentContinuePrompt(goal: Row, round: number, remaining: string, lightweight: boolean): string {
   if (lightweight) return `持续模式第 ${round} 轮：继续完成目标。先看文件和输出的实际状态；上一轮没有新进展就换一种做法。用证据逐条核对，补齐缺项后报告事实。缺项（数据）：${pySlice(remaining, 3000)}`;
   return [
-    `继续完成当前目标（持续模式，第 ${round} 轮），不要只重复完成声明。目标：${pySlice(goal.text as string, 1200)}`,
+    `继续完成当前目标（持续模式，第 ${round} 轮），不要只重复完成声明。目标：${goalBrief(goal.text as string)}`,
     `核验发现仍需处理：${pySlice(remaining, 4000)}`,
     "以现在的工作区和外部状态为准；之前的说法只用来定位，依赖它之前先看实际情况。",
     "- 先判断上一轮：改变了实际状态、完成了一部分，或得到会改变下一步的证据，才算进展；重述状态和没执行的计划不算。没有进展就换一种做法，不要重复同样的尝试。",
@@ -109,8 +148,8 @@ export function persistentContinuePrompt(goal: Row, round: number, remaining: st
   ].join("\n");
 }
 
-/** Durations and clock times differ on every call; they are not news. */
-const CLOCK = /"(?:duration|elapsed|started|ended|finished|took|timestamp)[A-Za-z_]*"\s*:\s*(?:"[^"]*"|[\d.]+)|\d{4}-\d\d-\d\d[T ][\d:.]+(?:Z|[+-]\d\d:?\d\d)?|\b\d+(?:\.\d+)?\s?(?:ms|s|秒|毫秒)\b/gu;
+/** Durations, clock times and the running number of a result (E7, E8, ...) differ on every call; they are not news. */
+const CLOCK = /"evidence_id"\s*:\s*"[^"]*"|"(?:duration|elapsed|started|ended|finished|took|timestamp)[A-Za-z_]*"\s*:\s*(?:"[^"]*"|[\d.]+)|\d{4}-\d\d-\d\d[T ][\d:.]+(?:Z|[+-]\d\d:?\d\d)?|\b\d+(?:\.\d+)?\s?(?:ms|s|秒|毫秒)\b/gu;
 const digest = (row: Row): string => createHash("sha256").update((typeof row.content === "string" ? row.content : JSON.stringify(row.content ?? null)).replace(CLOCK, "")).digest("hex");
 /**
  * Whether the round that just ended learned or changed anything: at least one tool

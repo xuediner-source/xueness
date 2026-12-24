@@ -2,10 +2,12 @@
 const { resolve } = require('node:path');
 const { MAX_CONSOLE, MAX_ERRORS, MAX_NETWORK, MAX_PENDING_NETWORK, CDP_METHOD_RE, BLOCKED_CDP_METHODS, ALLOWED_BRIDGE_CDP_METHODS, IabError, clip, pushRing, clampInt } = require('./iab-shared.cjs');
 const { formatCdpArgs, withTimeout } = require('./iab-helpers.cjs');
+const { noteDocumentEvent } = require('./iab-document.cjs');
 
 function createDebugger({ state, actions, currentPolicy }) {
   function handleCdpEvent(tab, method, params) {
     if (!params || typeof params !== 'object') return;
+    noteDocumentEvent(tab, method, params, tab.pendingRequests.get(params.requestId));
     if (method === 'Runtime.consoleAPICalled') {
       const level = typeof params.type === 'string' ? params.type : 'log';
       pushRing(tab.consoleLogs, { level, text: formatCdpArgs(params.args), at: Date.now() }, MAX_CONSOLE);

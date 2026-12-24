@@ -31,13 +31,15 @@ export async function sessionsIndex(o: SessionsApiOptions): Promise<Row | null> 
         const r = readPublished(o.store.directory, entry.name, MAX_INDEX_FILE_BYTES);
         if (!r || !isDict(r.value) || r.value.id !== entry.sid) return null;
         const row = indexRow(o.store, r.value, r.mtime, r.mtimeNs, o.enabled, tools), hasRemote = Boolean(r.value.remote_connection);
-        return row && { row, hasRemote, remoteSession: hasRemote ? { id: entry.sid, remote_connection: r.value.remote_connection } : null };
+        return row && { row, hasRemote, checking: isDict(r.value.goal_check), remoteSession: hasRemote ? { id: entry.sid, remote_connection: r.value.remote_connection } : null };
       });
       if (!kept) continue;
       if (remoteEnabled && kept.hasRemote && !o.indexRemoteSummary) return null;
       // Reading marks and the connection change without a save.
       const unread = unreadMarker(o.store, entry.sid, entry.mtimeNs);
       const sidecar: Row = { ...kept.row.sidecar, unread }, row: Row = { ...kept.row, unread, sidecar };
+      // Between two rounds the last answer is finished, but the run is still checking it.
+      if (kept.checking && o.running?.has(entry.sid)) { Object.assign(row, { status: "running", phase: "running", sessionEnded: false, hasBackgroundWork: true }); sidecar.status = "running"; }
       if (remoteEnabled && kept.remoteSession) {
         const remote = await o.indexRemoteSummary?.(kept.remoteSession);
         if (remote != null) row.remote = sidecar.remote = remote;

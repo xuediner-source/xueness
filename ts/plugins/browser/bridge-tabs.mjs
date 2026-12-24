@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { watchDocument } from './bridge-document.mjs';
 
 const MAX_CONSOLE = 100;
 const MAX_ERRORS = 50;
@@ -278,6 +279,7 @@ export function createTabManager({ context, profile, allowedUrl, maxPages = 8 })
       cdpFetchAttached: Boolean(preattachedCdp),
     };
     attachListeners(tab);
+    watchDocument(tab);
     return tab;
   }
 
@@ -460,6 +462,7 @@ export function createTabManager({ context, profile, allowedUrl, maxPages = 8 })
       canGoForward,
       activeTabId: tab.pageId,
       tabCount: tabs.size,
+      ...(tab.document ? { document: tab.document } : {}),
       ...(tab.pendingDialog ? { pendingDialog: { type: tab.pendingDialog.type, message: tab.pendingDialog.message, defaultValue: tab.pendingDialog.defaultValue } } : {}),
     };
   }

@@ -25,7 +25,7 @@ import { createLocalPaneGuidance, type PaneGuidanceTransport } from './paneWorkf
 import type { QueueWithdrawal } from './queueApi';
 import { validateCreateCommandResult } from './commandReceipt';
 import { PaneOptionToolbar } from './PaneOptionToolbar';
-import { canAdmitSessionFollowup, sessionFollowupProof } from './CommandReceiptRecovery';
+import { actionableTurn, canAdmitSessionFollowup, sessionFollowupProof } from './CommandReceiptRecovery';
 import type { FollowupAdmission } from './commandLedger';
 import {
   paneDraftAdmission,
@@ -69,6 +69,8 @@ export type PaneComposerProps = {
   running?: boolean;
   stopping?: boolean;
   activeTurnId?: string | null;
+  /** The turn whose result the run still checks (session.settling_turn_id). */
+  settlingTurnId?: string | null;
   activeRunCommandId?: string | null;
   permissionMode?: PermissionMode;
   sendShortcut?: 'enter' | 'mod-enter';
@@ -92,7 +94,7 @@ export type PaneComposerProps = {
 };
 
 export function PaneComposer({ operationGate, sharedCommands, identity, choices, onChoicesChange, onConfigureModels, effectivePluginIds, draftAlias, enabled, running = false, stopping = false,
-  activeTurnId = null, activeRunCommandId = null, permissionMode, sendShortcut = 'enter', shortcutBindings = {}, sendDisabled = false,
+  activeTurnId = null, settlingTurnId = null, activeRunCommandId = null, permissionMode, sendShortcut = 'enter', shortcutBindings = {}, sendDisabled = false,
   sendDisabledReason, attachmentsEnabled = true, allowDraftCreation = true, onCreateSession, onSessionPromoted, legacyDraftAddress, remoteAdapter, onRemoteReceiptChecked, restoreWithdrawal, guidanceTransport, readSession, session }: PaneComposerProps) {
   const { sessionId, scope: { workspaceRoot } } = identity;
   const remote = !!identity.scope.remoteConnectionId;
@@ -105,11 +107,12 @@ export function PaneComposer({ operationGate, sharedCommands, identity, choices,
   const generation = live.current.generation + (live.current.bindingKey !== runtimeBindingKey || live.current.enabled !== enabled ? 1 : 0);
   live.current = { bindingKey: runtimeBindingKey, enabled, generation };
   const isCurrent = () => live.current.enabled && live.current.generation === generation && live.current.bindingKey === runtimeBindingKey && (!remote || !!adapter?.isCurrent());
-  const runningSnapshot = {id:sessionId??'',status:running?'running':'idle',active_turn_id:activeTurnId,active_run_command_id:activeRunCommandId};
+  const runningSnapshot = {id:sessionId??'',status:running?'running':'idle',active_turn_id:activeTurnId,settling_turn_id:settlingTurnId,active_run_command_id:activeRunCommandId};
+  const observedTurn = actionableTurn(runningSnapshot);
   const latestRunning = useRef(runningSnapshot); latestRunning.current=runningSnapshot;
   const followupProof = sessionFollowupProof(runningSnapshot);
   const followupCurrent = () => isCurrent() && latestRunning.current.status==='running'
-    && latestRunning.current.id===sessionId && !!activeTurnId && latestRunning.current.active_turn_id===activeTurnId
+    && latestRunning.current.id===sessionId && !!observedTurn && actionableTurn(latestRunning.current)===observedTurn
     && (!followupProof||latestRunning.current.active_run_command_id===followupProof.runCommandId);
   const clientRef = useRef<SessionCommandClient | null>(null);
   const [stopError, setStopError] = useState('');
@@ -269,7 +272,7 @@ export function PaneComposer({ operationGate, sharedCommands, identity, choices,
         const commands = clientRef.current;
         if (!commands || !sessionId || !isCurrent()) return;
         setStopError('');
-        void stopSecondaryPane(sessionId, activeTurnId, true, commands).then(result => {
+        void stopSecondaryPane(sessionId, observedTurn, true, commands).then(result => {
           if (isCurrent() && !result.ok && result.error) setStopError(result.error);
         }).finally(() => { if (isCurrent()) updateAdmission(value => value + 1); });
       }}

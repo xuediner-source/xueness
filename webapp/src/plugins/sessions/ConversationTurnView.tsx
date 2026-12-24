@@ -77,7 +77,9 @@ function TurnView({ turn, latest, props, activeFindRowKey, compactionMarker }: {
   const workDisclosure = useDisclosure(`work:${turn.key}`, workFailed || workPending || subagentRunning);
   const workFindActive = work.some(row => conversationFindRowKey(row) === activeFindRowKey);
   const workOpen = workDisclosure.open || workFindActive;
-  const running = latest && props.streamingPending === true;
+  const running = latest && props.streamingPending === true && !props.startingTurn;
+  // The answer is there; what still runs is the check of it.
+  const verifying = running && props.activityPhase === 'verifying';
   const interrupted = assistantRows.some(row => row.interrupted === true);
   const firstTime = assistantRows[0]?.startedAt;
   const lastTime = assistantRows.at(-1)?.endedAt;
@@ -89,7 +91,7 @@ function TurnView({ turn, latest, props, activeFindRowKey, compactionMarker }: {
   const factualLabel = conversationWorkLabel(facts, getLocale(), activeMs === undefined ? null : formatConversationWorkDuration(activeMs, getLocale()),
     waitMs >= 1000 ? formatConversationWorkDuration(waitMs, getLocale()) : null);
   // While a step waits for the user, that is the state of the turn, whatever the last recorded segment says.
-  const workLabel = running && workPending ? tr('等待批准') : factualLabel ?? (workPending ? tr('等待批准') : interrupted ? tr('已停止') : running || subagentRunning ? tr('工作中') : workFailed ? tr('运行失败') : duration ? (getLocale() === 'en' ? `Elapsed ${duration}` : `经过 ${duration}`) : tr('已完成'));
+  const workLabel = running && workPending ? tr('等待批准') : verifying ? tr('正在核验') : factualLabel ?? (workPending ? tr('等待批准') : interrupted ? tr('已停止') : running || subagentRunning ? tr('工作中') : workFailed ? tr('运行失败') : duration ? (getLocale() === 'en' ? `Elapsed ${duration}` : `经过 ${duration}`) : tr('已完成'));
   const answer = final ? assistantTextForDisplay(visibleAssistantText(final), final.streaming, completion?.summary, jsonToolProtocol) : '';
   const latestReply = chat && latest && final !== undefined && !final.streaming && props.replyVersions != null && final.messageIndex === props.replyVersions.messageIndex;
   const replyFormat = chat ? presentation?.reply : null;
@@ -148,7 +150,7 @@ function TurnView({ turn, latest, props, activeFindRowKey, compactionMarker }: {
       extraActions={chat && onRewind && row.messageId && row.messageRevision ? <RewindAction onConfirm={() => onRewind(row)} /> : undefined}
       fileRewindAvailable={effectivePluginIds?.has('files') === true} /></div>)}
     {userReferences.map(row => <ReferenceRowView key={`${row.kind}:${row.seq}`} row={row} sessionId={props.sessionId} effectivePluginIds={effectivePluginIds} />)}
-    {(work.length > 0 || facts.length > 0) && (running || !final ? <div className="xn-zc-work"><div className="xn-zc-work-head"><div className="xn-zc-work-status" role="status" data-running={running && !workPending || undefined}>{workLabel}{facts.length > 1 && <span> · {facts.length} {getLocale() === 'en' ? 'segments' : '段工作'}</span>}{running && !workPending && <LiveElapsed since={firstTime} />}</div>{spectrum}</div><div className="xn-zc-work-content">{workRows}</div></div>
+    {(work.length > 0 || facts.length > 0) && (running || !final ? <div className="xn-zc-work"><div className="xn-zc-work-head"><div className="xn-zc-work-status" role="status" data-running={running && !workPending || undefined}>{workLabel}{facts.length > 1 && <span> · {facts.length} {getLocale() === 'en' ? 'segments' : '段工作'}</span>}{running && !workPending && !verifying && <LiveElapsed since={firstTime} />}</div>{spectrum}</div><div className="xn-zc-work-content">{workRows}</div></div>
       : <details className="xn-zc-work" open={workOpen} onToggle={workDisclosure.onToggle}><summary className="xn-zc-work-status"><span>{workLabel}{facts.length > 1 && ` · ${facts.length} ${getLocale() === 'en' ? 'segments' : '段工作'}`}</span>
         {passedCheck && <span className="xn-zc-work-check" data-testid="work-passed-check"><Check size={13} aria-hidden="true" />{passedCheck}</span>}{spectrum}<ChevronRight size={16} className="xn-zc-chevron" /></summary>
         {workOpen && <div className="xn-zc-work-content">{workRows}{settled && finalReasoning}</div>}</details>)}
@@ -182,6 +184,7 @@ function TurnView({ turn, latest, props, activeFindRowKey, compactionMarker }: {
       ? <p className="xn-zc-live xn-zc-live--waiting" role="status" data-testid="timeline-stream-loading">{tr('等待你批准后继续')}</p>
       // Keyed by phase: a new phase fades in (motion.css xn-fade-in) instead of the words snapping over.
       : <p key={`live:${props.activityPhase ?? 'idle'}`} className="xn-zc-live" role="status" data-testid="timeline-stream-loading">{liveLabel}{work.length === 0 && <LiveElapsed since={firstTime} />}</p>)}
+    {latest && props.startingTurn && <p className="xn-zc-live" role="status" data-testid="timeline-turn-starting">{tr(conversationActivityLabel('starting'))}</p>}
   </section>;
 }
 
