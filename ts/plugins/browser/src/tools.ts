@@ -92,7 +92,7 @@ export function browserTools(options: BrowserToolsOptions): ToolDefinition<Row>[
       if (action === "screenshot" && env.modelInput?.image === false && !env.imageReader) {
         return failure(
           "browser_image_unsupported",
-          "This model cannot see screenshots. Use browser_snapshot, browser_find or browser_inspect instead. If only a picture can answer, tell the user they can choose an image model in Settings > Image reading.",
+          "This model cannot see screenshots. Use browser_snapshot, browser_find or browser_inspect instead. If only a picture can answer, tell the user they can choose an image model in Settings > Helper models & search > Image reading.",
         );
       }
       let commandInput = input;

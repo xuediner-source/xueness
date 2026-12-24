@@ -10,7 +10,7 @@
  * runtime; a selected memory shows its full text only while the budget allows,
  * otherwise its summary. Where the chosen memories sit: memory-run-recall.ts.
  */
-import { bm25, termIndex, terms, type TermIndex } from "./memory-ocean-terms.ts";
+import { bm25, sharedWords, termIndex, terms, type TermIndex } from "./memory-ocean-terms.ts";
 import type { OceanMemory } from "./memory-ocean-store.ts";
 
 export interface RecallLimits {
@@ -44,16 +44,16 @@ const SHORT_QUERY = 12;
 const MIN_SHARE_OF_BEST = 0.25;
 
 /**
- * Does the overlap mean anything? Two different shared terms do. A single one
+ * Does the overlap mean anything? Two different shared words do. A single one
  * counts for a short query, and only while it is rare among the memories (in at
  * most a tenth of them) or is one of this memory's tags.
  */
-function matches(wanted: ReadonlySet<string>, memory: OceanMemory, document: readonly string[], index: TermIndex): boolean {
+function matches(query: readonly string[], wanted: ReadonlySet<string>, memory: OceanMemory, document: readonly string[], index: TermIndex): boolean {
   const shared = [...new Set(document)].filter((term) => wanted.has(term));
-  if (shared.length !== 1) return shared.length > 1;
-  const [only] = shared as [string];
-  if (memory.tags.some((tag) => tag === only || terms(tag).includes(only))) return true;
-  return wanted.size <= SHORT_QUERY && (index.df.get(only) ?? 0) <= Math.max(1, Math.floor(index.size / 10));
+  if (!shared.length) return false;
+  if (sharedWords(query, new Set(shared)) > 1) return true;
+  if (memory.tags.some((tag) => shared.includes(tag) || terms(tag).some((term) => shared.includes(term)))) return true;
+  return wanted.size <= SHORT_QUERY && Math.min(...shared.map((term) => index.df.get(term) ?? 0)) <= Math.max(1, Math.floor(index.size / 10));
 }
 
 /**
@@ -64,7 +64,7 @@ export function rankMemories(memories: readonly OceanMemory[], query: string, no
   const documents = memories.map(documentTerms);
   const index = termIndex(documents);
   const wanted = terms(query), unique = new Set(wanted);
-  const lexicals = memories.map((memory, position) => any || matches(unique, memory, documents[position]!, index) ? bm25(wanted, documents[position]!, index) : 0);
+  const lexicals = memories.map((memory, position) => any || matches(wanted, unique, memory, documents[position]!, index) ? bm25(wanted, documents[position]!, index) : 0);
   const floor = any ? 0 : Math.max(0, ...lexicals) * MIN_SHARE_OF_BEST;
   const ranked: RankedMemory[] = [];
   memories.forEach((memory, position) => {

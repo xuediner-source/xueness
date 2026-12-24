@@ -108,7 +108,13 @@ export async function runTools(context: AgentContext, runner: AgentRunnerOptions
       if ("issue" in resolved) return { call: bridgeCall, result: { ok: false, error: `invalid deferred tool call: ${resolved.issue}`, error_code: "invalid_tool_arguments" } };
       // An unresolvable target follows the same unknown-tool contract as a direct call.
       const definition = runner.hooks.toolDefinition(resolved.target);
-      if (definition && toolExposure(definition) !== "deferred") return { call: bridgeCall, result: { ok: false, error: `${resolved.target} is not a deferred tool; call it directly`, error_code: "not_deferred_tool" } };
+      if (definition && toolExposure(definition) !== "deferred") {
+        // A tool that joined after the function list was sent is called through the envelope too
+        // (providers/src/runtime-prompt.ts); its view decides, exactly as for a call by name.
+        let admitted = false;
+        for (const extension of effectiveExtensions(context, extensions)) if (await extension.admitTool?.(context, resolved.target) === true) { admitted = true; break; }
+        if (!admitted) return { call: bridgeCall, result: { ok: false, error: `${resolved.target} is not a deferred tool; call it directly`, error_code: "not_deferred_tool" } };
+      }
       bridgeCall = { id: bridgeCall.id, name: resolved.target };
       admittedInput = resolved.input as Row;
     }

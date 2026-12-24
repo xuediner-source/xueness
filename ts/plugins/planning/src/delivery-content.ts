@@ -5,7 +5,8 @@
  * chapters are covered") can never be found word for word, and a marker left in
  * a comment ("TODO: add login") counted as done work. So:
  *  - `contains` is for exact strings. Case, spacing, full-width forms, quotes
- *    and Markdown emphasis are ignored; in source files comments do not count.
+ *    and Markdown emphasis are ignored; in source files comments do not count,
+ *    and a name has to stand on its own ("id" is not found inside "width").
  *  - `headings` are section titles, compared with the file's real headings
  *    without their numbering.
  *  - A description is no exact string. It is kept as `unchecked` and shown as
@@ -63,8 +64,14 @@ export function isDescription(marker: string): boolean {
 }
 
 export type MarkerState = "found" | "comment" | "missing";
+const NAME = /^[A-Za-z_$][\w$]*$/u;
+const isSource = (suffix: string): boolean => SLASH.has(suffix) || SLASH_STYLE.has(suffix) || BLOCK_ONLY.has(suffix) || HASH.has(suffix) || DASH.has(suffix);
 export function findMarker(text: string, marker: string, suffix: string): MarkerState {
   const body = withoutComments(text, suffix);
+  if (NAME.test(marker) && isSource(suffix)) {
+    const whole = new RegExp(`(?<![\\w$])${marker.replaceAll("$", "\\$")}(?![\\w$])`, "iu");
+    return whole.test(body) ? "found" : whole.test(text) ? "comment" : "missing";
+  }
   if (body.includes(marker)) return "found";
   const wanted = normalizeForMatch(marker);
   if (wanted && normalizeForMatch(body).includes(wanted)) return "found";

@@ -80,7 +80,8 @@ export function workerEnvironment(source: NodeJS.ProcessEnv = process.env): Node
 
 /** `runtime.worker_command`. */
 export function workerCommand(argument: string, source: NodeJS.ProcessEnv = process.env, bridge = BRIDGE): [string, string[]] {
-  return [source.XUENESS_DESKTOP_NODE || "node", [bridge, argument]];
+  // Run by the packaged app acting as Node (`ELECTRON_RUN_AS_NODE`), the same program runs the worker: no `node` on PATH is needed.
+  return [source.XUENESS_DESKTOP_NODE || (process.versions.electron && source.ELECTRON_RUN_AS_NODE ? process.execPath : "node"), [bridge, argument]];
 }
 
 const isLink = (path: string): boolean => { try { return lstatSync(path).isSymbolicLink(); } catch { return false; } };

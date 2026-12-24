@@ -7,7 +7,8 @@
  * its overlapping character pairs ("记忆系统" → 记忆, 忆系, 系统); a lone CJK
  * character stands for itself. Particles (的, 了, 吗 …) end a run, and pairs and
  * single characters that appear in nearly every request (这个, 一下, 帮我 …) are
- * dropped, so they cannot make an unrelated memory look like a match.
+ * dropped, so they cannot make an unrelated memory look like a match. 智能体 is
+ * such a word here: it names what every conversation is held with.
  */
 const WORD = /[\p{L}\p{N}_]+/gu;
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
@@ -17,7 +18,7 @@ const STOP = new Set(["the", "and", "for", "with", "that", "this", "are", "was",
 const PARTICLE = new Set("的了吗呢吧啊呀嘛呗啦哦嗯");
 const STOP_CJK = new Set([
   ..."我你他她它您这那是在有和与及就都也很还又再不没无要会能可去来到上下里外把被让给对从向于以之其此该各每个些次种位请想用做说看好多少大小新前后中等更最只已未",
-  ..."我们 你们 他们 她们 它们 咱们 大家 自己 这个 那个 这些 那些 这样 那样 这里 那里 这边 那边 这种 那种 这次 上次 下次 每次 哪个 哪些 哪里 什么 怎么 怎样 么样 为什 为何 多少 几个 一个 一下 一些 一样 一起 一直 一点 有点 有些 有没 没有 不是 是不 就是 还是 只是 但是 可是 而是 于是 或是 还有 只有 所有 如果 因为 所以 然后 而且 并且 或者 以及 不过 虽然 可以 可能 应该 需要 必须 能够 不能 不要 不用 不会 不行 是否 能否 会不 能不 可不 要不 现在 目前 已经 正在 刚才 之前 之后 以前 以后 时候 时间 继续 开始 帮我 给我 请你 请帮 帮忙 麻烦 告诉 看看 看下 试试 想要 我想 我要 你要 你能 你可 我的 你的 一步 步骤 部分 方面 情况 东西 事情 问题 关于 根据 通过 进行 使用 直接 全部 整个 其他 其它 另外 同时 非常 比较 这是 那是 来说 的话 下面 上面 里面 以下 以上".split(" "),
+  ..."我们 你们 他们 她们 它们 咱们 大家 自己 这个 那个 这些 那些 这样 那样 这里 那里 这边 那边 这种 那种 这次 上次 下次 每次 哪个 哪些 哪里 什么 怎么 怎样 么样 为什 为何 多少 几个 一个 一下 一些 一样 一起 一直 一点 有点 有些 有没 没有 不是 是不 就是 还是 只是 但是 可是 而是 于是 或是 还有 只有 所有 如果 因为 所以 然后 而且 并且 或者 以及 不过 虽然 可以 可能 应该 需要 必须 能够 不能 不要 不用 不会 不行 是否 能否 会不 能不 可不 要不 现在 目前 已经 正在 刚才 之前 之后 以前 以后 时候 时间 继续 开始 帮我 给我 请你 请帮 帮忙 麻烦 告诉 看看 看下 试试 想要 我想 我要 你要 你能 你可 我的 你的 一步 步骤 部分 方面 情况 东西 事情 问题 关于 根据 通过 进行 使用 直接 全部 整个 其他 其它 另外 同时 非常 比较 这是 那是 来说 的话 下面 上面 里面 以下 以上 智能 能体".split(" "),
 ]);
 
 export function terms(text: string): string[] {
@@ -40,6 +41,26 @@ export function terms(text: string): string[] {
     flush();
   }
   return out;
+}
+
+/**
+ * How many words the shared terms stand for. Overlapping pairs of one word are one piece of
+ * evidence, not several: 数据, 据库 is the single word 数据库, while 记忆, 忆系, 系统 is two.
+ * `query` keeps its order, so pairs that follow each other there belong together.
+ */
+export function sharedWords(query: readonly string[], shared: ReadonlySet<string>): number {
+  const seen = new Set<string>();
+  let words = 0, run = 0, last = "";
+  const close = (): void => { words += Math.ceil(run / 2); run = 0; };
+  for (const term of query) {
+    if (!shared.has(term) || seen.has(term)) { close(); last = ""; continue; }
+    seen.add(term);
+    const pair = Array.from(term), before = Array.from(last);
+    if (!(run && pair.length === 2 && before.length === 2 && CJK.test(term) && before[1] === pair[0])) close();
+    run += 1; last = term;
+  }
+  close();
+  return words;
 }
 
 /** Jaccard overlap of two term lists (as sets). */

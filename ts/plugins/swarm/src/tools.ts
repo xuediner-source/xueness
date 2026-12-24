@@ -12,12 +12,12 @@
  * `verify_report` (verifier). The member's identity comes from the host, never
  * from the model's arguments.
  */
-import type { CapabilityDeclaration, JsonSchema } from "@xueness/contracts";
+import { isDict, type CapabilityDeclaration, type JsonSchema } from "@xueness/contracts";
 import type { ToolDefinition, ToolEnv, ToolResult } from "@xueness/engine-tools";
 import { describeAddress, detailedEdges, POST_CHARS, type Post } from "./board.ts";
 import { THREAD_SCHEMA } from "./channels.ts";
 import { diagnoseStall, memberStats } from "./engine.ts";
-import { normalizeChannelName, normalizeModel, normalizePlan, PlanError, renderPlanSubject, withMemberModels, type ModelChoice, type SwarmPlan } from "./plan.ts";
+import { modelFromText, modelSchema, normalizeChannelName, normalizeModel, normalizePlan, PlanError, renderPlanSubject, withMemberModels, type ModelChoice, type SwarmPlan } from "./plan.ts";
 import type { SwarmModelOption } from "./roster.ts";
 import { memberRosterTools, parentRosterTools } from "./roster-tools.ts";
 import { SwarmServiceError, type SwarmService } from "./service.ts";
@@ -109,12 +109,15 @@ const MEMBER_SCHEMA: JsonSchema = { type: "object", additionalProperties: false,
   channels: { type: "array", items: { type: "string" }, description: "Extra channels this member follows besides main (e.g. \"review\", \"api\")." },
   count: { type: "integer", minimum: 1, maximum: 6, description: "Workers only: spawn <name>-1..N shards sharing one group prefix." },
   tasks: { type: "array", items: { type: "string" }, description: "Workers only: per-shard slice tasks spawning <name>-1..K sharing one group prefix." },
-  model: { type: "object", properties: { provider_id: { type: "string" }, model: { type: "string" } }, description: "Optional saved model profile for this member. Models the user set per role in the swarm settings come first." },
+  model: modelSchema("Optional; leave it out for the conversation's model. Models the user set per role in the swarm settings come first."),
 } };
 
 function parentTools(binding: SwarmBinding): ToolDefinition[] {
   const plan = (input: Row): SwarmPlan => {
-    const drafted = normalizePlan(input, { foldCase: binding.foldCase, commandIssue: binding.commandIssue, ...binding.maxMembers ? { maxMembers: binding.maxMembers() } : {} });
+    const configured = binding.listModels?.() ?? [];
+    const named = { ...input, ...Array.isArray(input.members) ? { members: input.members.map((member: unknown) => isDict(member) && member.model !== undefined ? { ...member, model: modelFromText(member.model, configured) } : member) } : {},
+      ...input.judge === undefined || input.judge === "off" ? {} : { judge: modelFromText(input.judge, configured) } };
+    const drafted = normalizePlan(named, { foldCase: binding.foldCase, commandIssue: binding.commandIssue, ...binding.maxMembers ? { maxMembers: binding.maxMembers() } : {} });
     const models = binding.service()?.memberModels?.();
     return models ? withMemberModels(drafted, models) : drafted;
   };
@@ -225,10 +228,10 @@ function memberTools(binding: SwarmBinding): ToolDefinition[] {
       inputSchema: { type: "object", additionalProperties: false, required: ["name", "reason"], properties: { name: { type: "string" }, reason: { type: "string" } } },
       run: (input: Row) => guarded(() => { if (role() !== "coordinator" && role() !== "worker") return fail("forbidden", "only the coordinator or owning worker stops members"); service().kill(me.swarmId, text(input.name).replace(/^@/, "").toLowerCase(), me.name, text(input.reason)); return ok(`Stopped @${text(input.name)}.`); }) },
     { ...base, name: "swarm_model", description: "Switch a member's model while keeping its conversation session (coordinator: any member; worker: itself or helpers it added). Only \"inherit\" or a model the approved plan names; ask the user for any other.",
-      inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: { name: { type: "string" }, model: { description: "\"inherit\" or {provider_id, model}." } } },
+      inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: { name: { type: "string" }, model: modelSchema("The new model.") } },
       run: (input: Row) => guarded(() => {
         const target = text(input.name).replace(/^@/, "").toLowerCase();
-        const model = normalizeModel(input.model, "model");
+        const model = normalizeModel(modelFromText(input.model, binding.listModels?.() ?? []), "model");
         service().switchModel(me.swarmId, target, model, me.name);
         return ok(`Switched model for @${target}.`);
       }) },
@@ -236,13 +239,13 @@ function memberTools(binding: SwarmBinding): ToolDefinition[] {
       inputSchema: { type: "object", additionalProperties: false, required: ["from", "to"], properties: {
         from: { type: "string" }, to: { type: "string" }, task: { type: "string" },
         owns: { type: "array", items: { type: "string" } }, commands: { type: "array", items: { type: "string" } },
-        fork: { type: "boolean" }, model: { description: "Optional replacement model (\"inherit\" or {provider_id, model})." },
+        fork: { type: "boolean" }, model: modelSchema("Optional replacement model."),
       } },
       run: (input: Row) => guarded(() => {
         if (role() !== "coordinator") return fail("forbidden", "only the coordinator reassigns member tasks");
         const from = text(input.from).replace(/^@/, "").toLowerCase();
         const to = text(input.to).replace(/^@/, "").toLowerCase();
-        const model = input.model === undefined ? undefined : normalizeModel(input.model, "model");
+        const model = input.model === undefined ? undefined : normalizeModel(modelFromText(input.model, binding.listModels?.() ?? []), "model");
         service().reassign(me.swarmId, {
           from, to, task: text(input.task) || undefined,
           owns: Array.isArray(input.owns) ? strings(input.owns) : undefined,

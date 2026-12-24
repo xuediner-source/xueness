@@ -1,7 +1,7 @@
 /** Conservative estimates, usage calibration, and extractive history checkpoints. */
 import { createHash } from "node:crypto";
 import { isDict, pyEncodeUtf8, pyJsonDumps, pyJsonLoads, pyLen, pySlice } from "@xueness/contracts";
-import { effectiveOptions, reportedUsage, tokenCount } from "@xueness/providers";
+import { effectiveOptions, reportedUsage, splitEnvelope, tokenCount } from "@xueness/providers";
 type Row = Record<string, unknown>;
 export interface RuntimeProvider {
   base?: string; model?: string; protocol?: string; toolCalling?: string;
@@ -66,13 +66,35 @@ export function observeUsage(session: Row, provider: RuntimeProvider, usage: unk
 /**
  * A deliberately high estimate (UTF-8 bytes / 2) of what is sent. Host bookkeeping on messages
  * (`_message_id`, `_read_state`, `_reasoning_blocks`, …) is stripped before the request leaves, so
- * it is not counted: counting it pruned history that would have fitted.
+ * it is not counted: counting it pruned history that would have fitted. Attached media counts as
+ * media: read as text, the base64 of one screenshot alone would exceed every small window.
  */
-export function estimateTokens(value: unknown): number { return Math.ceil(pyEncodeUtf8(pyJsonDumps(wireShape(value), { separators: [",", ":"] })).length / 2); }
-function wireShape(value: unknown): unknown {
-  if (!isDict(value) || !Array.isArray(value.messages)) return value;
-  return { ...value, messages: value.messages.map((message) => isDict(message) && Object.keys(message).some((key) => key.startsWith("_"))
-    ? Object.fromEntries(Object.entries(message).filter(([key]) => !key.startsWith("_"))) : message) };
+export function estimateTokens(value: unknown): number {
+  const messages = isDict(value) && Array.isArray(value.messages) ? value.messages : null;
+  const shape = messages ? { ...value as Row, messages: wireShape(messages) } : value;
+  return Math.ceil(pyEncodeUtf8(pyJsonDumps(shape, { separators: [",", ":"] })).length / 2) + (messages ? mediaTokens(messages) : 0);
+}
+function wireShape(messages: unknown[]): unknown[] {
+  return textOnly(messages).map((message) => isDict(message) && Object.keys(message).some((key) => key.startsWith("_"))
+    ? Object.fromEntries(Object.entries(message).filter(([key]) => !key.startsWith("_"))) : message);
+}
+/** A nominal picture: vision models spend a few hundred to about 1500 tokens on one. */
+export const MEDIA_TOKENS = 1000;
+/** The messages without their attachment envelopes. */
+export function textOnly(messages: unknown[]): unknown[] {
+  return messages.map((message) => isDict(message) && message.role === "user" && typeof message.content === "string" && splitEnvelope(message.content)[1]
+    ? { ...message, content: splitEnvelope(message.content)[0] } : message);
+}
+function mediaTokens(messages: unknown[]): number {
+  let items = 0;
+  for (const message of messages) {
+    const envelope = isDict(message) && message.role === "user" && typeof message.content === "string" ? splitEnvelope(message.content)[1] : "";
+    if (!envelope) continue;
+    items += envelope.split('"mimeType":').length - 1;
+    // A video is its extracted frames; `frames` is their number.
+    for (const match of envelope.matchAll(/"frames":(\d{1,3})/gu)) items += Math.max(0, Number(match[1]) - 1);
+  }
+  return items * MEDIA_TOKENS;
 }
 
 export function historyDigest(units: Row[][], omitted: number[], limit = 2400): string {

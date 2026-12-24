@@ -271,7 +271,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const shellHttp = createShellSettingsApi({ stateDir: options.stateDir, enabled });
   const networkHttp = createNetworkHttp({ stateDir: options.stateDir, enabled, env });
   const swarmSettingsHttp = createSwarmSettingsHttp({ stateDir: options.stateDir, enabled });
-  const toolJudgeHttp = toolJudgeHttpFor(store, enabled);
+  const toolJudgeHttp = toolJudgeHttpFor(store, enabled, options.allowReal === true ? { resolveProvider: judgeProvider } : undefined);
   const visionHttp = createVisionHttp({ stateDir: options.stateDir, enabled, ...(options.allowReal === true ? { ask: visionTester(options.stateDir, judgeProvider) } : {}) });
   const catalogNet = nodeNet();
   const extensionsHttp = createExtensionsHttp({ stateDir: options.stateDir, projectRoot: options.projectRoot, enabled, env, locks, importers: [skillPackageImporter({ stateDir: options.stateDir }), rulePackImporter({ store: textPackageStore(options.stateDir, "cursor-rules") }), mcpPackageImporter({ stateDir: options.stateDir }), harnessImporter({ stateDir: options.stateDir })], writeResource: (kind, data) => (kind === "skills" ? skillsHttp : kind === "hooks" ? hooksHttp : commands).dispatch("POST", ["api", "resources", kind], {}, data), optionalChanged: async () => { await switchBus.emit({ reason: "optional" }); await integrations.syncOptional(); }, downloadIndex, fetchUrl: async (url) => {

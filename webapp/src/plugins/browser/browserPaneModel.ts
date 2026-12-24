@@ -239,7 +239,7 @@ export function actionVerb(action: BrowserAction['action']): string {
 /** The worker and server speak English codes; say what happened and what to do. */
 export function friendlyError(message: string, action?: BrowserAction['action']): string {
   const text = message.trim();
-  if (/fakeip DNS answer blocked/i.test(text)) return tr('系统 DNS 返回了代理的 FakeIP 地址（198.18.x.x），浏览器按安全规则拒绝打开。可以把代理的 DNS 模式改为返回真实地址后再试。');
+  if (/fakeip DNS answer blocked/i.test(text)) return tr('系统 DNS 返回了代理的 FakeIP 地址（198.18.x.x），浏览器按安全规则拒绝打开。可以在「设置 → 浏览器」打开「兼容系统代理 FakeIP」，或把代理的 DNS 模式改为返回真实地址，再试一次。');
   if (/no earlier page/i.test(text)) return tr('当前标签页没有可后退的上一页。');
   if (/no forward page/i.test(text)) return tr('当前标签页没有可前进的下一页。');
   if (/no dialog is open|dismiss or accept open dialog first/i.test(text)) return tr('请先处理当前弹出的浏览器对话框。');

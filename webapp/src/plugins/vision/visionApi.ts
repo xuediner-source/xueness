@@ -1,15 +1,9 @@
 import { get, post } from "../../xuenessApi";
+import type { FailedTest, SourcePatch, SourceValue } from "../providers/ModelSource";
 
-export type VisionEndpoint = { protocol: "openai" | "anthropic"; baseUrl: string; model: string };
-export type VisionSettings = {
-  v: 1; source: "profile" | "endpoint"; profile: { providerId: string; model: string | null } | null;
-  /** The key itself never comes back; `hasKey` says one is stored for this address. */
-  endpoint: (VisionEndpoint & { hasKey: boolean }) | null;
-  confirmBeforeSending: boolean; splitLarge: boolean;
-};
-/** `apiKey`: text stores it, null removes it, left out keeps the stored one. */
-export type VisionPatch = Partial<Pick<VisionSettings, "source" | "profile" | "confirmBeforeSending" | "splitLarge">> & { endpoint?: VisionEndpoint | null; apiKey?: string | null };
-export type VisionTest = { ok: true; answer: string; seconds: number } | { ok: false; error: string };
+export type VisionSettings = SourceValue & { v: 1; confirmBeforeSending: boolean; splitLarge: boolean };
+export type VisionPatch = SourcePatch & Partial<Pick<VisionSettings, "confirmBeforeSending" | "splitLarge">>;
+export type VisionTest = { ok: true; answer: string; seconds: number } | FailedTest;
 
 export const readVisionSettings = async (): Promise<VisionSettings> =>
   (await get<{ settings: VisionSettings }>("/api/vision/settings")).settings;

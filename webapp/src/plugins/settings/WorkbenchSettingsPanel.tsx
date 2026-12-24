@@ -27,7 +27,7 @@ const SessionExperimentSettings = lazy(() => import('../sessions/SessionExperime
 const SettingsSections = lazy(() => import("./SettingsSections").then(module => ({ default: module.SettingsSections })));
 const DesktopAbout = lazy(() => import("../desktop/DesktopAbout").then(module => ({ default: module.DesktopAbout })));
 const XuenessSettingsView = lazy(() => import("./XuenessSettingsView").then(module => ({ default: module.XuenessSettingsView })));
-const NetworkSettings = lazy(() => import("../network/NetworkSettings").then(module => ({ default: module.NetworkSettings })));
+const HelperSettings = lazy(() => import("./HelperSettings").then(module => ({ default: module.HelperSettings })));
 const PluginProfilePicker = lazy(() => import("../extensions/PluginProfilePicker")
   .then(module => ({ default: module.PluginProfilePicker })));
 const XuenessMemorySettings = lazy(() => import("../memory/MemorySettings").then(module => ({ default: module.XuenessMemorySettings })));
@@ -37,8 +37,6 @@ const SubagentRunSettings = lazy(() => import("../subagents/SubagentRunSettings"
 const SubSessionSettings = lazy(() => import("../sessions/SubSessionSettings").then(module => ({ default: module.SubSessionSettings })));
 const XuenessWorkspaceSettings = lazy(() => import('./XuenessWorkspaceSettings').then(module => ({ default: module.XuenessWorkspaceSettings })));
 const PackageImports = lazy(() => import('../extensions/PackageImports').then(module => ({ default: module.PackageImports })));
-const ToolJudgeSettings = lazy(() => import('../tool_judge/ToolJudgeSettings').then(module => ({ default: module.ToolJudgeSettings })));
-const VisionSettings = lazy(() => import('../vision/VisionSettings').then(module => ({ default: module.VisionSettings })));
 const SwarmSettings = lazy(() => import('../swarm/SwarmSettings').then(module => ({ default: module.SwarmSettings })));
 const PhoneRemoteSettings = lazy(() => import('../phone_remote/PhoneRemoteSettings').then(module => ({ default: module.PhoneRemoteSettings })));
 
@@ -96,9 +94,7 @@ function settingsContent({ settings, isPluginEffective, capabilityKinds, capSect
   const { draftRoot, composerCatalog, setDraftRoot, setIsolatedWorkspace, updateChoices, refreshComposerCatalog, selectProviderForCurrentRun } = composer;
   const inlineSettings = ["general", "appearance", "shortcuts", "agent"].includes(settingsSection);
   if (settingsSection === "about") return <DesktopAbout enabled={isPluginEffective("desktop")} onboardingEnabled={isPluginEffective("onboarding")} />;
-  if (settingsSection === "network") return <NetworkSettings enabled={isPluginEffective('network')} disabled={busy || settingsSaving || pluginCatalogLoading} />;
-  if (settingsSection === "tool-judge") return <ToolJudgeSettings enabled={isPluginEffective('tool_judge')} disabled={busy || settingsSaving || pluginCatalogLoading} />;
-  if (settingsSection === "vision") return <VisionSettings enabled={isPluginEffective('vision')} disabled={busy || settingsSaving || pluginCatalogLoading} />;
+  if (settingsSection === "helpers") return <HelperSettings isPluginEffective={isPluginEffective} disabled={busy || settingsSaving || pluginCatalogLoading} onManagePlugins={() => setSettingsSection("modules")} />;
   if (settingsSection === "swarm") return <SwarmSettings enabled={isPluginEffective('swarm')} disabled={busy || settingsSaving || pluginCatalogLoading} />;
   if (settingsSection === "phone-remote") {
     const phonePlugin = pluginCatalog.find(plugin => plugin.id === "phone_remote");

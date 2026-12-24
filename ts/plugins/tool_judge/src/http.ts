@@ -1,13 +1,17 @@
 /**
- * `/api/tool_judge/settings` (GET, POST) and `/api/tool_judge/stats` (GET).
+ * `/api/tool_judge/settings` (GET, POST), `/api/tool_judge/stats` (GET) and `/api/tool_judge/test` (POST):
+ * the test shows the chosen model one command that is sure to fail, so a wrong address, key or a model that
+ * cannot keep the format is found here and not as verdicts that never arrive.
  * Every other path is unowned. Disabled plugin: 403, as for other plugins.
  */
 import { isDict } from "@xueness/contracts";
+import { EndpointSettingsError, refusalFacts, refusalOf, refusalText } from "@xueness/sessions";
 import { COUNTERS, type Totals } from "./stats.ts";
-import { JudgeSettingsError, readJudgeSettings, writeJudgeSettings } from "./settings.ts";
+import { judgeTarget, publicJudgeSettings, readJudgeSettings, writeJudgeSettings, type JudgeTarget } from "./settings.ts";
+import { judgeMessages, parseVerdicts, VERDICTS } from "./verdicts.ts";
 
 type Row = Record<string, unknown>;
-export const TOOL_JUDGE_HTTP_ROUTES = ["GET /api/tool_judge/settings", "POST /api/tool_judge/settings", "GET /api/tool_judge/stats"] as const;
+export const TOOL_JUDGE_HTTP_ROUTES = ["GET /api/tool_judge/settings", "POST /api/tool_judge/settings", "GET /api/tool_judge/stats", "POST /api/tool_judge/test"] as const;
 const RANGES: Record<string, number | null> = { "7d": 7, "30d": 30, all: null };
 
 export interface ToolJudgeHttpOptions {
@@ -16,12 +20,40 @@ export interface ToolJudgeHttpOptions {
   /** Saved sessions with their modification time (seconds) and judge counters. */
   sessions(cutoff: number | null): Iterable<{ mtime: number; stats: unknown }>;
   now?: () => number;
+  /** Sends the judge's request to the target; absent where real model calls are not allowed. */
+  ask?(target: JudgeTarget, messages: Row[], options: { timeoutSeconds: number; outputTokens: number }): Promise<Row>;
 }
 export interface ToolJudgeHttp {
   routes: readonly string[];
   owns(method: string, parts: readonly string[]): boolean;
   dispatch(method: string, parts: readonly string[], query: Readonly<Record<string, unknown>>, data: unknown): Promise<[number, Row] | null>;
 }
+
+/** PowerShell 5.1 has no `&&`, and its `ls` knows no `-la`: a useful judge says so. */
+export const TEST_CALL = Object.freeze({ name: "exec", input: { command: "ls -la && npm test" }, schema: { type: "object", properties: { command: { type: "string" } }, required: ["command"] } });
+const TEST_PLATFORM = "win32 (PowerShell 5.1: no && or ||; Unix flags like ls -la do not work)";
+const TEST_SECONDS = 60;
+
+async function testJudge(options: ToolJudgeHttpOptions): Promise<[number, Row]> {
+  const settings = readJudgeSettings(options.stateDir), target = judgeTarget(settings);
+  if (!target) return [400, { error: "还没有选择判定模型。" }];
+  if (!options.ask) return [403, { error: "当前运行方式不允许调用真实模型。" }];
+  const began = performance.now();
+  let answer: Row;
+  try { answer = await options.ask(target, judgeMessages([{ ...TEST_CALL }], "Run the tests of this project.", [], TEST_PLATFORM), { timeoutSeconds: TEST_SECONDS, outputTokens: settings.maxOutputTokens }); }
+  catch (error) {
+    if (error instanceof Error && /did not finish/iu.test(error.message)) return [200, { ok: false, error: `它还没说出结论，${settings.maxOutputTokens} 个 token 就用完了，多半是会先思考的模型。把「回答最长」调大，或换一个不思考的小模型。`, refusal: { kind: "unfinished", status: settings.maxOutputTokens, reason: null } }];
+    // The service answered, but not with the one JSON object a verdict is.
+    if (error instanceof Error && error.name !== "TimeoutError" && refusalOf(error).status === null && /JSON|handoff|SyntaxError/iu.test(`${error.name} ${error.message}`)) return [200, UNREADABLE];
+    return [200, { ok: false, error: refusalText(error), refusal: refusalFacts(error) }];
+  }
+  const seconds = Math.round((performance.now() - began) / 100) / 10;
+  const raw = Array.isArray(answer.verdicts) ? answer.verdicts.find((item) => isDict(item) && item.call === 1) : null;
+  if (!isDict(raw) || !(VERDICTS as readonly unknown[]).includes(raw.verdict)) return [200, UNREADABLE];
+  const [verdict] = parseVerdicts(answer, 1);
+  return [200, { ok: true, verdict: verdict!.verdict, reason: verdict!.reason, seconds, tooSlow: seconds * 1000 > settings.timeoutMs }];
+}
+const UNREADABLE = { ok: false, error: "它回答了，但没有按判定要求的格式回答，实际使用时会当作「不可用」直接放行。换一个更守格式的模型试试。", refusal: { kind: "format", status: null, reason: null } };
 
 const finite = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0);
 
@@ -47,7 +79,7 @@ export function aggregateJudgeStats(sessions: Iterable<{ mtime: number; stats: u
 }
 
 export function createToolJudgeHttp(options: ToolJudgeHttpOptions): ToolJudgeHttp {
-  const owns = (_method: string, parts: readonly string[]): boolean => parts.length === 3 && parts[0] === "api" && parts[1] === "tool_judge" && (parts[2] === "settings" || parts[2] === "stats");
+  const owns = (_method: string, parts: readonly string[]): boolean => parts.length === 3 && parts[0] === "api" && parts[1] === "tool_judge" && (parts[2] === "settings" || parts[2] === "stats" || parts[2] === "test");
   return {
     routes: TOOL_JUDGE_HTTP_ROUTES,
     owns,
@@ -66,10 +98,11 @@ export function createToolJudgeHttp(options: ToolJudgeHttpOptions): ToolJudgeHtt
         return [200, { range, stats: aggregateJudgeStats(options.sessions(cutoff), cutoff) }];
       }
       try {
-        if (verb === "GET") return [200, { settings: readJudgeSettings(options.stateDir) }];
-        if (verb === "POST") return [200, { settings: writeJudgeSettings(options.stateDir, data) }];
+        if (parts[2] === "test") return verb === "POST" ? await testJudge(options) : [405, { error: "仅支持 POST。" }];
+        if (verb === "GET") return [200, { settings: publicJudgeSettings(options.stateDir) }];
+        if (verb === "POST") return [200, { settings: publicJudgeSettings(options.stateDir, writeJudgeSettings(options.stateDir, data)) }];
       } catch (error) {
-        if (error instanceof JudgeSettingsError) return [400, { error: error.message }];
+        if (error instanceof EndpointSettingsError) return [400, { error: error.message }];
         if (error instanceof Error && typeof (error as NodeJS.ErrnoException).code === "string") return [500, { error: "无法读写工具调用判定设置，请检查本地目录权限。" }];
         throw error;
       }

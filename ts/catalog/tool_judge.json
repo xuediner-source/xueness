@@ -1,8 +1,8 @@
 {
   "id": "tool_judge",
   "name": "工具调用判定",
-  "description": "An optional decision model (any saved local or API profile) reviews risky tool calls before they run: one batched request per step, advise-only by default, optional repair and reject-once, fail-open, with counters that show whether it helps.",
-  "version": "1.1.0",
+  "description": "An optional decision model (any saved profile, or your own address, key and model name) reviews risky tool calls before they run: one batched request per step, advise-only by default, optional repair and reject-once, fail-open, with counters that show whether it helps.",
+  "version": "1.2.0",
   "apiVersion": 1,
   "defaultEnabled": true,
   "dependencies": ["providers", "sessions"],
@@ -19,7 +19,8 @@
     { "id": "tool_judge.repair", "name": "可选：修正参数后再执行", "nameEn": "Optional: run the call with repaired arguments" },
     { "id": "tool_judge.reject_once", "name": "可选：拦下调用一次，原样重试时放行", "nameEn": "Optional: stop a call once; an unchanged retry runs" },
     { "id": "tool_judge.stats", "name": "判定统计：耗时、修正成功与误拦", "nameEn": "Verdict statistics: judge time, successful repairs and wrong blocks" },
-    { "id": "tool_judge.settings", "name": "选择判定模型（本地或 API）与判定方式", "nameEn": "Judge model choice (local or API) and verdict settings" }
+    { "id": "tool_judge.settings", "name": "选择判定模型（本地或 API）与判定方式", "nameEn": "Judge model choice (local or API) and verdict settings" },
+    { "id": "tool_judge.endpoint", "name": "接入自己的判定接口（地址、密钥、模型名），可先试判一条命令", "nameEn": "Your own judge endpoint (address, key, model name), with a sample command to try" }
   ],
   "frontendModules": [
     "plugins/tool_judge/ToolJudgeSettings.tsx",

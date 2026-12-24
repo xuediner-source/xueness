@@ -187,7 +187,7 @@ export function osCuaTools(options: OsCuaToolsOptions): ToolDefinition<Row, Row>
         }
         region = { x: r.x as number, y: r.y as number, width: r.width as number, height: r.height as number };
       }
-      if (env.modelInput?.image === false && !env.imageReader) return failure("os_cua_image_unsupported", "This model cannot see screenshots. Use os_windows and os_snapshot. If only a picture can answer, tell the user to select a model with image input, or to choose an image model in Settings > Image reading.");
+      if (env.modelInput?.image === false && !env.imageReader) return failure("os_cua_image_unsupported", "This model cannot see screenshots. Use os_windows and os_snapshot. If only a picture can answer, tell the user to select a model with image input, or to choose an image model in Settings > Helper models & search > Image reading.");
       return invoke("screen", env, "screenshot", id ?? displayId, async (adapter, record) => {
         const cap = await captureWindowPng(adapter, sessionOf(env), { windowId: id, displayId, region }, env.signal);
         const evidence = record({ width: cap.width, height: cap.height, bytes: cap.bytes, ...(cap.frameId ? { frameId: cap.frameId } : {}), ...(region ? { cropped: true } : {}), ...(cap.blankFrame ? { blankFrame: true } : {}) });

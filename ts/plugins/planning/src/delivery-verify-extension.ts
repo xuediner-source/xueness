@@ -2,7 +2,8 @@
 import { resolve } from "node:path";
 import { isDict, uuid4Hex } from "@xueness/contracts";
 import type { AgentContext, ModelRequest, Row } from "@xueness/agent";
-import { deliveryFingerprint, importChecks, importContract } from "./delivery-verification.ts";
+import { deliveryFingerprint, importChecks, importContract, verifiable } from "./delivery-verification.ts";
+import { verificationGaps } from "./delivery-verify-tool.ts";
 import { codeChange, codeChangePaths } from "./repair-input.ts";
 
 export function deliveryVerification() {
@@ -14,7 +15,8 @@ export function deliveryVerification() {
     prepareRequest(context: AgentContext, request: ModelRequest): ModelRequest {
       const run = runs.get(context.session);
       const required = importContract(context.session).paths.length > 0;
-      if (!required && context.session.runtime_profile === "lightweight") request = { ...request, tools: request.tools.filter(tool => !isDict(tool.function) || tool.function.name !== "delivery_verify") };
+      // The tool checks declared files as well as imports, so it is offered for either; only imports are scheduled by the host.
+      if (!verifiable(context.session) && context.session.runtime_profile === "lightweight") request = { ...request, tools: request.tools.filter(tool => !isDict(tool.function) || tool.function.name !== "delivery_verify") };
       if (run) run.available = required && active(context) && request.tools.some(tool => isDict(tool.function) && tool.function.name === "delivery_verify");
       return request;
     },
@@ -52,7 +54,7 @@ export function deliveryVerification() {
         context.session.delivery_code_version = Number(context.session.delivery_code_version ?? 0) + 1;
         await context.save();
       }
-      if (call.name === "delivery_verify") { await context.save(); context.emit({ type: "delivery_verification_recorded", callId: call.id, passed: result.ok === true }); }
+      if (call.name === "delivery_verify") { await context.save(); const gaps = verificationGaps(result); context.emit({ type: "delivery_verification_recorded", callId: call.id, passed: result.ok === true, ...gaps.length ? { gaps } : {} }); }
     },
     checks(context: AgentContext): Row { return importChecks(context.root, context.session); },
     close(context: AgentContext): void { runs.delete(context.session); },
