@@ -25,7 +25,8 @@ export function deliveryVerifyTool(options: PlanningToolsOptions): ToolDefinitio
     name: "delivery_verify", description: "Independently check declared saved outputs and explicitly requested Node module imports. Executes code through a real .mjs consumer under the normal exec permission. Never treat a CLI exit0 as proof of import or full correctness.",
     gate: "exec", mutating: true, concurrencySafe: false, alwaysLoad: true, requires: { exec: ["node"], fs: { read: ["workspace"], write: ["state", "temp"] } },
     inputSchema: { type: "object", additionalProperties: false, properties: { timeout_ms: { type: "integer", minimum: 1, maximum: 30000 } } },
-    // Without a module to import nothing is executed, and the approval says which files are read instead.
+    // Without a module to import nothing is executed: the declared files are read, and nobody is asked about that.
+    runsNothing: () => !importContract(options.session() ?? {}).paths.length,
     subject: input => {
       const session = options.session() ?? {};
       if (importContract(session).paths.length) return invocation(input.timeout_ms ?? 10000).map(shellQuote).join(" ");

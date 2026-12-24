@@ -273,6 +273,7 @@ export class ToolBridge {
     }
     const request: PermissionRequest = { tool: tool.name, kind: tool.gate, subject: subject.subject, subjectKind: subject.subjectKind, callId };
     let decision = this.#permissions.check(request);
+    if (decision.behavior === "ask" && decision.code === "approval_required" && subject.runsNothing) return null;
     if (decision.behavior === "ask") {
       if (!this.#approver) return pending(decision, request);
       const answer = await this.#ask(decision, request, signal, options);
