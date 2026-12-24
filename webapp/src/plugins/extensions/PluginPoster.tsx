@@ -1,6 +1,6 @@
 /**
  * What a plugin does, as the figure its own page is built on: Magpie's prism, Colab's energy levels, the model
- * monitor's two spectra, the Tavern's clouds. Any other plugin gets an electron cloud of its own, from its id.
+ * monitor's two spectra, the Tavern's clouds, ComfyUI's noise settling into a picture. Any other plugin gets an electron cloud of its own, from its id.
  */
 import React, { useMemo } from "react";
 import type { MarketplaceItem } from "../../xuenessApi";
@@ -39,6 +39,22 @@ function Clouds(): React.JSX.Element {
   const clouds = useMemo(() => [[84, 0, "#ff9ec2"], [200, 1, "#b9a4ff"], [316, 5, "#8fe0c0"]].map(([x, orbital, color]) => ({ x: x as number, color: color as string, path: cloudPath(ORBITALS[orbital as number]!, `tavern${x}`, 62, 330, 0.5) })), []);
   return <>{clouds.map((cloud) => <path key={cloud.x} d={cloud.path} transform={`translate(${cloud.x} 60)`} stroke={cloud.color} strokeWidth="1.35" opacity=".9" />)}</>;
 }
+/** Diffusion run backwards: scattered on the left, in place on the right. */
+function Settling(): React.JSX.Element {
+  const dots = useMemo(() => {
+    const rows: { x: number; y: number; size: number; light: number }[] = [];
+    for (let index = 0; index < 340; index += 1) {
+      const part = index / 340, turn = index * 2.399963, noise = (1 - part) ** 1.6, wander = (salt: number): number => ((seedOf(`settle${index}${salt}`) % 1000) / 500 - 1) * noise;
+      const ring = 34 + 14 * Math.sin(turn * 3), x = 40 + part * 300, y = 60;
+      rows.push({ x: x + Math.cos(turn) * ring * (0.35 + part * 0.75) + wander(1) * 46, y: y + Math.sin(turn) * ring * (0.35 + part * 0.75) + wander(2) * 62, size: 0.8 + part * 0.9, light: 0.3 + part * 0.7 });
+    }
+    return rows;
+  }, []);
+  return <>
+    <path d="M24 -14 C120 -12 150 96 376 104" stroke="rgb(255 255 255 / .2)" strokeDasharray="3 5" />
+    {dots.map((dot, index) => <circle key={index} cx={dot.x.toFixed(1)} cy={dot.y.toFixed(1)} r={dot.size.toFixed(2)} fill={dot.light > 0.86 ? "#46c8ff" : "#eef1f7"} opacity={dot.light.toFixed(2)} stroke="none" />)}
+  </>;
+}
 function OwnCloud({ id }: { id: string }): React.JSX.Element {
   const seed = seedOf(id), path = useMemo(() => cloudPath(orbitalFor(id), id, 96, 620, (seed % 100) / 32), [id, seed]);
   return <path d={path} transform="translate(200 60)" stroke={LINES[seed % LINES.length]} strokeWidth="1.35" opacity=".85" />;
@@ -47,6 +63,6 @@ function OwnCloud({ id }: { id: string }): React.JSX.Element {
 export function PluginPoster({ item }: { item: MarketplaceItem }): React.JSX.Element {
   const kind = typeof item.manifest.builtin === "string" ? item.manifest.builtin : "";
   return <svg className="xn-marketplace__poster" viewBox="0 -32 400 184" preserveAspectRatio="xMidYMid slice" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-    {kind === "magpie" ? <Prism /> : kind === "colab" ? <Levels /> : kind === "model_monitor" ? <Spectra /> : kind === "tavern" ? <Clouds /> : <OwnCloud id={item.id} />}
+    {kind === "magpie" ? <Prism /> : kind === "colab" ? <Levels /> : kind === "model_monitor" ? <Spectra /> : kind === "tavern" ? <Clouds /> : kind === "comfyui" ? <Settling /> : <OwnCloud id={item.id} />}
   </svg>;
 }

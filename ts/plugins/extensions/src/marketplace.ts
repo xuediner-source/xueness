@@ -28,10 +28,12 @@ export const MAGPIE_PACKAGE_ID = "xueness-magpie";
 export const MONITOR_PACKAGE_ID = "xueness-model-monitor";
 export const TAVERN_PACKAGE_ID = "xueness-tavern";
 export const COLAB_PACKAGE_ID = "xueness-colab";
+export const COMFYUI_PACKAGE_ID = "xueness-comfyui";
 export const MAGPIE_MARKET_MANIFEST = { id: MAGPIE_PACKAGE_ID, version: "1.0.0", apiVersion: 1, builtin: "magpie", capabilities: [] as string[], enabled: false };
 export const MONITOR_MARKET_MANIFEST = { id: MONITOR_PACKAGE_ID, version: "1.0.0", apiVersion: 1, builtin: "model_monitor", capabilities: [] as string[], enabled: false };
 export const TAVERN_MARKET_MANIFEST = { id: TAVERN_PACKAGE_ID, version: "1.0.0", apiVersion: 1, builtin: "tavern", capabilities: [] as string[], enabled: false };
 export const COLAB_MARKET_MANIFEST = { id: COLAB_PACKAGE_ID, version: "1.0.0", apiVersion: 1, builtin: "colab", capabilities: [] as string[], enabled: false };
+export const COMFYUI_MARKET_MANIFEST = { id: COMFYUI_PACKAGE_ID, version: "1.0.0", apiVersion: 1, builtin: "comfyui", capabilities: [] as string[], enabled: false };
 
 /** The official downloadable plugins, in the order the catalog lists them. */
 const OFFICIAL_ROWS = [
@@ -39,6 +41,7 @@ const OFFICIAL_ROWS = [
   { manifest: MONITOR_MARKET_MANIFEST, name: "返回模型监测", description: "可选安装。随会话显示请求型号与上游返回型号，判断一致或不同；不自动发送额外请求。" },
   { manifest: TAVERN_MARKET_MANIFEST, name: "酒馆", description: "可选安装。SillyTavern 兼容的角色卡、世界书、预设与人设，在酒馆面板中进行角色扮演对话；安装后还需在插件管理中启用。" },
   { manifest: COLAB_MARKET_MANIFEST, name: "Google Colab 模型部署", description: "可选安装。直接连接 Google Colab（不需要 Colab CLI）：Agent 可创建 GPU/TPU 运行时、运行代码、传文件，按 GPU 档位排序推荐模型并一键部署 Ollama / vLLM / llama-server / Strata，经本机回环 SSH 隧道在会话中使用这些模型；需要本机已安装 ssh。使用 Colab 内部接口，Google 可能随时更改。安装后还需在插件管理中启用。" },
+  { manifest: COMFYUI_MARKET_MANIFEST, name: "ComfyUI 画室", description: "可选安装。在自己的电脑上画图、做视频：用一句话说想要什么，由文本模型写提示词、选工作流、连节点，再交给本机的 ComfyUI 生成。可以接已经装好的 ComfyUI，也可以在引导下安装官方版本；模型文件另外下载，常用的一套约 12 GB 起，建议有独立显卡。安装后还需在插件管理中启用。" },
 ];
 
 const CORE_PACKAGES = new Set(["xueness-skills", "xueness-hooks", "xueness-mcp", "xueness-subagents"]);

@@ -31,6 +31,7 @@ export * from "./selection-levels.ts";
 export * from "./title-model.ts";
 export * from "./image-answer.ts";
 export * from "./composer-models.ts";
+export { probeLocalHardware } from "./model-fit/hardware-probe.ts";
 /**
  * The bundled face: it registers the manifest's three tools with no session
  * and the live registry declarations as the search catalog (plugins see tool

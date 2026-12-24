@@ -34,6 +34,7 @@ import type { ToolSearchProviderView } from "@xueness/providers";
 import type { Session, SessionStore } from "@xueness/sessions";
 import { initialPluginEnabledMap } from "./agent-pipeline.ts";
 import { colab, createColabTools } from "./colab-tools.ts";
+import { comfyui, createComfyuiTools } from "./comfyui-tools.ts";
 import { commandRuleIssue } from "./swarm-members.ts";
 import { visionPorts, visionReady, type VisionBinding, type VisionResolver } from "./vision-host.ts";
 import { answerWorkflowActor } from "./workflow-actors.ts";
@@ -77,7 +78,7 @@ export interface AgentEnvironmentInput {
 }
 
 export function knownAgentTools(): string[] {
-  return [files, shell, providers, planning, skills, subagents, office, browser, network, remote, workflows, automation, nativeOps, osCua, memory, swarm, colab, vision]
+  return [files, shell, providers, planning, skills, subagents, office, browser, network, remote, workflows, automation, nativeOps, osCua, memory, swarm, colab, comfyui, vision]
     .flatMap((entry) => isDict(entry.manifest) && Array.isArray(entry.manifest.tools)
       ? entry.manifest.tools.filter(isDict).map((tool) => String(tool.name))
       : []);
@@ -137,6 +138,7 @@ export async function createAgentEnvironment(input: AgentEnvironmentInput): Prom
     createNetwork({ stateDir, net: input.networkNet }),
     createRemote({ stateDir }),
     createColabTools({ stateDir, enabled, env: process.env }),
+    createComfyuiTools({ stateDir, enabled, env: process.env }),
     createMemory({ stateDir }),
     createSwarm({
       service: () => input.swarms ?? null, commandIssue: commandRuleIssue, foldCase: process.platform === "win32",

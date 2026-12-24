@@ -1,0 +1,48 @@
+{
+  "apiVersion": 2,
+  "id": "comfyui",
+  "name": "ComfyUI 画室",
+  "description": "在自己的电脑上画图、做视频：用一句话说想要什么，Xueness 里的文本模型写提示词、选工作流、连节点，再交给本机的 ComfyUI 生成。会看你的显卡，从五十个左右的模型家族里为每件事推荐合适的。支持文生图、改图、局部重画、放大、文生视频和图生视频，带节点图、队列、历史、官方模板和教程。ComfyUI 是独立程序，可以接已经装好的，也可以在引导下安装官方版本。",
+  "version": "1.0.0",
+  "defaultEnabled": false,
+  "installPackage": "xueness-comfyui",
+  "dependencies": ["providers"],
+  "capabilities": {
+    "fs": { "read": ["state", "workspace"], "write": ["state", "workspace"] },
+    "net": { "connect": ["loopback", "huggingface.co", "*.hf.co", "github.com", "api.github.com", "*.githubusercontent.com", "api.comfy.org", "cdn.comfy.org", "civitai.com"], "listen": ["loopback"] },
+    "exec": ["python", "tar", "taskkill"]
+  },
+  "httpFamilies": ["comfyui"],
+  "tools": [
+    { "name": "comfyui_status", "gate": "planning", "mutating": false, "concurrencySafe": true },
+    { "name": "comfyui_generate", "gate": "exec", "mutating": false, "concurrencySafe": false },
+    { "name": "comfyui_job", "gate": "planning", "mutating": false, "concurrencySafe": true },
+    { "name": "comfyui_cancel", "gate": "exec", "mutating": false, "concurrencySafe": false },
+    { "name": "comfyui_nodes", "gate": "planning", "mutating": false, "concurrencySafe": true },
+    { "name": "comfyui_workflow", "gate": "exec", "mutating": false, "concurrencySafe": false },
+    { "name": "comfyui_save", "gate": "write", "mutating": true, "concurrencySafe": false }
+  ],
+  "commands": [],
+  "panels": ["comfyui"],
+  "modules": ["types", "graph", "nodes", "validate", "troubles", "catalogue", "model-files", "families", "recipes", "recipes-image", "recipes-video", "recipes-catalogue", "demand", "advice", "catalog", "client", "live", "store", "jobs", "locate", "engine", "downloads", "setup", "packs", "convert", "templates", "prompts", "director", "library", "work", "studio", "http", "tools", "index"],
+  "frontendModules": [],
+  "backendAssets": [],
+  "dataFiles": ["assets/NOTICE.md", "assets/catalog.json"],
+  "features": [
+    { "id": "comfyui.create", "name": "创作台：文生图、改图、照图重画、局部重画、放大、文生视频、图生视频和视频放大，默认只有一个输入框和几个常用参数，其余收在「更多」里", "nameEn": "Create: text to picture, edit, redraw, repaint a part, upscale, text to video, picture to video and video upscaling, with one box and a few settings, the rest under More" },
+    { "id": "comfyui.stage", "name": "独立界面：像酒馆一样占满窗口，左边写想要什么，中间看画面，右边看和改节点图；窄窗口自动收成一栏", "nameEn": "A space of its own: like the Tavern it fills the window, with the request on the left, the picture in the middle and the node graph on the right; narrow windows fold into one column" },
+    { "id": "comfyui.direct", "name": "文本模型当导演：写提示词、负面提示词、镜头和动作，选工作流、填参数；先给你看计划，再开始画", "nameEn": "A text model as director: writes the prompt, negative prompt, camera and motion, picks the workflow and settings, and shows the plan before drawing" },
+    { "id": "comfyui.workflow", "name": "工作流：节点图查看与编辑、用一句话改节点、逐项校验、导入导出（编辑器格式、API 格式和图片里的工作流）", "nameEn": "Workflows: view and edit the node graph, change it with a sentence, checks for every node, import and export (editor format, API format and workflows inside pictures)" },
+    { "id": "comfyui.repair", "name": "出错时说明原因和办法，并可把 ComfyUI 的具体报错交给文本模型修好工作流", "nameEn": "Says what went wrong and what helps, and lets the text model fix the workflow from ComfyUI's exact error" },
+    { "id": "comfyui.queue", "name": "队列：实时进度与画面预览、批量、取消、断线后自动接上", "nameEn": "Queue: live progress and preview, batches, cancelling, and picking up again after a break" },
+    { "id": "comfyui.gallery", "name": "作品：历史、收藏、搜索、复现、换种子再来，用这张图继续改图、放大或做成视频", "nameEn": "Works: history, favourites, search, exact repeats, new seeds, and going on from a picture to an edit, an upscale or a video" },
+    { "id": "comfyui.engine", "name": "ComfyUI 的启动、停止、健康检查和端口冲突处理；只监听本机，随 Xueness 退出，不留后台进程", "nameEn": "Starts, stops and watches ComfyUI and resolves port conflicts; it listens on this computer only and ends with Xueness, leaving no process behind" },
+    { "id": "comfyui.setup", "name": "自动找到已经装好的 ComfyUI，或引导安装官方桌面版、官方便携版", "nameEn": "Finds a ComfyUI that is already installed, or guides through the official desktop or portable version" },
+    { "id": "comfyui.advice", "name": "生成模型推荐：看显卡和内存，为画图、改图、重画、局部重画、放大和做视频各挑「推荐、更快、更强」三个，说明跑不跑得动、为什么、能不能商用；选中就成为能直接用的工作流", "nameEn": "Generation model advice: reads the graphics card and memory and picks a recommended, a faster and a stronger model for each kind of picture and video, says whether and why it runs and what its licence allows, and turns the choice into a workflow ready to use" },
+    { "id": "comfyui.models", "name": "模型文件：列出每个工作流要的文件，下载前显示来源、大小、许可证和磁盘空间，支持断点续传与校验", "nameEn": "Model files: lists what each workflow needs, shows source, size, licence and disk space before a download, resumes and verifies" },
+    { "id": "comfyui.templates", "name": "浏览和打开 ComfyUI 官方模板库里能在本机运行的模板", "nameEn": "Browse and open the templates of ComfyUI's official library that run on this computer" },
+    { "id": "comfyui.extensions", "name": "缺少节点时查出它属于哪个扩展，说明来源与风险，经同意后安装指定版本", "nameEn": "Finds the extension a missing node belongs to, explains its source and risks, and installs one exact version after consent" },
+    { "id": "comfyui.learn", "name": "教程：首次引导、分任务的步骤、一键套用的示例、参数的大白话解释和常见报错的解决办法，中英文齐全", "nameEn": "Lessons: a first-use guide, steps for each task, examples to use with one click, settings in plain words and fixes for common errors, in Chinese and English" },
+    { "id": "comfyui.agent_tools", "name": "Agent 工具：在普通对话里生成图片和视频、运行或修改工作流、把结果存进工作区，按权限模式审批", "nameEn": "Agent tools: make pictures and videos in an ordinary chat, run or change workflows and save results to the workspace, approved by the permission mode" }
+  ]
+}

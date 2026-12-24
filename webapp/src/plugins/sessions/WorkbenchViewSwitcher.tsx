@@ -7,7 +7,7 @@
  */
 import { useState } from 'react';
 import {
-  Activity, Atom, Beer, Blocks, Bot, BrainCircuit, Bug, CalendarClock, ChartNoAxesColumn, CloudCog, FileDiff, Files, FolderTree, GitBranch, Globe, LayoutGrid, MessageSquare,
+  Activity, Aperture, Atom, Beer, Blocks, Bot, BrainCircuit, Bug, CalendarClock, ChartNoAxesColumn, CloudCog, FileDiff, Files, FolderTree, GitBranch, Globe, LayoutGrid, MessageSquare,
   Orbit, Pin, Puzzle, Radar, ScanSearch, Server, Settings, SquareTerminal, Store, Waves, Waypoints, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { getWorkbenchStorage } from '../desktop/desktopStorage';
@@ -17,13 +17,14 @@ import './session-header.css';
 
 const ICONS: Record<string, LucideIcon> = {
   chat: MessageSquare, files: Files, changes: FileDiff, git: GitBranch, directory: FolderTree, terminal: SquareTerminal, 'context-lens': ScanSearch, subagents: Bot, swarm: Orbit, memory: Waves,
-  browser: Globe, usage: ChartNoAxesColumn, workflows: Workflow, automations: CalendarClock, providers: BrainCircuit, 'local-deploy': Atom, magpie: Waypoints, colab: CloudCog, 'model-monitor': Radar,
+  browser: Globe, usage: ChartNoAxesColumn, workflows: Workflow, automations: CalendarClock, providers: BrainCircuit, 'local-deploy': Atom, magpie: Waypoints, colab: CloudCog, comfyui: Aperture, 'model-monitor': Radar,
   capabilities: Blocks, marketplace: Store, diagnostics: Activity, remote: Server, tavern: Beer, plugins: Puzzle, settings: Settings,
 };
 /** Views of this conversation first, then what belongs to the whole workbench. */
 const ORDER = ['files', 'changes', 'git', 'directory', 'terminal', 'browser', 'context-lens', 'subagents', 'swarm', 'memory', 'workflows', 'usage', 'model-monitor'];
 const SHARED_FROM = ORDER.indexOf('memory');
-const DEFAULT_PINS = ['files', 'git', 'terminal', 'context-lens'];
+/** `comfyui` is there only once its plugin is installed and on; whoever added it finds it at once. */
+const DEFAULT_PINS = ['files', 'git', 'terminal', 'context-lens', 'comfyui'];
 export const PINNED_VIEWS_KEY = 'xueness.workbench.pinned-views.v1';
 const MAX_PINS = 7;
 

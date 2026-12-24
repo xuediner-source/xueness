@@ -1,5 +1,5 @@
 /**
- * Primary chat/session stage of the workbench: the Tavern space when active,
+ * Primary chat/session stage of the workbench: a plugin's own space (the Tavern, the ComfyUI studio) when active,
  * or the split-pane session workbench showing the loading skeleton, active
  * conversation, or start page. Moved unchanged out of XuenessWorkbenchContainer.
  */

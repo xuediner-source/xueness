@@ -20,6 +20,7 @@
 - **Magpie 模型网关**（`magpie`）：打包原版 [yetone/magpie](https://github.com/yetone/magpie)（MIT）命令行程序与 Xueness 适配层，提供供应商与密钥、订阅登录账号、路由组、模型接入与用量面板。
 - **返回模型监测**（`model_monitor`）：被动对比请求型号与上游响应报告的型号，不额外发送探测请求。
 - **酒馆**（`tavern`）：支持 SillyTavern 兼容的角色卡、世界书、预设与人设。
+- **ComfyUI 画室**（`comfyui`）：文本模型写提示词和工作流，本机的 ComfyUI 画图和做视频，并按显卡推荐生成模型。ComfyUI（GPL-3.0）是独立程序，插件只经本机接口使用它，不含其代码。见 [ComfyUI 画室](xueness-comfyui-studio.md)。
 
 未下载的可选插件只出现在扩展市场中，不出现在功能插件目录、设置导航或模型列表中；在扩展市场下载校验通过并到“设置 → 插件”启用后才生效。详细下载、签名更新与移除流程见 [插件按需下载与文件夹技能](optional-plugins-and-folder-skills.md)。
 

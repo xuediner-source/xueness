@@ -4,7 +4,7 @@
 
 技能、钩子、MCP 连接器与协作代理是内置功能，不再作为重复安装条目出现在扩展市场。
 
-Magpie 模型网关、Google Colab 模型部署、返回模型监测和酒馆不随 Xueness 安装，也不在安装包或源码仓库里预置。打开扩展市场，选择插件并点击“下载并安装”，Xueness 才从官方插件仓库 [xuediner-source/xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace) 下载它；下载完成后，到插件管理中启用。下载失败或完整性校验失败时，插件不会变为可用。
+Magpie 模型网关、Google Colab 模型部署、返回模型监测、酒馆和 ComfyUI 画室不随 Xueness 安装，也不在安装包或源码仓库里预置。打开扩展市场，选择插件并点击“下载并安装”，Xueness 才从官方插件仓库 [xuediner-source/xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace) 下载它；下载完成后，到插件管理中启用。下载失败或完整性校验失败时，插件不会变为可用。
 
 未下载的插件只出现在扩展市场里：插件管理的功能插件目录、设置导航和模型列表都不显示它们，下载并启用后才出现。
 
@@ -132,6 +132,12 @@ Xueness 声明式扩展包可以在技能和命令组件里携带正文（`compo
 Xueness 声明式扩展包还可以携带钩子定义（`components.hooks[]`：`event`、`command`，可选 `matcher`、`timeout`；`event` 为 SessionStart、UserPromptSubmit、PreToolUse、PermissionRequest、PostToolUse、PostToolUseFailure、Stop 之一，`command` 不超过 2000 个字符）。导入预览会显示每个钩子要运行的命令。启用扩展包时，钩子登记到钩子页面，但保持关闭，需要在钩子页面逐个检查后打开；扩展包导入页会显示还有几个钩子等待检查。替换扩展包时，只有事件、命令和匹配条件都没变的钩子保持原来的开关，其余回到关闭。
 
 扩展包导入页选择的文件夹里如果有多个含 `SKILL.md` 的目录，页面会提示「导入这 N 个技能」，一次导入全部。
+
+## ComfyUI 画室
+
+在扩展市场下载安装，到插件管理中启用，然后从侧栏的「画室」或开始页的画室卡片打开。它用本机的 ComfyUI 画图和做视频：文本模型写提示词、选工作流、连节点，你看过计划再开始画。没有装 ComfyUI、装了没启动、已经在运行三种情况都能用，没装时有引导。模型页会看显卡和内存，为每种任务推荐生成模型，下载前显示来源、大小、许可证和磁盘空间。
+
+ComfyUI 是 GPL-3.0 的独立程序，插件包里没有它的代码，只监听本机。插件向 Agent 提供 7 个工具（`comfyui_*`），经同一个「可选插件工具桥」注册，权限档位由核心里的 manifest 固定。完整说明见 [ComfyUI 画室](xueness-comfyui-studio.md)。
 
 ## 酒馆
 

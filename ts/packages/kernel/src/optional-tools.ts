@@ -15,6 +15,8 @@ export interface OptionalToolEnv {
   artifactsDir: string;
   signal?: AbortSignal;
   modelInput?: { image?: boolean; pdf?: boolean };
+  /** The user chose full access for this run: the workspace folders are no limit. Set by the host only. */
+  unrestricted?: boolean;
 }
 
 export interface OptionalToolResult {
@@ -59,13 +61,15 @@ export interface OptionalAgentToolsOptions {
   manifest: { tools: readonly { name: string; gate: string; mutating: boolean; concurrencySafe: boolean }[]; capabilities: unknown };
   enabled(id: string): boolean;
   env: NodeJS.ProcessEnv;
+  /** Whether these roots carry the host's full-access capability; the kernel does not know that package. */
+  unrestricted?(roots: readonly string[]): boolean;
   exportName?: string;
 }
 
 const failure = (code: string, message: string): OptionalToolResult => ({ ok: false, output: message, error: { code, message } });
 
 export function optionalAgentTools(options: OptionalAgentToolsOptions): OptionalBridgedTool[] {
-  const { stateDir, id, manifest, enabled, env, exportName = "createAgentTools" } = options;
+  const { stateDir, id, manifest, enabled, env, unrestricted, exportName = "createAgentTools" } = options;
   const active = (): boolean => enabled(id) && optionalInstalled(stateDir, id);
   if (!active()) return [];
   let offered: OptionalAgentTool[];
@@ -97,6 +101,7 @@ export function optionalAgentTools(options: OptionalAgentToolsOptions): Optional
             cwd: toolEnv.cwd, roots: toolEnv.roots, artifactsDir: toolEnv.artifactsDir,
             ...(toolEnv.signal ? { signal: toolEnv.signal } : {}),
             ...(toolEnv.modelInput ? { modelInput: toolEnv.modelInput } : {}),
+            ...(unrestricted?.(toolEnv.roots) ? { unrestricted: true } : {}),
           });
         } catch (error) {
           return failure(toolEnv.signal?.aborted ? "cancelled" : "tool_failed", error instanceof Error ? error.message : String(error));

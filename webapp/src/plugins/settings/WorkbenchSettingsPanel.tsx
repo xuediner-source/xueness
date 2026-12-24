@@ -18,7 +18,7 @@ import { PersistentSettings } from "../planning/PersistentSettings";
 import { ToolExecutionSettings } from "../tools/ToolExecutionSettings";
 import type { ComposerCatalogState } from "../sessions/useComposerCatalog";
 import type { WorkbenchSettings } from "./useWorkbenchSettings";
-import { CapabilitiesPanel, ColabPanel, DesktopUpdates, MagpiePanel, LocalDeployEntry, ModelManager, ModelMonitorPanel, RemoteConnections, TavernPanel,
+import { CapabilitiesPanel, ColabPanel, ComfyuiStudio, DesktopUpdates, MagpiePanel, LocalDeployEntry, ModelManager, ModelMonitorPanel, RemoteConnections, TavernPanel,
   XuenessAutomationsPanel, XuenessDiagnosticsPanel, XuenessMarketplace, XuenessMcpTools, XuenessPluginManager,
   XuenessPluginSettingsPanel, XuenessUsageSettings, WhatsNewList } from "./workbenchSettingsViews";
 
@@ -120,7 +120,7 @@ function settingsContent({ settings, isPluginEffective, capabilityKinds, capSect
       await handleUpdateSetting("browserControlEnabled", enabled);
     }} />;
   const pluginId = ({
-    providers: "providers", magpie: "magpie", colab: "colab", "model-monitor": "model_monitor", tavern: "tavern",
+    providers: "providers", magpie: "magpie", colab: "colab", comfyui: "comfyui", "model-monitor": "model_monitor", tavern: "tavern",
     browser: "browser", memory: "memory", subagents: "subagents", mcp: "mcp", skills: "skills",
     commands: "commands", hooks: "hooks", usage: "usage", "package-imports": "extensions",
     marketplace: "extensions", automations: "automation", diagnostics: "diagnostics", remote: "remote", workspace: "files",
@@ -174,6 +174,7 @@ function settingsContent({ settings, isPluginEffective, capabilityKinds, capSect
   if (settingsSection === "modules") return <XuenessPluginManager embedded plugins={pluginCatalog} loading={pluginCatalogLoading} error={pluginCatalogError} onRefresh={refreshPluginCatalog} onToggle={togglePlugin} />;
   if (settingsSection === 'magpie') return <MagpiePanel embedded onModelsChanged={() => void refreshComposerCatalog()} onSelectModel={id => { selectProviderForCurrentRun(id); setPanel('chat'); }} />;
   if (settingsSection === 'colab') return <ColabPanel embedded onModelsChanged={() => void refreshComposerCatalog()} onSelectModel={id => { selectProviderForCurrentRun(id); setPanel('chat'); }} />;
+  if (settingsSection === 'comfyui') return <ComfyuiStudio embedded onOpenStudio={() => setPanel('comfyui')} onOpenModels={() => setSettingsSection('providers')} />;
   if (settingsSection === 'model-monitor') return <ModelMonitorPanel embedded />;
   if (settingsSection === 'tavern') return <TavernPanel onStart={text => { startNewTask(); appendTextToComposer(null, text); }} onOpenPanel={() => setPanel('tavern')} />;
   if (settingsSection === 'package-imports') return <PackageImports onManagePlugins={() => setSettingsSection('modules')} />;
