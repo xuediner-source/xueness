@@ -41,7 +41,7 @@ const defaultSpawn: WorkerSpawn = (file, args, options) => {
     release: () => new Promise((done) => {
       if (child.exitCode !== null || child.signalCode !== null) { done(); return; }
       const timer = setTimeout(() => {
-        if (child.pid && child.exitCode === null && child.signalCode === null) reapChildProcessTree(child.pid, false);
+        if (child.pid && child.exitCode === null && child.signalCode === null) void reapChildProcessTree(child.pid);
         done();
       }, 1000);
       timer.unref();

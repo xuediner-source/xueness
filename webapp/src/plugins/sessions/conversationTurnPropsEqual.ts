@@ -11,7 +11,7 @@ const sharedTurnPropKeys = [
 ] as const satisfies readonly (keyof ZCodeConversationProps)[];
 
 const latestOnlyTurnPropKeys = [
-  'streamingPending', 'activityPhase', 'replyVersions', 'onUseSuggestion',
+  'streamingPending', 'startingTurn', 'activityPhase', 'replyVersions', 'onUseSuggestion',
 ] as const satisfies readonly (keyof ZCodeConversationProps)[];
 
 function sameStringSet(a?: ReadonlySet<string>, b?: ReadonlySet<string>): boolean {

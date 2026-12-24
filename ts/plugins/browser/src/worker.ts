@@ -36,19 +36,25 @@ export interface BrowserDriver {
 const aliveChildren = new Set<ChildProcess>();
 let exitHookRegistered = false;
 
-export function reapChildProcessTree(pid: number, sync = false): void {
-  if (!Number.isInteger(pid) || pid <= 0) return;
+/** Ends a process and everything below it; resolves when that is done (at the latest after three seconds). */
+export function reapChildProcessTree(pid: number, sync = false): Promise<void> {
+  if (!Number.isInteger(pid) || pid <= 0) return Promise.resolve();
   try { process.kill(pid, 0); } catch (error) {
-    if ((error as NodeJS.ErrnoException)?.code === "ESRCH") return;
+    if ((error as NodeJS.ErrnoException)?.code === "ESRCH") return Promise.resolve();
   }
   if (process.platform === "win32") {
     try {
       if (sync) spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: 3000 });
-      else spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).unref();
+      else return new Promise((done) => {
+        const killer = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }), timer = setTimeout(done, 3000);
+        timer.unref(); killer.unref();
+        for (const event of ["exit", "error"]) killer.once(event, () => { clearTimeout(timer); done(); });
+      });
     } catch { /* process already exited */ }
-    return;
+    return Promise.resolve();
   }
   try { process.kill(pid, "SIGKILL"); } catch { /* process already exited */ }
+  return Promise.resolve();
 }
 
 function trackChild(child: ChildProcess): void {
@@ -59,7 +65,7 @@ function trackChild(child: ChildProcess): void {
     process.once("exit", () => {
       for (const proc of aliveChildren) {
         if (proc.exitCode === null && proc.signalCode === null && proc.pid) {
-          reapChildProcessTree(proc.pid, true);
+          void reapChildProcessTree(proc.pid, true);
         }
       }
       aliveChildren.clear();
@@ -197,7 +203,7 @@ export class BrowserWorker implements BrowserDriver {
     const encoded = pyJsonDumps(command, { separators: [",", ":"] });
     if (Buffer.byteLength(encoded, "utf8") > MAX_REQUEST) return Promise.reject(valueError("browser request exceeds the size limit"));
     const run = this.#tail.catch(() => {}).then(async (): Promise<Row> => {
-      if (!this.running) { await this.close(); throw runtimeError("browser worker stopped"); }
+      if (!this.running) { await this.close(); throw Object.assign(runtimeError("browser worker stopped"), { notSent: true }); }
       const written = await new Promise<boolean>((done) => { const stdin = this.#child.stdin; if (!stdin || stdin.destroyed) { done(false); return; } stdin.write(encoded + "\n", "utf8", (error) => done(!error)); });
       const raw = written ? await this.#next(this.#callTimeoutMs) : "timeout";
       if (raw === "timeout") { await this.close(); throw runtimeError("browser worker timed out or stopped"); }
@@ -226,8 +232,10 @@ export class BrowserWorker implements BrowserDriver {
     try { child.stdin?.end(); } catch { /* already closed */ }
     for (const waiter of this.#waiters.splice(0)) waiter(null);
     await exited;
+    // The tree goes first. A page stuck in a script never ends by itself, and once the worker is gone nothing links the page to it:
+    // it would keep a processor busy, unnoticed, for as long as the computer runs.
+    if (pid && child.exitCode === null && child.signalCode === null) await reapChildProcessTree(pid);
     await this.#release().catch(() => {});
-    if (pid && child.exitCode === null && child.signalCode === null) reapChildProcessTree(pid, false);
     aliveChildren.delete(child);
   }
 

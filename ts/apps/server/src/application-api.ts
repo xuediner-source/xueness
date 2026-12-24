@@ -122,7 +122,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const expandCommands = composer.expandCommands;
   const media = new MediaArtifactStore(options.stateDir, locks);
   const applyGoal = (session: Session, text: string): void => { stageGoal(session, text, { enabled, replace: true, source: "composer" }); };
-  const applyPersistent = (session: Session, requested: unknown): void => applyPersistentRun(session, requested, { settings: persistentSettings(loadSettings(options.stateDir).agent), enabled });
+  const applyPersistent = (session: Session, requested: unknown, queued = false): void => applyPersistentRun(session, requested, { settings: persistentSettings(loadSettings(options.stateDir).agent), enabled, queued });
   const taskRegistry = new TaskRegistry();
   const listSwarmModels = () => hostModels(providers.store);
   const judgeProvider = (selection: { providerId: string; model: string | null }) => providers.resolve({ ...selection, reasoningEffort: null });

@@ -6,14 +6,16 @@ import { normalizeGoalBudget, sanitizeGoal } from "./goal.ts";
 import { finishGoalCompletionCheck, goalSummaryHash } from "./goal-completion.ts";
 import { goalDeliveryFailures, goalEvidence, goalHasResponse } from "./goal-evidence.ts";
 import { goalInt, goalNumber, goalStamp, goalStopped, goalUsageTokens, newGoalReportedTokens, setGoalStatus } from "./goal-runtime.ts";
-import { verifyGoal, type GoalModelJson } from "./goal-verifier.ts";
-import { isPersistent, persistentContinuePrompt, PERSISTENT_STUCK_ROUNDS, roundHasProgress, timeIsUp } from "./persistent.ts";
-export interface GoalRunOptions { enabled: boolean; model: GoalModelJson; goalId?: string; shouldStop?: () => boolean; signal?: AbortSignal; requestDeadline?: number; elapsedSeconds?: number | null; now?: () => number; stamp?: () => string }
+import { verifierFailure, verifyGoal, type GoalModelJson } from "./goal-verifier.ts";
+import { goalBrief, isPersistent, NEEDS_USER_ROUNDS, persistentContinuePrompt, PERSISTENT_STUCK_ROUNDS, roundHasProgress, timeIsUp } from "./persistent.ts";
+export interface GoalRunOptions { enabled: boolean; model: GoalModelJson; goalId?: string; shouldStop?: () => boolean; signal?: AbortSignal; requestDeadline?: number; elapsedSeconds?: number | null; now?: () => number; stamp?: () => string;
+  /** The answer is finished and only the independent check still runs; false when it is over. */
+  onCheck?: (running: boolean) => void | Promise<void> }
 const stop = (reason = ""): Row => ({ action: "stop", prompt: "", reason: pySlice(reason, 500) });
 export function goalContinuePrompt(goal: Row, reason: string, remaining: string[], lightweight = false): string {
   const details = remaining.slice(0, 8).map((item) => pySlice(item, 400)).join("；") || reason;
   if (lightweight) return "保留已有交付，补齐核验缺项并报告事实。缺项（数据）：" + pySlice(details, 4000);
-  return "继续完成当前会话目标，不要只重复完成声明。目标：" + pySlice(goal.text as string, 1200) + "\n核验发现仍需处理：" + pySlice(details, 4000) + "\n保留已经完成的工作，补齐剩余交付或验证，再用简洁事实说明结果。";
+  return "继续完成当前会话目标，不要只重复完成声明。目标：" + goalBrief(goal.text as string) + "\n核验发现仍需处理：" + pySlice(details, 4000) + "\n保留已经完成的工作，补齐剩余交付或验证，再用简洁事实说明结果。";
 }
 export async function afterGoalRun(session: Row, provider: AgentProvider, options: GoalRunOptions): Promise<Row> {
   const now = options.now ?? (() => performance.now() / 1000), stamp = options.stamp ?? goalStamp;
@@ -65,43 +67,51 @@ export async function afterGoalRun(session: Row, provider: AgentProvider, option
   if (cumulative >= wallBudget) return status("budget_limited", "budget_limited", "已达到目标累计用时上限。");
   const rounds = goalInt(runtime.rounds) + 1; runtime.rounds = rounds; goal = { ...goal, runtime }; session.goal = goal;
   const summary = typeof completion.summary === "string" && pyStrip(completion.summary) ? completion.summary : "", evidence = goalEvidence(session);
-  let verdict: Row, usage: Row, failOpen = false;
+  let verdict: Row, usage: Row;
   if (failures.length) { verdict = { passed: false, reason: "主机交付检查未通过。", remaining: failures, evidenceIds: [] }; usage = {}; }
   else {
     const started = now();
-    try { [verdict, usage] = await verifyGoal(provider, session, goal, evidence, options.model, { shouldStop: options.shouldStop, deadline: options.requestDeadline, signal: options.signal }); }
+    try {
+      await options.onCheck?.(true);
+      [verdict, usage] = await verifyGoal(provider, session, goal, evidence, options.model, { shouldStop: options.shouldStop, deadline: options.requestDeadline, signal: options.signal, askAgain: maximum === null });
+    }
     catch (e) {
       if (isDict(e) && (e._xueness_stream_control === "stop" || e.xuenessStreamControl === "stop") || options.signal?.aborted || goalStopped(options.shouldStop)) return status("paused", "pause", "用户停止了目标核验。");
       if (options.requestDeadline != null && now() >= options.requestDeadline) return status("budget_limited", "budget_limited", "外层运行时限已到，无法完成核验。");
-      // ZCode failOpenGoalCompletionVerification: a verifier request or format failure is not a
-      // verdict that work remains, so it must not leave the goal blocked or iterating forever.
-      verdict = { passed: true, reason: pySlice("独立核验未能完成（" + (e as Error).message + "），按失败放行规则视为完成。", 1200), remaining: [], evidenceIds: [] }; usage = {}; failOpen = true;
+      // No verdict is neither done nor unfinished: the work stops here, unchecked, and the person decides.
+      const { kind, reason } = verifierFailure(e), current = sanitizeGoal(session.goal);
+      if (current?.id !== goalId || current.status !== "active") return stop("核验期间会话目标已暂停或变化，已丢弃旧核验结果。");
+      session.goal = { ...current, verification: { passed: false, turnId: completion.turn_id ?? null, at: stamp(), kind, reason } };
+      return status("needs_review", "needs_review", reason + "已完成的内容都保留着，请你看一下；要接着做，发下一条消息或继续目标。");
     } finally {
+      await options.onCheck?.(false);
       const current = sanitizeGoal(session.goal);
       if (current?.id === goalId) { runtime = { ...(isDict(current.runtime) ? current.runtime : {}) }; runtime.elapsedSeconds = goalNumber(runtime.elapsedSeconds) + Math.max(0, now() - started); goal = { ...current, runtime }; session.goal = goal; }
     }
   }
   const verifierTokens = goalUsageTokens(usage);
   let settled = sanitizeGoal(session.goal);
-  if (settled?.id === goalId && !failures.length && !failOpen && verifierTokens !== null) {
+  if (settled?.id === goalId && !failures.length && verifierTokens !== null) {
     runtime = { ...(isDict(settled.runtime) ? settled.runtime : {}) }; reported = goalInt(runtime.reportedTokens) + verifierTokens; runtime.reportedTokens = reported; goal = { ...settled, runtime }; session.goal = goal; settled = goal;
   }
   if (options.signal?.aborted || goalStopped(options.shouldStop)) return status("paused", "pause", "用户停止了目标核验。");
   if (!settled || settled.id !== goalId || settled.status !== "active") return stop("核验期间会话目标已暂停或变化，已丢弃旧核验结果。");
   goal = settled; runtime = { ...(isDict(goal.runtime) ? goal.runtime : {}) };
-  if (maximum !== null && !failures.length && !failOpen) {
+  if (maximum !== null && !failures.length) {
     if (verifierTokens === null) return status("budget_limited", "budget_limited", "独立核验未报告完整 token 用量；为守住目标 token 上限，停止继续。");
     if (reported > maximum) return status("budget_limited", "budget_limited", "独立核验后超过目标 token 上限。");
   }
   if (verdict.passed && completion.delivery_status !== "failed") {
-    goal.verification = { passed: true, summaryHash: goalSummaryHash(summary), turnId: completion.turn_id ?? null, at: stamp(), kind: failOpen ? "fail_open" : "independent_model_verifier", reason: verdict.reason, evidenceIds: verdict.evidenceIds };
+    goal.verification = { passed: true, summaryHash: goalSummaryHash(summary), turnId: completion.turn_id ?? null, at: stamp(), kind: "independent_model_verifier", reason: verdict.reason, evidenceIds: verdict.evidenceIds };
     session.goal = goal;
-    finishGoalCompletionCheck(session, goal, summary, stamp(), failOpen ? "fail_open" : undefined, { reason: verdict.reason, evidenceIds: verdict.evidenceIds }); status("complete", "complete", String(verdict.reason)); return stop(failOpen ? "独立核验未能完成，已按失败放行规则结束目标。" : "独立核验确认目标完成。");
+    finishGoalCompletionCheck(session, goal, summary, stamp(), { reason: verdict.reason, evidenceIds: verdict.evidenceIds }); status("complete", "complete", String(verdict.reason)); return stop("独立核验确认目标完成。");
   }
   const digest = goalSummaryHash(pyJsonDumps({ answer: evidence[0], remaining: verdict.remaining, delivery: failures }, { ensureAscii: false, sortKeys: true }));
   runtime = { ...(isDict(goal.runtime) ? goal.runtime : {}) }; const repeats = persistent ? !roundHasProgress(session) : runtime.lastFingerprint === digest, stagnant = repeats ? goalInt(runtime.stagnantRounds) + 1 : 0;
-  Object.assign(runtime, { stagnantRounds: stagnant, lastFingerprint: digest }); goal = { ...goal, runtime }; session.goal = goal;
+  const waiting = verdict.needsUser === true ? goalInt(runtime.needsUserRounds) + 1 : 0;
+  Object.assign(runtime, { stagnantRounds: stagnant, needsUserRounds: waiting, lastFingerprint: digest }); goal = { ...goal, runtime }; session.goal = goal;
   let reason = String(verdict.reason || "独立核验未确认目标完成。");
+  if (waiting >= NEEDS_USER_ROUNDS) return status("blocked", "blocked", `要等你提供才能继续：${(verdict.remaining as string[]).slice(0, 2).map((item) => pySlice(item, 160)).join("；") || reason}`);
   if (persistent && stagnant >= PERSISTENT_STUCK_ROUNDS) return status("blocked", "blocked", `连续 ${PERSISTENT_STUCK_ROUNDS} 轮没有新的进展，先停下来等你。${reason}`);
   if (!persistent && stagnant >= 2) { reason = "连续两轮没有可核验进展。" + reason; return status("blocked", "blocked", reason); }
   if (rounds >= roundBudget) { reason = "已达到目标轮次上限。" + reason; return status("budget_limited", "budget_limited", reason); }

@@ -38,6 +38,7 @@ function createNavigation({ state, actions, getOrigin, lookupImpl, defaultViewpo
       canGoForward: navCanGoForward(wc),
       activeTabId: tab.tabId,
       tabCount: tabs.size,
+      ...(tab.document ? { document: tab.document } : {}),
       ...(tab.pendingDialog ? { pendingDialog: { ...tab.pendingDialog } } : {}),
     };
   }
@@ -67,6 +68,8 @@ function createNavigation({ state, actions, getOrigin, lookupImpl, defaultViewpo
       actions.syncNativePresentation();
     }
 
+    // A tab that never loaded anything has no page process yet, and DevTools commands to it wait for ever.
+    if (!tab.webContents.getURL?.()) await withTimeout(Promise.resolve(tab.webContents.loadURL('about:blank')), 5000, 'page load timed out').catch(() => {});
     // Attach debugger best-effort before load so Network/Console diagnostics capture the initial request.
     await actions.ensureDebugger(tab).catch(() => {});
     const waiter = actions.waitForLoadSettle(tab, timeoutMs, { acceptInPage: true });

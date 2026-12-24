@@ -59,6 +59,8 @@ export type ZCodeConversationProps = {
   findRequest?: { id: string; query: string; rowKey?: string; occurrence?: number };
   renderSelectionAction?(selection: ZCodeConversationSelection): React.ReactNode;
   streamingPending?: boolean;
+  /** A run was requested and its turn is not in the conversation yet: the last turn shown is an earlier one. */
+  startingTurn?: boolean;
   activityPhase?: string;
   jsonToolProtocol?: boolean;
   showReasoning?: boolean;

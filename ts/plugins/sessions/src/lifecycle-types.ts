@@ -33,7 +33,7 @@ export interface LifecycleOptions extends PublicSessionOptions {
   tasks?: (sid: string) => Row[];
   runQueue?: (session: Session, policy: RunPolicy, run: (s: Session) => Promise<Session>) => Promise<Session>;
   /** Applies the request's persistent-mode choice to the conversation before its run starts (planning plugin). */
-  applyPersistent?: (session: Session, requested: unknown) => void;
+  applyPersistent?: (session: Session, requested: unknown, queued?: boolean) => void;
   /** Gate admission executes before any journal/model/tool mutation. */
   beforeRun?: (session: Session, request: Row) => Promise<[number, unknown] | null>;
   /** `_remote_connection(ctx, id, digest)`: throws a ValueError while the saved SSH target is disabled or changed. */

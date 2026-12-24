@@ -1,12 +1,12 @@
 import type { AgentExtension, ModelRequest } from "@xueness/agent";
-import { appendUserTurn } from "@xueness/agent";
+import { appendUserTurn, turnId } from "@xueness/agent";
 import { goalDecisionFromRun, journalGoalStop, stopCodeIsTerminal } from "./goal-contract.ts";
 import { afterGoalRun } from "./goal-driver.ts";
 import { sanitizeGoal } from "./goal.ts";
 import { goalStamp } from "./goal-runtime.ts";
 import { beforeGoalRun } from "./goal-runtime.ts";
 import { goalStateReminder } from "./goal-state.ts";
-import { isPersistent, PERSISTENT_REPEATED_CALLS } from "./persistent.ts";
+import { foldGuidance, isPersistent, PERSISTENT_REPEATED_CALLS } from "./persistent.ts";
 import type { GoalModelJson } from "./goal-verifier.ts";
 import type { Row } from "./delivery.ts";
 import { retireTodos, settleTodos } from "./todo-list.ts";
@@ -41,6 +41,7 @@ export function planningGoalExtension(model: GoalModelJson, now = () => performa
   };
   return { id: "planning", capabilities: ["planning.goal_driver"],
     beforeRun(context) {
+      delete context.session.goal_check; // left behind when the process ended during a check
       if (context.enabled("planning")) retireTodos(context.session);
       started = now(); const result = beforeGoalRun(context.session, context.enabled("planning"));
       const goal = sanitizeGoal(context.session.goal);
@@ -50,11 +51,13 @@ export function planningGoalExtension(model: GoalModelJson, now = () => performa
       if (seconds !== undefined && context.options.maxWallSeconds === undefined) { context.options.maxWallSeconds = seconds; context.deadline = now() + seconds; }
       return { stop: result.stop === true, ...(seconds !== undefined ? { deadlineSeconds: seconds } : {}) };
     },
-    prepareRequest(context, request) { if (started !== null) adopt(context); return prepareGoalState(context, request, started === null ? undefined : Math.max(0, now() - started)); },
+    prepareRequest(context, request) { if (started !== null) adopt(context); if (context.enabled("planning")) foldGuidance(context.session); return prepareGoalState(context, request, started === null ? undefined : Math.max(0, now() - started)); },
     async afterRun(context) {
       if (context.enabled("planning")) settleTodos(context.session);
       const elapsedSeconds = started === null ? null : Math.max(0, now() - started);
-      const decisionRow = await afterGoalRun(context.session, context.provider, { enabled: context.enabled("planning"), model, goalId: runGoalId ?? undefined, shouldStop: () => context.signal.aborted || !context.enabled("planning") || !context.enabled("providers") || !!context.options.shouldStop?.(), signal: context.signal, requestDeadline: context.deadline, elapsedSeconds, now });
+      const decisionRow = await afterGoalRun(context.session, context.provider, { enabled: context.enabled("planning"), model, goalId: runGoalId ?? undefined, shouldStop: () => context.signal.aborted || !context.enabled("planning") || !context.enabled("providers") || !!context.options.shouldStop?.(), signal: context.signal, requestDeadline: context.deadline, elapsedSeconds, now,
+        // The turn is over but the run is not. The session says so, and names the turn a stop can refer to.
+        async onCheck(running) { if (running) { context.session.goal_check = { turn_id: turnId(context.session) }; await context.save(); } else delete context.session.goal_check; } });
       // Planning only owns the continuation vote when this run actually drove
       // an active goal; sessions queue draining stays free to continue instead.
       if (runGoalId === null) return;

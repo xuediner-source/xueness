@@ -39,12 +39,19 @@ export function normalizeDelivery(items: unknown): DeliveryRequirement[] {
   }
   return out;
 }
+/** The host reads the workspace only. A file somewhere else could never pass, however well it was saved. */
+function withinWorkspace(root: unknown, path: string): boolean {
+  if (path.startsWith("~")) return false;
+  if (typeof root !== "string" || !root) return true;
+  const at = relative(resolve(root), resolve(root, path));
+  return !!at && !isAbsolute(at) && at !== ".." && !at.startsWith("../") && !at.startsWith("..\\");
+}
 export function seedDelivery(session: Row): void {
   if (pyTruthy(session.delivery_seeded)) return;
   session.delivery_seeded = true;
   const task = Object.hasOwn(session, "task") ? session.task : "";
   if (typeof task !== "string") return;
-  const paths = explicitOutputPaths(task);
+  const paths = explicitOutputPaths(task).filter((path) => withinWorkspace(session.root, path));
   if (!Object.hasOwn(session, "delivery_requirements")) session.delivery_requirements = [];
   const current = session.delivery_requirements;
   if (!Array.isArray(current)) return;

@@ -125,6 +125,7 @@ function createTabs({ state, actions, WebContentsView, getOrigin, maxTabs, parti
         isolatedWorldGen: 0,
         consoleLogs: [],
         pageErrors: [],
+        document: null,
         network: [],
         pendingRequests: new Map(),
         downloads: [],

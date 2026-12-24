@@ -47,6 +47,7 @@
     {"id": "browser.rich_interactions", "name": "悬停、滚动、拖拽、逐键输入、文件上传、视口调整与弹窗处理", "nameEn": "Hover, scroll, drag, sequential typing, file upload, viewport resize and JS dialog handling"},
     {"id": "browser.visual_grounding", "name": "Set-of-Mark 视觉标注截图、整页/元素截图与自适应编码", "nameEn": "Set-of-Mark annotated screenshots, full-page/element captures and adaptive PNG/JPEG encoding"},
     {"id": "browser.diagnostics", "name": "页面控制台、未捕获异常、网络请求与下载诊断", "nameEn": "Console logs, page errors, network status and download diagnostics"},
+    {"id": "browser.page_outcome", "name": "打开网页的结果判定：HTTP 状态、重定向、未捕获错误与缺失脚本", "nameEn": "Whether an opened page works: HTTP status, redirects, uncaught errors and missing scripts"},
     {"id": "browser.live_viewport", "name": "侧边栏实时画面流、人工接管操控、动作标注覆盖与内联弹窗交互", "nameEn": "Side-panel live viewport stream, interactive takeover, action overlay and inline JS dialog controls"},
     {"id": "browser.runtime_policy", "name": "每状态目录持久化浏览器策略（有头模式、localhost、FakeIP 与可控脚本执行）", "nameEn": "Per-state browser runtime policy (headed mode, localhost, FakeIP and opt-in page script evaluation)"},
     {"id": "browser.in_app_browser", "name": "桌面内置浏览器（IAB）原生视图回环路由与 Playwright 透明回退", "nameEn": "Desktop In-App Browser (IAB) native view loopback routing with transparent Playwright fallback"}
@@ -76,6 +77,7 @@
     "src/iab-presentation.cjs",
     "src/iab-session.cjs",
     "src/iab-debugger.cjs",
+    "src/iab-document.cjs",
     "src/iab-tabs.cjs",
     "src/iab-navigation.cjs",
     "src/iab-interaction.cjs",

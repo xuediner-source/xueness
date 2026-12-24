@@ -15,7 +15,7 @@ import type { WorkbenchPanel } from "../../xuenessPluginRegistry";
 import { DeliveryUnconfirmedError } from './submissionTransport';
 import { guideCurrentTurn, reserveQueuedMessageNow } from './steeringApi';
 import type { InputDelivery } from './CurrentTurnInput';
-import { canAdmitSessionMutation, canAdmitSessionFollowup, sessionFollowupProof } from './CommandReceiptRecovery';
+import { actionableTurn, canAdmitSessionMutation, canAdmitSessionFollowup, sessionFollowupProof } from './CommandReceiptRecovery';
 import { manualCompactNotice, parseCompactCommand, requestManualCompact } from './manualCompact';
 import { trackSessionId, type SessionActivity } from "./workbenchSessionState";
 import type { WorkbenchSessionData } from "./useWorkbenchSessionData";
@@ -79,12 +79,12 @@ export function useSessionSend({ activeId, activeIdRef, setActiveId, setPanel, i
         }
       }
       const proof = sessionFollowupProof(session);
-      const observedTurn = session.active_turn_id;
+      const observedTurn = actionableTurn(session);
       const followupCurrent = () => {
         const latest = sessionSnapshotRef.current;
         return mountedRef.current && activeIdRef.current === targetSessionId && pluginEffectiveRef.current('sessions')
           && latest?.id === targetSessionId && latest.root === session.root && latest.status === 'running'
-          && !!observedTurn && latest.active_turn_id === observedTurn
+          && !!observedTurn && actionableTurn(latest) === observedTurn
           && (!proof || latest.active_run_command_id === proof.runCommandId);
       };
       if (sessionCommands.recoveryStorageError() || (running

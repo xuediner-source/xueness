@@ -3,6 +3,7 @@ import { isDict, pyEquals, pyLen, pyStrip, pyTruthy, PyValueError } from "@xuene
 import { isPyOSError, isPyValueError, pyExceptionName, realish } from "@xueness/sessions";
 import type { SessionReply } from "./http-api.ts";
 import { MessageQueue } from "./queue.ts";
+import { actionableTurn, settlingTurn } from "./run-turn.ts";
 import { dict, fingerprint, keysAre, onlyKeys, QueueConflict, SID, validateExpectedTurn, validateRevision, type Row, type SessionCommandsOptions } from "./queue-types.ts";
 export function queueFor(o: SessionCommandsOptions): MessageQueue { return new MessageQueue(o.store, { stateDir: o.stateDir, enabled: o.enabled, command: o.mediaCommand }); }
 /** The lease is authoritative when another backend owns a run absent from our live map. */
@@ -96,7 +97,7 @@ export async function dispatchQueue(o: SessionCommandsOptions, method: string, p
       try {
         const replay = await queue.replayLocked(sid, body.request_id, fp, current); if (replay) return [202, { id: replay.id, item: replay, replayed: true }];
         snapshot = queue.snapshotLocked(sid);
-        if (fenced && (!active || current.status !== "running" || current.active_turn_id !== body.expected_turn_id || pyTruthy(current.pending_question) || !queue.read(sid).accepting)) return [409, { error: "the observed turn is no longer accepting queued messages", reasonCode: "stale_turn" }];
+        if (fenced && (!active || current.status !== "running" && !settlingTurn(current, active) || actionableTurn(current, active) !== body.expected_turn_id || pyTruthy(current.pending_question) || !queue.read(sid).accepting)) return [409, { error: "the observed turn is no longer accepting queued messages", reasonCode: "stale_turn" }];
       } catch (e) { if (e instanceof QueueConflict) return [409, { error: e.message }]; if (isPyOSError(e) || isPyValueError(e)) return [500, { error: "cannot read message queue" }]; throw e; }
       if (!active && !snapshot.queued_messages.length) return [409, { error: "message queue is available only during an active run or while queued turns remain" }];
       if (pyTruthy(current.pending_question) || current.status === "awaiting_user") return [409, { error: "answer the pending question before queueing another message" }];

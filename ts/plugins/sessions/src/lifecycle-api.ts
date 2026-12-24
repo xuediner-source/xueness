@@ -5,6 +5,7 @@ import { pendingDenials } from "./public-session.ts";
 import { requestedSelection, selectionRecord, validateRun } from "./run-validation.ts";
 import { runErrorResponse } from "./run-errors.ts";
 import { recoverInterruptedRun } from "./run-recovery.ts";
+import { runTurn } from "./run-turn.ts";
 import { approveSession } from "./approvals.ts";
 import { sessionBusy } from "./queue-http.ts";
 import { PreparedRefusal } from "./prepared-input.ts";
@@ -31,6 +32,8 @@ export function createSessionLifecycleApi(options: LifecycleOptions) {
     catch (e) { if (pyExceptionName(e) === "BlockingIOError") return true; throw e; }
   };
   const requestStop = (sid: string, turnId?: string) => { if (turnId) stopTargets.set(sid, turnId); else stopRequested.add(sid); };
+  /** A stop names a turn so that it can never hit a later one. The turn may end in the same moment; the run is then still at it until the next one begins. */
+  const stopPending = (sid: string, session: Session): boolean => stopRequested.has(sid) || stopTargets.has(sid) && stopTargets.get(sid) === runTurn(session);
   const stop = async (sid: string, expectedTurn?: string | null): Promise<SessionReply> => {
     const fenced = expectedTurn !== undefined;
     const staleTurn: SessionReply = [409, { error: "active turn changed; refresh before stopping", reasonCode: "stale_turn" }];
@@ -41,7 +44,9 @@ export function createSessionLifecycleApi(options: LifecycleOptions) {
       if (live && options.running.has(sid)) {
         busy = true;
         session = live;
-        if (fenced && (expectedTurn === null || session.active_turn_id !== expectedTurn)) return staleTurn;
+        const current = (options.activeContext.get(sid)?.active_session as Session | undefined) ?? session;
+        // No turn named: right while none is active (the run is starting, or its answer is being checked).
+        if (fenced && (expectedTurn === null ? !!current.active_turn_id : runTurn(current) !== expectedTurn)) return staleTurn;
       } else {
         const idle = await recoverInterruptedRun(store, sid, expectedTurn);
         if (!idle) return staleTurn;
@@ -130,7 +135,7 @@ export function createSessionLifecycleApi(options: LifecycleOptions) {
       // prepareRequest supplies the hidden report without inventing user input.
       session.status = "pending"; session.completion = null; delete session.completion_reference_repair;
     }
-    options.running.add(sid); options.activeContext.set(sid, { model_selection: selectionRecord(effective), remote_connection: session.remote_connection ?? null, active_session: session, run_command_id: command?.id ?? null });
+    options.running.add(sid); options.activeContext.set(sid, { model_selection: selectionRecord(effective), remote_connection: session.remote_connection ?? null, active_session: session, run_command_id: command?.id ?? null, stopping: () => stopPending(sid, session) });
     recordSubSessionRun(options.stateDir, session, false);
     try {
       const oldMode = session.permission_mode ?? "build";
@@ -138,9 +143,9 @@ export function createSessionLifecycleApi(options: LifecycleOptions) {
       session.permission_mode = permissionMode;
       session.model_selection = selectionRecord(effective);
       if (policy.browser !== undefined) session.browser_enabled = policy.browser;
-      if (!receipt) options.applyPersistent?.(session, data.persistent);
+      if (!receipt) options.applyPersistent?.(session, data.persistent, !!(data.continue_queue || data.promotion_request_id));
       const runner = options.createRunner(session, provider, policy); runners.set(sid, runner);
-      const invoke = (current: Session) => runner.run(current, { ...validated.options, shouldStop: () => stopRequested.has(sid) || stopTargets.has(sid) && stopTargets.get(sid) === current.active_turn_id || !!receipt && !options.enabled("sessions") });
+      const invoke = (current: Session) => runner.run(current, { ...validated.options, shouldStop: () => { if (stopPending(sid, current)) { stopRequested.add(sid); return true; } return !!receipt && !options.enabled("sessions"); } });
       const out = options.runQueue ? await options.runQueue(session, policy, invoke) : await invoke(session);
       await options.afterRun?.(out);
       // A sub-session reports its outcome to its parent's sidecar (`sessions.sub_sessions`).

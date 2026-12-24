@@ -9,7 +9,7 @@ import { isDict, pySlice } from "@xueness/contracts";
 import { sanitizeGoal } from "./goal.ts";
 import type { Row } from "./delivery.ts";
 
-export type GoalStopCode = "complete" | "budget_limited" | "paused" | "blocked" | "waiting_user" | "boundary" | "changed" | "unavailable";
+export type GoalStopCode = "complete" | "budget_limited" | "paused" | "blocked" | "needs_review" | "waiting_user" | "boundary" | "changed" | "unavailable";
 export type GoalDecision = RunDecision & { stopCode?: GoalStopCode; kind?: "goal_continuation"; reason?: string };
 
 export function goalStopDecision(code: GoalStopCode, reason: string): GoalDecision {
@@ -28,6 +28,7 @@ export function goalDecisionFromRun(session: Row, row: Row): GoalDecision {
   if (status === "budget_limited") return goalStopDecision("budget_limited", String(row.reason ?? ""));
   if (status === "paused") return goalStopDecision("paused", String(row.reason ?? ""));
   if (status === "blocked") return goalStopDecision("blocked", String(row.reason ?? ""));
+  if (status === "needs_review") return goalStopDecision("needs_review", String(row.reason ?? ""));
   const reason = String(row.reason ?? "");
   if (WAITING.test(reason)) return goalStopDecision("waiting_user", reason);
   if (reason.includes("未到可核验的最终回答边界") || reason.includes("需要复核")) return goalStopDecision("boundary", reason);
@@ -36,7 +37,7 @@ export function goalDecisionFromRun(session: Row, row: Row): GoalDecision {
   return goalStopDecision("boundary", reason);
 }
 /** Stop codes after which the goal must never schedule another round. */
-export const GOAL_TERMINAL_STOPS: ReadonlySet<string> = new Set(["complete", "budget_limited", "paused", "blocked", "changed", "unavailable"]);
+export const GOAL_TERMINAL_STOPS: ReadonlySet<string> = new Set(["complete", "budget_limited", "paused", "blocked", "needs_review", "changed", "unavailable"]);
 /** Budget exhaustion and user pauses are always terminal; waiting/boundary stops may resume later. */
 export function stopCodeIsTerminal(code: GoalStopCode | string | null): boolean {
   return code !== null && GOAL_TERMINAL_STOPS.has(code);

@@ -23,6 +23,13 @@ function focusOutsideMenu(trigger: HTMLElement | null, menu: HTMLElement | null,
   return true;
 }
 
+/** The server's own reasons are codes; the rest is text written for the person. */
+function pauseReason(reason: string): string {
+  if (reason === "stopped") return tr("任务已停止");
+  if (reason === "goal_complete") return tr("前面的目标已完成，等你决定是否继续");
+  return reason;
+}
+
 function statusLabel(status: QueuedMessage["status"]): string {
   return sessionStatusPresentation(status)?.label ?? tr(String(status));
 }
@@ -255,7 +262,7 @@ export function SessionQueue({ items, queueRevision, cancellingId, currentId, on
                 <pre tabIndex={0}>{item.text}</pre>
               </details> : <p>{item.text}</p>}
             </div>
-            {item.status === "paused" && item.pause_reason && <small className="xn-session-queue__pause-reason">{tf("暂停原因：{0}", [item.pause_reason === "stopped" ? tr("任务已停止") : item.pause_reason])}</small>}
+            {item.status === "paused" && item.pause_reason && <small className="xn-session-queue__pause-reason">{tf("暂停原因：{0}", [pauseReason(item.pause_reason)])}</small>}
           </div>
           <span className="xn-session-queue__mode"><CornerDownRight size={13} aria-hidden="true" />{tr('排队')}</span>
           <span className="xn-session-queue__status" data-status={item.status}>{statusLabel(item.status)}</span>
