@@ -5251,4 +5251,22 @@ Object.assign(messages, {
   "蜂群可以指定模型": "Choose the models of a swarm",
   "协调者、工作者和验证者各用哪个模型，在蜂群设置里选。": "Pick the model for the coordinator, the workers and the verifier in the swarm settings.",
 });
+
+// What's new in 0.2.9.
+Object.assign(messages, {
+  "说一句想要什么，文本模型替你写提示词、连好节点，再用本机的 ComfyUI 画图或做视频。按你的显卡推荐生成模型，带教程。在扩展市场里安装。": "Say what you want: a text model writes the prompt and connects the nodes, then ComfyUI on this computer makes the picture or video. Recommends generation models for your graphics card and comes with lessons. Install it from the marketplace.",
+  "工具调用判定、图片识别和网络搜索放在同一个设置页，每张卡直接显示正在用什么、还缺什么。": "The tool-call judge, image reading and web search share one settings page; each card shows what it uses and what is still missing.",
+  "工具调用判定可以填自己的接口": "Your own endpoint for the tool-call judge",
+  "地址、密钥和模型名都能直接填，还能拿一条命令试试它判得准不准。": "Enter an address, key and model name directly, and try it on a command to see how well it judges.",
+  "持续模式更懂分寸": "Persistent mode knows when to stop",
+  "中途改主意会以最新的话为准；缺的东西只有你能给时会停下来说明；核验没有结论不再算完成。": "A change of mind on the way counts from then on; when only you can supply what is missing it stops and says so; a check without a verdict no longer counts as done.",
+  "停止马上生效": "Stop takes effect at once",
+  "核验进行时也能停，刷新页面后仍显示正在停止，排队的消息会说明为什么暂停。": "You can stop during the check too, a reloaded page still shows it is stopping, and queued messages say why they wait.",
+  "网页出错不再当成功": "Broken pages no longer pass",
+  "打开的网页返回 404、500，或本机页面脚本报错时，模型会知道它没打开成功。": "When a page answers 404 or 500, or a local page’s script fails, the model is told that it did not work.",
+  "接口拒绝请求时说明原因": "The reason a service refuses",
+  "模型服务拒绝时，直接显示它给的理由，例如回答长度超限或图片太小。": "When a model service refuses a request, its own reason is shown, such as an answer length over its limit or a picture that is too small.",
+  "文件名带空格和中文也认得准": "File names with spaces are understood",
+  "交付检查能认出「报告 输出/最终 结果.md」这样的路径，也不会把「不要修改」的文件当成要交付的。": "The delivery check recognises paths with spaces and Chinese names, and no longer expects files you asked to leave alone.",
+});
 }
