@@ -44,6 +44,7 @@ import { isLoopbackAddress } from "./loopback-url.ts";
 import { createHostServices } from "./host-services-http.ts";
 import { createIntegrations } from "./integrations-http.ts";
 import { createOptionalTavernRoleplay, observeOptionalProvider } from "./optional-integrations.ts";
+import { createOptionalComfyui } from "./optional-comfyui.ts";
 import { configuredModelIds, hostModels } from "./model-catalog.ts";
 import { createWorkflowsAutomation } from "./workflows-http.ts";
 import { createPluginManager } from "./plugin-manager-http.ts";
@@ -173,6 +174,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
       return observeOptionalProvider({ stateDir: options.stateDir, enabled, env }, provider, sid, selection.providerId);
     } });
   const auxText = createAuxText({ stateDir: options.stateDir, allowReal: options.allowReal === true, resolveProvider: agent.resolveProvider });
+  const comfyui = createOptionalComfyui({ stateDir: options.stateDir, enabled, env, switchBus, profiles: providers.store, ...options.allowReal === true ? { resolveProvider: agent.resolveProvider } : {} });
   /** A task is running in this folder or below it. */
   const busyRoot = (root: string): boolean => [...running].some((sid) => { try { const at = store.readJournal(sid).root; return typeof at === "string" && within(resolve(at), resolve(root)); } catch { return false; } });
   const lifecycle: LifecycleOptions = { store, stateDir: options.stateDir, enabled, allowReal: options.allowReal === true,
@@ -331,7 +333,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
         catch (error) { if (error instanceof NetworkPluginDisabledError) return [403, { error: error.message, plugin: "network" }]; throw error; }
       },
     },
-    hostServices, integrations, workflowsAutomation, providers, sessions,
+    hostServices, integrations, comfyui, workflowsAutomation, providers, sessions,
   ]);
   let closing: Promise<void> | null = null;
   return {
@@ -353,6 +355,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
           Promise.resolve().then(() => hostServices.close()),
           shutdownBrowser(options.stateDir),
           Promise.resolve().then(() => integrations.close()),
+          Promise.resolve().then(() => comfyui.close?.()),
           Promise.resolve().then(() => memoryDreams.close()),
           Promise.resolve().then(() => oceanDreams.close()),
           Promise.resolve().then(() => dynamicWorkflows.close()),

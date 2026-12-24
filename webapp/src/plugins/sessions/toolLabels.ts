@@ -8,7 +8,9 @@ const toolKinds: Record<string, string> = { read: '读取', list: '列出', glob
   todo_read: '读取待办', todo_write: '更新待办', ask_user: '提问', exec_output: '查看后台任务', exec_kill: '停止后台任务', exit_plan_mode: '退出计划模式', enter_plan_mode: '进入计划模式',
   // Delegation and memory steps read as actions, not internal tool names.
   task: '启动子代理', task_collect: '等待子代理结果', task_resume: '继续子代理', task_send_message: '给子代理留言', task_cancel: '取消子代理',
-  memory_remember: '保存记忆', memory_recall: '回想记忆', memory_list: '查看记忆', memory_forget: '忘掉记忆', inspect_image: '识图' };
+  memory_remember: '保存记忆', memory_recall: '回想记忆', memory_list: '查看记忆', memory_forget: '忘掉记忆', inspect_image: '识图',
+  // The ComfyUI studio's tools; its package is downloaded, their names are not.
+  comfyui_status: '查看画室', comfyui_generate: '画图或做视频', comfyui_job: '查看作画进度', comfyui_cancel: '取消作画', comfyui_nodes: '查找画室节点', comfyui_workflow: '运行画室工作流', comfyui_save: '保存作品' };
 
 export function toolKindLabel(name: string): string {
   return tr(toolKinds[name] ?? name);

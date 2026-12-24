@@ -1,7 +1,7 @@
 /**
  * Interfaces of downloaded marketplace plugins.
  *
- * The four optional plugins are not part of this build. Their interface is
+ * The optional plugins are not part of this build. Their interface is
  * `frontend/optional-<id>.js` (and `.css`) inside the package the user
  * downloaded; the server serves those files from the verified install at
  * `/assets/`. A bundle is a classic script that assigns its exports to
@@ -19,7 +19,7 @@ import { del, get, post } from "../../xuenessApi";
 import { EmptyState } from "../../ui/primitives";
 
 export const OPTIONAL_FRONTEND_HOST_VERSION = 1;
-export type OptionalFrontendId = "magpie" | "colab" | "model_monitor" | "tavern";
+export type OptionalFrontendId = "magpie" | "colab" | "comfyui" | "model_monitor" | "tavern";
 type HostGlobals = { __xnHostReact?: unknown; __xnHostJsx?: unknown; __xnHost?: unknown } & Record<string, unknown>;
 
 const hostExtensions: { phone?: object } = {};

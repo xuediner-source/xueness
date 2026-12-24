@@ -65,7 +65,7 @@ export function MobileApprovalCard({
   item: PendingApproval; busy: boolean; onAnswer(decision: "approve" | "reject", scope?: "session"): void;
 }): React.JSX.Element {
   const canAllowSession = Boolean(item.waiting && !item.oneShot);
-  const label = APPROVAL_LABELS[item.name] ? tr(APPROVAL_LABELS[item.name]) : item.name;
+  const label = APPROVAL_LABELS[item.name] ? tr(APPROVAL_LABELS[item.name]) : toolKindLabel(item.name);
   return <section className="xn-m-card xn-m-card--approval" aria-label={tr("需要你批准")}>
     <strong>{tf("需要批准：{0}", [label])}</strong>
     <pre>{item.preview || item.subject}</pre>

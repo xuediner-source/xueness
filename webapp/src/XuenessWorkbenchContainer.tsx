@@ -167,7 +167,7 @@ export function XuenessWorkbenchContainer() {
     beginFork={fork.beginFork} contextSidepaneOpen={contextSidepaneOpen} setContextSidepaneOpen={setContextSidepaneOpen}
     setDeliveryEditorRequest={setDeliveryEditorRequest} setShareDialogOpen={setShareDialogOpen} listActions={listActions} sessions={liveSessions} selectSession={selectSession} />;
 
-  // Optional plugins declaring `<id>.stage` own an independent space (their lobby panel and stage-rendered chats).
+  // Optional plugins declaring `<id>.stage` own an independent space (their panel, and for the Tavern its stage-rendered chats).
   const stagePlugins = pluginCatalog.filter(plugin =>
     plugin.effective
     && plugin.features?.some(feature => feature.id === `${plugin.id}.stage`)
@@ -179,7 +179,7 @@ export function XuenessWorkbenchContainer() {
   ) ?? stagePlugins[0] ?? null;
   const activeStagePanel = (activeStagePlugin?.panels.find(item => canShowPanel(item as WorkbenchPanel)) ?? null) as Exclude<WorkbenchPanel, "chat"> | null;
   const { space: tavernSpace, stage: stagePresentation } = usePluginSpace({
-    panel, activeId, session,
+    panel, activeId, session, page: activeStagePanel,
     effective: isPluginEffective("sessions") && activeStagePlugin !== null && activeStagePanel !== null,
   });
   const openTavernSession = (id: string, modelId?: string | null) => { selectSession(id); if (modelId) { loadedSessionChoices.current = id; composer.selectProviderForCurrentRun(modelId); } setPanel("chat"); };

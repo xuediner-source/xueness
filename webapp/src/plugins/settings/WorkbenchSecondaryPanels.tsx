@@ -15,7 +15,7 @@ import type { WorkbenchSettings } from "./useWorkbenchSettings";
 import type { resolvePaneSidePanelBinding } from "../sessions/paneSidePanelBinding";
 import {
   BrowserPanel, CapabilitiesPanel, ContextLensPanel, DiffView, DirectoryBrowser, FileBrowser,
-  ColabPanel, LocalDeployPage, MagpiePanel, MemoryOcean, ModelManager, ModelMonitorPanel, RemoteConnections, SubagentSidePane,
+  ColabPanel, ComfyuiStudio, LocalDeployPage, MagpiePanel, MemoryOcean, ModelManager, ModelMonitorPanel, RemoteConnections, SubagentSidePane,
   SwarmPanel, TavernPanel, TerminalPanel, WorkbenchSettingsPanel, WorkflowPanel,
   XuenessAutomationsPanel, XuenessDiagnosticsPanel, XuenessGitView, XuenessMarketplace, XuenessMcpTools,
   XuenessPluginManager, XuenessUsageSettings,
@@ -110,6 +110,9 @@ function renderSecondaryPanel({
       return <MagpiePanel onModelsChanged={() => void refreshComposerCatalog()} onSelectModel={id => { composer.selectProviderForCurrentRun(id); setPanel("chat"); }} />;
     case "colab":
       return <ColabPanel onModelsChanged={() => void refreshComposerCatalog()} onSelectModel={id => { composer.selectProviderForCurrentRun(id); setPanel("chat"); }} />;
+    case "comfyui":
+      // The studio is a space of its own, like the Tavern: leaving it goes back to the conversation.
+      return <ComfyuiStudio onOpenModels={() => setPanel("providers")} onAskInChat={text => { startNewTask(); appendTextToComposer(null, text); }} onExit={() => setPanel("chat")} />;
     case "model-monitor":
       return <ModelMonitorPanel />;
     case "diagnostics":

@@ -4,7 +4,7 @@
 
 ## 0. 铁律（不得违反）
 
-1. **配置资源不能被当作可执行插件。** `<state>/resources/plugins/*.json` 里出现 `entrypoint` / `command` 之类的外部代码入口时，校验器与加载器**必须拒绝**，不得加载、不得执行、不得进入激活名单。可执行能力仅来自构建 allowlist 中的内置插件，或来自经过摘要与 Ed25519 签名索引校验的官方可选插件（`magpie`、`model_monitor`、`tavern`）。
+1. **配置资源不能被当作可执行插件。** `<state>/resources/plugins/*.json` 里出现 `entrypoint` / `command` 之类的外部代码入口时，校验器与加载器**必须拒绝**，不得加载、不得执行、不得进入激活名单。可执行能力仅来自构建 allowlist 中的内置插件，或来自经过摘要与 Ed25519 签名索引校验的官方可选插件（`magpie`、`colab`、`model_monitor`、`tavern`、`comfyui`）。
 2. **默认关闭。** 数据清单未显式声明 `enabled: true` 一律视为关闭；官方可选插件下载后同样默认关闭，需用户在插件管理中手动启用。
 3. **拒绝默认网络/命令权限。** 清单声明的每项 `capabilities` 都必须由调用方显式授予；未授予则拒绝并说明缺失的能力项。
 4. **纯函数校验、无副作用。** 清单校验不发起网络请求、不执行外部代码。
@@ -15,7 +15,7 @@
 原 Python 版 `xueness/plugin_sdk.py` 已随 Python 后端删除；当前实现位于：
 
 - **`ts/plugins/extensions/src/sdk.ts`**：数据清单校验（`validateDataManifest`）、目录加载（`loadDataManifests`）、SHA-256 规范摘要（`digest`）、批量原子安装与回滚（`installAll`）以及卸载（`uninstall`）。
-- **`ts/packages/kernel/src/optional-packages.ts` 与 `optional-index.ts`**：官方可选插件（`OPTIONAL_IDS`：`magpie`、`model_monitor`、`tavern`）的平台包固定摘要与 Ed25519 签名索引校验；源码与下载包位于独立仓库 [xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace)。
+- **`ts/packages/kernel/src/optional-packages.ts` 与 `optional-index.ts`**：官方可选插件（`OPTIONAL_IDS`：`magpie`、`colab`、`model_monitor`、`tavern`、`comfyui`）的平台包固定摘要与 Ed25519 签名索引校验；源码与下载包位于独立仓库 [xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace)。
 - **`ts/packages/kernel/`**：内置插件注册（`definePlugin`）、依赖解析与 `effective=true` 门控。
 
 ### 常量
