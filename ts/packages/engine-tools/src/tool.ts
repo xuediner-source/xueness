@@ -105,6 +105,11 @@ export interface ToolDefinition<I = Record<string, unknown>, D = unknown> {
   subjectPaths?(input: I): string[];
   /** How permission rules read the subject: a shell command line, a workspace path or plain text. Defaults by gate kind. */
   subjectKind?: "command" | "path" | "text";
+  /**
+   * True when this call, with this input, executes and writes nothing in the workspace although the tool's gate is
+   * for calls that do. The ordinary question to the user is then left out; deny rules, plan mode and guarded mode still decide.
+   */
+  runsNothing?(input: I): boolean;
   /** A refusal made before any permission check (Python validates some arguments before its Gate); null lets the call through. */
   precheck?(input: I): ToolResult<D> | null;
   run(input: I, env: ToolEnv): Promise<ToolResult<D>>;

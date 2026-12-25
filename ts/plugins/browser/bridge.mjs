@@ -11,9 +11,13 @@ import { isIP } from 'node:net';
 import { createTabManager } from './bridge-tabs.mjs';
 import { createActor, failureReply } from './bridge-page.mjs';
 
-const driver = process.env.XUENESS_DESKTOP_PLAYWRIGHT
-  ? pathToFileURL(process.env.XUENESS_DESKTOP_PLAYWRIGHT)
-  : new URL('../../../webapp/node_modules/playwright/index.mjs', import.meta.url);
+// The desktop names its copy. The command line does not, so the places this file ships in are tried in turn:
+// a source checkout, an installed package (resources/backend-ts/node_modules/@xueness/plugin-browser) and a local build.
+const drivers = [
+  ...(process.env.XUENESS_DESKTOP_PLAYWRIGHT ? [pathToFileURL(process.env.XUENESS_DESKTOP_PLAYWRIGHT)] : []),
+  ...['../../../webapp', '../../../../browser-runtime', '../../../../../webapp'].map(place => new URL(`${place}/node_modules/playwright/index.mjs`, import.meta.url)),
+];
+const driver = drivers.find(url => existsSync(url)) ?? drivers[0];
 let chromium;
 try { ({ chromium } = await import(driver)); }
 catch { process.stdout.write(JSON.stringify({ available: false, ready: false, reason: 'driver_missing' }) + '\n'); process.exit(1); }
@@ -81,6 +85,12 @@ let shuttingDown = false;
 let watchdog = null;
 let tabs = null;
 
+/** A page stuck in a script outlives a browser that merely lost its worker. While this process still is the root, its whole tree can go. */
+function reapOwnTree() {
+  if (process.platform !== 'win32') return;
+  try { spawnSync('taskkill', ['/PID', String(process.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 3000 }); } catch {}
+}
+
 function reapBrowserProcess() {
   if (!browserPid) return;
   try { process.kill(browserPid, 0); } catch (err) { if (err?.code === 'ESRCH') return; }
@@ -95,11 +105,12 @@ async function shutdownAndExit(code = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
   if (watchdog) { clearInterval(watchdog); watchdog = null; }
-  await Promise.race([
-    Promise.allSettled([tabs?.dispose?.(), context.close()]),
-    new Promise((done) => setTimeout(done, 2500)),
+  const closed = await Promise.race([
+    Promise.allSettled([tabs?.dispose?.(), context.close()]).then(() => true),
+    new Promise((done) => setTimeout(() => done(false), 2500)),
   ]);
   reapBrowserProcess();
+  if (!closed) reapOwnTree();
   process.exit(code);
 }
 

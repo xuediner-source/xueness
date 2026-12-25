@@ -97,7 +97,7 @@ node ts/apps/server/src/main.ts --port 8138
 
 ## 插件与扩展
 
-技能、钩子、MCP 连接器与协作代理是内置能力，无需另外安装。**Magpie 模型网关、返回模型监测和酒馆**不随 Xueness 预装：在扩展市场里选择后，才从官方插件仓库 [xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace) 下载，安装后到插件管理中启用。
+技能、钩子、MCP 连接器与协作代理是内置能力，无需另外安装。**Magpie 模型网关、Google Colab 模型部署、返回模型监测、酒馆和 [ComfyUI 画室](docs/xueness-comfyui-studio.md)**不随 Xueness 预装：在扩展市场里选择后，才从官方插件仓库 [xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace) 下载，安装后到插件管理中启用。
 
 | 入口 | 你可以做什么 |
 | :-- | :-- |
@@ -137,7 +137,7 @@ npm --prefix webapp run typecheck
 npm --prefix webapp run build
 ```
 
-前端构建仅输出核心工作台产物；官方可选插件（`magpie`、`model_monitor`、`tavern`）的源码、界面与下载包在独立仓库 [xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace) 构建与发布，本仓库仅保留其描述与固定摘要。桌面构建包含独立的 Node 运行时，需在目标系统与架构上进行，命令见[桌面端指南](docs/xueness-desktop.md)。
+前端构建仅输出核心工作台产物；官方可选插件（`magpie`、`colab`、`model_monitor`、`tavern`、`comfyui`）的源码、界面与下载包在独立仓库 [xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace) 构建与发布，本仓库仅保留其描述与固定摘要。桌面构建包含独立的 Node 运行时，需在目标系统与架构上进行，命令见[桌面端指南](docs/xueness-desktop.md)。
 
 | 目录 | 内容 |
 | :-- | :-- |

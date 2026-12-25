@@ -12,6 +12,7 @@ import {
 } from "./errors.ts";
 import { openHttp, type HttpRequestSpec, type HttpResponse } from "./http.ts";
 import { sanitizeProviderCode } from "./failure-codes.ts";
+import { carryRejection, noteRejection } from "./rejection.ts";
 import { retryAfterMilliseconds, retryAfterSeconds, shouldNotRetry } from "./retry-after.ts";
 import { matchesThinkingSignatureRejection } from "./reasoning-history-normalization.ts";
 
@@ -95,7 +96,7 @@ function errorCodeToken(details: Record<string, unknown>): string | null {
  * from a tiny error body. Python reads 400/413/429 bodies only; every other
  * error status is read for ZCode's business code alone, with the same bounds.
  */
-export async function httpErrorMetadata(response: HttpResponse): Promise<[boolean, boolean, string | null, string | null, boolean]> {
+export async function httpErrorMetadata(response: HttpResponse, secrets: readonly string[] = []): Promise<[boolean, boolean, string | null, string | null, boolean]> {
   const status = response.status;
   if (status < 400 || status > 599) return [false, false, null, null, false];
   try {
@@ -103,6 +104,7 @@ export async function httpErrorMetadata(response: HttpResponse): Promise<[boolea
     const raw = await response.read(8193);
     if (raw.length > 8192) return [false, false, null, null, false];
     const payload = pyJsonLoadsBytes(raw, { rejectDuplicates: true });
+    noteRejection(response, Array.isArray(payload) ? payload[0] : payload, secrets);
     if (!isDict(payload)) return [false, false, null, null, false];
     const error = pyGet(payload, "error");
     const details = isDict(error) ? error : payload;
@@ -146,6 +148,12 @@ export class HttpStatusError extends Error {
   }
 }
 
+/** The credentials of a request, so an error body that echoes them is redacted. */
+function requestSecrets(spec: HttpRequestSpec): string[] {
+  return Object.entries(spec.headers ?? {}).filter(([name]) => /^(?:authorization|x-api-key|api-key)$/iu.test(name))
+    .map(([, value]) => String(value).replace(/^bearer\s+/iu, "").trim()).filter(Boolean);
+}
+
 /** `opener.open(request)` with `_NoRedirect`: a 2xx response, or a typed failure. */
 export async function openChecked(spec: HttpRequestSpec): Promise<HttpResponse> {
   const response = await openHttp(spec);
@@ -159,10 +167,10 @@ export async function openChecked(spec: HttpRequestSpec): Promise<HttpResponse> 
         throw new ProviderTransportError("connection_failed", "URLError", `provider redirect blocked (${status})`);
       }
     }
-    const [contextOverflow, quota, resetAt, providerCode, signatureRejected] = await httpErrorMetadata(response);
+    const [contextOverflow, quota, resetAt, providerCode, signatureRejected] = await httpErrorMetadata(response, requestSecrets(spec));
     const readHeader = (name: string): string | undefined => response.header(name);
-    throw new HttpStatusError(status, contextOverflow, quota, resetAt, retryAfterSeconds(response.header("retry-after")),
-      providerCode, retryAfterMilliseconds(readHeader), signatureRejected, shouldNotRetry(readHeader));
+    throw carryRejection(response, new HttpStatusError(status, contextOverflow, quota, resetAt, retryAfterSeconds(response.header("retry-after")),
+      providerCode, retryAfterMilliseconds(readHeader), signatureRejected, shouldNotRetry(readHeader)));
   } finally {
     response.close();
   }
@@ -175,14 +183,14 @@ export async function openWithRetry(spec: HttpRequestSpec, delivered: () => bool
   } catch (error) {
     if (!(error instanceof HttpStatusError)) throw error;
     const status = error.status;
-    throw new RetryableProviderError({
+    throw carryRejection(error, new RetryableProviderError({
       retryable: !error.quotaExhausted && !error.noRetry && (status === 408 || status === 429 || (status >= 500 && status <= 599)),
       delay: error.delay, delivered: delivered(), status, contextOverflow: error.contextOverflow,
       category: error.quotaExhausted ? "quota_exhausted" : null, quotaResetAt: error.quotaResetAt,
       providerCode: error.providerCode, retryAfterMs: error.retryAfterMs,
       reasoningSignatureRejected: error.reasoningSignatureRejected,
       noRetry: error.noRetry,
-    });
+    }));
   }
 }
 
@@ -217,9 +225,11 @@ export function raiseStreamError(payload: Record<string, unknown>): never {
     if (quota) resetAt = quotaResetFromMessage(pyGet(details, "message"));
   }
   if (status === null) throw new ProviderRequestError({ category: "upstream_failure", stage: "response", providerCode });
-  throw new RetryableProviderError({
+  const failure = new RetryableProviderError({
     retryable: !quota && (status === 408 || status === 429 || (status >= 500 && status <= 599)),
     status, contextOverflow: overflow, category: quota ? "quota_exhausted" : null, quotaResetAt: resetAt, providerCode,
     reasoningSignatureRejected: matchesThinkingSignatureRejection(status, isDict(details) ? pyGet(details, "message") : undefined),
   });
+  noteRejection(failure, payload);
+  throw failure;
 }

@@ -7,6 +7,7 @@ import { publicToolActivity } from "./tool-activity.ts";
 import { publicTurnState, publicBackgroundTasks } from "./public-turn.ts";
 import { publicReplyVersions } from "./reply-versions.ts";
 import { subSessionLink } from "./sub-sessions.ts";
+import { settlingTurn } from "./run-turn.ts";
 
 const ONE_SHOT = new Set(["always_ask", "ask_rule", "remote_exec", "plan_exit", "guarded"]);
 type Dict = Record<string, unknown>;
@@ -186,7 +187,11 @@ export async function publicSessionPayload(s: Session, options: PublicSessionOpt
   result.runtime_turn_history = options.enabled('sessions') && Array.isArray(s.runtime_turn_history) ? s.runtime_turn_history.slice(-24).map(publicTurnState).filter(Boolean) : [];
   result.background_tasks = options.enabled('shell') ? publicBackgroundTasks(s.background_tasks) : [];
   const current = options.activeContext?.get(String(s.id)), live = current?.active_session, command = current?.run_command_id;
-  if (options.running?.has(String(s.id)) && s.status === "running" && typeof s.active_turn_id === "string" && s.active_turn_id && pyLen(s.active_turn_id) <= 128 && isDict(live) && live.id === s.id && live.status === "running" && live.active_turn_id === s.active_turn_id && typeof command === "string" && /^c_[0-9]{13}_([0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(command)) result.active_run_command_id = command;
+  // The answer is finished, but the run still checks it: not done yet, and still something to stop.
+  const settling = settlingTurn(s, options.running?.has(String(s.id)) === true);
+  if (settling) Object.assign(result, { status: "running", settling_turn_id: settling, runtime_activity: { phase: "verifying" } });
+  result.stopping = options.running?.has(String(s.id)) === true && typeof current?.stopping === "function" && current.stopping() === true;
+  if (options.running?.has(String(s.id)) && isDict(live) && live.id === s.id && (settling || s.status === "running" && typeof s.active_turn_id === "string" && s.active_turn_id && pyLen(s.active_turn_id) <= 128 && live.status === "running" && live.active_turn_id === s.active_turn_id) && typeof command === "string" && /^c_[0-9]{13}_([0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.test(command)) result.active_run_command_id = command;
   const validIndex = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v < messages.length && isDict(messages[v]) && messages[v].role === "assistant";
   result.reasoning_history = Array.isArray(s.reasoning_history) ? s.reasoning_history.slice(-20).filter((r) => isDict(r) && validIndex(r.message_index) && typeof r.text === "string" && r.text).map((r) => ({ message_index: r.message_index, text: pySlice(r.text, 32000) })) : [];
   result.reasoning_timing = Array.isArray(s.reasoning_timing) ? s.reasoning_timing.slice(-20).filter((r) => isDict(r) && validIndex(r.message_index) && [r.started_at, r.ended_at].every((v) => typeof v === "string" && v && pyLen(v) <= 40)).map((r) => ({ message_index: r.message_index, started_at: r.started_at, ended_at: r.ended_at })) : [];

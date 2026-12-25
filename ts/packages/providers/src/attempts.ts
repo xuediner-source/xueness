@@ -16,6 +16,7 @@ import {
   httpErrorCategory, isStreamStop, toProviderRequestError,
 } from "./errors.ts";
 import type { HttpRequestSpec } from "./http.ts";
+import { carryRejection } from "./rejection.ts";
 import { DeadlineExpired, raiseIfCancelled, raiseIfDeadlineExpired, sleepWithDeadline, type ProviderClock } from "./transport.ts";
 
 type Dict = Record<string, unknown>;
@@ -151,12 +152,12 @@ export async function completeAttempts(loop: AttemptLoop): Promise<Dict> {
   }
   // Never include remote bodies, URLs or exception strings; they may contain credentials.
   if (lastHttp !== null) {
-    throw new ProviderRequestError({
+    throw carryRejection(lastHttp, new ProviderRequestError({
       status: lastHttp.status, retryAfter: lastHttp.delay, contextOverflow: lastHttp.contextOverflow,
       category: lastHttp.category || httpErrorCategory(lastHttp.status), quotaResetAt: lastHttp.quotaResetAt,
       stage: "response", exceptionType: lastHttp.name, providerCode: lastHttp.providerCode, retryAfterMs: lastHttp.retryAfterMs,
       reasoningSignatureRejected: lastHttp.reasoningSignatureRejected, noRetry: lastHttp.noRetry,
-    });
+    }));
   }
   if (lastTransport !== null) {
     if (deadline !== null && clock.now() >= deadline) throw deadlineError(transportName(lastTransport));

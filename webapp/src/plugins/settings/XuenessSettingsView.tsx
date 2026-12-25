@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlarmClock,
   Anchor,
+  Aperture,
   ArrowLeft,
   BarChart3,
   Beer,
@@ -16,15 +17,13 @@ import {
   Compass,
   Cpu,
   FolderOpen,
-  Globe2,
-  Image as ImageIcon,
   Info,
   Keyboard,
   MoreHorizontal,
   PackagePlus,
+  Orbit,
   Palette,
   Route,
-  Scale,
   ScanEye,
   Search,
   Server,
@@ -72,8 +71,8 @@ type SettingsGroup = {
 };
 
 const PRIMARY_GROUPS = [
-  { id: "basics", label: "基础设置", sectionIds: ["general", "appearance", "providers", "browser", "network", "shortcuts"] },
-  { id: "agentCapabilities", label: "Agent 能力", sectionIds: ["memory", "subagents", "swarm", "tool-judge", "vision", "plugins", "mcp", "skills", "commands", "hooks"] },
+  { id: "basics", label: "基础设置", sectionIds: ["general", "appearance", "providers", "helpers", "browser", "shortcuts"] },
+  { id: "agentCapabilities", label: "Agent 能力", sectionIds: ["memory", "subagents", "swarm", "plugins", "mcp", "skills", "commands", "hooks"] },
   { id: "dataAndStats", label: "数据与统计", sectionIds: ["usage"] },
 ] as const;
 
@@ -83,13 +82,11 @@ const ICONS: Record<string, LucideIcon> = {
   appearance: Palette,
   providers: Cpu,
   browser: Compass,
-  network: Globe2,
+  helpers: Orbit,
   shortcuts: Keyboard,
   memory: Brain,
   subagents: Bot,
   swarm: Boxes,
-  "tool-judge": Scale,
-  vision: ImageIcon,
   plugins: Blocks,
   mcp: Cable,
   skills: WandSparkles,
@@ -103,6 +100,7 @@ const ICONS: Record<string, LucideIcon> = {
   "package-imports": PackagePlus,
   magpie: Route,
   colab: Cloud,
+  comfyui: Aperture,
   "model-monitor": ScanEye,
   tavern: Beer,
   remote: Server,

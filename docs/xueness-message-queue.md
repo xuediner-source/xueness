@@ -18,6 +18,12 @@ Tool status, evidence verification, and delivery checks are settled independentl
 
 验证未通过的轮次会进入 `needs_review` 并暂停队列，普通 `/run` 不会跳过这个边界。用户点击“继续执行队列”后，客户端发送 `POST /api/sessions/{sessionId}/run` 与 `{"continue_queue":true}`，允许执行下一条排队消息；此前轮次仍保留未验证状态。尚未执行的暂停项可以取消，已成为当前用户轮次的项须通过停止/恢复控制。存在未完成队列时，普通新消息接口返回 409，以保持 FIFO 顺序和已领取轮次的关联。
 
+### 停止、目标与队列（2026-12-24）
+
+- 停止之后，没领取的队列项全部变成「已暂停」，会话里显示「继续执行队列」。停止默认等当前的模型或工具请求结束才生效；这段时间界面一直显示「正在停止」，刷新页面或换一个窗口也一样。
+- 普通任务完成后，队列自动接着做。会话目标或持续模式的目标完成后，队列会暂停，并写明「前面的目标已完成，等你决定是否继续」。这条排队消息作为新任务执行，不会并进已经完成的目标。
+- 独立核验进行期间，新消息进入队列。
+
 ## English
 
 While a session is running, the client can add follow-up messages to its FIFO queue. After the current turn settles, the runner appends each queued message as a distinct user turn and executes them in submission order. Queue entries never grant tool permissions and are never treated as tool results or completion evidence.

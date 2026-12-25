@@ -96,6 +96,7 @@
     "plugins/providers/providerDraft.ts",
     "plugins/providers/ProviderPanels.tsx",
     "plugins/providers/ModelField.tsx",
+    "plugins/providers/ModelSource.tsx",
     "plugins/providers/modelOptions.ts",
     "plugins/providers/ProviderCompatibilitySettings.tsx",
     "plugins/providers/ProviderLightweightAdvanced.tsx",

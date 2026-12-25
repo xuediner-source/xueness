@@ -2,7 +2,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDict, isPyIntValue, numericValue, pyLen, pySlice, pyStr, pyStrip, pyUtcNow, PyValueError } from "@xueness/contracts";
 type Row = Record<string, unknown>;
-const STATUSES = ["active", "paused", "blocked", "budget_limited", "complete", "achieved", "cleared"];
+const STATUSES = ["active", "paused", "blocked", "budget_limited", "needs_review", "complete", "achieved", "cleared"];
 const GOAL_ID = /^[a-f0-9]{32}$/;
 const legacyGoalId = (text: string, setAt: string): string => createHash("sha256").update(text, "utf8").update("\0").update(setAt, "utf8").digest("hex").slice(0, 32);
 export function goalSummaryTitle(text: string): string {
@@ -15,7 +15,7 @@ export function sanitizeGoal(raw: unknown): Row | null {
   if (!isDict(raw) || typeof raw.text !== "string" || !pyStrip(raw.text) || pyLen(raw.text) > 5000 || !STATUSES.includes(String(raw.status))) return null;
   const history: Row[] = [];
   for (const entry of Array.isArray(raw.history) ? raw.history : []) {
-    if (!isDict(entry) || !["set", "replace", "clear", "achieved", "complete", "pause", "resume", "blocked", "budget_limited", "budget"].includes(String(entry.action))) continue;
+    if (!isDict(entry) || !["set", "replace", "clear", "achieved", "complete", "pause", "resume", "blocked", "budget_limited", "needs_review", "amend", "budget"].includes(String(entry.action))) continue;
     const item: Row = { action: entry.action, at: pySlice(pyStr(entry.at ?? ""), 40) };
     for (const key of ["text", "source"]) if (typeof entry[key] === "string" && entry[key]) item[key] = pySlice(entry[key], key === "text" ? 300 : 20);
     history.push(item);
@@ -24,11 +24,11 @@ export function sanitizeGoal(raw: unknown): Row | null {
   const id = typeof raw.id === "string" && GOAL_ID.test(raw.id) ? raw.id : legacyGoalId(text, setAt);
   const summaryTitle = typeof raw.summaryTitle === "string" && pyStrip(raw.summaryTitle) ? pySlice(pyStrip(raw.summaryTitle), 80) : goalSummaryTitle(text);
   const result: Row = { id, text, summaryTitle, status: raw.status, setAt, updatedAt: pySlice(pyStr(raw.updatedAt ?? ""), 40), history: history.slice(-20) };
-  if (raw.mode === "persistent") { result.mode = "persistent"; if (typeof raw.messageId === "string") result.messageId = pySlice(raw.messageId, 80); }
+  if (raw.mode === "persistent") { result.mode = "persistent"; for (const key of ["messageId", "guideId"]) if (typeof raw[key] === "string") result[key] = pySlice(raw[key], 80); }
   if (isDict(raw.budget)) result.budget = Object.fromEntries(Object.entries(raw.budget).filter(([key, v]) => ["maxRounds", "maxWallSeconds", "maxTokens"].includes(key) && isPyIntValue(v) && Number(v) > 0));
   if (isDict(raw.runtime)) {
     const runtime: Row = {}, r = raw.runtime;
-    for (const key of ["rounds", "reportedTokens", "stagnantRounds", "providerUsageCursor", "checkpointCursor"]) if (isPyIntValue(r[key]) && Number(r[key]) >= 0 && Number(r[key]) <= 1e9) runtime[key] = r[key];
+    for (const key of ["rounds", "reportedTokens", "stagnantRounds", "needsUserRounds", "providerUsageCursor", "checkpointCursor"]) if (isPyIntValue(r[key]) && Number(r[key]) >= 0 && Number(r[key]) <= 1e9) runtime[key] = r[key];
     for (const key of ["elapsedSeconds", "invocationElapsedBase", "invocationElapsedSeconds"]) { const n = numericValue(r[key]); if (typeof r[key] !== "boolean" && n !== null && n >= 0 && n <= 1e9) runtime[key] = r[key]; }
     for (const key of ["invocationStartedAt", "lastFingerprint", "reason", "stopCode", "stopReason", "stoppedAt"]) if (typeof r[key] === "string") runtime[key] = pySlice(r[key], 500);
     for (const key of ["seenUsage", "seenTurns"]) if (Array.isArray(r[key])) runtime[key] = r[key].slice(-1024).filter((v): v is string => typeof v === "string").map((v) => pySlice(v, 150));

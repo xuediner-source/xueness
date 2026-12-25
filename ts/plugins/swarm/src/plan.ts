@@ -9,7 +9,7 @@
  * between workers, not an approval.
  */
 import { createHash } from "node:crypto";
-import { isDict, pyJsonDumps } from "@xueness/contracts";
+import { isDict, pyJsonDumps, type JsonSchema } from "@xueness/contracts";
 import { normalizeChannelName, normalizeThreads, type SwarmThread } from "./channels.ts";
 import { NAME, PlanError, RESERVED_NAMES } from "./errors.ts";
 
@@ -63,9 +63,30 @@ const list = (value: unknown, field: string, max: number): unknown[] => {
   return value;
 };
 
+/** How a model is written, for the tool descriptions and for a refusal the model can act on. */
+export const MODEL_FORMS = 'the word "inherit" (the conversation\'s model), or an object such as {"provider_id": "my-profile", "model": "model-name"} taken from swarm_models';
+/** Text and object are both accepted: models write `"model": "inherit"` first, whatever the description says. */
+export const modelSchema = (description: string): JsonSchema => ({
+  anyOf: [{ type: "string" }, { type: "object", properties: { provider_id: { type: "string" }, model: {} } }, { type: "null" }], description: `${description} Either ${MODEL_FORMS}.`,
+});
+
+/**
+ * A model written as plain text: "inherit", or the name of one configured model. Anything
+ * ambiguous or unknown is left as it is, and `normalizeModel` then says what is accepted.
+ */
+export function modelFromText(value: unknown, configured: readonly { providerId: string; model: string | null; name?: string }[]): unknown {
+  if (typeof value !== "string") return value;
+  const wanted = value.trim().toLowerCase();
+  if (!wanted || wanted === "inherit") return "inherit";
+  const same = (candidate: string | null | undefined): boolean => !!candidate && candidate.toLowerCase() === wanted;
+  const byModel = configured.filter((item) => same(item.model) || same(item.name) || same(`${item.providerId}/${item.model ?? ""}`));
+  const found = byModel.length ? byModel : configured.filter((item) => same(item.providerId));
+  return found.length === 1 ? { provider_id: found[0]!.providerId, model: found[0]!.model } : value;
+}
+
 export function normalizeModel(value: unknown, field: string): ModelChoice | null {
-  if (value === undefined || value === null || value === "inherit") return null;
-  if (!isDict(value)) throw new PlanError(`${field} must be {provider_id, model}`);
+  if (value === undefined || value === null || typeof value === "string" && /^\s*(?:inherit)?\s*$/iu.test(value)) return null;
+  if (!isDict(value)) throw new PlanError(`${field} must be ${MODEL_FORMS}`);
   const providerId = value.provider_id ?? value.providerId;
   if (typeof providerId !== "string" || !PROFILE_ID.test(providerId)) throw new PlanError(`${field}.provider_id must be a saved model profile id`);
   const model = value.model === undefined || value.model === null ? null : text(value.model, `${field}.model`, 200, false) || null;

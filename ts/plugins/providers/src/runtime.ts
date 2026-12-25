@@ -23,7 +23,7 @@ export interface LightweightRuntimeOptions {
 }
 export function lightweightRuntimeExtension(config: LightweightRuntimeOptions = {}): AgentExtension {
   const active = (context: AgentContext): boolean => (context.session.runtime_profile ?? context.provider.runtimeProfile) === "lightweight";
-  const attempts = new WeakMap<Row, { overflow: boolean; tools: Row[]; catalog?: Row[]; fixed?: ReadonlySet<string>; extraAttempt?: boolean }>();
+  const attempts = new WeakMap<Row, { overflow: boolean; tools: Row[]; catalog?: Row[]; fixed?: ReadonlySet<string>; late?: ReadonlySet<string>; extraAttempt?: boolean }>();
   const build = (context: AgentContext, request: ModelRequest, shrink = 1): ModelRequest => {
     const provider = context.provider as RuntimeProvider;
     const policy = config.toolPolicy?.(context) ?? {};
@@ -34,17 +34,18 @@ export function lightweightRuntimeExtension(config: LightweightRuntimeOptions = 
     // read the same catalog, so what the model is told about and what runs cannot drift apart.
     noteCallableTools(context.session, catalog.map(runtimeToolName));
     const historyWindow = isDict(context.session.runtime_history_window) ? { ...context.session.runtime_history_window } : {};
-    const [messages, stats] = promptView(request.messages, tools, provider, { maxChars: context.options.maxChars,
+    const [messages, stats, listed] = promptView(request.messages, tools, provider, { maxChars: context.options.maxChars,
       maxTokens: context.options.maxTokens, shrink, systemPrompt: request.systemPrompt, repair: request.repair, hostInstructions: request.hostInstructions,
       calibration: context.session.runtime_budget_calibration, historyWindow, injected: request.injected });
     context.session.runtime_history_window = historyWindow;
-    const state = attempts.get(context.session) ?? { overflow: false, tools: [] }; state.tools = tools; state.catalog = catalog; state.fixed = new Set([...policy.alwaysLoad ?? [], ...policy.deferred ?? []]); attempts.set(context.session, state);
+    const state = attempts.get(context.session) ?? { overflow: false, tools: [] }; state.tools = tools; state.catalog = catalog; state.late = new Set(tools.filter((schema) => !listed.includes(schema)).map(runtimeToolName)); state.fixed = new Set([...policy.alwaysLoad ?? [], ...policy.deferred ?? []]); attempts.set(context.session, state);
     // Measured on what is sent: JSON tool mode sends plain text messages and no `tools` field.
     const outgoing = provider.toolCalling === "json" ? textMessages(messages) : messages;
-    const prefix = measurePrefixReuse(context.session.runtime_prefix_trace, providerKey(provider), outgoing, provider.toolCalling === "json" ? [] : tools);
+    const prefix = measurePrefixReuse(context.session.runtime_prefix_trace, providerKey(provider), outgoing, provider.toolCalling === "json" ? [] : listed);
     context.session.runtime_prefix_trace = prefix.trace;
     context.session.runtime_budget = { ...stats, ...prefix.stats };
-    return { ...request, messages: outgoing, tools };
+    // A JSON call names any selected tool; a native call reaches a late one through the envelope or its admission.
+    return { ...request, messages: outgoing, tools: provider.toolCalling === "json" ? tools : listed };
   };
   return {
     id: "providers", capabilities: ["providers.lightweight"], preserveJournal: active,
@@ -97,6 +98,9 @@ export function lightweightRuntimeExtension(config: LightweightRuntimeOptions = 
     admitTool(context, name) {
       if (!active(context)) return null;
       const state = attempts.get(context.session), schema = state?.catalog?.find((item) => runtimeToolName(item) === name);
+      // Part of this request's view, only described at its end instead of in the function list: whatever put it there
+      // (a search, the task's words, a started sub-agent, a registered delivery) already decided.
+      if (schema && state?.late?.has(name)) { if (!state.fixed?.has(name)) touchRuntimeTool(context.session, context.provider as RuntimeProvider, name); return true; }
       if (!schema || state?.fixed?.has(name)) return null;
       if (!runtimeOptions(context.provider as RuntimeProvider).maxDiscoveredTools) return null;
       const told = toldAboutTool(context.session, name);

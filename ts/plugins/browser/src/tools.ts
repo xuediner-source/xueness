@@ -22,6 +22,7 @@ import {
   type BrowserAction,
 } from "./schemas.ts";
 import { MAX_SCREENSHOT_PNG, NOTICE, b64Valid, modelText, shapeResult } from "./format.ts";
+import { judgePage, outcomeLines } from "./page-outcome.ts";
 import type { BrowserDriver } from "./worker.ts";
 
 type Row = Record<string, unknown>;
@@ -67,6 +68,18 @@ export function workerCommand(action: BrowserAction, input: Row): Row {
   return command;
 }
 
+/** One call. A browser that stopped before it was asked is replaced; one that stopped answering is closed, and the model is told what that means. */
+async function ask(start: () => Promise<BrowserDriver>, action: BrowserAction, command: Row): Promise<Row> {
+  for (let again = false; ; again = true) {
+    try { return await (await start()).call(command); }
+    catch (error) {
+      if (!again && action === "navigate" && (error as { notSent?: unknown }).notSent === true) continue;
+      if (!/^browser worker (?:timed out|stopped|returned)/u.test((error as Error).message)) throw error;
+      return { ok: false, error: "the page stopped answering, so the browser was restarted and its open tabs are gone. Open the page again with browser_navigate. If the same page stops answering again, it is stuck (for example in an endless script): say so instead of trying on" };
+    }
+  }
+}
+
 export interface BrowserToolsOptions {
   /** State directory whose persistent policy (`browser-settings.json`) applies. */
   stateDir?: string;
@@ -92,17 +105,16 @@ export function browserTools(options: BrowserToolsOptions): ToolDefinition<Row>[
       if (action === "screenshot" && env.modelInput?.image === false && !env.imageReader) {
         return failure(
           "browser_image_unsupported",
-          "This model cannot see screenshots. Use browser_snapshot, browser_find or browser_inspect instead. If only a picture can answer, tell the user they can choose an image model in Settings > Image reading.",
+          "This model cannot see screenshots. Use browser_snapshot, browser_find or browser_inspect instead. If only a picture can answer, tell the user they can choose an image model in Settings > Helper models & search > Image reading.",
         );
       }
       let commandInput = input;
       if (action === "upload") {
         commandInput = { ...input, paths: checkUploadPaths(input.paths, env.cwd) };
       }
-      const worker = await options.worker(env.cwd);
-      const result = shapeResult(action, await worker.call(workerCommand(action, commandInput)));
+      const result = judgePage(action, shapeResult(action, await ask(() => options.worker(env.cwd), action, workerCommand(action, commandInput))));
       const sessionId = typeof (env as { sessionId?: unknown }).sessionId === "string" ? (env as { sessionId?: string }).sessionId : "";
-      if (options.stateDir && sessionId && result.ok === true) {
+      if (options.stateDir && sessionId && (result.ok === true || result.pageFailure === true)) {
         if (typeof result.tabId === "string" && result.tabId) bindAgentTabSession(options.stateDir, result.tabId, sessionId);
         if (Array.isArray(result.openedTabs)) {
           for (const opened of result.openedTabs) {
@@ -119,11 +131,12 @@ export function browserTools(options: BrowserToolsOptions): ToolDefinition<Row>[
         const placeholder = input.annotate === true ? "Annotated browser screenshot" : "Browser screenshot";
         return {
           ok: true,
-          output: `[Attached ${mimeType}: ${placeholder}]\nPage: ${text(result.title, 500)}\nURL: ${text(result.url, 4096)}`,
+          output: `[Attached ${mimeType}: ${placeholder}]\nPage: ${text(result.title, 500)}\nURL: ${text(result.url, 4096)}${outcomeLines(result).map((line) => "\n" + line).join("")}`,
           data: {
             ok: true,
             url: result.url,
             title: result.title,
+            ...(result.page ? { status: result.status, page: result.page } : {}),
             mimeType,
             annotated: input.annotate === true,
             ...(result.tabId ? { tabId: result.tabId } : {}),
@@ -139,7 +152,7 @@ export function browserTools(options: BrowserToolsOptions): ToolDefinition<Row>[
         ok: false,
         output,
         data: result,
-        error: { code: "execution_error", message: typeof result.error === "string" ? result.error : "browser action failed" },
+        error: { code: result.pageFailure === true ? "page_failed" : "execution_error", message: typeof result.error === "string" ? result.error : "browser action failed" },
       };
     },
   }));

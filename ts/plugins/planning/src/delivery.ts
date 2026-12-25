@@ -1,4 +1,5 @@
 /** Immutable delivery requirements and checks of actual bounded file content. */
+import { existsSync } from "node:fs";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { isDict, isPyIntValue, pyEquals, pyLen, pyStr, pyStrip, pyTruthy, PyValueError } from "@xueness/contracts";
 import { readRegularBeneath } from "@xueness/sessions";
@@ -38,12 +39,19 @@ export function normalizeDelivery(items: unknown): DeliveryRequirement[] {
   }
   return out;
 }
+/** The host reads the workspace only. A file somewhere else could never pass, however well it was saved. */
+function withinWorkspace(root: unknown, path: string): boolean {
+  if (path.startsWith("~")) return false;
+  if (typeof root !== "string" || !root) return true;
+  const at = relative(resolve(root), resolve(root, path));
+  return !!at && !isAbsolute(at) && at !== ".." && !at.startsWith("../") && !at.startsWith("..\\");
+}
 export function seedDelivery(session: Row): void {
   if (pyTruthy(session.delivery_seeded)) return;
   session.delivery_seeded = true;
   const task = Object.hasOwn(session, "task") ? session.task : "";
   if (typeof task !== "string") return;
-  const paths = explicitOutputPaths(task);
+  const paths = explicitOutputPaths(task).filter((path) => withinWorkspace(session.root, path));
   if (!Object.hasOwn(session, "delivery_requirements")) session.delivery_requirements = [];
   const current = session.delivery_requirements;
   if (!Array.isArray(current)) return;
@@ -109,21 +117,28 @@ export async function checkDelivery(root: string, session: Row, summary: string,
   for (const item of requirements) {
     let text = summary || ""; const missing: string[] = [], unchecked = [...item.unchecked ?? []], suffix = item.path === null ? "" : extname(item.path).toLowerCase();
     if (item.path !== null) {
+      // One reason, the one that applies: a model told five possible causes tries the wrong ones.
+      let why = "所需插件未启用，没有检查";
       try {
         const office = OFFICE_SUFFIXES.has(suffix);
         if (!options.enabled("files") || office && (!options.enabled("office") || !options.officeText)) throw new Error("plugin disabled or unavailable");
         if (!options.enabled("planning") || !options.enabled("files") || office && !options.enabled("office")) throw new Error("read refused");
         let read: ReturnType<typeof readRegularBeneath> = null;
+        why = "文件还没有创建";
         for (const base of [root, ...(options.hostRoots ?? [])]) {
           const candidate = resolve(base, item.path), path = relative(resolve(base), candidate);
           if (!path || isAbsolute(path) || path === ".." || path.startsWith("../") || path.startsWith("..\\")) continue;
-          if (!await options.canRead(base === root ? item.path : candidate)) continue;
+          if (!await options.canRead(base === root ? item.path : candidate)) { why = "没有读取这个文件的权限"; continue; }
+          if (existsSync(candidate)) why = "文件不可读取";
           read = readRegularBeneath(base, process.platform === "win32" ? path.replace(/\\/g, "/") : path, MAX_DELIVERY_BYTES + 1);
           if (read) break;
         }
-        if (!read || read.size > MAX_DELIVERY_BYTES || read.raw.length > MAX_DELIVERY_BYTES) throw new Error("unreadable delivery file");
+        if (!read) throw new Error("unreadable delivery file");
+        why = "文件超过 2 MB，没有检查内容";
+        if (read.size > MAX_DELIVERY_BYTES || read.raw.length > MAX_DELIVERY_BYTES) throw new Error("unreadable delivery file");
+        why = office ? "无法读出文档里的文字" : "不是 UTF-8 文本，无法检查内容";
         text = office ? await options.officeText!(read.raw, suffix) : new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(read.raw);
-      } catch { missing.push("文件不存在、不可读取、插件已禁用、内容被截断或不支持文本检查"); text = ""; }
+      } catch { missing.push(why); text = ""; }
       if (!missing.length && /\.json$/i.test(item.path)) {
         try { JSON.parse(text.replace(/^\ufeff/, "")); } catch { missing.push("JSON 文件语法无效或内容为空"); }
       }

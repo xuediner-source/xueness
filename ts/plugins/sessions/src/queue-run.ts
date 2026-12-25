@@ -109,9 +109,12 @@ export function queueRunExtension(options: QueueRunOptions): AgentExtension {
     async appendTurn(c) { if (!selected) return false; const item = selected; selected = null; await append(c, item); return true; },
     async close(c) {
       if (!queue) return;
-      const sid = String(c.session.id);
+      const s = c.session, sid = String(s.id), current = s.current_queue_item_id;
       if (requestId && !promotionClaimed) await releasePromotion(queue, sid, requestId);
-      await queue.pausePending(sid);
+      // A goal that ends the run leaves no turn for `afterRun`: the message that ran is done all the same.
+      if (current && ["completed", "needs_review"].includes(String(s.status)) && isDict(s.completion)) { await queue.update(sid, String(current), String(s.status), s.completion); delete s.current_queue_item_id; await c.save(); }
+      const stop = isDict(s.run_stop) ? s.run_stop : null;
+      await queue.pausePending(sid, !stop ? undefined : stop.code === "cancelled" ? "stopped" : stop.code === "complete" ? "goal_complete" : String(stop.reason || stop.code || "") || undefined);
     },
   };
 }

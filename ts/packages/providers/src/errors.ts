@@ -10,6 +10,7 @@
 import { randomBytes } from "node:crypto";
 import { pySlice } from "@xueness/contracts";
 import { sanitizeProviderCode } from "./failure-codes.ts";
+import { carryRejection } from "./rejection.ts";
 
 export type ProviderErrorStage = "connect" | "read" | "parse" | "deadline" | "response";
 export type TransportCategory = "timeout" | "service_unready" | "connection_failed";
@@ -299,7 +300,7 @@ export function toProviderRequestError(error: unknown, options: ToRequestErrorOp
   if (options.status !== undefined && options.status !== null) category = category || httpErrorCategory(options.status);
   else if (error instanceof ProviderTransportError) category = category || error.category;
   else category = category || "invalid_response";
-  return new ProviderRequestError({
+  return carryRejection(error, new ProviderRequestError({
     status: options.status ?? null, retryAfter: options.retryAfter ?? null,
     contextOverflow: options.contextOverflow ?? false, category, stage: options.stage ?? "response",
     exceptionType: error instanceof ProviderTransportError ? error.exceptionType : exceptionTypeName(error),
@@ -308,5 +309,5 @@ export function toProviderRequestError(error: unknown, options: ToRequestErrorOp
     transport: error instanceof ProviderTransportError ? error.hint : null,
     reasoningSignatureRejected: typeof error === "object" && error !== null && "reasoningSignatureRejected" in error && error.reasoningSignatureRejected === true,
     noRetry: options.noRetry === true || (typeof error === "object" && error !== null && "noRetry" in error && error.noRetry === true),
-  });
+  }));
 }

@@ -83,7 +83,7 @@ const PARAMETERS: Record<BrowserAction, [Row, string[]]> = {
 };
 
 const DESCRIPTIONS: Record<BrowserAction, string> = {
-  navigate: "Open an allowed URL in the browser and wait for the page to settle. Returns accessibility snapshot with element refs and viewport telemetry.",
+  navigate: "Open an allowed URL in the browser and wait for the page to settle. Returns the HTTP status, a page check and an accessibility snapshot with element refs. Fails on HTTP 400 and up, and on this computer's own pages also on uncaught errors.",
   navigate_back: "Go back one page in tab history and return its snapshot.",
   navigate_forward: "Go forward one page in tab history and return its snapshot.",
   reload: "Reload the active page (optionally ignoring cache) and return its snapshot.",
@@ -106,7 +106,7 @@ const DESCRIPTIONS: Record<BrowserAction, string> = {
   wait_for: "Wait for text, element state, URL match, or fixed seconds (max 20s) and return updated snapshot.",
   diagnostics: "Inspect captured console logs, uncaught page errors, network requests/statuses and downloads.",
   evaluate: "Evaluate a JavaScript expression in the page (only allowed when enabled in Browser settings).",
-  screenshot: "Capture a screenshot (supports annotate: true Set-of-Mark overlays, fullPage, or element ref; uses adaptive PNG/JPEG).",
+  screenshot: "Capture a screenshot (supports annotate: true Set-of-Mark overlays, fullPage, or element ref; uses adaptive PNG/JPEG). A picture shows the page; the HTTP status and page check beside it say whether it opened properly.",
 };
 
 export function toolDescription(action: BrowserAction): string { return DESCRIPTIONS[action]; }

@@ -19,7 +19,7 @@
 
 本机默认可构建未签名的测试包。正式发布和草稿都要求 Windows x64、macOS x64 和 macOS arm64 提供对应提交与产物 SHA-256 的成品验证记录。缺一项即停止发布。
 
-还没有证书时，项目所有者可以逐个版本决定发布未签名的安装包：把版本号写进 `ts/scripts/stage-desktop-release.ts` 的 `UNSIGNED_RELEASES`，发布说明会写明未签名。0.2.8 是这样发布的（2026-12-23 决定）；没有列出的版本仍须签名。带有验证记录的版本照常逐项核对，不受例外影响。
+还没有证书时，项目所有者可以逐个版本决定发布未签名的安装包：把版本号写进 `ts/scripts/stage-desktop-release.ts` 的 `UNSIGNED_RELEASES`，发布说明会写明未签名。0.2.8（2026-12-23 决定）和 0.2.9（2026-12-25 决定）是这样发布的；没有列出的版本仍须签名。带有验证记录的版本照常逐项核对，不受例外影响。
 
 在私有验证库同步 overlay/desktop/tests 下的 verify-release.cjs 与 verify-package.cjs。为工作流设置变量 XUENESS_SIGN_DESKTOP=1，配置私有库只读凭据 XUENESS_QA_READ_TOKEN。Windows 使用 WINDOWS_CSC_LINK 和 WINDOWS_CSC_KEY_PASSWORD，macOS 使用 MAC_CSC_LINK 和 MAC_CSC_KEY_PASSWORD，公证需要 APPLE_ID、APPLE_APP_SPECIFIC_PASSWORD 和 APPLE_TEAM_ID。请仅通过 CI 的机密设置提供凭据。
 

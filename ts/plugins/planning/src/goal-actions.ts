@@ -7,10 +7,10 @@ export function transitionGoal(session: Row, action: string, enabled: (id: strin
   if (!goal || ["cleared", "complete", "achieved"].includes(String(goal.status))) throw new GoalError("该会话没有可暂停或继续的目标", 409);
   if (!["pause", "resume"].includes(action)) throw new GoalError("目标操作仅支持 pause 或 resume");
   if (action === "pause" && goal.status !== "active") throw new GoalError("只有进行中的目标可以暂停", 409);
-  if (action === "resume" && !["paused", "blocked", "budget_limited"].includes(String(goal.status))) throw new GoalError("只有暂停、受阻或达到预算的目标可以继续", 409);
+  if (action === "resume" && !["paused", "blocked", "budget_limited", "needs_review"].includes(String(goal.status))) throw new GoalError("只有暂停、受阻、待复核或达到预算的目标可以继续", 409);
   const runtime: Row = { ...(isDict(goal.runtime) ? goal.runtime : {}) };
   if (action === "resume") {
-    runtime.stagnantRounds = 0;
+    runtime.stagnantRounds = 0; runtime.needsUserRounds = 0;
     delete runtime.lastFingerprint;
   }
   const stamp = pyUtcNow("seconds"), next: Row = { ...goal, status: action === "pause" ? "paused" : "active", runtime, updatedAt: stamp, history: [...goal.history as Row[], { action, at: stamp, source }].slice(-20) };

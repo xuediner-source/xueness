@@ -5,7 +5,7 @@
  * XuenessWorkbenchContainer.
  */
 import React, { lazy, Suspense, useRef } from "react";
-import { Beer, Blocks, Bot, CalendarClock, CircleHelp, Folder, GitBranch, House, Library, MessagesSquare, SquarePen } from "lucide-react";
+import { Aperture, Beer, Blocks, Bot, CalendarClock, CircleHelp, Folder, GitBranch, House, Library, MessagesSquare, SquarePen } from "lucide-react";
 import { t as tr } from "../../i18n";
 import type { ComposerCatalog } from "../../xuenessComposer";
 import type { SessionSummary } from "../../xuenessWorkbench";
@@ -46,6 +46,7 @@ export function buildSidebarActions({ isPluginEffective, claudexAppearance, shor
     // The downloaded Tavern takes this place on the home page; without it the home page keeps its basic entries.
     // Context Lens stays in the top bar's views.
     ...(isPluginEffective("tavern") && canShowPanel("tavern") ? [{ id: "tavern", icon: <Beer size={16} />, label: tr("酒馆"), onClick: () => setPanel("tavern") }] : []),
+    ...(isPluginEffective("comfyui") && canShowPanel("comfyui") ? [{ id: "comfyui", icon: <Aperture size={16} />, label: tr("画室"), onClick: () => setPanel("comfyui") }] : []),
     ...(isPluginEffective("automation") ? [{ id: "automations", icon: <CalendarClock size={16} />, label: tr("自动化"), onClick: () => setPanel("automations") }] : []),
     // Memory Ocean and Swarm are tabs in the top bar (WorkbenchViewSwitcher), in both appearances.
     ...(isPluginEffective("extensions") ? [{ id: "marketplace", icon: <Blocks size={16} />, label: tr("插件市场"), onClick: () => setPanel("marketplace") }] : []),

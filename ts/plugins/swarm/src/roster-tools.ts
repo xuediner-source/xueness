@@ -6,7 +6,7 @@
 import type { CapabilityDeclaration, JsonSchema } from "@xueness/contracts";
 import type { ToolDefinition, ToolEnv, ToolResult } from "@xueness/engine-tools";
 import { CHANNEL_OPS, THREAD_SCHEMA } from "./channels.ts";
-import { PlanError } from "./plan.ts";
+import { modelFromText, modelSchema, PlanError } from "./plan.ts";
 import type { SwarmModelOption } from "./roster.ts";
 import { SwarmServiceError, type SwarmService } from "./service.ts";
 import type { SwarmRecord } from "./store.ts";
@@ -40,7 +40,7 @@ const ADD_PROPERTIES: Record<string, JsonSchema> = {
   groups: { type: "array", items: { type: "string" } },
   channels: { type: "array", items: { type: "string" } },
   fork: { type: "string", description: "Optional existing member name (or \"coordinator\") to warm-fork context from." },
-  model: { description: "Optional \"inherit\" or {provider_id, model} from approved models." },
+  model: modelSchema("Optional; one of the approved models."),
 };
 
 const CHANNEL_PROPERTIES: Record<string, JsonSchema> = {
@@ -123,7 +123,7 @@ export function parentRosterTools(binding: SwarmBinding, owned: (env: ToolEnv, i
           groups: Array.isArray(input.groups) ? strings(input.groups) : undefined,
           channels: Array.isArray(input.channels) ? strings(input.channels) : undefined,
           fork: text(input.fork) || undefined,
-          model: input.model,
+          model: modelFromText(input.model, binding.listModels?.() ?? []),
         }, "parent");
         return ok(`Swarm ${updated.id} now has ${updated.members.length} members.`, swarmSummary(updated));
       }),
@@ -201,7 +201,7 @@ export function memberRosterTools(binding: SwarmBinding): ToolDefinition[] {
           groups: Array.isArray(input.groups) ? strings(input.groups) : undefined,
           channels: Array.isArray(input.channels) ? strings(input.channels) : undefined,
           fork: text(input.fork) || undefined,
-          model: input.model,
+          model: modelFromText(input.model, binding.listModels?.() ?? []),
         }, me.name);
         const created = updated.members.filter((m) => !before.has(m.name)).map((m) => `@${m.name}`);
         return ok(`Added ${created.join(", ")} and posted assignment on the board.`);

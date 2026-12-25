@@ -27,6 +27,8 @@ export interface CallSubject {
   draftRoot: string | null;
   /** Resolved workspace paths of a multi-file call (`subjectPaths`); each is authorized separately. */
   paths?: readonly string[];
+  /** The tool says that this call executes and writes nothing (`runsNothing`). */
+  runsNothing?: boolean;
 }
 
 export class PlanDraftLinkError extends Error {
@@ -56,7 +58,7 @@ export async function callSubject(
   if (tool.subject) {
     const subject = tool.subject(input);
     if (typeof subject !== "string") throw new TypeError(`${tool.name} gave no permission subject`);
-    return { subject, subjectKind, draftRoot: null };
+    return { subject, subjectKind, draftRoot: null, ...(tool.runsNothing?.(input) === true ? { runsNothing: true } : {}) };
   }
   if (subjectKind === "command") return { subject: typeof input.command === "string" ? input.command : "", subjectKind, draftRoot: null };
   if (subjectKind !== "path") return { subject: "", subjectKind, draftRoot: null };

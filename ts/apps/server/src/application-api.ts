@@ -44,6 +44,7 @@ import { isLoopbackAddress } from "./loopback-url.ts";
 import { createHostServices } from "./host-services-http.ts";
 import { createIntegrations } from "./integrations-http.ts";
 import { createOptionalTavernRoleplay, observeOptionalProvider } from "./optional-integrations.ts";
+import { createOptionalComfyui } from "./optional-comfyui.ts";
 import { configuredModelIds, hostModels } from "./model-catalog.ts";
 import { createWorkflowsAutomation } from "./workflows-http.ts";
 import { createPluginManager } from "./plugin-manager-http.ts";
@@ -121,7 +122,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const expandCommands = composer.expandCommands;
   const media = new MediaArtifactStore(options.stateDir, locks);
   const applyGoal = (session: Session, text: string): void => { stageGoal(session, text, { enabled, replace: true, source: "composer" }); };
-  const applyPersistent = (session: Session, requested: unknown): void => applyPersistentRun(session, requested, { settings: persistentSettings(loadSettings(options.stateDir).agent), enabled });
+  const applyPersistent = (session: Session, requested: unknown, queued = false): void => applyPersistentRun(session, requested, { settings: persistentSettings(loadSettings(options.stateDir).agent), enabled, queued });
   const taskRegistry = new TaskRegistry();
   const listSwarmModels = () => hostModels(providers.store);
   const judgeProvider = (selection: { providerId: string; model: string | null }) => providers.resolve({ ...selection, reasoningEffort: null });
@@ -173,6 +174,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
       return observeOptionalProvider({ stateDir: options.stateDir, enabled, env }, provider, sid, selection.providerId);
     } });
   const auxText = createAuxText({ stateDir: options.stateDir, allowReal: options.allowReal === true, resolveProvider: agent.resolveProvider });
+  const comfyui = createOptionalComfyui({ stateDir: options.stateDir, enabled, env, switchBus, profiles: providers.store, ...options.allowReal === true ? { resolveProvider: agent.resolveProvider } : {} });
   /** A task is running in this folder or below it. */
   const busyRoot = (root: string): boolean => [...running].some((sid) => { try { const at = store.readJournal(sid).root; return typeof at === "string" && within(resolve(at), resolve(root)); } catch { return false; } });
   const lifecycle: LifecycleOptions = { store, stateDir: options.stateDir, enabled, allowReal: options.allowReal === true,
@@ -271,7 +273,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const shellHttp = createShellSettingsApi({ stateDir: options.stateDir, enabled });
   const networkHttp = createNetworkHttp({ stateDir: options.stateDir, enabled, env });
   const swarmSettingsHttp = createSwarmSettingsHttp({ stateDir: options.stateDir, enabled });
-  const toolJudgeHttp = toolJudgeHttpFor(store, enabled);
+  const toolJudgeHttp = toolJudgeHttpFor(store, enabled, options.allowReal === true ? { resolveProvider: judgeProvider } : undefined);
   const visionHttp = createVisionHttp({ stateDir: options.stateDir, enabled, ...(options.allowReal === true ? { ask: visionTester(options.stateDir, judgeProvider) } : {}) });
   const catalogNet = nodeNet();
   const extensionsHttp = createExtensionsHttp({ stateDir: options.stateDir, projectRoot: options.projectRoot, enabled, env, locks, importers: [skillPackageImporter({ stateDir: options.stateDir }), rulePackImporter({ store: textPackageStore(options.stateDir, "cursor-rules") }), mcpPackageImporter({ stateDir: options.stateDir }), harnessImporter({ stateDir: options.stateDir })], writeResource: (kind, data) => (kind === "skills" ? skillsHttp : kind === "hooks" ? hooksHttp : commands).dispatch("POST", ["api", "resources", kind], {}, data), optionalChanged: async () => { await switchBus.emit({ reason: "optional" }); await integrations.syncOptional(); }, downloadIndex, fetchUrl: async (url) => {
@@ -331,7 +333,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
         catch (error) { if (error instanceof NetworkPluginDisabledError) return [403, { error: error.message, plugin: "network" }]; throw error; }
       },
     },
-    hostServices, integrations, workflowsAutomation, providers, sessions,
+    hostServices, integrations, comfyui, workflowsAutomation, providers, sessions,
   ]);
   let closing: Promise<void> | null = null;
   return {
@@ -353,6 +355,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
           Promise.resolve().then(() => hostServices.close()),
           shutdownBrowser(options.stateDir),
           Promise.resolve().then(() => integrations.close()),
+          Promise.resolve().then(() => comfyui.close?.()),
           Promise.resolve().then(() => memoryDreams.close()),
           Promise.resolve().then(() => oceanDreams.close()),
           Promise.resolve().then(() => dynamicWorkflows.close()),

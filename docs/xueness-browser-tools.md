@@ -8,8 +8,12 @@
 - **浏览器运行策略**（`设置 → 浏览器` -> `GET/POST /api/browser/settings`，按 `<stateDir>/browser-settings.json` 持久化，默认全关）：
   - `headed`：切换有头浏览器窗口或无头后台运行；
   - `allowLocalhost`：显式放行本机开发服务（`http://localhost`、`127.0.0.1`、`::1`）；其它私网/LAN IP 仍保持禁止；
-  - `allowProxyFakeIp`：在 TUN/FakeIP 代理下按需放行 `198.18.0.0/15` 及代理 HTTP 目标；
+  - `allowProxyFakeIp`：在 TUN/FakeIP 代理下按需放行 `198.18.0.0/15` 及代理 HTTP 目标。没开启时，工具会说明这是 VPN/TUN 代理的 DNS 造成的、重试没有用，并给出两个由用户决定的办法：打开这个开关（命令行用户在状态目录的 `browser-settings.json` 里写 `"allowProxyFakeIp": true`），或让代理返回真实地址；
   - `allowEvaluate`：显式开启后才允许 `browser_evaluate` 在页面上下文执行受控 JS 表达式（默认拒绝）。
+
+## 浏览器组件的位置
+
+桌面端会指明自带的 Playwright 组件。从命令行启动时按顺序自动查找：环境变量 `XUENESS_DESKTOP_PLAYWRIGHT`、源码目录的 `webapp/node_modules`、安装包的 `browser-runtime/node_modules`、本地构建对应的 `webapp/node_modules`；不会加载这些位置以外的组件。都没有时报 `driver_missing`，没有 Chrome 或 Edge 时报 `browser_missing`，并说明怎么处理。
 
 ## 工具清单（24 个）
 
@@ -39,6 +43,22 @@
 | `browser_diagnostics` | 读取控制台输出、未捕获页面异常、网络请求状态码/耗时与下载文件记录 |
 | `browser_evaluate` | 在页面中执行有界 JS 表达式（仅在设置明确启用 `allowEvaluate` 后可用） |
 | `browser_screenshot` | 截取视口、整页（`fullPage: true`）、指定元素（`ref`/`selector`），或叠加 Set-of-Mark 元素数字角标（`annotate: true`）；自适应 PNG/JPEG 输出并限 900 KB |
+
+## 怎样算打开成功
+
+打开了网页不等于网页正常。模型用 `browser_navigate`、后退、前进或刷新打开网页时，结果会带上实际状态：
+
+- `HTTP:` 一行写状态码；中间有跳转时，写明从哪个状态跳来、最后停在哪里。
+- **状态码 400 及以上算失败**（404、500，或跳转后落在 404），错误码 `page_failed`。
+- **本机网页**（`localhost`、`127.0.0.1`、`::1`）还会检查页面自己的错误：有未捕获的脚本错误，或脚本、样式没有加载成功，也算失败。这类网页多半是正在开发的项目，页面打得开但脚本报错，就是还没做好。
+- **公网网页**有脚本错误很常见，所以只写在 `Page check:` 一行里，不算失败。
+- 失败时仍会给出页面标题和快照，模型可以据此找原因。
+
+点击、按键和填写之后，如果页面跳走了，结果写新页面的状态。`browser_screenshot` 也带状态码：截图成功只说明画面拿到了，不说明网页正常。侧边栏里人工打开的网页不受这些判断影响。
+
+### 网页一直没有反应
+
+单个操作超时后，浏览器工作进程会被结束，连同它启动的浏览器进程一起清理。下一次打开网页会自动启动新的浏览器，不用重开任务；之前的标签页没有了，结果里会说明。登录状态保存在浏览器资料里，不受影响。
 
 ## 侧栏实时视口与人工接管
 

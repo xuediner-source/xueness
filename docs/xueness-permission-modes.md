@@ -14,6 +14,8 @@
 
 旧 CLI `--allow-write`、`--allow-edit`、`--allow-exec` 等参数继续用于显式授权当前运行；持久会话设置和 CLI 参数以当前入口帮助为准。功能由 permissions 基础设施以及 planning、sessions、files、remote 等所属插件共同落实，不应通过修改配置文本绕过批准入口。
 
+有的工具平时要执行命令，但某一次调用并不执行，例如只核对已保存文件的 `delivery_verify`。工具可以为这样的调用声明「不执行任何东西」（`runsNothing`），宿主就不再为它弹出普通确认。拒绝规则、`alwaysAsk`、计划模式和守护执行照常生效，MCP 工具不能作这个声明。
+
 ## 蜂群计划与成员权限（2026-11-14）
 
 - `swarm_start` 按 `exec` 门类检查，并且总是询问（`alwaysAsk`，不能记成规则）：用户一次批准整个蜂群计划。计划模式拒绝启动蜂群；完全访问模式按上表跳过这次询问；CLI 中 `--allow-exec` 视为批准。

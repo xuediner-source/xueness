@@ -12,6 +12,7 @@ import { approvePending, runSession, stopSession, updateConversationMessage, typ
 import { useRunPermissionConfirmation } from "./useRunPermissionConfirmation";
 import { rewindConversation, updateReplyVersion } from "./sessionWriteApi";
 import type { ReplyAction } from "./conversationTypes";
+import { actionableTurn } from './CommandReceiptRecovery';
 import { trackSessionId, type SessionActivity } from "./workbenchSessionState";
 import type { WorkbenchSessionData } from "./useWorkbenchSessionData";
 
@@ -169,7 +170,7 @@ export function useSessionRunActions({ activeId, activeIdRef, isPluginEffective,
     try {
       const snapshot = sessionSnapshotRef.current;
       const result = await stopSession(targetSessionId,
-        snapshot?.id === targetSessionId ? snapshot.active_turn_id ?? null : null, sessionCommands);
+        snapshot?.id === targetSessionId ? actionableTurn(snapshot) : null, sessionCommands);
       if (!result.ok) throw new Error(result.error);
       if (!result.value.stopping) { trackSessionId(stoppingSessionsRef, setStoppingSessions, targetSessionId, false); await loadActive(targetSessionId, false); }
     }

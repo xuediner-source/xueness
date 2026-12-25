@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import type { PendingApproval } from "../../xuenessWorkbench";
 import { Button } from "../../ui/primitives";
 import { approvalImpactKind, pendingBatchApprovals } from './approvalImpact';
+import { toolKindLabel } from './toolLabels';
 import { formatSubject } from './diffPreview';
 import { ApprovalChoiceMenu } from './ApprovalChoiceMenu';
 import { ApprovalRequestPreview } from './ApprovalRequestPreview';
@@ -30,13 +31,18 @@ export type ApprovalsProps = {
   busy?: boolean;
 };
 
-function approvalOperationLabel(kind: ReturnType<typeof approvalImpactKind>): string {
+/** The studio's tools run under the command gate, but what they run is a drawing, not a command line. */
+const drawing = (kind: ReturnType<typeof approvalImpactKind>, name: string): boolean => kind === 'execute' && name.startsWith('comfyui_');
+
+function approvalOperationLabel(kind: ReturnType<typeof approvalImpactKind>, name: string): string {
+  if (drawing(kind, name)) return toolKindLabel(name);
   return tr(kind === 'read' ? '读取' : kind === 'write' ? '写入' : kind === 'edit' ? '修改'
     : kind === 'execute' ? '执行命令' : kind === 'network' ? '访问网络'
       : kind === 'external' ? '调用外部工具' : kind === 'plan' ? '批准计划' : '执行操作');
 }
 
-function approvalImpactDescription(kind: ReturnType<typeof approvalImpactKind>): string {
+function approvalImpactDescription(kind: ReturnType<typeof approvalImpactKind>, name: string): string {
+  if (drawing(kind, name)) return tr('在这台电脑的 ComfyUI 里运行，会占用显卡；结果先留在画室里，存进项目要另外批准。');
   return tr(kind === 'read' ? '读取所列目标，不会修改文件。'
     : kind === 'write' ? '向所列目标写入内容，可能创建或覆盖文件。'
       : kind === 'edit' ? '修改所列目标；请检查下面的变更预览。'
@@ -145,9 +151,9 @@ export function Approvals({ pending, onApprove, onApproveAll, onReject, onAllowS
             {ungranted.map(item => {
               const kind = approvalImpactKind(item.kind, item.name);
               return <li key={item.tool_call_id}>
-                <span>{approvalOperationLabel(kind)} · {approvalTarget(item)}</span>
+                <span>{approvalOperationLabel(kind, item.name)} · {approvalTarget(item)}</span>
                 {kind === 'external' && item.name !== (item.kind ?? item.name) && <small> · {tf('工具：{0}', [item.name])}</small>}
-                <small style={{ display: 'block', color: 'var(--fg-muted)' }}>{approvalImpactDescription(kind)}</small>
+                <small style={{ display: 'block', color: 'var(--fg-muted)' }}>{approvalImpactDescription(kind, item.name)}</small>
               </li>;
             })}
           </ul>
@@ -169,8 +175,8 @@ export function Approvals({ pending, onApprove, onApproveAll, onReject, onAllowS
               onClick={() => setFocusedIndex(index)}
 
             >
-              <ApprovalRequestPreview pending={p} operation={approvalOperationLabel(impactKind)} impactKind={impactKind}
-                impact={approvalImpactDescription(impactKind) + (impactKind === 'external' && p.name !== (p.kind ?? p.name) ? ` ${tf('工具：{0}', [p.name])}` : '')} />
+              <ApprovalRequestPreview pending={p} operation={approvalOperationLabel(impactKind, p.name)} impactKind={impactKind}
+                impact={approvalImpactDescription(impactKind, p.name) + (impactKind === 'external' && p.name !== (p.kind ?? p.name) ? ` ${tf('工具：{0}', [p.name])}` : '')} />
               {failed.has(p.tool_call_id) && <p role="alert" className="xn-approval-error" style={{ margin: 0, color: "var(--danger-fg, var(--warn-fg))" }}>{tr("审批未完成，请重试。")}</p>}
               {onApprove && (p.granted ? <div className="xn-approval-replay"><span role="status">{tr("已批准，等待执行")}</span><Button disabled={blocked(p)} onClick={() => approveOne(p)}>{tr(busy ? "正在继续…" : "继续执行")}</Button></div> : <>
                 {p.waiting && <span className="xn-approval-waiting" role="status" data-testid={`approval-waiting-${p.tool_call_id}`}>{tr("等待确认")}</span>}

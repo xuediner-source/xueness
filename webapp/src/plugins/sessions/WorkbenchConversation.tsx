@@ -118,6 +118,8 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
   const presentation = useMemo(() => session.presentation ?? null, [presentationKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const replyVersions = useMemo(() => session.reply_versions ?? null, [versionsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const fillSuggestion = useCallback((text: string) => appendTextToComposer(session.id, text, session.root), [appendTextToComposer, session.id, session.root]);
+  // Between sending and the host's first word about the new turn, everything on show still belongs to the turn before.
+  const startingTurn = activeSessionRunning && session.status !== 'running' && session.streaming?.status !== 'streaming';
   const pendingToolIds = useMemo(() => new Set((session.pending ?? []).map(item => item.tool_call_id)), [session.pending]);
   const handleForkRow = useCallback((row: { turnId?: string }) => beginFork(row.turnId && /^turn-[1-9][0-9]*$/u.test(row.turnId) ? Number(row.turnId.slice(5)) : undefined), [beginFork]);
   const selectionActionsDisabled = busy || activeSessionRunning;
@@ -152,7 +154,7 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
           {isPluginEffective('planning') && <Suspense fallback={null}><CompletionChecks compact openEditorRequest={deliveryEditorRequest?.id === session.id ? deliveryEditorRequest.version : 0}
             sessionId={session.id} completion={session.completion} items={session.delivery_requirements ?? []} disabled={busy || session.status === 'running'} onSaved={() => void handleRefreshAll()}
             onOpenFile={isPluginEffective('files') ? path => { void handleSelectFile(path); setPanel('files'); } : undefined} /></Suspense>}
-          {isPluginEffective('providers') && <Suspense fallback={null}><RequestTiming session={session} /></Suspense>}
+          {isPluginEffective('providers') && !startingTurn && <Suspense fallback={null}><RequestTiming session={session} /></Suspense>}
           {activeRuntimeProfile === "lightweight" && isPluginEffective("providers") && isPluginEffective("diagnostics") &&
             <Suspense fallback={<p role="status">{tr("正在加载界面…")}</p>}><LocalRuntimeMonitor lightweight session={runtimeMonitorSession} onOpenLocalDeploy={() => setPanel('local-deploy')} /></Suspense>}
           </div>
@@ -188,7 +190,7 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
               showReasoning={settingsValues.messageStreamShowReasoning !== false}
               autoScroll={settingsValues.autoScroll !== false}
               jsonToolProtocol={session.model_selection?.tool_calling === "json" && activeRuntimeProfile === "lightweight" && session.streaming?.text_format !== "markdown"}
-              streamingPending={activeSessionRunning || session.compacting} activityPhase={session.compacting ? 'compacting' : session.runtime_activity?.phase}
+              streamingPending={activeSessionRunning || session.compacting} startingTurn={startingTurn && !session.compacting} activityPhase={session.compacting ? 'compacting' : session.runtime_activity?.phase}
               pendingToolIds={pendingToolIds}
               effectivePluginIds={effectivePluginIds}
               isSessionsEffective={isSessionsEffective}
@@ -204,7 +206,7 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
               renderSelectionAction={renderSelectionAction} />
             {settingsValues.showTodos !== false && isPluginEffective('planning') && <TaskPlan todos={session.todos ?? []} intro={session.todo_intro} running={activeSessionRunning} />}
             {isPluginEffective('sessions') && !session.sub_session_of && <Suspense fallback={null}><SubSessionCards sessionId={session.id} revision={`${session.status}:${session.steps ?? 0}`} commands={sessionCommands} disabled={busy} onOpen={selectSession} /></Suspense>}
-            {showInterruptedRecovery(session.status, session.streaming?.status, runError) && <SessionRecoveryNotice kind="interrupted"
+            {!startingTurn && showInterruptedRecovery(session.status, session.streaming?.status, runError) && <SessionRecoveryNotice kind="interrupted"
               reason={tr('这次回复已中断，收到的内容已保留。')} actionLabel={tr('接着做')}
               onAction={!busy && !activeSessionRunning ? () => {
                 // One click continues the run; when sending is gated or refused, the text waits in the composer instead.
@@ -252,7 +254,7 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
           )}
             {runningSubagents.length > 0 && isPluginEffective('subagents') && <div className="xn-composer-dock"><Suspense fallback={null}><BackgroundTasksBar tasks={runningSubagents}
               onOpen={!lightweightLayout ? () => setPanel('subagents') : undefined} /></Suspense></div>}
-            <CommandReceiptRecovery commands={sessionCommands} enabled={isPluginEffective('sessions')} sessionId={session.id}
+            <CommandReceiptRecovery commands={sessionCommands} enabled={isPluginEffective('sessions')} sessionId={session.id} liveRunCommandId={session.active_run_command_id}
               autoCheck={!activeSessionRunning} onRefresh={handleRefreshAll} onOpenSession={selectSession} />
             <Composer
               {...composer}

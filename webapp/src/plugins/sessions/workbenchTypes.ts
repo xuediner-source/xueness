@@ -42,6 +42,10 @@ export type WorkbenchSession = {
   root?: string;
   status: string;
   active_turn_id?: string | null;
+  /** The turn that ended while its run still checks the result; a stop or a queued message names it. */
+  settling_turn_id?: string | null;
+  /** A stop was requested and takes effect after the current model or tool request. */
+  stopping?: boolean;
   /** Transient server identity of the command owning this active worker. */
   active_run_command_id?: string | null;
   history_revision?: number;

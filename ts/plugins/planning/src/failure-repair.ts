@@ -84,6 +84,11 @@ export function failureRepair(options: (context: AgentContext) => DeliveryCheckO
   };
   return {
     pendingFailure,
+    /** Nothing registered is missing and no check of a requested output is failing, as of the last refresh. */
+    settled(context: AgentContext): boolean {
+      const run = runs.get(context.session);
+      return !!run && !run.blocked && !run.pending.length && !run.imports.length && !run.failures.some(failure => failure.verification);
+    },
     runStarted(context: AgentContext): void {
       if (!active(context)) return;
       seedDelivery(context.session);

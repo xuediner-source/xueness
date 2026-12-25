@@ -36,6 +36,9 @@ const ModelMonitorHome = optionalComponent<{
   onOpenHistory: () => void;
 }>("model_monitor", "ModelMonitorHome");
 
+/** The studio's own card: what it can do, or how far the current picture is. */
+const ComfyuiHome = optionalComponent<{ onOpen: () => void }>("comfyui", "StudioHome");
+
 /** Composer props both primary composers (conversation and start page) share. */
 export type WorkbenchComposerShared = Pick<
   ComposerProps,
@@ -132,6 +135,7 @@ export function WorkbenchStartView({
           {(lightweightLayout || noModelYet) && isPluginEffective("providers") && (
             <Suspense fallback={null}><LocalDeployEntry variant="home" onOpen={() => setPanel("local-deploy")} /></Suspense>
           )}
+          {isPluginEffective("comfyui") && <Suspense fallback={null}><ComfyuiHome onOpen={() => setPanel("comfyui")} /></Suspense>}
           {!lightweightLayout && (
             <XuenessStartPage
               actions={startPageActions}

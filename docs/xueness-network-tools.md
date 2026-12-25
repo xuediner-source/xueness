@@ -1,6 +1,6 @@
 # 网络工具
 
-`network` 插件提供逐调用批准的 WebFetch 与 WebSearch。在「设置 → 网络搜索」选择 Tavily、Brave Search、SearXNG，或独立的 OpenAI-compatible SearchModel。普通模式、轻量模式和设置页诊断复用相同搜索入口；切换搜索方式不会修改主模型设置。
+`network` 插件提供逐调用批准的 WebFetch 与 WebSearch。在「设置 → 辅助模型与搜索 → 网络搜索」选择 Tavily、Brave Search、SearXNG，或独立的 OpenAI-compatible SearchModel。普通模式、轻量模式和设置页诊断复用相同搜索入口；切换搜索方式不会修改主模型设置。
 
 ## 搜索服务适配
 

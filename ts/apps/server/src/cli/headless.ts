@@ -1,7 +1,7 @@
 /** Machine-oriented one-shot session runner, sharing the native CLI agent path. */
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { appendUserTurn, turnId } from "@xueness/agent";
+import { appendUserTurn, turnId, withoutEvidenceLines } from "@xueness/agent";
 import { isDict } from "@xueness/contracts";
 import { pendingDenials, snapshot } from "@xueness/plugin-sessions";
 import { enqueueAttachment, pyExceptionName, realish, type Attachment, type Session, type SessionStore } from "@xueness/sessions";
@@ -32,12 +32,23 @@ export function headlessRequest(args: Args): HeadlessRequest {
   return { kind: hasSessionId ? "resume" : continuing ? "continue" : "new", prompt, root, sessionId, attachments };
 }
 
-/** Final visible assistant body for the chosen turn; reasoning and tool calls stay private. */
+/**
+ * Final visible assistant body of a run that began with `turn`; reasoning and tool calls stay private.
+ * A finished background task or sub-agent, or a goal that goes on, continues the run with a message
+ * from the host, and each of those opens a turn of its own. Such turns still belong to this run; a
+ * turn the user opened does not.
+ */
 export function assistantResultForTurn(session: Row, turn: string): string {
-  const messages = Array.isArray(session.messages) ? session.messages : [];
-  const message = [...messages].reverse().find((item) => isDict(item) && item.role === "assistant" && item._turn_id === turn);
+  const messages = (Array.isArray(session.messages) ? session.messages : []).filter(isDict);
+  const own = new Set([turn]);
+  for (let index = messages.findIndex((item) => item._turn_id === turn), inside = index >= 0; inside && index < messages.length; index += 1) {
+    const item = messages[index]!;
+    if (item.role !== "user" || typeof item._turn_id !== "string" || own.has(item._turn_id)) continue;
+    if (item._input_kind || item._meta_source) own.add(item._turn_id); else inside = false;
+  }
+  const message = messages.findLast((item) => item.role === "assistant" && own.has(String(item._turn_id)));
   if (Array.isArray(message?.tool_calls) && message.tool_calls.length) return "";
-  return typeof message?.content === "string" ? message.content : "";
+  return typeof message?.content === "string" ? withoutEvidenceLines(message.content) : "";
 }
 
 /** Stable JSON packet shared by json and stream-json output. */

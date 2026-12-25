@@ -7,6 +7,7 @@ export * from "./history.ts";
 export * from "./identity.ts";
 export * from "./journal-fs.ts";
 export * from "./locks.ts";
+export * from "./model-endpoint.ts";
 export * from "./native-locks.ts";
 export * from "./realish.ts";
 export * from "./resource-store.ts";

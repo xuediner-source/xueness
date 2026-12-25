@@ -157,15 +157,15 @@ export function SecondaryConversationPane({ sessionId, subscriberId, enabled, fi
     {identity && choices && onChoicesChange ? <PaneComposer operationGate={operationGate} sharedCommands={sharedCommands} identity={identity} choices={choices} onChoicesChange={onChoicesChange} onConfigureModels={onConfigureModels}
       restoreWithdrawal={restoredWithdrawal?.key === bindingKey ? restoredWithdrawal.value : undefined} session={session}
       draftAlias={draftAlias} allowDraftCreation={allowDraftCreation} onCreateSession={onCreateSession} onSessionPromoted={onSessionPromoted}
-      enabled={enabled} guidanceTransport={workflow?.guidance} readSession={readSession} remoteAdapter={adapter} onRemoteReceiptChecked={() => { void transport.refresh(); }} attachmentsEnabled={filesEffective} effectivePluginIds={effectivePluginIds} running={running} stopping={session?.status === 'stopping'}
-      activeTurnId={typeof session?.active_turn_id === 'string' ? session.active_turn_id : null}
+      enabled={enabled} guidanceTransport={workflow?.guidance} readSession={readSession} remoteAdapter={adapter} onRemoteReceiptChecked={() => { void transport.refresh(); }} attachmentsEnabled={filesEffective} effectivePluginIds={effectivePluginIds} running={running} stopping={session?.status === 'stopping' || session?.stopping === true}
+      activeTurnId={typeof session?.active_turn_id === 'string' ? session.active_turn_id : null} settlingTurnId={session?.settling_turn_id}
       activeRunCommandId={session?.active_run_command_id}
       permissionMode={session?.permission_mode} sendShortcut={sendShortcut} shortcutBindings={shortcutBindings}
       sendDisabled={runtimeSessionId !== null && !session} sendDisabledReason={session ? undefined : tr('正在连接分屏会话…')} />
       : <SecondaryPaneComposer onConfigureModels={onConfigureModels} restoreWithdrawal={restoredWithdrawal?.key === bindingKey ? restoredWithdrawal.value : undefined}
       guidanceTransport={workflow?.guidance} readSession={readSession} operationGate={operationGate} sharedCommands={sharedCommands} sessionId={sessionId} workspaceRoot={workspaceRoot} enabled={enabled} attachmentsEnabled={filesEffective} effectivePluginIds={effectivePluginIds}
-      running={running} stopping={session?.status === 'stopping'}
-      activeTurnId={typeof session?.active_turn_id === 'string' ? session.active_turn_id : null}
+      running={running} stopping={session?.status === 'stopping' || session?.stopping === true}
+      activeTurnId={typeof session?.active_turn_id === 'string' ? session.active_turn_id : null} settlingTurnId={session?.settling_turn_id}
       activeRunCommandId={session?.active_run_command_id}
       permissionMode={session?.permission_mode} sendShortcut={sendShortcut} shortcutBindings={shortcutBindings}
       sendDisabled={!session} sendDisabledReason={session ? undefined : tr('正在连接分屏会话…')} />}

@@ -51,6 +51,8 @@ export function safePageUrl(value: unknown): { url: string; host: string } | und
 /** The failure, in words a person can act on. Unknown reasons are shown as they came. */
 export function explainFailure(raw: string, tx: Translate = PLAIN): { reason: string; hint?: string; short?: string } {
   const r = raw.toLowerCase();
+  const http = /^http ([45]\d\d)/.exec(r)?.[1];
+  if (http) return { short: 'HTTP ' + http, reason: tx.f('网页返回 HTTP {0}，没有正常打开', [http]) };
   const said = (short: string, reason: string, hint?: string) => ({ short: tx.t(short), reason: tx.t(reason), ...(hint ? { hint: tx.t(hint) } : {}) });
   if (r.includes('disallowed for this run')) return said('未开启浏览器', '本次运行没有开启浏览器', '在输入框左侧的 + 里选择「浏览器操作」，再发送任务。');
   if (r.includes('fakeip')) return said('FakeIP 被拒', '网址被代理解析到了 FakeIP 地址，浏览器拒绝访问', '可以在设置中按需开启 FakeIP 兼容，或改用真实 DNS。');
@@ -66,6 +68,8 @@ export function explainFailure(raw: string, tx: Translate = PLAIN): { reason: st
   if (r.includes('not visible')) return said('目标不可见', '目标在页面上不可见');
   if (r.includes('is disabled')) return said('目标已禁用', '目标处于禁用状态');
   if (r.includes('option not found')) return said('无此选项', '没有找到这个选项');
+  if (r.includes('the page opened with errors')) return { ...said('页面有错误', '网页打开了，但页面自己报了错'), hint: raw.replace(/^the page opened with errors:\s*/i, '') };
+  if (r.includes('browser was restarted')) return said('网页没有反应', '网页一直没有反应，浏览器已自动重启', '之前打开的标签页没有了；再打开网址即可继续。');
   if (r.includes('page unavailable')) return said('还没有页面', '还没有打开任何网页', '先用「打开网页」打开一个地址。');
   if (r.includes('already failed') && r.includes('unchanged')) return said('重复调用', '同样的调用刚刚失败过，这次没有执行', '换一种做法，或先查看上一次的错误。');
   if (r.includes('did not change in time') || r.includes('timed out')) return said('超时', '等待超时');
@@ -105,14 +109,16 @@ const TEXT_BODY_RE = /^(?:Text:|Links:|Diagnostics:|Result:|Open browser tabs|No
 function fromText(output: string, step: BrowserStep, tx: Translate, toolName?: string): void {
   const lines = output.split('\n');
   const failed = /^Browser [a-z_]+ failed: (.*)$/.exec(lines[0] ?? '');
-  if (failed) { step.failure = { ...explainFailure(failed[1]!, tx), raw: text(failed[1], 300) }; return; }
+  if (failed) step.failure = { ...explainFailure(failed[1]!, tx), raw: text(failed[1], 300) };
+  // A page that opened but does not work comes with what it shows.
+  if (failed && !lines[1]?.startsWith('Page: ')) return;
   let index = 0;
   if (/^\[Attached image\/(?:png|jpeg):/.test(lines[0] ?? '')) { step.screenshot = true; index = 1; }
   else if (lines[0] && !lines[0].startsWith('Page: ') && lines[1]?.startsWith('Page: ')) index = 1;
   let title = '', url: string | undefined;
   if (lines[index]?.startsWith('Page: ')) { title = text(lines[index]!.slice(6), 300); index += 1; }
   if (lines[index]?.startsWith('URL: ')) { url = lines[index]!.slice(5); index += 1; }
-  while (index < lines.length && /^(State:|Notice:|Opened new tab\(s\):)/.test(lines[index] ?? '')) index += 1;
+  while (index < lines.length && /^(HTTP:|Page check:|State:|Notice:|Opened new tab\(s\):)/.test(lines[index] ?? '')) index += 1;
   if (/untrusted data/.test(lines[index] ?? '')) index += 1;
   const page = safePageUrl(url);
   if (title || page) step.page = { title, url: page?.url, host: page?.host ?? '' };
@@ -144,6 +150,9 @@ function fromJson(output: Row, step: BrowserStep, tx: Translate, toolName?: stri
   if (output.ok === false || data.ok === false || rawError) {
     const cleaned = rawError.replace(/^Browser [a-z_]+ failed:\s*/i, '');
     if (cleaned) step.failure = { ...explainFailure(cleaned, tx), raw: text(cleaned, 300) };
+    const shown = data.pageFailure === true ? safePageUrl(data.url) : undefined;
+    if (shown) step.page = { title: text(data.title, 300), url: shown.url, host: shown.host };
+    if (shown && typeof data.tree === 'string' && data.tree.trim()) { step.body = data.tree.slice(0, MAX_BODY); step.bodyKind = 'tree'; }
     return;
   }
   if (typeof output.output === 'string' && output.output.trim()) {

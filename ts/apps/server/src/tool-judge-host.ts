@@ -15,8 +15,9 @@ import type { FileStateTracker } from "@xueness/engine-tools";
 import type { Context, ToolDescriptor } from "@xueness/kernel";
 import { admissionWithScope, AVOIDABLE_GROUPS, handoffModelJson, outcomeCode, outcomeGroup, ProfileStore, providerAdmissionForState, resolveSavedProvider } from "@xueness/plugin-providers";
 import { childJournalCounters } from "@xueness/plugin-sessions";
-import { createToolJudgeHttp, readJudgeSettings, toolJudgeExtension, type JudgeSelection } from "@xueness/plugin-tool_judge";
+import { createToolJudgeHttp, isEndpoint, judgeDirectory, judgeTarget, readJudgeSettings, toolJudgeExtension, type JudgeSelection, type JudgeTarget } from "@xueness/plugin-tool_judge";
 import { isLink, type SessionStore } from "@xueness/sessions";
+import { endpointProvider, explained } from "./own-endpoint.ts";
 
 export interface ToolJudgeHostOptions {
   stateDir: string;
@@ -43,8 +44,16 @@ export function judgeToolRegistry(kernel: Context): Pick<ToolJudgeHostOptions, "
   };
 }
 
-export function toolJudgeHttpFor(store: SessionStore, enabled: (id: string) => boolean) {
-  return createToolJudgeHttp({ stateDir: store.directory, enabled, sessions: function* (cutoff) {
+/** The adapter for the user's choice: their own endpoint with its stored key, or a model Xueness knows. */
+const judgeProviderOf = (stateDir: string, target: JudgeTarget, resolve?: ToolJudgeHostOptions["resolveProvider"]): AgentProvider => isEndpoint(target)
+  ? endpointProvider(judgeDirectory(stateDir), target)
+  : resolve?.(target) ?? resolveSavedProvider(new ProfileStore(stateDir), { providerId: target.providerId, model: target.model }) as unknown as AgentProvider;
+
+/** `test`: set where real model calls are allowed; the settings page then may try the chosen model once. */
+export function toolJudgeHttpFor(store: SessionStore, enabled: (id: string) => boolean, test?: { resolveProvider?: ToolJudgeHostOptions["resolveProvider"] }) {
+  return createToolJudgeHttp({ stateDir: store.directory, enabled,
+    ...(test ? { ask: (target, messages, config) => explained(async () => (await handoffModelJson(judgeProviderOf(store.directory, target, test.resolveProvider), messages, config))[0]) } : {}),
+    sessions: function* (cutoff) {
     if (isLink(store.directory)) return;
     let names: string[];
     try { names = readdirSync(store.directory); } catch { return; }
@@ -63,8 +72,8 @@ export function toolJudgeFor(options: ToolJudgeHostOptions): AgentExtension {
   const shell = options.shell ?? (platform() === "win32" ? "powershell" : "posix");
   return toolJudgeExtension({
     settings: () => readJudgeSettings(options.stateDir),
-    selection: (settings) => options.override === "off" ? null : options.override && options.override !== "inherit" ? options.override : settings.profile,
-    provider: (selection) => options.resolveProvider?.(selection) ?? resolveSavedProvider(new ProfileStore(options.stateDir), { providerId: selection.providerId, model: selection.model }) as unknown as AgentProvider,
+    selection: (settings) => options.override === "off" ? null : options.override && options.override !== "inherit" ? options.override : judgeTarget(settings),
+    provider: (selection) => judgeProviderOf(options.stateDir, selection, options.resolveProvider),
     ask: (provider, messages, config) => {
       const shared = providerAdmissionForState(options.stateDir);
       return handoffModelJson(provider, messages, { ...config, admission: shared ? admissionWithScope(shared, options.scope) : undefined });
