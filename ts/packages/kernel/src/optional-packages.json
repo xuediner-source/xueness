@@ -986,10 +986,10 @@
   "comfyui": {
     "id": "comfyui",
     "packageId": "xueness-comfyui",
-    "version": "1.0.0",
-    "sha256": "b3329f9e56515f65fd5cb990c94c781e63c61cb6cac959b92b5fc2151f741e27",
-    "bytes": 1180675,
-    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-comfyui-1.0.0-b3329f9e56515f65.json.gz",
+    "version": "1.1.0",
+    "sha256": "0cf85e0c04e33e19c1ba93c8d6315a62b4786f72f51fceed2f97111523c3e43c",
+    "bytes": 1818966,
+    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-comfyui-1.1.0-0cf85e0c04e33e19.json.gz",
     "files": [
       {
         "path": "backend/assets/catalog.json",
@@ -999,14 +999,14 @@
       },
       {
         "path": "backend/assets/NOTICE.md",
-        "bytes": 2749,
-        "sha256": "0fd63ea34635c73cf5503b7276c5e2fbebee2d0edd111cadb6f8e1b806c4bac9",
+        "bytes": 3926,
+        "sha256": "55e00024b0d50af86902df6f07be04eb15a268e78a584784ae12a8d73f235c19",
         "executable": false
       },
       {
         "path": "backend/manifest.json",
-        "bytes": 7275,
-        "sha256": "72966c34c95aebc9286e475dbf8ce7395fbf2bb0617ca836a388878933fac410",
+        "bytes": 10635,
+        "sha256": "7a310d6ff7f6fa6399cf7d9f32c1019d01288efec2855ea93d563ee9e044696b",
         "executable": false
       },
       {
@@ -1016,27 +1016,39 @@
         "executable": false
       },
       {
+        "path": "backend/src/accounts.ts",
+        "bytes": 4357,
+        "sha256": "fd66f2af75f3787fd33c28686d30ed2d0e978fafa10a4d9e106f41b5bfe93761",
+        "executable": false
+      },
+      {
         "path": "backend/src/advice.ts",
-        "bytes": 8554,
-        "sha256": "ab4c56e60e7ca45515a4b1c65610104acca5f712aaab5b948f33b15c7cd56bdd",
+        "bytes": 8658,
+        "sha256": "8741058312d5899864292d73ba9e65024e569a4039febdc6e74a6aeb5716745e",
         "executable": false
       },
       {
         "path": "backend/src/catalog.ts",
-        "bytes": 4362,
-        "sha256": "fcbce1419b1b8c1566f204aa0e0ae02d99be9a5497f9b8979d8f9dbe5444e9e5",
+        "bytes": 5535,
+        "sha256": "69893719b2b84bd9523aa6d800522e6d7ec3bb66ccc85e345a90b70b513c7d38",
         "executable": false
       },
       {
         "path": "backend/src/catalogue.ts",
-        "bytes": 2888,
-        "sha256": "43e5b39f27c669a6eb0320347776723fb6ac219c83d9f9da3d628a70e3fbbb35",
+        "bytes": 3105,
+        "sha256": "f5c079418d802f7539a94527c33a51a6406340ce5919d22c19e1e7780a4f58a9",
         "executable": false
       },
       {
         "path": "backend/src/client.ts",
-        "bytes": 11140,
-        "sha256": "f0fe218f3d741d0e37ef6131d9a2fc14e39e7ca394329c04a7c982efc039b6da",
+        "bytes": 11217,
+        "sha256": "b71fdf4136d26d6cba0bdbae3cfec7becb1982310b5d84f38faa8a8531cc79a7",
+        "executable": false
+      },
+      {
+        "path": "backend/src/community.ts",
+        "bytes": 6988,
+        "sha256": "c6be9318a27adaf16f25e1e6b2f1b054ed18da133a78447b50b46c8b0f2194f7",
         "executable": false
       },
       {
@@ -1053,14 +1065,20 @@
       },
       {
         "path": "backend/src/director.ts",
-        "bytes": 12707,
-        "sha256": "f8256636d51a11c97012242940951f8beb08f2c7d95d2b021aa2d933b19af040",
+        "bytes": 16163,
+        "sha256": "dd0874b3f23268311f21e20346c3e9d5ec98f110a26f648b9472ff35e8e6d940",
         "executable": false
       },
       {
         "path": "backend/src/downloads.ts",
-        "bytes": 11010,
-        "sha256": "eee51bf5eb21f3392a2b5a577b44b9786df21d1593da0ad977656ac1ea570767",
+        "bytes": 12038,
+        "sha256": "7e07d22861aeee8bff0cdf17bbf2865ae97be74762cd6f1d826f3180f4d286de",
+        "executable": false
+      },
+      {
+        "path": "backend/src/draft.ts",
+        "bytes": 11653,
+        "sha256": "da33bd3c110d3a6d6708d9cf4950c068cd75115c8c806aeda394ca31a3155fed",
         "executable": false
       },
       {
@@ -1070,9 +1088,15 @@
         "executable": false
       },
       {
+        "path": "backend/src/eyes.ts",
+        "bytes": 12719,
+        "sha256": "1aa731db6fdff19000bfe6d21b7fcef0a321622ab9efac954aa377bf83b3cd9d",
+        "executable": false
+      },
+      {
         "path": "backend/src/families.ts",
-        "bytes": 7711,
-        "sha256": "ce35fd60aa3f50284fe9c347424ad8e0dea287d0af4f28cff58b112b36633edd",
+        "bytes": 8378,
+        "sha256": "af0de2b6926e4e66d137046f7eda87dd6ef88c94ff760554f42ad3c35026b84e",
         "executable": false
       },
       {
@@ -1083,8 +1107,14 @@
       },
       {
         "path": "backend/src/http.ts",
-        "bytes": 10182,
-        "sha256": "73e441bf158e1af1d9a3e11b6db54ec8453b4b2644e5932324e1c47ea3b03c58",
+        "bytes": 14605,
+        "sha256": "f1289ec6dc7fa72e9051dc0e9ce0edd895d2a66eb9f62bdc14ecf045564f728b",
+        "executable": false
+      },
+      {
+        "path": "backend/src/hub.ts",
+        "bytes": 6684,
+        "sha256": "c7397bf552c1bdea4f8b6e65db2e9a1d4ae3c5abb989d152c81ca03f3c6d7c77",
         "executable": false
       },
       {
@@ -1100,9 +1130,21 @@
         "executable": false
       },
       {
+        "path": "backend/src/kept.ts",
+        "bytes": 3042,
+        "sha256": "f537fdbe5c5e96eaa69dd9ca38ecdfd85ddd745519c234d4beb5ec306bea5f6d",
+        "executable": false
+      },
+      {
+        "path": "backend/src/learned.ts",
+        "bytes": 14639,
+        "sha256": "1eb6e3b332c99a423aea2a4b54591cc7f539455eae9d921e86eb438e036d1323",
+        "executable": false
+      },
+      {
         "path": "backend/src/library.ts",
-        "bytes": 15798,
-        "sha256": "e131c348154a6eaec09bcbc7b11facdebd31e42053f28dc057492d4f82ec23d1",
+        "bytes": 20080,
+        "sha256": "e511934c8a662723bc4c48d950a6be6f7a5ad20dd120af1ddd9d0f6653fb2a9b",
         "executable": false
       },
       {
@@ -1118,9 +1160,87 @@
         "executable": false
       },
       {
+        "path": "backend/src/lora-bases.ts",
+        "bytes": 9417,
+        "sha256": "f3129ad193efd9336d1f75171a7b0a9bc3acd25e3122877e69a616d833d8cf0f",
+        "executable": false
+      },
+      {
+        "path": "backend/src/lora-civitai.ts",
+        "bytes": 6723,
+        "sha256": "1f3d77a9701f1178ba2e2888297fbfb1980b8a60e2158003dd7736d6e50e6333",
+        "executable": false
+      },
+      {
+        "path": "backend/src/lora-file.ts",
+        "bytes": 6581,
+        "sha256": "ca71587ca58af06769877c71b4173bb91a5b6a5e950492b65aff7b5e9b127549",
+        "executable": false
+      },
+      {
+        "path": "backend/src/lora-fit.ts",
+        "bytes": 7131,
+        "sha256": "ad06966741006bf201d26d3dcc0a82ac7fb59ef4beb08f4a01883984d179c207",
+        "executable": false
+      },
+      {
+        "path": "backend/src/lora-huggingface.ts",
+        "bytes": 6337,
+        "sha256": "1120e83590ed24cbf8a76ac5711f0681d04b1d708abd808a0e97fba690fca5d6",
+        "executable": false
+      },
+      {
+        "path": "backend/src/lora-modelscope.ts",
+        "bytes": 5469,
+        "sha256": "605e8314c873b01c3535825159f485dafc2a7262f755a417e441f7e962bae3e5",
+        "executable": false
+      },
+      {
+        "path": "backend/src/lora-notes.ts",
+        "bytes": 6533,
+        "sha256": "3db7f6182bf3d5bd2c637b92c0415cd18185e7df0c502ae86b387a62e5fce5e2",
+        "executable": false
+      },
+      {
+        "path": "backend/src/lora-page.ts",
+        "bytes": 11681,
+        "sha256": "9e5846d394d18cab8e23f077b06f5c39cb3d72f9743d845d0c1272372efff913",
+        "executable": false
+      },
+      {
+        "path": "backend/src/lora-review.ts",
+        "bytes": 16783,
+        "sha256": "24d5bd74811f5f58412491dbf015c182562faf14055fdbd23aa3048cd5b37534",
+        "executable": false
+      },
+      {
+        "path": "backend/src/lora-sources.ts",
+        "bytes": 675,
+        "sha256": "ffe204289b745cfa62c2e3e461c5160d47f1663dcf5f5b383127acbf7cc71038",
+        "executable": false
+      },
+      {
+        "path": "backend/src/lora-targets.ts",
+        "bytes": 10209,
+        "sha256": "4e7484ff19e2d87945220585d7b92722c81db7841a9bd5f4f4d443fabbdeb96c",
+        "executable": false
+      },
+      {
+        "path": "backend/src/lora-types.ts",
+        "bytes": 6526,
+        "sha256": "c2da42cd550966be8c8c6e6f8bdbb3d6fb0b4cc71b7a937cf8a3f75a30fc32c1",
+        "executable": false
+      },
+      {
+        "path": "backend/src/loras.ts",
+        "bytes": 30853,
+        "sha256": "bfd72899196c803ab8a075a1b5b2c200eb2ad5b5b2bbe6d89ddced47ae72cf2b",
+        "executable": false
+      },
+      {
         "path": "backend/src/model-files.ts",
-        "bytes": 8342,
-        "sha256": "a51eb9b25d48cce24f0e9b60f3bc0a5ad6e8c729db1e39db5a00e73b96fe884b",
+        "bytes": 8884,
+        "sha256": "7a1527760b0b880bca3a9e7bd8026bf97d7cc2e596f8f47e1bfd5defc159be0f",
         "executable": false
       },
       {
@@ -1136,33 +1256,51 @@
         "executable": false
       },
       {
+        "path": "backend/src/pictures.ts",
+        "bytes": 6684,
+        "sha256": "19fa6810e6fbdd4d36006b2d8e133909ce4d7173ead3faf36ea1af61a302a67c",
+        "executable": false
+      },
+      {
         "path": "backend/src/prompts.ts",
-        "bytes": 9089,
-        "sha256": "dffe73162ea5bcc48052492e59c06985549b2d68efc24927b60262214ceee58f",
+        "bytes": 10344,
+        "sha256": "d9e253811952cb675008e3b51a137f79527e77ee1006157ae35dcb540dffbf3c",
         "executable": false
       },
       {
         "path": "backend/src/recipes-catalogue.ts",
-        "bytes": 5160,
-        "sha256": "57b7ca9e3e8d683c933200aeb66ca7dbc1d539f934852202f4107dd07ea7b4fb",
+        "bytes": 5550,
+        "sha256": "871cbffcdec3892c0ea028a42beefa6dab504fe7b6db5c052e0855c53878a4ff",
         "executable": false
       },
       {
         "path": "backend/src/recipes-image.ts",
-        "bytes": 17488,
-        "sha256": "81146dca42c1db8297bb8c391f7a0cd3b86620e384a9b6d22269fcc9c4d76596",
+        "bytes": 17724,
+        "sha256": "2b9349a875398b38523cbdb3cfc62576d3a4fbabff04d53213608ab033a4b2be",
         "executable": false
       },
       {
         "path": "backend/src/recipes-video.ts",
-        "bytes": 11952,
-        "sha256": "511505c8bcecc72f49a70eb5cbf970a8a921d4c95a53beba241a47ecabd77e9b",
+        "bytes": 12970,
+        "sha256": "bf34bffdcaf3f23176e72ff1e3ba83d0da1015a3500e95e4313d7836b46bb1d5",
         "executable": false
       },
       {
         "path": "backend/src/recipes.ts",
-        "bytes": 8554,
-        "sha256": "a8680cf9df52fe4c4a943dee9505d98bc9b41fbabe7bba0e27ea1c5c5cb3989a",
+        "bytes": 10730,
+        "sha256": "59b188a318759b4c55bc3577e20075de28c5eda6029dac7d9d5f935b52a30bd6",
+        "executable": false
+      },
+      {
+        "path": "backend/src/reverse.ts",
+        "bytes": 5604,
+        "sha256": "b19bffaa39f70e234ebe0e305d631b7570d0d91457663b79acd49f44999196b0",
+        "executable": false
+      },
+      {
+        "path": "backend/src/safetensors.ts",
+        "bytes": 7744,
+        "sha256": "112cfda5b764730989f956b155c05316f72b2611cb743f407f8dd5d11e861061",
         "executable": false
       },
       {
@@ -1172,27 +1310,81 @@
         "executable": false
       },
       {
+        "path": "backend/src/simplify.ts",
+        "bytes": 12423,
+        "sha256": "68c80e626092651f82122e38a967527253d282a428276bc23ea995ef4b4b5aae",
+        "executable": false
+      },
+      {
         "path": "backend/src/store.ts",
-        "bytes": 6327,
-        "sha256": "345b98b692d91ba05558eb612b9534d09c9e978a6b9042b64c13aa1812b426cf",
+        "bytes": 6589,
+        "sha256": "e8e73c2c91e2419aa000feafcfecd52feed0bf630cc32abaf3569d0d312df3c0",
         "executable": false
       },
       {
         "path": "backend/src/studio.ts",
-        "bytes": 14119,
-        "sha256": "228b649e45dc183a89be29bf7f01e38aea371a7452ae0d02139e3cd5f7e8128f",
+        "bytes": 16243,
+        "sha256": "735fc01182c469cd98a59b2913aecd9c95b65efb72690cd738f08081801c6cd2",
         "executable": false
       },
       {
         "path": "backend/src/templates.ts",
-        "bytes": 6214,
-        "sha256": "34297c92aea45bcb4a8d605224a5f86cf2b6d46e497a96ab6645a1666eeee08e",
+        "bytes": 6776,
+        "sha256": "a566b785313f9580d3b29bb6b57e132f877fa8c818994b86bd6a36a6e2c29c56",
+        "executable": false
+      },
+      {
+        "path": "backend/src/toolkit-list.ts",
+        "bytes": 9611,
+        "sha256": "0442896abb9d34489e1d1f70dff3eb5e662f3a893ed285e623e90f6492dab727",
+        "executable": false
+      },
+      {
+        "path": "backend/src/toolkit.ts",
+        "bytes": 12842,
+        "sha256": "62034d8066f48523fbae69a9133b0cced71c355ea60191bed8d4a25e47135338",
         "executable": false
       },
       {
         "path": "backend/src/tools.ts",
-        "bytes": 19397,
-        "sha256": "3d5d9949c393da7b90ce5423077b58134ba29ac6124b737eb6e04d1842ab0ee8",
+        "bytes": 20706,
+        "sha256": "40b85d96f87d98c6129cbd5f1902126b1f6533276c23a6f33d3fcfdc3f73ff91",
+        "executable": false
+      },
+      {
+        "path": "backend/src/train-caption.ts",
+        "bytes": 3909,
+        "sha256": "818278eddd228da1bbc64ca64abc65be9c70815dcd3a73ef6fa4d6c579ad64ee",
+        "executable": false
+      },
+      {
+        "path": "backend/src/train-comfy.ts",
+        "bytes": 12035,
+        "sha256": "44e65b4e33e167ff1bf8409affeeea4f997d021a8be1ae0067afde22aaa12c0a",
+        "executable": false
+      },
+      {
+        "path": "backend/src/train-plan.ts",
+        "bytes": 7483,
+        "sha256": "9cf9e9f41d989c293cec940c200b777ee95db1f983e281b641eae911e7e04755",
+        "executable": false
+      },
+      {
+        "path": "backend/src/train-sets.ts",
+        "bytes": 9707,
+        "sha256": "b3ca03df33113bc2040c6719dda138f770a4287c5de4683d617219d6d9214c2c",
+        "executable": false
+      },
+      {
+        "path": "backend/src/train-types.ts",
+        "bytes": 4467,
+        "sha256": "afc5078d470945187c17c4e6bdba7ab61d182986f539d18bbab02a8b50b40403",
+        "executable": false
+      },
+      {
+        "path": "backend/src/train.ts",
+        "bytes": 27329,
+        "sha256": "397cc73556aac463c12d15e7bfed1dac95c890c406e41d8d3e29ddea9cd8eb01",
         "executable": false
       },
       {
@@ -1203,8 +1395,8 @@
       },
       {
         "path": "backend/src/types.ts",
-        "bytes": 3704,
-        "sha256": "25fafdb7a5098fd0bce3a0f5b4bf4f5bbf7aae913810036becea58ca444c4745",
+        "bytes": 3901,
+        "sha256": "03463314275b4304cccdadff84a37c6408fad78f4f1bccbeb31870e7269975f8",
         "executable": false
       },
       {
@@ -1214,21 +1406,27 @@
         "executable": false
       },
       {
+        "path": "backend/src/web.ts",
+        "bytes": 1835,
+        "sha256": "e7670687604d0e402d6532ec48ed766b57d717b041e3d06fb7f36547d984f5f4",
+        "executable": false
+      },
+      {
         "path": "backend/src/work.ts",
-        "bytes": 17593,
-        "sha256": "70284c749bf6847c81703b2ec7d798d15a5867fed6ce77ff75e4b27b18c41aef",
+        "bytes": 18322,
+        "sha256": "5319d41d321552fd6fc782ce9e0dc24b04ae0b613afe34aa3f7bf64de745086a",
         "executable": false
       },
       {
         "path": "frontend/optional-comfyui.css",
-        "bytes": 51187,
-        "sha256": "99d1a15eab2b99a0f6d45ef36ad8c7063650b845b8d3e37dd50abde3396a5d62",
+        "bytes": 72196,
+        "sha256": "14c4fb86acf8e3e87781073ebf25ab1df8c15225073c5602bc4b4744c5801292",
         "executable": false
       },
       {
         "path": "frontend/optional-comfyui.js",
-        "bytes": 220469,
-        "sha256": "71c55ebca3e04921ce0c65eaef9f1ba50ee8d21da8bf4005dde615a8abee43a3",
+        "bytes": 339504,
+        "sha256": "a95766c0d2ae5934e3317383338f443be5a83e7808f737ac2872c3a3f48bf6ae",
         "executable": false
       }
     ]

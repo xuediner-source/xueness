@@ -2,14 +2,20 @@
   "apiVersion": 2,
   "id": "comfyui",
   "name": "ComfyUI 画室",
-  "description": "在自己的电脑上画图、做视频：用一句话说想要什么，Xueness 里的文本模型写提示词、选工作流、连节点，再交给本机的 ComfyUI 生成。会看你的显卡，从五十个左右的模型家族里为每件事推荐合适的。支持文生图、改图、局部重画、放大、文生视频和图生视频，带节点图、队列、历史、官方模板和教程。ComfyUI 是独立程序，可以接已经装好的，也可以在引导下安装官方版本。",
-  "version": "1.0.0",
+  "description": "在自己的电脑上画图、做视频：用一句话说想要什么，Xueness 里的文本模型写提示词、选工作流、连节点，再交给本机的 ComfyUI 生成。会看你的显卡，从五十个左右的模型家族里为每件事推荐合适的。支持文生图、改图、局部重画、放大、文生视频和图生视频，带节点图、队列、历史、官方模板和教程。带 LoRA 市场：实时连着社区，先让文本模型审查再安装；也能用自己的图片练 LoRA，把一张图反推成提示词。ComfyUI 是独立程序，可以接已经装好的，也可以在引导下安装官方版本。",
+  "version": "1.1.0",
   "defaultEnabled": false,
   "installPackage": "xueness-comfyui",
   "dependencies": ["providers"],
   "capabilities": {
-    "fs": { "read": ["state", "workspace"], "write": ["state", "workspace"] },
-    "net": { "connect": ["loopback", "huggingface.co", "*.hf.co", "github.com", "api.github.com", "*.githubusercontent.com", "api.comfy.org", "cdn.comfy.org", "civitai.com"], "listen": ["loopback"] },
+    "fs": {
+      "read": ["state", "workspace"],
+      "write": ["state", "workspace"]
+    },
+    "net": {
+      "connect": ["loopback", "*:443"],
+      "listen": ["loopback"]
+    },
     "exec": ["python", "tar", "taskkill"]
   },
   "httpFamilies": ["comfyui"],
@@ -24,7 +30,7 @@
   ],
   "commands": [],
   "panels": ["comfyui"],
-  "modules": ["types", "graph", "nodes", "validate", "troubles", "catalogue", "model-files", "families", "recipes", "recipes-image", "recipes-video", "recipes-catalogue", "demand", "advice", "catalog", "client", "live", "store", "jobs", "locate", "engine", "downloads", "setup", "packs", "convert", "templates", "prompts", "director", "library", "work", "studio", "http", "tools", "index"],
+  "modules": ["types", "web", "safetensors", "graph", "nodes", "validate", "simplify", "pictures", "troubles", "catalogue", "model-files", "families", "recipes", "recipes-image", "recipes-video", "recipes-catalogue", "demand", "advice", "catalog", "client", "hub", "live", "store", "kept", "accounts", "jobs", "locate", "engine", "lora-types", "lora-bases", "lora-page", "lora-sources", "lora-civitai", "lora-huggingface", "lora-modelscope", "lora-file", "lora-fit", "lora-review", "lora-notes", "lora-targets", "loras", "downloads", "setup", "packs", "convert", "draft", "templates", "community", "prompts", "director", "work", "eyes", "library", "learned", "reverse", "train-types", "train-plan", "train-sets", "train-caption", "train-comfy", "toolkit-list", "toolkit", "train", "studio", "http", "tools", "index"],
   "frontendModules": [],
   "backendAssets": [],
   "dataFiles": ["assets/NOTICE.md", "assets/catalog.json"],
@@ -40,6 +46,12 @@
     { "id": "comfyui.setup", "name": "自动找到已经装好的 ComfyUI，或引导安装官方桌面版、官方便携版", "nameEn": "Finds a ComfyUI that is already installed, or guides through the official desktop or portable version" },
     { "id": "comfyui.advice", "name": "生成模型推荐：看显卡和内存，为画图、改图、重画、局部重画、放大和做视频各挑「推荐、更快、更强」三个，说明跑不跑得动、为什么、能不能商用；选中就成为能直接用的工作流", "nameEn": "Generation model advice: reads the graphics card and memory and picks a recommended, a faster and a stronger model for each kind of picture and video, says whether and why it runs and what its licence allows, and turns the choice into a workflow ready to use" },
     { "id": "comfyui.models", "name": "模型文件：列出每个工作流要的文件，下载前显示来源、大小、许可证和磁盘空间，支持断点续传与校验", "nameEn": "Model files: lists what each workflow needs, shows source, size, licence and disk space before a download, resumes and verifies" },
+    { "id": "comfyui.community", "name": "跟着社区走：底模清单、官方模板库和模型文件的信息都联网实时读，新出的模型一点就整理成能直接用的工作流，不用等画室更新；连不上时用上一次的", "nameEn": "Keeps up with the community: base models, the official template library and the facts about model files are read live, and a model that has just come out becomes a workflow with one click, without waiting for an update; when a site is away the last answer is used" },
+    { "id": "comfyui.loras", "name": "LoRA 市场：实时连着 Civitai、Hugging Face 和魔搭，按你电脑上的模型或任何一个社区底模来找，看清作者、许可证和触发词，装好就能开着画", "nameEn": "LoRA market: asks Civitai, Hugging Face and ModelScope live, for the models on this computer or any base model of the community, with author, licence and trigger words, ready to use once installed" },
+    { "id": "comfyui.lora_review", "name": "安装前审查：拿文件里的层和你的模型实际比对，再让你选的文本模型审一遍，通过才能装；没有模型可审时，可以签一份协议自己承担风险", "nameEn": "A review before installing: the file's layers are measured against your model, then a text model you pick reviews it, and only a pass installs; when no model can judge it, you may sign an agreement and take the risk yourself" },
+    { "id": "comfyui.accounts", "name": "登录下载：有些文件只给登录的人，填上你自己的 Civitai 或 Hugging Face Key 就能直接下；Key 只存在本机，只告诉它自己的网站", "nameEn": "Downloads that need an account: with your own Civitai or Hugging Face key such files are fetched directly; the key stays on this computer and is told to its own site only" },
+    { "id": "comfyui.training", "name": "自己练 LoRA：放进图片，自动写说明、查重复和模糊、算好步数，交给本机的 ai-toolkit 或 ComfyUI 去练，练完每份画一张来比，挑中的直接能用；素材是普通文件夹，别的训练器也能读", "nameEn": "LoRAs of your own: add pictures, have captions written, copies and blur found and the steps worked out, hand them to ai-toolkit or ComfyUI on this computer, compare the saves with one picture each and use the one you like; the collection is a plain folder other trainers read too" },
+    { "id": "comfyui.reverse_prompt", "name": "看图写提示词：把一张图反推成提示词，可以要整张、只要风格或只要构图，改一改就能接着画；可以用本机 ComfyUI 里的看图模型，图片不离开电脑", "nameEn": "Prompt from a picture: turns a picture back into a prompt, for all of it, only its look or only its arrangement, ready to change and draw; a vision model in ComfyUI can do it, so that the picture stays on this computer" },
     { "id": "comfyui.templates", "name": "浏览和打开 ComfyUI 官方模板库里能在本机运行的模板", "nameEn": "Browse and open the templates of ComfyUI's official library that run on this computer" },
     { "id": "comfyui.extensions", "name": "缺少节点时查出它属于哪个扩展，说明来源与风险，经同意后安装指定版本", "nameEn": "Finds the extension a missing node belongs to, explains its source and risks, and installs one exact version after consent" },
     { "id": "comfyui.learn", "name": "教程：首次引导、分任务的步骤、一键套用的示例、参数的大白话解释和常见报错的解决办法，中英文齐全", "nameEn": "Lessons: a first-use guide, steps for each task, examples to use with one click, settings in plain words and fixes for common errors, in Chinese and English" },

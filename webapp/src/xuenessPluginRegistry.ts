@@ -52,7 +52,7 @@ export const XUENESS_PLUGIN_REGISTRY = {
   providers: { name: "模型供应商", description: "保存模型配置，发现 OpenAI 兼容服务模型，设置轻量参数并诊断本地接口兼容性；模型适配评估只读 Hugging Face 文件头，按显存与内存判断各推理引擎能否运行及量化选择；本机部署扫描这台电脑，直接推荐该跑的模型并带你接入。", panels: ["providers", "local-deploy"] },
   magpie: { name: "Magpie 模型网关", description: "可选下载的 magpie 本机模型网关（yetone/magpie 原版程序，MIT）。统一管理 API 密钥、订阅登录账号与路由组，查看额度与用量，并在会话中使用它的模型。取代订阅中心与 WorkBuddy 号池。", panels: ["magpie"] },
   colab: { name: "Google Colab 模型部署", description: "直接连接 Google Colab 服务（不需要 Colab CLI，Windows / macOS / Linux 通用）：Agent 可创建 GPU/TPU 运行时、运行 Python 或 Shell、上传下载文件，按 GPU 档位排序推荐模型并一键部署 Ollama / vLLM / llama-server / Strata，经本机回环 SSH 隧道接入 Xueness 会话模型。使用 Colab 内部接口，Google 可能随时更改。", panels: ["colab"] },
-  comfyui: { name: "ComfyUI 画室", description: "在自己的电脑上画图、做视频：用一句话说想要什么，Xueness 里的文本模型写提示词、选工作流、连节点，再交给本机的 ComfyUI 生成。支持文生图、改图、局部重画、放大、文生视频和图生视频，带节点图、队列、历史、官方模板和教程。ComfyUI 是独立程序，可以接已经装好的，也可以在引导下安装官方版本。", panels: ["comfyui"] },
+  comfyui: { name: "ComfyUI 画室", description: "在自己的电脑上画图、做视频：用一句话说想要什么，Xueness 里的文本模型写提示词、选工作流、连节点，再交给本机的 ComfyUI 生成。支持文生图、改图、局部重画、放大、文生视频和图生视频，带节点图、队列、历史、官方模板和教程。带 LoRA 市场，也能用自己的图片练 LoRA。ComfyUI 是独立程序，可以接已经装好的，也可以在引导下安装官方版本。", panels: ["comfyui"] },
   tavern: { name: "酒馆", description: "角色扮演：SillyTavern 兼容的角色卡、世界书、预设与人设，在酒馆自己的界面中开始与继续角色扮演对话，并为每个故事保留单独的故事记忆。", panels: ["tavern"] },
   native_ops: { name: "原生操作工具", description: "由固定 Rust worker 提供的有界工作区文件与文档工具；命令执行仍由 Xueness 宿主管理。", panels: [] },
   batch_calls: { name: "批量调用", description: "提示 Agent 在同一步发出互不依赖的侦查调用，并在上下文压缩后恢复这条规则。", panels: [] },
