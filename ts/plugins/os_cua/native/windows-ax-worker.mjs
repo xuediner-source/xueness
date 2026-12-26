@@ -4,6 +4,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { realpathSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -1319,8 +1320,10 @@ export function createAxWorker(native, deps = {}) {
 
 function isMainModule() {
   if (!process.argv[1]) return false;
-  const entry = resolve(process.argv[1]);
-  const self = resolve(fileURLToPath(import.meta.url));
+  // Node resolves links for modules, not for the command line: compare the real files.
+  const real = (path) => { try { return realpathSync(path); } catch { return resolve(path); } };
+  const entry = real(process.argv[1]);
+  const self = real(fileURLToPath(import.meta.url));
   return process.platform === 'win32' ? entry.toLowerCase() === self.toLowerCase() : entry === self;
 }
 

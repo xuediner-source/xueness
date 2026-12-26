@@ -8,7 +8,7 @@
  */
 import { join } from "node:path";
 import { isDict } from "@xueness/contracts";
-import { checkEndpointKey, EndpointSettingsError, normalizeEndpoint, publicEndpoint, readSettingsFile, saveEndpointKey, writeSettingsFile, type ModelEndpoint } from "@xueness/sessions";
+import { checkEndpointKey, EndpointSettingsError, guardedSettings, normalizeEndpoint, publicEndpoint, saveEndpointKey, writeSettingsFile, type ModelEndpoint } from "@xueness/sessions";
 
 export interface JudgeSelection { providerId: string; model: string | null }
 /** What judges: a model from the model settings, or the user's own endpoint. */
@@ -83,10 +83,9 @@ export function normalizeSettings(value: unknown, base: Readonly<JudgeSettings> 
   };
 }
 
-/** Stored settings; a missing file is the defaults. A link, an oversized or an invalid file is refused. */
+/** Stored settings; a missing file is the defaults. A damaged file gives way to its last good copy; a link is refused. */
 export function readJudgeSettings(stateDir: string): JudgeSettings {
-  const stored = readSettingsFile(settingsPath(stateDir));
-  return stored === null ? { ...DEFAULT_JUDGE_SETTINGS } : normalizeSettings(stored);
+  return guardedSettings(stateDir, "tool_judge/settings.json", KEYS, normalizeSettings) ?? { ...DEFAULT_JUDGE_SETTINGS };
 }
 
 /** Merge a submitted patch into the stored settings and write them atomically. `apiKey` (text, or null to remove it) is stored apart. */

@@ -4,7 +4,7 @@
  * `{ok:false, error}`; it never escapes as an exception to the UI.
  */
 import { t as tr, tf as trf } from '../../i18n';
-import { fetchCsrfToken, invalidateCsrfToken } from '../../xuenessBridge';
+import { fetchCsrfToken, invalidateCsrfToken, plainServerText } from '../../xuenessBridge';
 import { SessionRequestError, createSessionHttpError, createSessionNetworkError, createUnreadableSessionResponseError, friendlyModelSetupError } from './sessionRequestErrors';
 
 export function toErrorMessage(error: unknown): string {
@@ -35,7 +35,7 @@ async function requestJson<T>(path: string, init: RequestInit): Promise<T> {
     const detail = errorPayload?.error;
     const code = errorPayload?.error_code ?? errorPayload?.code;
     const errorCode = typeof code === 'string' && code.trim() ? code : undefined;
-    const backendDetail = typeof detail === 'string' && detail.trim() ? detail : undefined;
+    const backendDetail = typeof detail === 'string' && detail.trim() ? plainServerText(detail) : undefined;
     const appendDetail = (message: string) => backendDetail ? trf('{0}\n服务器说明：{1}', [message, backendDetail]) : message;
     if (code === 'yolo_confirmation_required') {
       throw createSessionHttpError(response.status, errorCode, backendDetail, appendDetail(tr('发送前需要确认完全访问，请重新发送并完成确认。')));

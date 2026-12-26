@@ -8,11 +8,12 @@ import { ProviderCompatibilitySettings } from './ProviderCompatibilitySettings';
 import { ProviderLightweightAdvanced } from './ProviderLightweightAdvanced';
 import { ProviderSetupGuide } from './ProviderPanels';
 import {
-  adjustedLightweightOutput, CAPABILITIES, draftsEqual, isLoopbackHttpEndpoint, isLoopbackIpLiteral, LIGHTWEIGHT_DEFAULT_CONTEXT,
+  adjustedLightweightOutput, CAPABILITIES, draftsEqual, LIGHTWEIGHT_DEFAULT_CONTEXT, plainHttpReach,
   LIGHTWEIGHT_DEFAULT_OUTPUT, LOCAL_ENDPOINTS, MAX_CONTEXT_WINDOW, MIN_CONTEXT_WINDOW, newProviderDraftChanged, providerDraftFromSummary,
   providerDraftWithEndpoint, providerDraftWithLocalEndpoint, REASONING_LEVELS, UNSAVED_ACTIONS_HELP_ID, validateProviderDraft,
 } from './providerDraft';
 import type { ProviderDraft } from './providerDraft';
+import { modelProblemText } from './modelProblem';
 
 export function ProviderEditor({
   draft,
@@ -97,7 +98,7 @@ export function ProviderEditor({
       ? providerDraftWithEndpoint(draft, value as string)
       : { ...draft, [field]: value },
   );
-  const runtimeProfile = draft.runtimeProfile ?? 'standard';
+  const runtimeProfile = draft.runtimeProfile ?? 'standard', reach = plainHttpReach(draft.baseUrl);
   const changeRuntimeProfile = (value: 'standard' | 'lightweight') => {
     if (value === 'standard' && draft.toolCalling === 'json') return;
     onDraftChange({
@@ -162,6 +163,7 @@ export function ProviderEditor({
     {isNew && <ProviderSetupGuide />}
     {!isNew && <p className="xn-provider-test-note">{tr('对话测试只检查一次简短文本回复，不验证工具调用；服务商可能收取少量费用。')}</p>}
     {testResult && <p className="xn-provider-test-feedback" role="status"><Check size={15} aria-hidden="true" />{tf('对话测试成功，响应时间 {0} ms（未验证工具）', [testResult.latencyMs])}</p>}{testResult && original && !changed && <LocalRuntimeProbe providerId={original.id} runKey={testResult} disabled={busy || locked} onApply={s => onDraftChange({ ...draft, ...(s.contextWindow ? { contextWindow: s.contextWindow, maxOutputTokens: runtimeProfile === 'lightweight' ? adjustedLightweightOutput(s.contextWindow, draft.maxOutputTokens) : draft.maxOutputTokens } : {}), ...(s.toolCalling ? { toolCalling: s.toolCalling } : {}) })} />}
+    {original?.problem && !changed && <p className="xn-provider-test-feedback xn-provider-test-feedback--error" role="alert" data-testid="provider-problem"><Radio size={15} aria-hidden="true" />{tf('这个配置还不能用：{0}', [modelProblemText(original.problem)])}</p>}
     {testError && <p className="xn-provider-test-feedback xn-provider-test-feedback--error" role="alert"><Radio size={15} aria-hidden="true" />{tr('连接测试失败：')}{testError}</p>}
 
     <section className="xn-provider-section">
@@ -199,13 +201,21 @@ export function ProviderEditor({
           <input autoComplete="off" disabled={locked} value={draft.baseUrl} onChange={event => update('baseUrl', event.currentTarget.value)} placeholder="https://api.example.com/v1" required aria-label={tr('API 地址')} spellCheck={false} />
         </label>
       </div>
-      {isLoopbackHttpEndpoint(draft.baseUrl) && <fieldset className="xn-provider-option-list xn-provider-loopback-http" disabled={locked} data-testid="provider-loopback-http-opt-in">
+      {reach === 'computer' && <fieldset className="xn-provider-option-list xn-provider-loopback-http" disabled={locked} data-testid="provider-loopback-http-opt-in">
         <legend>{tr('本机 HTTP 安全授权')}</legend>
         <label>
           <input type="checkbox" checked={draft.allowLoopbackHttp} onChange={event => update('allowLoopbackHttp', event.currentTarget.checked)} aria-describedby="provider-loopback-http-help" />
           <span>{tr('允许此配置通过未加密 HTTP 连接到本机回环地址')}</span>
         </label>
-        <small id="provider-loopback-http-help">{tr('仅适用于 127.0.0.0/8 或 ::1 等回环 IP 字面地址，不适用于 localhost、域名或远程 HTTP。此授权只作用于当前配置；标准档仍需要 API 密钥。')}</small>
+        <small id="provider-loopback-http-help">{tr('只对这台电脑有效：127.0.0.1、::1 或 localhost。此授权只作用于当前配置。')}</small>
+      </fieldset>}
+      {reach === 'network' && <fieldset className="xn-provider-option-list xn-provider-loopback-http" disabled={locked} data-testid="provider-lan-http-opt-in">
+        <legend>{tr('局域网 HTTP 授权')}</legend>
+        <label>
+          <input type="checkbox" checked={draft.allowLanHttp} onChange={event => update('allowLanHttp', event.currentTarget.checked)} aria-describedby="provider-lan-http-help" />
+          <span>{tr('这台机器在我自己的网络里，允许此配置用未加密 HTTP 连接它')}</span>
+        </label>
+        <small id="provider-lan-http-help">{tr('密钥和对话会以明文经过你的网络。地址如果通向公网，会拒绝连接；公网服务请用 https。')}</small>
       </fieldset>}
       <div className="xn-provider-local-endpoints" role="group" aria-label={tr('本地服务地址模板')}>
         <span>{tr('本地服务地址模板')}</span>
@@ -236,7 +246,7 @@ export function ProviderEditor({
           {keyVisible ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
         </button>
       </div>
-      {runtimeProfile === 'lightweight' && draft.protocol === 'openai' && isLoopbackIpLiteral(draft.baseUrl) && <p className="xn-provider-hint">{tr('本地 127.0.0.1 或 ::1 服务可将密钥留空；留空仍会保留已保存的密钥。')}</p>}
+      {(reach === 'computer' || reach === 'network') && <p className="xn-provider-hint">{tr('本机和局域网里的服务通常不需要密钥，可以留空；留空仍会保留已保存的密钥。')}</p>}
     </section>
 
     <section className="xn-provider-section">

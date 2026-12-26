@@ -5,3 +5,4 @@ export * from "./extension.ts";
 export * from "./names.ts";
 export * from "./projection.ts";
 export * from "./validation.ts";
+export * from "./wire-names.ts";

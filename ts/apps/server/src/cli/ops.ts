@@ -6,7 +6,9 @@
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { isDict, pyJsonLoads } from "@xueness/contracts";
-import { OpenAICompatible } from "@xueness/providers";
+import { HOST_VERSION } from "@xueness/kernel";
+import { httpReach, OpenAICompatible, pyUrlSplit } from "@xueness/providers";
+import { stateRepairs } from "@xueness/sessions";
 import { doctor } from "@xueness/plugin-diagnostics";
 import { dispatchClone } from "@xueness/plugin-git";
 import { configurationError, discoverModels, loadDefault, ProfileStore, resolveSavedProvider } from "@xueness/plugin-providers";
@@ -60,6 +62,7 @@ export function register(sub: Sub): void {
   save.add("--tool-calling", { choices: ["native", "json"], default: null, help: "native API tools or lightweight JSON tool protocol" });
   save.add("--lightweight-options", { type: jsonObject, default: null, metavar: "JSON", help: "complete lightweight settings object; replaces prior values, use '{}' to clear" });
   save.add("--no-stream-usage", { action: "store_true", help: "omit stream_options.include_usage for compatibility" });
+  save.add("--allow-lan-http", { action: "store_true", help: "allow plain HTTP to a server in your own network, such as http://192.168.1.20:8080/v1" });
   save.add("--key-env", { help: "environment variable holding the API key; omit to keep existing key" });
   providers.add("discover", "explicitly list model IDs exposed by a saved OpenAI-compatible profile").add("id");
   const doctorCommand = sub.add("doctor", "read-only health report: plugins, storage, model configuration");
@@ -73,6 +76,7 @@ export function register(sub: Sub): void {
   for (const flag of ["--id", "--name", "--base-url", "--model"]) wizard.add(flag, { default: null });
   wizard.add("--protocol", { choices: ["openai", "anthropic"], default: null });
   wizard.add("--capabilities", { default: null, help: "optional comma-separated image,pdf,video input capabilities" });
+  wizard.add("--allow-lan-http", { action: "store_true", help: "allow plain HTTP to a server in your own network" });
   wizard.add("--api-key-env", { default: null, help: "read the key from this environment variable instead of a hidden prompt" });
 }
 
@@ -145,13 +149,30 @@ async function goalCommand(cli: Cli): Promise<number> {
   return cli.report(await cli.api(method, `/api/sessions/${enc(String(a.session))}/goal`, data));
 }
 
+/** Plain HTTP to this computer is allowed by typing its address; to another machine in the own network only with `lan`. */
+function plainHttp(base: unknown, lan: boolean): Row {
+  try {
+    const url = pyUrlSplit(String(base).trim()), reach = url.scheme === "http" ? httpReach(url.hostname) : null;
+    return reach === "computer" ? { allowLoopbackHttp: true } : reach === "network" && lan ? { allowLanHttp: true } : {};
+  } catch { return {}; }
+}
+const PROBLEMS: Record<string, [string, string]> = {
+  http_network: ["地址用的是未加密 HTTP。如果这台机器在你自己的网络里，请加上 --allow-lan-http；否则请改用 https。", "The address uses unencrypted HTTP. If the machine is in your own network, add --allow-lan-http; otherwise use https."],
+  http_internet: ["公网地址必须用 https。", "An address on the internet must use https."], key: ["还没有密钥：用 --key-env 指定保存密钥的环境变量。", "There is no key yet: name the environment variable that holds it with --key-env."],
+};
+/** Saved is not the same as usable: says what is missing. */
+function sayProblem(cli: Cli, profile: Row | undefined): void {
+  const problem = typeof profile?.problem === "string" ? PROBLEMS[profile.problem] ?? ["这个配置还不能用，请检查地址和模型名。", "This profile can not be used yet; check the address and the model name."] : null;
+  if (problem) err(problem[cli.args.language === "en" ? 1 : 0]!);
+}
+
 async function providersCommand(cli: Cli): Promise<number> {
   const a = cli.args;
   let reply: Reply;
   if (a.action === "list") reply = await cli.api("GET", "/api/providers");
   else if (a.action === "save") {
     const list = (value: string): string[] => value.split(",").map((item) => item.trim()).filter(Boolean);
-    const data: Row = { id: a.id, name: a.name || a.id, baseUrl: a.base_url, model: a.model };
+    const data: Row = { id: a.id, name: a.name || a.id, baseUrl: a.base_url, model: a.model, ...plainHttp(a.base_url, a.allow_lan_http) };
     if (a.protocol) data.protocol = a.protocol;
     if (a.capabilities != null) data.capabilities = list(a.capabilities);
     if (a.reasoning_levels != null) data.reasoningLevels = list(a.reasoning_levels);
@@ -168,13 +189,15 @@ async function providersCommand(cli: Cli): Promise<number> {
     reply = await cli.api("POST", "/api/providers", data);
   } else reply = await cli.api("POST", "/api/providers/discover", { id: a.id });
   if (reply[0] !== 200) throw new Error(String(reply[1]?.error));
-  out(dumps(reply[1], 2));
+  out(dumps(reply[1], 2)); sayProblem(cli, reply[1]?.provider);
   return 0;
 }
 
 const LABELS = {
-  zh: { title: "Xueness doctor（只读体检）", version: "版本", plugins: "插件", effective: "生效", blocked: "未生效", storage: "存储", writable: "可写", not_writable: "不可写", missing: "不存在", symlink: "符号链接", model: "模型", profiles: "个 profile", resolvable: "解析通过", unresolvable: "解析失败", env: "环境变量配置", no_default: "未设默认", ping_ok: "ping 通过", ping_fail: "ping 失败", overall: "整体", pass: "通过", fail: "存在问题" },
-  en: { title: "Xueness doctor (read-only)", version: "version", plugins: "plugins", effective: "effective", blocked: "not effective", storage: "storage", writable: "writable", not_writable: "not writable", missing: "missing", symlink: "symlink", model: "model", profiles: "profiles", resolvable: "resolves", unresolvable: "does not resolve", env: "environment configuration", no_default: "no default", ping_ok: "ping ok", ping_fail: "ping failed", overall: "overall", pass: "pass", fail: "problems found" },
+  zh: { title: "Xueness doctor（只读体检）", version: "版本", plugins: "插件", effective: "生效", blocked: "未生效", storage: "存储", writable: "可写", not_writable: "不可写", missing: "不存在", symlink: "符号链接", model: "模型", profiles: "个 profile", resolvable: "解析通过", unresolvable: "解析失败", env: "环境变量配置", no_default: "未设默认", ping_ok: "ping 通过", ping_fail: "ping 失败", overall: "整体", pass: "通过", fail: "存在问题",
+    damaged: "坏掉的文件", restored: "已换回上一份能用的", reset: "没有备份，用默认值", unreadable: "读不出来，请重新添加" },
+  en: { title: "Xueness doctor (read-only)", version: "version", plugins: "plugins", effective: "effective", blocked: "not effective", storage: "storage", writable: "writable", not_writable: "not writable", missing: "missing", symlink: "symlink", model: "model", profiles: "profiles", resolvable: "resolves", unresolvable: "does not resolve", env: "environment configuration", no_default: "no default", ping_ok: "ping ok", ping_fail: "ping failed", overall: "overall", pass: "pass", fail: "problems found",
+    damaged: "damaged file", restored: "the last good copy is back", reset: "no copy, the defaults apply", unreadable: "cannot be read, add it again" },
 };
 
 /** `doctor.report`: plugins, storage probes and the model target, plus an optional bounded ping. */
@@ -214,10 +237,10 @@ async function doctorReport(cli: Cli): Promise<number> {
       : !(provider instanceof OpenAICompatible) ? { ok: false, error: "model discovery is not supported for this protocol" }
         : await discoverModels(provider, 5).then((models) => ({ ok: true, models: Array.isArray(models) ? models.length : null }), () => ({ ok: false, error: "provider model discovery failed (details suppressed)" }));
   let document: Row;
-  try { document = await doctor({ stateDir: cli.state, ...(a.root != null ? { workspace: String(a.root) } : {}) }); }
+  try { document = await doctor({ stateDir: cli.state, version: HOST_VERSION, ...(a.root != null ? { workspace: String(a.root) } : {}) }); }
   catch (error) { err("ERROR: " + message(error)); return 1; }
   const storage = document.storage as Row, pingOk = model.ping === null || model.ping.ok === true;
-  Object.assign(document, { plugins, model, ok: Boolean(storage.stateDir.writable && storage.workspace.writable && model.resolvable && pingOk && !plugins.configurationError) });
+  Object.assign(document, { plugins, model, repairs: stateRepairs(cli.state), ok: Boolean(storage.stateDir.writable && storage.workspace.writable && model.resolvable && pingOk && !plugins.configurationError) });
   out(a.json ? dumps(document, 2) : formatReport(document, cli.language));
   return document.ok ? 0 : 1;
 }
@@ -226,9 +249,10 @@ function formatReport(document: Row, language: string): string {
   const label = language === "en" ? LABELS.en : LABELS.zh;
   const v = document.version, plugins = document.plugins, storage = document.storage, model = document.model;
   const stateLabel = (probe: Row): string => probe.symlink ? label.symlink : !probe.exists ? label.missing : probe.writable ? label.writable : label.not_writable;
-  const lines = [label.title, `${label.version}: xueness ${v.xueness}（Python ${v.python}, ${v.system}/${v.machine}）`, `${label.plugins}: ${plugins.installed}，${label.effective} ${plugins.effective}`];
+  const lines = [label.title, `${label.version}: Xueness ${v.xueness}（Node ${String(v.node).replace(/^v/, "")}, ${v.system}/${v.machine}）`, `${label.plugins}: ${plugins.installed}，${label.effective} ${plugins.effective}`];
   for (const row of plugins.blocked) lines.push(`  ${label.blocked}: ${row.id}（${!row.enabled ? "enabled=False" : "blockedBy=" + row.blockedBy.join(",")}）`);
   if (plugins.configurationError) lines.push("  configurationError: " + plugins.configurationError);
+  for (const row of document.repairs as Row[]) lines.push(`${label.damaged}: ${row.file}（${label[row.outcome as "restored" | "reset" | "unreadable"]}${row.keptAs ? `; ${row.keptAs}` : ""}）`);
   lines.push(`${label.storage}: ${storage.stateDir.path} ${stateLabel(storage.stateDir)}；${storage.workspace.path} ${stateLabel(storage.workspace)}`);
   const d = model.default, defaultText = d ? `${d.providerId || label.no_default} / ${d.model || ""}` : label.no_default;
   lines.push(`${label.model}: ${model.profiles.length} ${label.profiles}；${defaultText}；${model.resolvable ? label.resolvable : `${label.unresolvable}: ${model.error || ""}`}`);
@@ -256,6 +280,8 @@ async function onboarding(cli: Cli): Promise<number> {
     const data: Row = { id, name: await value(a.name, en ? "Display name" : "显示名称", existing.name ?? "Default provider"), protocol,
       baseUrl: await value(a.base_url, en ? "API base URL" : "API 地址", defaultUrl), model: await value(a.model, en ? "Model name" : "模型名称", existing.model) };
     if (a.capabilities != null) data.capabilities = String(a.capabilities).split(",").map((item) => item.trim()).filter(Boolean);
+    const near = Object.hasOwn(plainHttp(data.baseUrl, true), "allowLanHttp") && tty && /^y/i.test(await value(null, en ? "This address is not encrypted. Is the machine in your own network? (y/N)" : "这个地址没有加密。这台机器在你自己的网络里吗？(y/N)", "n"));
+    Object.assign(data, plainHttp(data.baseUrl, near || a.allow_lan_http));
     let key = a.api_key_env ? process.env[a.api_key_env] ?? "" : "";
     if (a.api_key_env && !key) throw new Error("the selected API key environment variable is empty");
     if (!key) key = await hiddenPrompt(en ? "API key (input hidden; Enter keeps an existing key): " : "API 密钥（输入不回显；回车保留现有密钥）：");
@@ -263,7 +289,7 @@ async function onboarding(cli: Cli): Promise<number> {
     const [status, result] = await cli.api("POST", "/api/providers", data);
     if (status >= 400) throw new Error(result?.error ?? "provider profile could not be saved");
     err(en ? "Provider profile saved; the key is never displayed." : "模型配置已保存；密钥不会显示。");
-    out(dumps(result, 2));
+    out(dumps(result, 2)); sayProblem(cli, result?.provider);
     return 0;
   } catch (error) {
     err("ERROR: " + (message(error) || (en ? "Setup cancelled" : "设置已取消")));

@@ -67,6 +67,7 @@ export * from "./structured-questions.ts";
 export * from "./question-api.ts";
 export { ComposerError, type ComposerScope } from "./composer-roots.ts";
 export { snapshot } from "./composer-attachments.ts";
+export type { DocumentReader } from "./attachment-text.ts";
 export type { ComposerCatalogOptions, PluginEntry } from "./composer-catalog.ts";
 export type { ComposerRemotePort } from "./composer-remote.ts";
 export { PreparedCache, type ComposerOptions } from "./composer-prepare.ts";

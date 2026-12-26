@@ -53,6 +53,8 @@ export interface PermissionSettings {
   /** The classifier knows POSIX shells only; under PowerShell every command asks unless a rule allows it. */
   shell?: "posix" | "powershell";
   planDraft?: PlanDraftPolicy | null;
+  /** Tools that only look at what the user gave (a picture read by the image model): plan mode asks as other modes do instead of refusing them. */
+  planTools?: readonly string[];
   /**
    * Absolute real directories outside the workspace the host owns for this
    * session (the visualization directory): reads and file changes inside them

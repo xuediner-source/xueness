@@ -1,18 +1,28 @@
 /**
  * `session_client.py`: an owned, bounded NDJSON JSON-RPC transport to
- * `xueness app-server` over ssh. It never retries a command; a timeout,
- * cancel or broken pipe closes the connection and reports the outcome unknown.
+ * `xueness app-server` over ssh. It never retries a command. A cancel, a broken
+ * pipe or a host that has gone silent closes the connection; a request that
+ * merely takes too long while others are answered ends alone. Either way its
+ * outcome is reported as unknown.
  */
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { isDict, pyDecodeUtf8, pyJsonDumps, pyJsonLoads, pyLen, PyValueError } from "@xueness/contracts";
 import { killTree, trackChild } from "@xueness/engine-tools";
-import { posixQuote } from "./exec.ts";
+import { appServerCommand, transportFailure, type ConnectFailure } from "./connect-failure.ts";
 import { posixOrThrow, sshArgv, sshEnv, type RemoteConnection } from "./store.ts";
 
 export const MAX_FRAME_BYTES = 1024 * 1024;
 export const MAX_PENDING = 128;
 const MAX_STDERR_COUNT = 16384;
+/** ssh itself notices a host that has gone away, also while nothing else is said. */
+const KEEP_ALIVE = ["-o", "ServerAliveInterval=20", "-o", "ServerAliveCountMax=3"];
+/** What a login script may print before the first answer: a greeting from `.bashrc`, for example. */
+const MAX_GREETING_LINES = 200, MAX_GREETING_BYTES = 65_536;
+/** Time for the last words of a program that has ended. */
+const LAST_WORDS_MS = 400;
+/** A run answers when it is over, and it may wait for the user in between. */
+export const NO_DEADLINE_SECONDS = 86_400;
 
 export class TransportError extends Error {
   override name = "TransportError";
@@ -53,30 +63,46 @@ export class SessionClient {
   private bufferedBytes = 0;
   private cancelTimer: ReturnType<typeof setInterval> | null = null;
   private writes: Promise<void> = Promise.resolve();
+  private greeting: { lines: number; bytes: number } | null = { lines: 0, bytes: 0 };
+  private lastFrame = 0;
+  private stderr = "";
+  private spawnError = false;
+  private ending: ReturnType<typeof setTimeout> | null = null;
 
   private readonly options: SessionClientOptions;
   constructor(options: SessionClientOptions) {
     this.options = options;
     posixOrThrow(options.row);
     // Only the saved directory is variable; no renderer command or executable.
-    const command = "cd -- " + posixQuote(typeof options.row.directory === "string" ? options.row.directory : ".") + " && exec xueness app-server --workspace-root .";
-    const argv = sshArgv(options.row, command);
+    const argv = sshArgv(options.row, appServerCommand(options.row), KEEP_ALIVE);
     const factory: Spawner = options.factory ?? ((file, args, spawnOptions) => spawn(file, [...args], spawnOptions));
     this.proc = factory(argv[0]!, argv.slice(1), { cwd: options.root, env: sshEnv(), stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell: false, detached: process.platform !== "win32" });
     this.untrack = trackChild(this.proc);
-    this.proc.once("exit", () => { this.untrack(); this.close("remote transport ended"); });
-    this.proc.on("error", () => this.close("remote transport ended"));
-    this.proc.stdin?.on("error", () => this.close("write failed"));
+    const ended = (): void => this.close("remote transport ended");
+    // The reason often arrives just after the end, so the streams get a moment to finish.
+    const ends = (): void => { if (!this.closed) this.ending ??= setTimeout(ended, LAST_WORDS_MS); };
+    this.proc.once("exit", () => { this.untrack(); ends(); });
+    this.proc.once("close", ended);
+    this.proc.on("error", (error: NodeJS.ErrnoException) => { this.spawnError ||= error.code === "ENOENT"; ended(); });
+    this.proc.stdin?.on("error", () => { if (this.proc.exitCode === null && !this.ending) this.close("write failed"); });
     this.proc.stdout?.on("data", (chunk: Buffer) => this.read(chunk));
-    this.proc.stdout?.on("end", () => this.close("remote transport ended"));
-    this.proc.stdout?.on("error", () => this.close("remote transport ended"));
-    // Never retain host output: credentials, paths and terminal controls can appear here.
-    this.proc.stderr?.on("data", (chunk: Buffer) => { this.stderrBytes = Math.min(MAX_STDERR_COUNT, this.stderrBytes + chunk.length); });
+    this.proc.stdout?.on("end", ends);
+    this.proc.stdout?.on("error", ended);
+    // Host output can hold credentials, paths and terminal controls: it is only searched for a known reason until the first answer, and never kept.
+    this.proc.stderr?.on("data", (chunk: Buffer) => {
+      this.stderrBytes = Math.min(MAX_STDERR_COUNT, this.stderrBytes + chunk.length);
+      if (this.greeting) this.stderr = (this.stderr + chunk.toString("utf8")).slice(-MAX_STDERR_COUNT);
+    });
     this.proc.stderr?.on("error", () => {});
   }
 
   get alive(): boolean {
     return !this.closed && this.proc.exitCode === null && this.proc.signalCode === null;
+  }
+
+  /** Why the host never answered. Only meaningful after a connection that ended before the first answer. */
+  get failure(): ConnectFailure {
+    return transportFailure({ exitCode: this.proc.exitCode, stderr: this.stderr, spawnError: this.spawnError });
   }
 
   request(method: string, params?: Record<string, unknown> | null, opts: { timeout?: number; requestId?: unknown; cancel?: { isSet(): boolean } | null } = {}): Promise<unknown> {
@@ -89,7 +115,7 @@ export class SessionClient {
     if (this.pending.size >= MAX_PENDING) throw new TransportError("too many pending requests");
     if (opts.cancel?.isSet()) throw new TransportError("request cancelled; outcome may be unknown");
     const rawTimeout = Number(opts.timeout ?? 30);
-    const timeout = Math.min(Math.max(Number.isFinite(rawTimeout) ? rawTimeout : 30, 0.01), 120) * 1000;
+    const timeout = Math.min(Math.max(Number.isFinite(rawTimeout) ? rawTimeout : 30, 0.01), NO_DEADLINE_SECONDS) * 1000;
     return new Promise<unknown>((resolveRequest, rejectRequest) => {
       let finished = false;
       const finish = (error: Error | null, value?: unknown): void => {
@@ -98,7 +124,12 @@ export class SessionClient {
         if (error) rejectRequest(error); else resolveRequest(value);
       };
       this.pending.set(rid, { settle: finish, cancel: opts.cancel ?? null });
-      const timer = setTimeout(() => { const error = new TransportError("request timed out; outcome may be unknown"); finish(error); this.close("request timed out"); }, timeout);
+      const sent = performance.now();
+      const timer = setTimeout(() => {
+        finish(new TransportError("request timed out; outcome may be unknown"));
+        // Not one word from the host since then: the line is dead. Otherwise only this request was slow.
+        if (this.lastFrame < sent) this.close("request timed out");
+      }, timeout);
       this.syncCancelTimer();
       // Writes are serialized; a broken pipe closes the connection.
       this.writes = this.writes.then(() => new Promise<void>((done) => {
@@ -155,7 +186,9 @@ export class SessionClient {
           line = seg;
         }
         start = end + 1;
-        this.frame(pyJsonLoads(pyDecodeUtf8(line), { rejectNonFinite: true }));
+        const frame = this.parse(line);
+        if (frame === undefined) continue;
+        this.frame(frame);
         if (this.closed) return;
       }
     } catch {
@@ -163,8 +196,20 @@ export class SessionClient {
     }
   }
 
+  /** One line as JSON. Until the first frame, lines that are none belong to a greeting and are passed over. */
+  private parse(line: Buffer): unknown {
+    if (!this.greeting) return pyJsonLoads(pyDecodeUtf8(line), { rejectNonFinite: true });
+    const text = line.toString("utf8"), at = text.indexOf('{"jsonrpc"');
+    if (at >= 0) { try { return pyJsonLoads(text.slice(at), { rejectNonFinite: true }); } catch { /* part of the greeting */ } }
+    this.greeting.lines += 1; this.greeting.bytes += line.length;
+    if (this.greeting.lines > MAX_GREETING_LINES || this.greeting.bytes > MAX_GREETING_BYTES) throw new TransportError("invalid remote frame");
+    return undefined;
+  }
+
   private frame(value: unknown): void {
     if (!isDict(value) || value.jsonrpc !== "2.0") throw new TransportError("invalid remote frame");
+    this.greeting = null; this.stderr = "";
+    this.lastFrame = performance.now();
     if (Object.hasOwn(value, "id")) {
       const rid = value.id;
       if (typeof rid !== "string" || Object.hasOwn(value, "result") === Object.hasOwn(value, "error")) throw new TransportError("invalid remote response");
@@ -178,6 +223,7 @@ export class SessionClient {
   close(reason = "disconnected"): void {
     if (this.closed) return;
     this.closed = true; this.reason = reason;
+    if (this.ending) { clearTimeout(this.ending); this.ending = null; }
     if (this.cancelTimer) { clearInterval(this.cancelTimer); this.cancelTimer = null; }
     this.chunks = []; this.bufferedBytes = 0;
     for (const slot of [...this.pending.values()]) slot.settle(new TransportError(reason + "; outcome may be unknown"));

@@ -268,6 +268,10 @@ function ComposerInner({
 
   useComposerWindowStop({ running, onStop, stopping, editorDomRef, localInputRef, plusOpen, suggestions, platform, shortcutBindings });
   useComposerInputAutoHeight(localInputRef, text, variant);
+  // The box is locked until the workspace is known, so the focus is given when it opens, unless something else has it.
+  useEffect(() => {
+    if (autoFocus && !disabled && (!document.activeElement || document.activeElement === document.body)) localInputRef.current?.focus();
+  }, [autoFocus, disabled]);
 
   const { readSelectionOffset, commitStructured, acceptSuggestion, degradeToTextarea } = createComposerEditingActions({
     tokenEditor, editorDomRef, localInputRef, cursorOffset, text, draftsRef, scopedDraftKey, localEditSignature,

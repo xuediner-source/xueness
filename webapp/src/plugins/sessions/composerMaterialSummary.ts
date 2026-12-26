@@ -84,7 +84,8 @@ export function composerMaterialsForDraft(
         ? catalog.attachmentsEnabled === false ? '当前输入方式不能发送附件。' : '附件已就绪，但还没有加入本条消息。'
         : upload.state === 'failed' ? '附件上传失败，不会随本条消息发送。' : '附件尚未就绪，不会随本条消息发送。' });
   }
-  if (draft.hadAttachments) rows.push({ id: 'attachment:recovery-missing', kind: 'attachment', label: '原附件', state: 'unavailable',
+  // While a file is still on its way or failed, it is listed above; this is about one lost by a restart.
+  if (draft.hadAttachments && !(catalog.uploads ?? []).some(upload => upload.state !== 'ready')) rows.push({ id: 'attachment:recovery-missing', kind: 'attachment', label: '原附件', state: 'unavailable',
     note: '重开后无法恢复附件内容，请重新添加；此附件不会发送。' });
 
   const mentionByKey = new Map(catalog.mentions.map(item => [`${item.kind}:${item.id}`, item]));

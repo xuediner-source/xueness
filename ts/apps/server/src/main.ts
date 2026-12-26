@@ -10,6 +10,7 @@ import { flushCompileCache } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isEntry } from "./entry.ts";
 import { createFrontDoor, frontDoorOrigin } from "./front-door.ts";
 import { loopbackHost } from "./guards.ts";
 import { routeFamilies } from "./manifests.ts";
@@ -111,7 +112,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   });
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntry(import.meta.url)) {
   main(process.argv.slice(2)).then((code) => process.exit(code), (error: unknown) => {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exit(1);

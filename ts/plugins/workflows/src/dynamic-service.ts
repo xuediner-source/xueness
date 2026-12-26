@@ -126,12 +126,26 @@ export class DynamicWorkflowService {
       // owner, so the cold-resume decision for a running/queued run is to
       // mark it interrupted — never to execute alongside a wedged peer.
       if (coldResumeDecision(run.status, false) !== 'recover_interrupted') return run;
-      return this.store.update(id, value => {
-        value.status = 'interrupted';
-        const at = new Date().toISOString();
-        for (const node of Object.values(value.nodes)) if (node.status === 'running') { node.status = 'interrupted'; node.endedAt ??= at; }
-      });
+      return this.#interrupt(id);
     } finally { lease.release(); }
+  }
+  /** At start-up: script runs of a process that is gone are `interrupted` until the person resumes them. */
+  recoverLost(): number {
+    let count = 0;
+    for (const { id, status } of this.store.list()) {
+      if (this.#active.has(id) || status !== 'running' && status !== 'queued') continue;
+      let lease: HeldFileLock;
+      try { lease = this.store.acquire(id); } catch { continue; }
+      try { this.#interrupt(id); count += 1; } catch { /* changed meanwhile */ } finally { lease.release(); }
+    }
+    return count;
+  }
+  #interrupt(id: string): DynamicWorkflowRun {
+    return this.store.update(id, value => {
+      value.status = 'interrupted';
+      const at = new Date().toISOString();
+      for (const node of Object.values(value.nodes)) if (node.status === 'running') { node.status = 'interrupted'; node.endedAt ??= at; }
+    });
   }
   async amend(sessionId: string, id: string, source: string): Promise<DynamicWorkflowRun & { digest: string }> {
     await this.#owned(sessionId, id);

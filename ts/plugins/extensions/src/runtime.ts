@@ -8,7 +8,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { BUNDLED_PLUGIN_IDS, isDict, JsonFloat, pyJsonLoadsBytes, PyKeyError, PyValueError } from "@xueness/contracts";
-import { isLink, isPyOSError, isPyValueError, pyCodeCompare, withFileLockSync } from "@xueness/sessions";
+import { guardedRead, isLink, isPyOSError, isPyValueError, pyCodeCompare, withFileLockSync } from "@xueness/sessions";
 import { BoundedReadError, readLimited, atomicWriteJson } from "./io.ts";
 import { loadManifests } from "./sdk.ts";
 import { OPTIONAL_IDS, optionalInstalled } from "@xueness/kernel";
@@ -42,8 +42,11 @@ export interface ProfileLayer {
 }
 
 export interface SwitchState {
+  /** Also ids this version does not know: another version of the app wrote them, and they are kept. */
   enabled: Record<string, boolean>;
   profile: ProfileLayer;
+  /** Fields of the file this version does not know, kept as they are. */
+  extra?: Record<string, unknown>;
 }
 
 let manifestCache: Map<string, BundledManifest> | null = null;
@@ -98,18 +101,36 @@ function switchMap(value: unknown, message: string): Record<string, boolean> {
   return switches;
 }
 
-function readProfile(value: unknown): ProfileLayer {
-  if (value == null) return { name: null, overlay: {} };
-  if (!isDict(value) || Object.keys(value).some((key) => key !== "name" && key !== "overlay")) throw new PyValueError("unknown plugin profile fields");
-  const name = Object.hasOwn(value, "name") ? value.name : null;
-  if (name !== null && (typeof name !== "string" || name.length === 0 || name.length > MAX_PROFILE_NAME)) throw new PyValueError("invalid plugin profile name");
-  const overlay = Object.hasOwn(value, "overlay") ? value.overlay : undefined;
-  return { name: name as string | null, overlay: switchMap(overlay, "invalid plugin profile switches") };
+const STORED_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
+/** Switches as they are stored. Going back to an older version, or losing a plugin with a newer one, must not invalidate the rest. */
+function storedSwitches(value: unknown, message: string): Record<string, boolean> {
+  if (value === undefined || value === null) return {};
+  if (!isDict(value) || Object.entries(value).some(([pid, item]) => !STORED_ID.test(pid) || typeof item !== "boolean")) throw new PyValueError(message);
+  return { ...value } as Record<string, boolean>;
 }
 
-/** `_read_state`. A missing file is an empty switch map; anything else is refused. */
+function readProfile(value: unknown): ProfileLayer {
+  if (value == null) return { name: null, overlay: {} };
+  if (!isDict(value)) throw new PyValueError("invalid plugin profile");
+  const name = Object.hasOwn(value, "name") ? value.name : null;
+  if (name !== null && (typeof name !== "string" || name.length === 0 || name.length > MAX_PROFILE_NAME)) throw new PyValueError("invalid plugin profile name");
+  return { name: name as string | null, overlay: storedSwitches(Object.hasOwn(value, "overlay") ? value.overlay : undefined, "invalid plugin profile switches") };
+}
+
+/** A missing file is an empty switch map. A damaged one is moved aside and replaced by the last good copy; a link is refused. */
 export function readState(stateDir: string): SwitchState {
-  const path = join(stateDir, CONFIG_NAME);
+  return guardedRead(stateDir, CONFIG_NAME, () => parseState(join(stateDir, CONFIG_NAME)));
+}
+
+/** The switches for deciding what runs. While the file cannot be read (a link, or another program holds it) the last good copy counts, else the defaults: an unreadable file must never lock a person out. */
+export function switchesInForce(stateDir: string): { state: SwitchState; problem: boolean } {
+  try { return { state: readState(stateDir), problem: false }; }
+  catch (error) { if (!isPyValueError(error) && !isPyOSError(error)) throw error; }
+  try { return { state: parseState(join(stateDir, CONFIG_NAME + ".bak")), problem: true }; }
+  catch { return { state: { enabled: {}, profile: { name: null, overlay: {} } }, problem: true }; }
+}
+
+function parseState(path: string): SwitchState {
   if (isLink(path)) throw new PyValueError("plugin configuration must not be a symlink");
   let raw: Buffer;
   try {
@@ -127,24 +148,13 @@ export function readState(stateDir: string): SwitchState {
     throw error;
   }
   if (!isDict(item) || !acceptedVersion(item.apiVersion)) throw new PyValueError("invalid plugin configuration version");
-  if (Object.keys(item).some((key) => key !== "apiVersion" && key !== "enabled" && key !== "profile")) throw new PyValueError("unknown plugin configuration fields");
-  return { enabled: switchMap(Object.hasOwn(item, "enabled") ? item.enabled : undefined, "invalid plugin switches"), profile: readProfile(Object.hasOwn(item, "profile") ? item.profile : null) };
+  const extra = Object.fromEntries(Object.entries(item).filter(([key]) => key !== "apiVersion" && key !== "enabled" && key !== "profile"));
+  return { enabled: storedSwitches(Object.hasOwn(item, "enabled") ? item.enabled : undefined, "invalid plugin switches"), profile: readProfile(Object.hasOwn(item, "profile") ? item.profile : null), extra };
 }
 
-/** `profile_state`: the active profile, or a closed empty layer when the file is broken. */
+/** `profile_state`: the active profile. */
 export function profileState(stateDir: string): ProfileLayer {
-  try {
-    return readState(stateDir).profile;
-  } catch (error) {
-    if (isPyValueError(error) || isPyOSError(error)) return { name: null, overlay: {} };
-    throw error;
-  }
-}
-
-export function brokenState(): SwitchState {
-  const enabled: Record<string, boolean> = {};
-  for (const pid of PLUGIN_IDS) enabled[pid] = false;
-  return { enabled, profile: { name: null, overlay: {} } };
+  return switchesInForce(stateDir).state.profile;
 }
 
 /** `_resolve_items` without the manifest merge: switch, install and dependency state per bundled id. */
@@ -179,29 +189,20 @@ export function resolveRows(stateDir: string, switches: Record<string, boolean>,
 
 const slice = (rows: readonly CatalogRow[]): CatalogSlice[] => rows.map(({ id, enabled, effective, blockedBy }) => ({ id, enabled, effective, blockedBy }));
 
-function readOrBroken(stateDir: string): SwitchState {
-  try {
-    return readState(stateDir);
-  } catch (error) {
-    if (isPyValueError(error) || isPyOSError(error)) return brokenState();
-    throw error;
-  }
-}
-
 /** `catalog`, sliced to the fields profile HTTP returns. Callers own the array. */
 export function catalog(stateDir: string): CatalogSlice[] {
-  const state = readOrBroken(stateDir);
+  const { state } = switchesInForce(stateDir);
   return slice(resolveRows(stateDir, state.enabled, state.profile.overlay));
 }
 
 /** `preview`: the catalog a proposed overlay would produce. Nothing is written. */
 export function preview(stateDir: string, overlay: Record<string, boolean>): CatalogSlice[] {
-  const state = readOrBroken(stateDir);
+  const { state } = switchesInForce(stateDir);
   return slice(resolveRows(stateDir, state.enabled, switchMap(overlay, "invalid plugin profile switches")));
 }
 
-export function writeState(stateDir: string, switches: Record<string, boolean>, profile: ProfileLayer): void {
-  const item: Record<string, unknown> = { apiVersion: 1, enabled: switches };
+export function writeState(stateDir: string, { enabled, profile, extra }: SwitchState): void {
+  const item: Record<string, unknown> = { ...extra, apiVersion: 1, enabled };
   if (profile.name !== null || Object.keys(profile.overlay).length > 0) item.profile = { name: profile.name, overlay: profile.overlay };
   atomicWriteJson(join(stateDir, CONFIG_NAME), item);
 }
@@ -216,7 +217,7 @@ export function setProfile(stateDir: string, name: string | null, overlay: Recor
   switchMap(overlay, "profile switch must be a boolean");
   withFileLockSync(join(stateDir, ".plugin-state.lock"), { timeoutSeconds: 10 }, () => {
     const state = readState(stateDir);
-    writeState(stateDir, state.enabled, { name, overlay: { ...overlay } });
+    writeState(stateDir, { ...state, profile: { name, overlay: { ...overlay } } });
   });
   return catalog(stateDir);
 }

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "node:fs";
 import { isDict, isPyIntValue, pyDecodeUtf8, pyJsonLoads, pyLen, pyStrip, PyValueError } from "@xueness/contracts";
-import { isLink, type SessionStore } from "@xueness/sessions";
+import { isLink, MAX_MESSAGE_CHARS, type SessionStore } from "@xueness/sessions";
 import { messageRefs } from "./media-history.ts";
 import { BACKGROUND_NOTICE_SOURCES } from "./journal-http.ts";
 export type Row = Record<string, any>;
@@ -25,7 +25,7 @@ export function readForkSnapshot(store: SessionStore, sid: string): [Row, string
   } finally { closeSync(fd); }
   let s: unknown; try { s = pyJsonLoads(pyDecodeUtf8(raw), { lossless: true }); } catch { throw new ForkError("session journal is invalid JSON"); }
   if (!isDict(s) || s.id !== sid) throw new ForkError("session journal is invalid");
-  if (typeof s.task !== "string" || !pyStrip(s.task) || pyLen(s.task) > 5000 || !validForkText(s.root, 4096)) throw new ForkError("session task or workspace is invalid");
+  if (typeof s.task !== "string" || !pyStrip(s.task) || pyLen(s.task) > MAX_MESSAGE_CHARS || !validForkText(s.root, 4096)) throw new ForkError("session task or workspace is invalid");
   if (!Array.isArray(s.messages) || s.messages.length > 5000) throw new ForkError("session message count exceeds fork limit", 413);
   if (s.results != null && !isDict(s.results)) throw new ForkError("session results are invalid");
   return [s, "sha256:" + createHash("sha256").update(raw).digest("hex")];

@@ -1,5 +1,5 @@
 /** Physical model attempts, retry-safe stream prelude, recovery and status events. */
-import { admitAttempt, ProviderCancelled, reasoningOrigin, RepetitionDetector, withRepetitionCheck, resolveModelStreamIdleTimeoutMs, type AttemptAdmission } from "@xueness/providers";
+import { admitAttempt, ProviderCancelled, reasoningOrigin, RepetitionDetector, withRepetitionCheck, withUsableCallIds, resolveModelStreamIdleTimeoutMs, type AttemptAdmission } from "@xueness/providers";
 import { ModelRetry } from "./model-retry.ts";
 import { attachFailedStreamSnapshot, attachModelAttemptFacts, attachReceivedStreamFacts, executionRetryBudgetOverride } from "./execution-selection.ts";
 import { RequestStream } from "./stream.ts";
@@ -54,7 +54,8 @@ export async function performModelRequest(context: AgentContext, runner: AgentRu
         retry.ticket(admission.ticket);
         if (stopped() || !context.enabled("providers")) throw new ProviderCancelled();
         await retry.started(context, active());
-        const options = { ...request.options, signal, streamIdleTimeoutMs: resolveModelStreamIdleTimeoutMs({ baseTimeoutMs: context.options.modelRetry?.streamIdleTimeoutMs, retryNumber: retry.retries }),
+        const usedCallIds = new Set(Object.keys(context.session.results as Row));
+        const options = { ...request.options, usedCallIds, signal, streamIdleTimeoutMs: resolveModelStreamIdleTimeoutMs({ baseTimeoutMs: context.options.modelRetry?.streamIdleTimeoutMs, retryNumber: retry.retries }),
           ...retry.transportAttempts ? { transportAttempts: retry.transportAttempts } : {},
           ...executionBudget ? { transportAttempts: 1 } : {} };
         binding = await runner.bindPrompt?.(context, request.messages);
@@ -84,7 +85,9 @@ export async function performModelRequest(context: AgentContext, runner: AgentRu
           }
           throw new EmptyModelCompletionError();
         }
-        try { validateMessage(response, Object.keys(context.session.results as Row)); }
+        // An adapter of a plugin may pass its server's ids on as they are.
+        if (Array.isArray(response.tool_calls) && response.tool_calls.length) response = { ...response, tool_calls: withUsableCallIds(response.tool_calls, usedCallIds) };
+        try { validateMessage(response, usedCallIds); }
         catch { throw new ProviderRequestError({ category: "invalid_response", stage: "parse", exceptionType: "ValueError" }); }
         if (isSuspiciousEmptyCompletion(response)) {
           recorded = true;

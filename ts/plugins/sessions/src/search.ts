@@ -2,7 +2,7 @@
 import { lstatSync, readdirSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 import { isDict, pyCasefold, pyLen, pyStr, pyStrip, pySubstring, PyValueError } from "@xueness/contracts";
-import { isPyOSError } from "@xueness/sessions";
+import { MAX_SESSION_FILE_BYTES, isPyOSError } from "@xueness/sessions";
 import { readPublished, timestamp } from "./published-read.ts";
 import { validateWorkspace } from "./queue-http.ts";
 import type { SessionReply, SessionsApiOptions } from "./http-api.ts";
@@ -28,7 +28,7 @@ export async function searchPage(o: SessionsApiOptions, needle: string, after = 
     if (scanned && (scanned >= 32 || size >= 16 * 1024 * 1024 || matches.length >= 20 || performance.now() >= deadline)) { cursor = ids[index - 1]!.slice(0, -5); break; }
     scanned++; const sid = name.slice(0, -5);
     let s: Row, mtime: number;
-    try { size += Math.min(lstatSync(o.store.pathFor(sid)).size, 16 * 1024 * 1024); const result = readPublished(o.store.directory, name, 8 * 1024 * 1024); if (!result || !isDict(result.value) || result.value.id !== sid) { skipped++; continue; } s = result.value; mtime = result.mtime; if (s.archived === true) continue; await validateWorkspace(o, s); }
+    try { size += Math.min(lstatSync(o.store.pathFor(sid)).size, 16 * 1024 * 1024); const result = readPublished(o.store.directory, name, MAX_SESSION_FILE_BYTES); if (!result || !isDict(result.value) || result.value.id !== sid) { skipped++; continue; } s = result.value; mtime = result.mtime; if (s.archived === true) continue; await validateWorkspace(o, s); }
     catch { skipped++; continue; }
     const hit = matchConversation(s, needle); if (!hit) continue;
     const updated = s.updated_at || timestamp(mtime);

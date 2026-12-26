@@ -16,6 +16,16 @@ xueness
 
 `onboarding` 配置你自己的模型接口，密钥输入不回显。裸命令 `xueness` 在当前项目目录打开终端界面；其余 CLI 命令保持可用，例如 `xueness providers list`、`xueness doctor --json` 和 `xueness headless --help`。
 
+## 能在哪个文件夹里工作
+
+命令行可以在你所在的文件夹、`--root` 写明的文件夹，以及你点名的那个对话的文件夹里工作，不需要另外设置。所以 `xueness git <对话 ID>`、`xueness workflow-script`、`xueness swarm` 和 `xueness goal` 在项目文件夹里直接能用。整个磁盘的根目录不算；这项许可只在这一次命令里有效，不会保存。
+
+`xueness --version` 显示程序的版本；`xueness doctor` 除了版本、Node、插件和模型，还会列出[坏掉的设置文件](xueness-reliability-and-updates.md#设置文件坏了怎么办)。
+
+局域网里的模型服务用未加密的 HTTP 时，保存配置要加上 `--allow-lan-http`；只有这台电脑的地址不用。保存成功但还不能用时，会说明缺什么。
+
+## 数据的位置
+
 会话、插件设置和模型配置默认保存到 `~/.xueness/state`，与程序版本目录分开；`XUENESS_STATE_DIR` 或全局 `--state` 参数可以指定已有目录。不会自动迁移桌面凭据。比如显式复用已有桌面配置：
 
 ```powershell

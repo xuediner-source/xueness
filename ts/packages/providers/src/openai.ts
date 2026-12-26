@@ -4,21 +4,21 @@
  * Profile tests, compatibility tests and model discovery stay on the Python
  * side until the providers routes move.
  */
-import { pyCasefold, pyGetItem, pyJsonDumps } from "@xueness/contracts";
+import { isDict, pyCasefold, pyGetItem, pyJsonDumps, pyTruthy } from "@xueness/contracts";
 import { completeAttempts, postSpec, streamAttempts, type AttemptContext } from "./attempts.ts";
 import { ProviderRequestError } from "./errors.ts";
-import { ProviderConfigError, isLoopbackLiteral, loopbackHttpEnabled, pyUrlSplit, type SplitUrl } from "./endpoint.ts";
+import { ProviderConfigError, checkTransport, isThisComputer, pyUrlSplit, type SplitUrl } from "./endpoint.ts";
 import { openAiMessages, providerCapabilities, type MediaBinding } from "./media.ts";
 import { withReportedUsage, withRequestAttempts } from "./metadata.ts";
 import { buildOpenAiPayload, effectiveOptions, knownReasoningLevels, resolveRuntimeOptions } from "./options.ts";
 import { MAX_PROVIDER_RESPONSE_BYTES, loadsBody, readBody } from "./sse.ts";
 import { resolveModelStreamIdleTimeoutMs } from "./stream-idle-timeout.ts";
-import { readOpenAiStream, type StreamObservers } from "./streams.ts";
+import { contentText, readOpenAiStream, type StreamObservers } from "./streams.ts";
 import { buildResponsesPayload, chatCompletionsUrl, isResponsesEndpoint, parseResponsesBody, readResponsesStream, responsesUrl } from "./openai-responses.ts";
 import { normalizeNative } from "./tool-protocol.ts";
 import { normalizeOpenAiCompatibleSystemMessages } from "./system-message-compat.ts";
 import type { ModelRequestAdmission } from "./request-admission.ts";
-import { DeadlineExpired, SYSTEM_CLOCK, openWithRetry, type ProviderClock } from "./transport.ts";
+import { DeadlineExpired, SYSTEM_CLOCK, openWithRetry, raiseStreamError, type ProviderClock } from "./transport.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -48,6 +48,8 @@ export interface ProviderCallOptions {
   topP?: number | null;
   maxOutputTokens?: number | null;
   reasoningEffort?: string | null;
+  /** Ids of the conversation's earlier tool calls: a server that uses one of them again gets a fresh id for the new call. */
+  usedCallIds?: ReadonlySet<string>;
   /** Omit `"tools": []` when `tools` is empty (e.g. Magpie gateway & Tavern `noTools` roleplay). */
   omitEmptyTools?: boolean;
 }
@@ -103,6 +105,8 @@ export interface OpenAiInit {
   model?: string | null;
   key?: string | null;
   allowLoopbackHttp?: boolean | null;
+  /** Plain HTTP to another machine in the person's own network. */
+  allowLanHttp?: boolean | null;
   capabilities?: Iterable<string> | null;
   reasoningEffort?: string | null;
   runtimeProfile?: unknown;
@@ -137,6 +141,7 @@ export class OpenAICompatible implements ChatProvider {
    * the declaration is what makes Read attach the document in the first place.
    */
   readonly acceptsPdfDocuments = true;
+  readonly allowLanHttp: boolean;
   requestDeadline: number | null = null;
   /** Called once when a stream shows whether the endpoint accepts `stream_options.include_usage`, so the host can remember it. */
   onStreamUsage: ((state: "accepted" | "rejected") => void) | null = null;
@@ -165,6 +170,7 @@ export class OpenAICompatible implements ChatProvider {
     this.lightweightOptions = options.lightweight_options;
     let allowLoopback = init.allowLoopbackHttp ?? null;
     let allowEmptyKey = init.allowEmptyKey ?? null;
+    this.allowLanHttp = init.allowLanHttp === true;
     // Choosing the local runtime profile is an explicit opt-in for a loopback endpoint.
     if (this.runtimeProfile === "lightweight") {
       allowLoopback ??= true;
@@ -172,20 +178,11 @@ export class OpenAICompatible implements ChatProvider {
     }
     const url = pyUrlSplit(this.base);
     const shape = "XUENESS_API_BASE must be an HTTPS origin/path without credentials or query";
-    if (url.username || url.password || url.query || url.fragment || !url.hostname) throw new ProviderConfigError(shape);
-    if (url.scheme === "http") {
-      if (!loopbackHttpEnabled(allowLoopback, env)) throw new ProviderConfigError("XUENESS_API_BASE HTTP requires explicit loopback opt-in (see README)");
-      if (!isLoopbackLiteral(url.hostname)) throw new ProviderConfigError("XUENESS_API_BASE HTTP allows only loopback IP literals (e.g. 127.0.0.1, ::1)");
-    } else if (url.scheme !== "https") {
-      throw new ProviderConfigError(shape);
-    }
-    if (!this.model) throw new ProviderConfigError("XUENESS_MODEL and XUENESS_API_KEY must be set");
-    if (!this.key) {
-      const optedIn = allowEmptyKey ?? loopbackHttpEnabled(allowLoopback, env);
-      if (!optedIn || !isLoopbackLiteral(url.hostname)) {
-        throw new ProviderConfigError("an empty API key is allowed only for an opted-in loopback IP endpoint");
-      }
-    }
+    if (url.username || url.password || url.query || url.fragment || !url.hostname) throw new ProviderConfigError(shape, "address");
+    const plain = checkTransport(url, { allowLoopbackHttp: allowLoopback, allowLanHttp: this.allowLanHttp, env }, shape);
+    if (!this.model) throw new ProviderConfigError("XUENESS_MODEL and XUENESS_API_KEY must be set", "model");
+    // Servers on this computer or in the own network usually ask for no key.
+    if (!this.key && !((allowEmptyKey ?? plain) && (plain || isThisComputer(url.hostname)))) throw new ProviderConfigError("an empty API key is allowed only for a server on this computer or in your own network", "key");
     const effort = init.reasoningEffort ?? null;
     if (effort !== null && !REASONING_EFFORTS.has(effort)) throw new ProviderConfigError("unsupported reasoning effort");
     this.reasoningEffort = effort;
@@ -242,7 +239,7 @@ export class OpenAICompatible implements ChatProvider {
     if (this.key) headers["Authorization"] = `Bearer ${this.key}`;
     return postSpec({
       url: this.#url, headers, body, timeout, deadline, clock: this.clock, signal, streaming,
-      ...(isLoopbackLiteral(this.#url.hostname) ? { proxy: null } : {}),
+      ...(isThisComputer(this.#url.hostname) ? { proxy: null } : {}),
     });
   }
 
@@ -250,16 +247,16 @@ export class OpenAICompatible implements ChatProvider {
     const body = this.#body(messages, tools, false, options.media ?? null, undefined, undefined, options);
     if (this.runtimeProfile === "lightweight") {
       const [deadline, attempts] = lightweightRequestSettings(this, this.clock);
-      return this.requestJson(body, { attempts, absoluteDeadline: deadline, signal: options.signal });
+      return this.requestJson(body, { attempts, absoluteDeadline: deadline, signal: options.signal, usedCallIds: options.usedCallIds });
     }
     const deadline = explicitRequestDeadline(this);
-    return this.requestJson(body, { attempts: transportAttempts(options), absoluteDeadline: deadline, signal: options.signal });
+    return this.requestJson(body, { attempts: transportAttempts(options), absoluteDeadline: deadline, signal: options.signal, usedCallIds: options.usedCallIds });
   }
 
   /** `_request_json`: bounded attempts for a non-streamed completion. */
   async requestJson(body: Uint8Array, input: {
     timeout?: number; attempts?: number; totalTimeout?: number | null; absoluteDeadline?: number | null;
-    maxResponseBytes?: number; signal?: AbortSignal | null;
+    maxResponseBytes?: number; signal?: AbortSignal | null; usedCallIds?: ReadonlySet<string>;
   }): Promise<Dict> {
     const timeout = input.timeout ?? 40;
     const absolute = input.absoluteDeadline ?? null;
@@ -278,14 +275,17 @@ export class OpenAICompatible implements ChatProvider {
           response.close();
         }
         const parsed = loadsBody(raw);
-        return this.#parseJson(parsed, attempt + 1);
+        return this.#parseJson(parsed, attempt + 1, input.usedCallIds);
       },
     });
   }
 
-  #parseJson(payload: unknown, attempts: number): Dict {
+  #parseJson(payload: unknown, attempts: number, usedCallIds?: ReadonlySet<string>): Dict {
+    // Some gateways answer 200 and put the refusal into the body.
+    if (isDict(payload) && pyTruthy(payload["error"]) && !pyTruthy(payload["choices"]) && !pyTruthy(payload["output"])) raiseStreamError(payload);
     const message = this.#responses ? parseResponsesBody(payload) : withReportedUsage(pyGetItem(pyGetItem(pyGetItem(payload, "choices"), 0), "message"), payload);
-    return normalizeNative(withRequestAttempts(message, attempts)) as Dict;
+    const plain = isDict(message) && Array.isArray(message.content) ? { ...message, content: contentText(message.content).text } : message;
+    return normalizeNative(withRequestAttempts(plain, attempts), usedCallIds) as Dict;
   }
 
   async stream(messages: Dict[], tools: Dict[], observers: StreamObservers = {}, options: ProviderCallOptions = {}): Promise<Dict> {
@@ -295,7 +295,7 @@ export class OpenAICompatible implements ChatProvider {
     else deadline = explicitRequestDeadline(this);
     const run = (body: Uint8Array): Promise<Dict> => streamAttempts({
       attempts, deadline, clock: this.clock, signal: options.signal,
-      run: (context) => this.#streamAttempt(body, deadline, context, observers, options.signal, options.streamIdleTimeoutMs),
+      run: (context) => this.#streamAttempt(body, deadline, context, observers, options),
     });
     // Every profile's streams ask for usage (budget calibration and usage reporting) unless the profile says otherwise.
     // A server that answers 400/422 is asked once more without the field; it is remembered as rejecting the field
@@ -329,7 +329,7 @@ export class OpenAICompatible implements ChatProvider {
   }
 
   async #streamAttempt(body: Uint8Array, deadline: number | null, context: AttemptContext, observers: StreamObservers,
-    signal: AbortSignal | null | undefined, streamIdleTimeoutMs?: number): Promise<Dict> {
+    { signal, streamIdleTimeoutMs, usedCallIds }: ProviderCallOptions): Promise<Dict> {
     const timeout = context.remaining ?? 40;
     const response = await openWithRetry(this.#spec(body, timeout, deadline, signal, true), context.delivered);
     try {
@@ -339,13 +339,13 @@ export class OpenAICompatible implements ChatProvider {
       if (effectiveStreamTimeoutMs > 0) response.setIdleTimeout(Math.max(40_000, effectiveStreamTimeoutMs));
       const contentType = response.header("content-type") ?? "";
       if (!pyCasefold(contentType).includes("text/event-stream")) {
-        return this.#parseJson(loadsBody(await readBody(response)), context.attempt + 1);
+        return this.#parseJson(loadsBody(await readBody(response)), context.attempt + 1, usedCallIds);
       }
       const metadata: Dict = {};
       const parser = this.#responses ? readResponsesStream : readOpenAiStream;
       const { text, calls, usage } = await parser(response, {
         ...observers, markDelivered: context.markDelivered, finishMetadata: metadata,
-        idleTimeoutMs: effectiveStreamTimeoutMs, signal,
+        idleTimeoutMs: effectiveStreamTimeoutMs, signal, usedCallIds,
       });
       const result: Dict = { content: text, tool_calls: calls, ...metadata };
       if (usage && Object.keys(usage).length) result["_usage"] = usage;

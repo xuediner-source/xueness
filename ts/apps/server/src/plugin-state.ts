@@ -1,67 +1,40 @@
 /**
- * Read allowlisted persisted switches on every use, failing closed on corruption. The parsed file is reused
- * while its identity, size and timestamps are unchanged, so a run that checks plugins on every streamed token
- * costs one stat per check instead of a read and parse; any write (in-process or not) is seen on the next use.
+ * Read the persisted switches on every use. The parsed file is reused while its identity, size and timestamps are
+ * unchanged, so a run that checks plugins on every streamed token costs one stat per check instead of a read and
+ * parse; any write (in-process or not) is seen on the next use. While the file cannot be read, what applied before
+ * still does: a file nobody can read must not switch the whole application off.
  */
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
-import { BUNDLED_PLUGIN_IDS, isDict, pyJsonLoads } from "@xueness/contracts";
-import { isLink, readRegularBytes } from "@xueness/sessions";
-import { loadDataManifests } from "@xueness/plugin-extensions";
+import { loadDataManifests, switchesInForce } from "@xueness/plugin-extensions";
 import { loadManifests } from "./manifests.ts";
 import { optionalInstalled, OPTIONAL_IDS } from "@xueness/kernel";
 
 type Choices = { enabled: Record<string, boolean>; overlay: Record<string, boolean> };
-const parsed = new Map<string, { signature: string; choices: Choices | null }>();
+const RETRY_MS = 1000;
+const parsed = new Map<string, { signature: string; choices: Choices; retryAt?: number }>();
 
-function readChoices(stateDir: string): Choices | null {
+function readChoices(stateDir: string): Choices {
   const path = join(stateDir, "plugin-state.json");
   let signature: string;
   try {
     const stat = lstatSync(path, { bigint: true });
     signature = `${stat.isSymbolicLink() ? "link" : "file"}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return null;
-    signature = "absent";
+    signature = (error as NodeJS.ErrnoException).code === "ENOENT" ? "absent" : "unknown";
   }
   const cached = parsed.get(path);
-  if (cached?.signature === signature) return cached.choices;
-  let choices: Choices | null;
-  try { choices = parseChoices(path); } catch { choices = null; }
-  parsed.set(path, { signature, choices });
+  if (cached && (cached.retryAt === undefined ? cached.signature === signature : cached.retryAt > Date.now())) return cached.choices;
+  const { state, problem } = switchesInForce(stateDir);
+  const choices = problem && cached ? cached.choices : { enabled: state.enabled, overlay: state.profile.overlay };
+  parsed.set(path, { signature, choices, ...problem ? { retryAt: Date.now() + RETRY_MS } : {} });
   return choices;
 }
 
-function parseChoices(path: string): Choices | null {
-  const allowed = new Set<string>(BUNDLED_PLUGIN_IDS);
-  const switches = (value: unknown): Record<string, boolean> => {
-    if (value === undefined || value === null) return {};
-    if (!isDict(value) || Object.entries(value).some(([id, v]) => !allowed.has(id) || typeof v !== "boolean")) throw new Error("invalid plugin switches");
-    return value as Record<string, boolean>;
-  };
-  let value: unknown;
-  try {
-    if (isLink(path)) return null;
-    const bytes = readRegularBytes(path);
-    if (bytes.length > 65536) return null;
-    value = pyJsonLoads(bytes.toString("utf8"));
-  } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") value = { apiVersion: 1 }; else return null; }
-  if (!isDict(value) || value.apiVersion !== 1 || Object.keys(value).some((k) => !["apiVersion", "enabled", "profile"].includes(k))) return null;
-  let overlay: Record<string, boolean> = {};
-  if (value.profile != null) {
-    if (!isDict(value.profile) || Object.keys(value.profile).some((k) => !["name", "overlay"].includes(k))) return null;
-    const name = value.profile.name;
-    if (name != null && (typeof name !== "string" || !name || [...name].length > 64)) return null;
-    overlay = switches(value.profile.overlay);
-  }
-  return { enabled: switches(value.enabled), overlay };
-}
-
-/** The explicit switch for `id`, or null when the file leaves the manifest default. Corruption is null. */
+/** The explicit switch for `id`, or null when the file leaves the manifest default. */
 export function explicitPluginChoice(stateDir: string, id: string): boolean | null {
   try {
     const choices = readChoices(stateDir);
-    if (!choices) return null;
     if (Object.hasOwn(choices.enabled, id)) return choices.enabled[id] ?? null;
     if (Object.hasOwn(choices.overlay, id)) return choices.overlay[id] ?? null;
     return null;
@@ -73,7 +46,6 @@ export function effectivePlugins(projectRoot: string, stateDir: string): (id: st
   return (id: string): boolean => {
     try {
       const choices = readChoices(stateDir);
-      if (!choices) return false;
       const chosen = choices.enabled;
       const overlay = choices.overlay;
       const resolve = (current: string, visiting: Set<string>): boolean => {

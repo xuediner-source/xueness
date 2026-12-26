@@ -25,8 +25,12 @@ import { createLocalPaneGuidance, type PaneGuidanceTransport } from './paneWorkf
 import type { QueueWithdrawal } from './queueApi';
 import { validateCreateCommandResult } from './commandReceipt';
 import { PaneOptionToolbar } from './PaneOptionToolbar';
-import { actionableTurn, canAdmitSessionFollowup, sessionFollowupProof } from './CommandReceiptRecovery';
+import { CommandReceiptRecovery, actionableTurn, canAdmitSessionFollowup, sessionFollowupProof } from './CommandReceiptRecovery';
 import type { FollowupAdmission } from './commandLedger';
+import { isRunInProgress } from './commandsInFlight';
+import { NOTICE_MS, SETTLE_MS, turnEndedMeanwhile, followupMessage, waitUntil } from './afterTurn';
+import { runErrorText } from './runFailure';
+import { DeliveryUnconfirmedError } from './submissionTransport';
 import {
   paneDraftAdmission,
   recoverPaneDraftCreation,
@@ -37,6 +41,7 @@ import {
   stopSecondaryPane,
   submitPaneDraftTurn,
   submitSecondaryPaneTurn,
+  subscribeCreatedRun,
   subscribeDraftAdmission,
   type DraftStore,
 } from './secondaryPaneComposerModel';
@@ -127,6 +132,8 @@ export function PaneComposer({ operationGate, sharedCommands, identity, choices,
   const receiptClient = sharedCommands ?? clientRef.current;
   const pendingLocal = receiptClient ? panePendingCommands(receiptClient).filter(command => command.sessionId === sessionId) : [];
   const pendingReceipts = [...new Map([...pendingRemote, ...pendingLocal].map(command => [command.commandId, command])).values()];
+  // A run that is still going needs no check; only a command without an answer does.
+  const lostReceipts = pendingReceipts.filter(command => !isRunInProgress(command, activeRunCommandId));
   const draftCreationAllowed = allowDraftCreation && (!remote || remotePaneCreationReady(identity, adapter));
   useEffect(() => {
     const update = () => {
@@ -145,6 +152,7 @@ export function PaneComposer({ operationGate, sharedCommands, identity, choices,
     update();
     return subscribeDraftAdmission(bindingKey, update);
   }, [bindingKey, enabled, onSessionPromoted]);
+  useEffect(() => sessionId === null ? undefined : subscribeCreatedRun(sessionId, message => setRunError({ sessionId, message })), [sessionId]);
   const permission = useRunPermissionConfirmation(runtimeBindingKey, enabled);
   const input = useRef<HTMLTextAreaElement>(null);
   // A remount during creation shares the original pending draft and its ACK release notifications.
@@ -194,9 +202,11 @@ export function PaneComposer({ operationGate, sharedCommands, identity, choices,
     {permission.dialog}
     {receiptClient?.recoveryStorageError() && <p role="alert">{receiptClient.recoveryStorageError()}</p>}
     {receiptClient?.recoveryStorageWarning() && <p role="status">{receiptClient.recoveryStorageWarning()}</p>}
-    {runError?.sessionId === sessionId && <p className="xn-pane-secondary-composer__error" role="alert">{runError.message}</p>}
+    {runError?.sessionId === sessionId && <p className="xn-pane-secondary-composer__error" role="alert">{runErrorText(runError.message)}</p>}
     {stopError && <p className="xn-pane-secondary-composer__error" role="alert">{stopError}</p>}
-    {(admission?.commandId || pendingReceipts.length > 0) && <button type="button" disabled={checkingReceipt || !isCurrent()}
+    {sessionId !== null && receiptClient && <CommandReceiptRecovery commands={receiptClient} enabled={enabled} sessionId={sessionId}
+      liveRunCommandId={activeRunCommandId} autoCheck={!running && !!session} onRefresh={async () => { onRemoteReceiptChecked?.(); updateAdmission(value => value + 1); }} />}
+    {sessionId === null && (admission?.commandId || lostReceipts.length > 0) && <button type="button" disabled={checkingReceipt || !isCurrent()}
       onClick={() => {
         const commands = clientRef.current;
         if (!commands || !isCurrent() || checkingReceipt) return;
@@ -206,7 +216,7 @@ export function PaneComposer({ operationGate, sharedCommands, identity, choices,
           if (sessionId === null && admission?.commandId && onSessionPromoted) {
             confirmed = await recoverPaneDraftCreation(identity, adapter, commands, onSessionPromoted, isCurrent);
           } else {
-            for (const command of pendingReceipts) {
+            for (const command of lostReceipts) {
               if (!isCurrent()) return;
               if (command.sessionId === null) {
                 const ack = await commands.queryCreate(command.commandId);
@@ -279,8 +289,12 @@ export function PaneComposer({ operationGate, sharedCommands, identity, choices,
       onSend={async (text, input, onAccepted, delivery) => {
         const commands = clientRef.current;
         if (!isCurrent() || !commands || !commands.isEffective() || sendDisabled) return false;
+        // Its last answer is here, but the run is not over for this pane yet: the next message waits that moment.
+        const awaiting = () => sessionId !== null && panePendingCommands(commands).some(command => command.sessionId === sessionId && isRunInProgress(command));
+        if (!running && awaiting() && !await waitUntil(() => !awaiting(), isCurrent, SETTLE_MS)) throw new Error(tr('上一轮还在收尾，请稍等再发送。'));
+        const attempt = async (running: boolean) => {
         const release = operationGate?.acquire(running&&followupProof ? {proof:followupProof,current:followupCurrent} : undefined);
-        if (operationGate && !release) return false;
+        if (operationGate && !release) throw new Error(tr('上一个操作还没有结果，请稍等再试。'));
         try {
           // Persisted local attachment refs are not portable to another backend.
           if (remote && (input?.attachments.length || (input?.attachmentRefs?.length && !adapter?.mediaReady))) return false;
@@ -288,6 +302,7 @@ export function PaneComposer({ operationGate, sharedCommands, identity, choices,
             if (draftCreationAllowed && onSessionPromoted) return await submitPaneDraftTurn({
               identity, text, input, enabled: true, workspaceRoot, permissionMode, choices: { ...choices, acknowledge_yolo: false },
               commands, prepare: prepareComposer, remoteAdapter: adapter, ensurePermission: permission.ensure, isCurrent, onAccepted, draftStore,
+              createCommands: isEffective => remote ? adapter!.createCommands(isEffective) : createSessionCommandClient(isEffective),
               onChoicesChange: value => { if (isCurrent()) onChoicesChange(value); }, onSessionPromoted,
               onRunError: message => { const created = paneDraftAdmission(identity)?.sessionId; if (isCurrent() && created) setRunError({ sessionId: created, message }); },
             });
@@ -307,6 +322,16 @@ export function PaneComposer({ operationGate, sharedCommands, identity, choices,
             isCurrent, onChoicesChange: value => { if (isCurrent()) onChoicesChange(value); },
           });
         } finally { release?.(); if (isCurrent()) updateAdmission(value => value + 1); }
+        };
+        try { return await attempt(running); }
+        catch (reason) {
+          const message = reason instanceof Error ? reason.message : String(reason);
+          if (!running || reason instanceof DeliveryUnconfirmedError || !turnEndedMeanwhile(message)) throw reason;
+          // Refused because its turn ended on the way: then it is the first message of the next one.
+          const over = await waitUntil(() => latestRunning.current.status !== 'running', isCurrent, NOTICE_MS) && await waitUntil(() => !awaiting(), isCurrent, SETTLE_MS);
+          if (!over) throw new Error(followupMessage(message));
+          return await attempt(false);
+        }
       }}
     />
   </div>;

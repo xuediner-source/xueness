@@ -3,14 +3,14 @@
  * `xueness` command line (Python `xueness.cli.main`): the parser registry is
  * owned per feature, as the bundled manifests' `commands` lists declare.
  */
-import { realpathSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { isDict } from "@xueness/contracts";
 import { isUnreachableFailure } from "@xueness/agent";
+import { HOST_VERSION } from "@xueness/kernel";
+import { isEntry } from "../entry.ts";
 import { loadCatalogManifests } from "../manifests.ts";
 import { CliExit, Parser, type Args } from "./argparse.ts";
-import { Cli, err, errorText, osErrorText, PROJECT_ROOT } from "./host.ts";
+import { Cli, err, errorText, osErrorText, out, PROJECT_ROOT } from "./host.ts";
 import * as sessions from "./sessions.ts";
 import * as runs from "./run.ts";
 import * as headless from './headless.ts';
@@ -52,14 +52,11 @@ export function buildParser(projectRoot = PROJECT_ROOT): Parser {
   const parser = new Parser("xueness", "Xueness local coding-agent harness");
   parser.add("--state", { default: join(projectRoot, ".state") });
   parser.add("--language", { choices: ["zh", "en"], default: process.env.XUENESS_LANGUAGE ?? "zh", help: "CLI language (zh or en)" });
+  parser.add("--version", { action: "store_true", help: "print the version and exit" });
   const sub = parser.subparsers("cmd");
   for (const module of MODULES) module.register(sub);
   sub.reorder(COMMAND_ORDER);
   return parser;
-}
-
-function isEntry(path: string): boolean {
-  try { return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(path); } catch { return false; }
 }
 
 export async function main(argv: readonly string[]): Promise<number> {
@@ -67,6 +64,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   let args: Args;
   try {
     args = parser.parse(argv);
+    if (args.version === true) { out("Xueness " + HOST_VERSION); return 0; }
     if (args.cmd === null) args = parser.parse(["--state", String(args.state), "--language", String(args.language), "chat"]);
   } catch (error) { if (error instanceof CliExit) return error.code; throw error; }
   const cli = new Cli(args, parser);
@@ -93,7 +91,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   }
 }
 
-if (process.argv[1] && isEntry(process.argv[1])) {
+if (isEntry(import.meta.url)) {
   const code = await main(process.argv.slice(2));
   process.exitCode = code;
   // Flush stdout/stderr, then end even if a feature left a handle open.

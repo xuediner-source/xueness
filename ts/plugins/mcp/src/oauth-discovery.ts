@@ -119,6 +119,16 @@ function isBlockedIp(raw: string, allowLoopback: boolean): boolean {
   return false;
 }
 
+/**
+ * A proxy that takes over the network (TUN mode) answers every name with an address of its own from 198.18.0.0/15 and
+ * connects to the real host itself. Such an answer says nothing about the host. It is accepted because every endpoint
+ * that is looked up here uses https, whose certificate has to belong to the name.
+ */
+const isProxyAddress = (address: string): boolean => /^198\.1[89]\./.test(address);
+
+/** The address of a server as an OAuth resource: a key in its query is nobody else's business. */
+export const oauthResource = (server: Row): string | null => typeof server.url === "string" && server.url ? server.url.split("?", 1)[0]! : null;
+
 /** https to public hosts, or loopback only when explicitly opted in via `allowLoopback`. */
 export function validEndpointUrl(url: unknown, allowLoopback = false): string {
   if (typeof url !== "string" || url.length > 4096) refuse("invalid OAuth endpoint");
@@ -147,6 +157,7 @@ export async function assertSafeOAuthEndpoint(url: string, allowLoopback = false
   if (isIP(bare) !== 0 || LOOPBACK_NAMES.has(host) || isLoopbackLiteral(host)) return;
   let records: { address: string }[];
   try { records = await dnsLookup(bare, { all: true, verbatim: true }); } catch { return; }
+  if (records.length && records.every((record) => isProxyAddress(record.address))) return;
   if (records.some((record) => isBlockedIp(record.address, allowLoopback))) refuse("invalid OAuth endpoint");
 }
 
@@ -416,8 +427,9 @@ export async function discoverOauth(state: string, server: Row, options: Discove
   const redirect = stringOrNone(staticConfig.redirectUri) ?? stringOrNone(cached.redirect_uri) ?? DEFAULT_REDIRECT_URI;
   let found: DiscoveredOauth | null = null;
   if (!alreadyConfigured && (stringOrNone(cached.authorization_endpoint) === null || stringOrNone(cached.client_id) === null && stringOrNone(cached.registration_endpoint) === null)) {
-    if (typeof server.url !== "string" || !server.url) refuse("OAuth discovery failed (details suppressed)");
-    found = await discoverOauthEndpoints(server.url, discoverOpts);
+    const resource = oauthResource(server);
+    if (resource === null) refuse("OAuth discovery failed (details suppressed)");
+    found = await discoverOauthEndpoints(resource, discoverOpts);
   }
   const authorizationEndpoint = stringOrNone(staticConfig.authorizationEndpoint) ?? stringOrNone(cached.authorization_endpoint) ?? found?.authorizationEndpoint ?? null;
   const tokenEndpoint = stringOrNone(staticConfig.tokenEndpoint) ?? stringOrNone(cached.token_endpoint) ?? found?.tokenEndpoint ?? null;

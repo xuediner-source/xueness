@@ -64,11 +64,11 @@ export function createComposerAttachmentActions(context: ComposerAttachmentActio
     if (!incoming.length || disabled || !attachmentsEnabled || running || ownerMismatch) return;
     const uploadOrigin = origin === 'workspace' ? 'file' : origin;
     if (richComposer) {
-      if (!attachmentRoot) { setAttachmentError(tr('附件未能写入会话，草稿已保留。')); return; }
+      if (!attachmentRoot) { setAttachmentError(tr('工作区还在载入，请稍后再添加附件。')); return; }
       updateCurrentDraft(current => ({ ...current, attachmentOwner: uploadOwner, attachmentError: '' }));
       uploadStore.setContext({ enabled: uploadEnabled, generation: attachmentGeneration });
       const result = uploadStore.enqueue(incoming, uploadOrigin);
-      if (result.rejected.length) setAttachmentError(tr('最多 8 个附件；图片单个 20 MiB，总量 64 MiB；其他文件最多 4 个，PDF/视频单个 2 MiB、合计 4 MiB，文本 64 KiB。'));
+      if (result.rejected.length) setAttachmentError([...new Set(result.rejected)].slice(0, 3).join(' '));
       return;
     }
     // Plain composer compatibility. Transaction failures never enter this path.

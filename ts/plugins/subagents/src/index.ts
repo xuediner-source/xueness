@@ -116,6 +116,11 @@ const lightweight = (context: AgentContext): boolean => (context.session.runtime
  * request-only system reminder after the system prompt, rebuilt from the
  * definitions on every request (it survives compaction, never enters the journal).
  */
+/** Tools a run without delegation does not offer; results recorded for the conversation still have to be collectable. */
+export function undelegatedTools(session: Record<string, unknown>): string[] {
+  return [TASK_TOOL_NAME, ...Array.isArray(session.task_runs) && session.task_runs.length ? [] : BACKGROUND_TOOL_NAMES];
+}
+
 export function subagentsExtension(options: { stateDir: string; allowed: boolean; binding?: CoordinationBinding }): AgentExtension {
   return {
     id: "subagents",
@@ -135,9 +140,10 @@ export function subagentsExtension(options: { stateDir: string; allowed: boolean
       // run; `task` itself stays, as the foreground runner still backs it.
       const withoutBackground = options.binding?.coordinator ? request.tools
         : request.tools.filter((tool) => !BACKGROUND_TOOL_NAMES.includes(nameOf(tool) ?? ""));
-      // This request may not dispatch new children, but results already
-      // recorded for the turn still have to be collectable.
-      if (!options.allowed) return { ...request, tools: withoutBackground.filter((tool) => nameOf(tool) !== TASK_TOOL_NAME) };
+      if (!options.allowed) {
+        const off = undelegatedTools(context.session);
+        return { ...request, tools: withoutBackground.filter((tool) => !off.includes(nameOf(tool) ?? "")) };
+      }
       const offered = { ...request, tools: withoutBackground };
       if (lightweight(context)) return offered;
       const available = names.filter((name): name is string => !!name && !CHILD_DENIED_TOOLS.includes(name)).map(modelToolName);

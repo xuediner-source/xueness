@@ -71,12 +71,12 @@ export async function checkServer(stateDir: string, serverId: unknown, root: str
     ctx = Context.create({ roots: { workspace: [root], state: stateDir, temp: artifacts } });
     client = new McpClient(ctx, { ...server, _state_dir: stateDir }, root);
     await client.start();
-    if (client.error) return { ok: false, id: serverId, error: "connection failed" };
+    if (client.error) return { ok: false, id: serverId, error: "connection failed", problem: client.problem ?? "other" };
     const tools = await client.listTools();
     return {
       ok: !client.error, id: serverId, protocol: client.negotiatedVersion,
       tools: tools.map((tool) => typeof tool.name === "string" ? tool.name : ""),
-      error: client.error ? "tool discovery failed" : null,
+      error: client.error ? "tool discovery failed" : null, ...(client.error ? { problem: client.problem ?? "other" } : {}),
     };
   } finally {
     await client?.close().catch(() => {});
@@ -124,7 +124,8 @@ export function createMcpOpsHttp(o: McpOpsOptions) {
           if (!isDict(data)) throw new Error("attribute");
           if (data.connect !== true) return [400, { error: "explicit connect approval required" }];
           if (o.stateDir === null) throw new TypeError("state_dir missing");
-          const root = fencedRoot(data.root, [o.webRuns, o.projectDir, ...o.allowedRoots()]);
+          // The settings page belongs to no workspace: it checks from the program's own folder.
+          const root = data.root === undefined ? resolve(o.projectDir) : fencedRoot(data.root, [o.webRuns, o.projectDir, ...o.allowedRoots()]);
           return [200, await checkServer(o.stateDir, data.id, root)];
         } catch (error) {
           if (error instanceof TypeError || error instanceof RangeError) return [400, { error: "invalid operation, plan, approval or workspace" }];

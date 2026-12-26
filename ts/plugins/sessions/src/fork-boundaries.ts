@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { isDict, pyDeepCopy, pyIsSpace, pyJsonDumps, pyLen, pySubstring } from "@xueness/contracts";
+import { isDict, plainUserText, pyDeepCopy, pyIsSpace, pyJsonDumps, pyLen, pySubstring } from "@xueness/contracts";
 import { SYSTEM_PROMPT } from "@xueness/sessions";
 import { pendingDenials } from "./public-session.ts";
 import { canonicalForkMessage, ForkError, forkTruncation, MAX_PREFIX_BYTES, type Row } from "./fork-common.ts";
@@ -43,7 +43,7 @@ export function forkBoundaries(s: Row, revision: string): Row {
       const prefixResults = Object.fromEntries(Object.keys(completed).filter((id) => Object.hasOwn(results, id)).map((id) => [id, pyDeepCopy(results[id])]));
       if (copyable && !pendingDenials({ messages: [{ role: "system", content: SYSTEM_PROMPT }, ...copied], results: prefixResults }).length) {
         const token = "fb1-" + createHash("sha256").update(`xueness-fork-v1\0${revision}\0${index}\0${turn}`).digest("hex");
-        const preview = Array.from(String(active.content || ""), (ch) => pyIsSpace(ch.charCodeAt(0)) ? " " : ch).join("").replace(/ +/g, " ").trim();
+        const preview = Array.from(plainUserText(String(active.content || "")), (ch) => pyIsSpace(ch.charCodeAt(0)) ? " " : ch).join("").replace(/ +/g, " ").trim();
         boundaries.push({ token, turn, endIndex: index, preview: pySubstring(preview, 0, 240) });
       }
       active = null; pending = new Map(); continue;

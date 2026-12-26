@@ -7,7 +7,7 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { appendUserTurn, answerSession } from "@xueness/agent";
-import { attachmentMetadata, enqueueAttachment, pyExceptionName, withAttachments, type Attachment, type Session, type SessionStore } from "@xueness/sessions";
+import { type Attachment, attachmentMetadata, enqueueAttachment, MAX_MESSAGE_CHARS, pyExceptionName, type Session, type SessionStore, withAttachments } from "@xueness/sessions";
 import { snapshot, FullscreenChatTerminal, fullscreenAvailable, pendingQuestions, forkTurn } from "@xueness/plugin-sessions";
 import { expandCommand, loadCommands } from "@xueness/plugin-commands";
 import { pyLen } from "@xueness/contracts";
@@ -20,6 +20,7 @@ import { listSessions } from "./sessions.ts";
 import { Terminal } from "./render.ts";
 import { routeCliOutput } from "./output.ts";
 import { connectChatTui } from "./chat-tui.ts";
+import { documentReader } from "../document-reader.ts";
 import type { ApplicationApi } from "../application-api.ts";
 
 type Row = Record<string, any>;
@@ -89,6 +90,7 @@ async function chatLoop(cli: Cli, host: ApplicationApi, io: RunIo, session: Sess
     if (s) { await lease.hold(String(s.id)); s = await store.load(String(s.id)); }
     let root = s ? realish(String(s.root)) : realish(a.root ?? process.cwd());
     if (!existsSync(root) || !statSync(root).isDirectory()) cli.error("chat workspace must be an existing directory");
+    cli.trust(root);
     a.mode = a.mode || (s ? s.mode ?? "build" : "build");
     err(en ? `Xueness · workspace ${root} · mode ${a.mode} · /help` : `Xueness · root ${root} · mode ${a.mode} · /help`);
     if (s) { await applyTarget(cli, store, s); err(`chat ${s.id} · ${s.status}`); }
@@ -98,7 +100,7 @@ async function chatLoop(cli: Cli, host: ApplicationApi, io: RunIo, session: Sess
     const tui = connectChatTui(cli, host, terminal, { root: () => root, session: () => s, commands: () => commandItems(cli, root),
       async setMode(mode) { if (terminal.running) pendingMode = mode; else await applyMode(cli, store, s, prepared, mode); return mode; } });
     const attachments: Attachment[] = [];
-    try { for (const name of a.attach) enqueueAttachment(attachments, await snapshot(root, name)); }
+    try { for (const name of a.attach) enqueueAttachment(attachments, await snapshot(root, name, documentReader((id) => cli.enabled(id)))); }
     catch (error) { cli.error(`无法添加附件: ${errorText(error)}`); }
     for (;;) {
       if (pendingMode) { await applyMode(cli, store, s, prepared, pendingMode); pendingMode = null; }
@@ -125,7 +127,7 @@ async function chatLoop(cli: Cli, host: ApplicationApi, io: RunIo, session: Sess
         try {
           s = command === "/new" ? null : command === "/resume" ? await store.load(argument) : previous ? await store.load(String((await forkTurn({ store, stateDir: cli.state }, String(previous.id), {})).id)) : null;
           if (command === "/fork" && !previous) throw new Error("no session to fork");
-          if (s) { root = realish(String(s.root)); await lease.hold(String(s.id)); }
+          if (s) { root = realish(String(s.root)); cli.trust(root); await lease.hold(String(s.id)); }
           prepared = null; attachments.length = 0;
           terminal.reset?.(String(s?.id ?? ""));
           terminal.setContext?.({ sessionId: String(s?.id ?? ""), root });
@@ -156,7 +158,7 @@ async function chatLoop(cli: Cli, host: ApplicationApi, io: RunIo, session: Sess
           if (command === "/attach") {
             const paths = shlexSplit(argument);
             if (paths.length !== 1) throw new Error('用法: /attach "path with spaces.txt"');
-            const item = await snapshot(root, paths[0]!);
+            const item = await snapshot(root, paths[0]!, documentReader((id) => cli.enabled(id)));
             enqueueAttachment(attachments, item);
             err(`已暂存 ${dumps(item.path)}（${item.size} bytes），随下一条输入发送。`);
           } else if (command === "/detach") {
@@ -195,7 +197,7 @@ async function chatLoop(cli: Cli, host: ApplicationApi, io: RunIo, session: Sess
       const retry = !literal && text === "/retry";
       if (retry && attachments.length) { err("! 附件尚未发送：请输入任务/回答，或 /detach all 后重试"); continue; }
       if (retry && (!s || awaiting)) { err("! 请先输入任务或回答当前问题"); continue; }
-      if (!retry && pyLen(text) > 5000) { err("! 输入需为 1..5000 字符"); continue; }
+      if (!retry && pyLen(text) > MAX_MESSAGE_CHARS) { err(`! 输入需为 1..${MAX_MESSAGE_CHARS} 字符`); continue; }
       prepared ??= prepareAgent(cli, host, s ?? { root });
       const items = literal ? [] : commandItems(cli, root);
       try {

@@ -140,10 +140,25 @@ function formatDiagnostics(result: Row): string {
   return lines.join("\n");
 }
 
+const LOAD_PROBLEMS: readonly [RegExp, string][] = [
+  [/ERR_CONNECTION_REFUSED/u, "page refused the connection"], [/ERR_NAME_NOT_RESOLVED|ERR_DNS_|ERR_NAME_RESOLUTION/u, "page address not found"],
+  [/ERR_TOO_MANY_REDIRECTS/u, "page redirects in a circle"], [/ERR_CERT_|ERR_SSL_|ERR_BAD_SSL/u, "page has no valid certificate"],
+  [/ERR_(?:CONNECTION_)?TIMED_OUT/u, "page load timed out"], [/ERR_(?:CONNECTION_(?:RESET|CLOSED|ABORTED)|EMPTY_RESPONSE|HTTP2_\w+|QUIC_\w+)/u, "page closed the connection"],
+  [/ERR_(?:PROXY|TUNNEL)_\w+/u, "proxy did not let the page through"], [/ERR_(?:INTERNET_DISCONNECTED|NETWORK_CHANGED|NETWORK_ACCESS_DENIED|ADDRESS_UNREACHABLE)/u, "page cannot be reached from this computer"],
+  [/ERR_(?:BLOCKED_BY_\w+|INVALID_\w+|UNSAFE_\w+|FILE_NOT_FOUND|FAILED|UNKNOWN_URL_SCHEME)/u, "page could not be loaded"],
+];
+/** The in-app browser reports Chromium's own codes; `bridge-page.mjs` has the same table for the other one. */
+export function loadProblem(message: string): string | null { return LOAD_PROBLEMS.find(([pattern]) => pattern.test(message))?.[1] ?? null; }
+
 /** What to do next, for failures whose reason alone leaves a model stuck. */
 export function nextStep(reason: string): string {
   if (/^HTTP [45]\d\d/u.test(reason)) return "The server did not deliver this page. Check the address and the server's side of it; do not report the page as working.";
   if (/^the page opened with errors/iu.test(reason)) return "Fix what the page reports, then reload it. browser_diagnostics has the details.";
+  if (/page refused the connection/iu.test(reason)) return "Nothing answers at this address. Check the port and whether its server is running; the same address will not work by trying again at once.";
+  if (/page address not found/iu.test(reason)) return "There is no such host. Check the spelling of the address, or search for the right one.";
+  if (/page redirects in a circle/iu.test(reason)) return "The site keeps sending the browser round. It may want a sign-in or cookies; try its start page, or tell the user.";
+  if (/page has no valid certificate/iu.test(reason)) return "The browser does not open pages without a valid certificate. Tell the user; do not look for a way around it.";
+  if (/page closed the connection|proxy did not let|cannot be reached from this computer|could not be loaded/iu.test(reason)) return "Try once more; if it stays like this, use another source or tell the user the page cannot be reached.";
   if (/browser was restarted/iu.test(reason)) return "";
   if (/page unavailable|page closed|target closed/iu.test(reason)) return "No page is open for this. Call browser_navigate with a URL first, or browser_tabs to see which tabs are open.";
   if (/navigate to a public HTTPS page first/iu.test(reason)) return "Call browser_navigate with an https:// URL first.";

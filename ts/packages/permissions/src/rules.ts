@@ -19,7 +19,7 @@
  */
 import { compileGlob } from "@xueness/engine-tools";
 import { commandSubjects, matchesInvocationRule, ruleNeedle } from "./bash-rules.ts";
-import { flattenShell, parseShell, shellScript } from "./shell-parse.ts";
+import { flattenShell, parsePowerShell, parseShell, shellScript } from "./shell-parse.ts";
 import { unwrapCommand } from "./readonly.ts";
 
 export type SubjectKind = "command" | "path" | "text";
@@ -36,7 +36,8 @@ export class RuleSyntaxError extends Error {
   readonly code = "invalid_rule";
 }
 
-const RULE = /^([a-z*][a-z0-9_]*\*?)(?:\(([\s\S]*)\))?$/;
+/** A connector's tool keeps its server's spelling, so its name may hold capitals, `.`, `-` and letters of any language. */
+const RULE = /^(mcp__[\p{L}\p{M}\p{N}._-]*\*?|[a-z*][a-z0-9_]*\*?)(?:\(([\s\S]*)\))?$/u;
 const FAMILIES: Record<string, readonly string[]> = { read: ["read", "list", "glob", "grep"], edit: ["edit", "write"] };
 
 /** Parse one rule; throws RuleSyntaxError. */
@@ -158,6 +159,48 @@ export function commandsForDeny(line: string): string[][] {
     queue.push(...runs(words));
   }
   return result;
+}
+
+/** What people write in a rule for a command that PowerShell also knows by a short name. */
+const POWERSHELL_ALIASES: Record<string, string> = {
+  rm: "remove-item", ri: "remove-item", del: "remove-item", erase: "remove-item", rd: "remove-item", rmdir: "remove-item",
+  iex: "invoke-expression", iwr: "invoke-webrequest", irm: "invoke-restmethod", saps: "start-process", start: "start-process",
+  spps: "stop-process", kill: "stop-process", mv: "move-item", mi: "move-item", move: "move-item", cp: "copy-item", cpi: "copy-item", copy: "copy-item",
+  sc: "set-content", ac: "add-content", clc: "clear-content", ni: "new-item", md: "mkdir",
+};
+
+/**
+ * The same for a PowerShell line, in lower case because PowerShell ignores case:
+ * commands in assignments, blocks and strings, by their full path, by an alias,
+ * and those handed to `cmd /c`, `powershell -Command`, `iex` or `Start-Process`.
+ */
+export function powerShellCommandsForDeny(line: string): string[][] {
+  const result: string[][] = [], lines = [line], seen = new Set<string>();
+  const add = (words: readonly string[]): void => {
+    const lower = words.map((word) => word.toLowerCase()), key = lower.join("\0");
+    if (!lower[0] || seen.has(key) || result.length >= 256) return;
+    seen.add(key);
+    result.push(lower);
+    const name = lower[0].replace(/^.*[\\/]/, "").replace(/\.(?:exe|cmd|bat|com)$/, ""), rest = lower.slice(1), full = POWERSHELL_ALIASES[name];
+    if (name !== lower[0]) add([name, ...rest]);
+    if (full) add([full, ...rest]);
+    if (name === "start-process") add(rest.flatMap((word) => (word.startsWith("-") && !word.startsWith("--") ? [] : word.split(/[\s,]+/))));
+    const inner = name === "cmd" ? rest.findIndex((word) => /^\/[ckr]$/.test(word)) : name === "powershell" || name === "pwsh" ? rest.findIndex((word) => /^-c(?:o\w*)?$/.test(word)) : name === "invoke-expression" ? -1 : null;
+    if (inner !== null && (inner >= 0 || name !== "cmd") && lines.length < 32) lines.push(...rest.slice(inner + 1).join(" ").split(/&&?|\|\|/));
+  };
+  for (let i = 0; i < lines.length; i += 1) for (const command of parsePowerShell(lines[i]!).commands) add([command.name, ...command.args].map((word) => word.text));
+  return result;
+}
+
+/**
+ * A rule is compared with the words a POSIX reader finds. Where PowerShell would run
+ * something else for the same text (its curly quotes end a string, for example), no
+ * pattern may allow the line.
+ */
+export function sameInPowerShell(line: string, commands: readonly { readonly words: readonly string[] }[]): boolean {
+  const parsed = parsePowerShell(line);
+  return parsed.closed && !parsed.calls.length && parsed.commands.length === commands.length
+    && parsed.commands.every((command, i) => command.name.text === commands[i]!.words[0]);
 }
 
 /** Commands a runner may start with its arguments. */

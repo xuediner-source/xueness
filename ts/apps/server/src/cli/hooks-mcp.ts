@@ -6,7 +6,7 @@
 import { join } from "node:path";
 import { isDict } from "@xueness/contracts";
 import { canonicalWorkspace, discover, featureStatus, grantTrust, revokeTrust, setFeature, statusDocument, TRUST_FILENAME } from "@xueness/plugin-hooks";
-import { checkServer, loadServers } from "@xueness/plugin-mcp";
+import { checkServer, loadServers, PROBLEM_TEXT, PROBLEM_TEXT_ZH, shownUrl } from "@xueness/plugin-mcp";
 import { isLink, jsonEntries, readJsonObject, resourceKindDir } from "@xueness/sessions";
 import type { Parser } from "./argparse.ts";
 import { type Cli, dumps, err, out, workspacePath } from "./host.ts";
@@ -159,7 +159,7 @@ function target(server: Row): string {
     const args = server.args;
     return Array.isArray(args) && args.length ? Array.from([command, ...args.map(String)].join(" ")).slice(0, TARGET_MAX).join("") : command;
   }
-  return typeof server.url === "string" && server.url ? Array.from(server.url).slice(0, TARGET_MAX).join("") : "-";
+  return typeof server.url === "string" && server.url ? Array.from(shownUrl(server.url)).slice(0, TARGET_MAX).join("") : "-";
 }
 
 /** `configured_servers`: every stored MCP item with an id, enabled or not. */
@@ -188,18 +188,21 @@ function formatListing(rows: Row[], language: unknown): string {
 }
 
 function formatMcpStatus(document: Row, language: unknown): string {
-  const label = labels(language), lines: string[] = [];
+  const label = labels(language), lines: string[] = [], reasons: Readonly<Record<string, string>> = language === "en" ? PROBLEM_TEXT : PROBLEM_TEXT_ZH;
   for (const result of document.results) {
     if (result.ok) {
       const tools: unknown[] = result.tools || [];
       lines.push(`${result.id}: ${label.connected}（${label.protocol} ${result.protocol || "-"}，${label.tools} ${tools.length}）`, "  " + (tools.length ? tools.slice(0, 32).map(String).join(", ") : "-"));
-    } else lines.push(`${result.id}: ${label.failed} (${result.error || "connection failed"})`);
+    } else {
+      const why = typeof result.problem === "string" && result.problem !== "other" ? reasons[result.problem] : null, said = why ?? (result.error === "connection failed" ? null : result.error);
+      lines.push(`${result.id}: ${label.failed}${said ? ` (${said})` : ""}`);
+    }
   }
   if (document.truncated) lines.push(fill(label.truncated, MAX_STATUS_PROBES));
   return lines.join("\n");
 }
 
-const failed = (id: string): Row => ({ id, ok: false, protocol: null, tools: [], error: "connection failed" });
+const failed = (id: string, problem?: unknown): Row => ({ id, ok: false, protocol: null, tools: [], error: "connection failed", ...(typeof problem === "string" ? { problem } : {}) });
 
 /** `command_cli.run`: list, bounded status probes, one explicit connect, or a disconnect note. */
 export async function mcpRun(stateDir: string, argument: string, root: string | null, language: unknown): Promise<Row> {
@@ -224,7 +227,7 @@ export async function mcpRun(stateDir: string, argument: string, root: string | 
     if (!rest) throw new Error(usage);
     if (!loadServers(stateDir).some((server) => server.id === rest)) throw new Error(fill(label.not_found, rest));
     const checked = await checkServer(stateDir, rest, cwd).catch(() => null);
-    const result = checked && Object.hasOwn(checked, "protocol") ? { id: rest, ok: checked.ok, protocol: checked.protocol ?? null, tools: checked.tools, error: checked.error } : failed(rest);
+    const result = checked && Object.hasOwn(checked, "protocol") ? { id: rest, ok: checked.ok, protocol: checked.protocol ?? null, tools: checked.tools, error: checked.error, ...(checked.problem ? { problem: checked.problem } : {}) } : failed(rest, checked?.problem);
     const document = { results: [result], truncated: false };
     return { action: "connect", document, text: formatMcpStatus(document, language) };
   }

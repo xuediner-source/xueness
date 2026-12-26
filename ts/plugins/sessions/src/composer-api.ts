@@ -4,7 +4,8 @@
  * handoffs session admission uses (`consume_prepared`, `/command` expansion).
  */
 import { pyLen, pyStrip, PyValueError } from "@xueness/contracts";
-import { realish } from "@xueness/sessions";
+import { MAX_MESSAGE_CHARS, MESSAGE_LENGTH_ERROR, realish } from "@xueness/sessions";
+import { attachmentRefusal } from "./attachment-api.ts";
 import { AttachmentError } from "./attachment-types.ts";
 import { checkKeys } from "./composer-attachments.ts";
 import { composerCatalog } from "./composer-catalog.ts";
@@ -14,7 +15,6 @@ import type { SessionReply } from "./http-api.ts";
 import { refinePrompt, type RefineText } from "./prompt-refine.ts";
 
 type Row = Record<string, unknown>;
-const MAX_TEXT = 5000;
 export interface ComposerApiOptions extends ComposerOptions {
   /** `_switch_branch` after the active-run check; failures throw `ComposerError`. */
   switchBranch?(root: string, branch: unknown): Promise<Row>;
@@ -38,7 +38,8 @@ const action = (parts: readonly string[]): string | null => {
   if (parts.length === 2) return "";
   return parts.length === 3 && (parts[2] === "prepare" || parts[2] === "branch" || parts[2] === "refine") ? parts[2] : null;
 };
-const refusal = (error: unknown): SessionReply | null => error instanceof ComposerError || error instanceof AttachmentError ? [error.status, { error: error.message }] : null;
+const refusal = (error: unknown): SessionReply | null => error instanceof AttachmentError ? [error.status, attachmentRefusal(error)]
+  : error instanceof ComposerError ? [error.status, { error: error.message, ...error.code ? { code: error.code, details: error.details } : {} }] : null;
 
 export function createComposerApi(o: ComposerApiOptions) {
   const cache = o.cache ?? new PreparedCache();
@@ -79,7 +80,7 @@ export function createComposerApi(o: ComposerApiOptions) {
     },
     /** `POST /api/composer/expand-command`: read-only `/command` substitution, never a shell. */
     async expandCommands(text: string, root: string): Promise<{ text: string; invocation: Row | null }> {
-      if (typeof text !== "string" || !pyStrip(text) || pyLen(text) > MAX_TEXT) throw new PyValueError("message must be 1..5000 characters");
+      if (typeof text !== "string" || !pyStrip(text) || pyLen(text) > MAX_MESSAGE_CHARS) throw new PyValueError(MESSAGE_LENGTH_ERROR);
       try {
         requireEnabled(o, "sessions");
         const resolved = resolveRoot(o, root), stripped = pyStrip(text);

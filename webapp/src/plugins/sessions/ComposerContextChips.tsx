@@ -80,9 +80,9 @@ export function ComposerContextChips({
                 <ComposerAttachmentChips attachments={attachmentsFromRefs([item.ref])} enabled={uploadEnabled}
                   root={uploadOwner.root} sessionId={uploadOwner.sessionId} onRemove={() => removeUpload(item.id)} />
               </React.Suspense> : <span>{item.name}</span>}
-              <span role="status">{item.state === 'queued' ? tr('附件排队中') : item.state === 'uploading' ? `${tr('附件上传中')} ${Math.round(item.progress)}%` : item.state === 'failed' ? tr('附件上传失败') : tr('附件已就绪')}</span>
+              <span role="status">{item.state === 'queued' ? tr('附件排队中') : item.state === 'uploading' ? `${tr('附件上传中')} ${Math.round(item.progress)}%` : item.state === 'failed' ? item.error || tr('附件上传失败') : tr('附件已就绪')}</span>
               {item.state === 'uploading' && <progress max={item.size || 1} value={item.uploadedBytes} aria-label={item.name} />}
-              {item.state === 'failed' && <button type="button" disabled={!uploadEnabled || ownerMismatch} onClick={() => uploadStore.retry(item.id)}>{tr('重试附件')}</button>}
+              {item.state === 'failed' && !item.final && <button type="button" disabled={!uploadEnabled || ownerMismatch} onClick={() => uploadStore.retry(item.id)}>{tr('重试附件')}</button>}
               {item.state !== 'ready' && <button type="button" aria-label={tf('移除附件：{0}', [item.name])} onClick={() => removeUpload(item.id)}>{item.state === 'uploading' || item.state === 'queued' ? tr('取消') : <IconX size={12} />}</button>}
             </span>
           )) : previewChips ? (

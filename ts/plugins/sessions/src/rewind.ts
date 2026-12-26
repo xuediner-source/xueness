@@ -1,6 +1,6 @@
 /** Conversation-only rewind: cut the live transcript while retaining a compact branch record. */
-import { isDict, isPyIntValue, pyDeepCopy, pyUtcNow, pySubstring } from '@xueness/contracts';
-import { isPyOSError, pyExceptionName, type Session, type SessionStore } from '@xueness/sessions';
+import { isDict, isPyIntValue, plainUserText, pyDeepCopy, pyUtcNow, pySubstring } from '@xueness/contracts';
+import { isPyOSError, keepDelivery, pyExceptionName, type Session, type SessionStore } from '@xueness/sessions';
 import { messageRevision } from './journal-http.ts';
 import { applyCanonicalIntent, LineageSidecar, validateHistoryCommandId } from './lineage.ts';
 import type { Row } from './fork-common.ts';
@@ -31,7 +31,7 @@ export function conversationRewindTargets(session: Session): RewindTarget[] {
   return messages.flatMap((message, messageIndex) => {
     if (!isRewindTarget(message) || counts.get(message._message_id) !== 1) return [];
     const content = typeof message.content === 'string' ? message.content : '';
-    const preview = Array.from(content, (c) => /\s/u.test(c) ? ' ' : c).join('').replace(/ +/g, ' ').trim();
+    const preview = Array.from(plainUserText(content), (c) => /\s/u.test(c) ? ' ' : c).join('').replace(/ +/g, ' ').trim();
     return [{ messageId: message._message_id, messageIndex, turn: message._turn_id ?? null, preview: pySubstring(preview, 0, 240) }];
   });
 }
@@ -83,6 +83,7 @@ function pruneSuffix(session: Row, messages: Row[], removed: Set<string>): void 
   delete session.completion; delete session.pending_question; delete session.streaming; delete session.runtime_turn;
   delete session.runtime_activity; delete session.tool_activity; delete session.pause_code; delete session.pause_reason; delete session.runtime_budget;
   session.todos = []; delete session.todo_intro;
+  keepDelivery(session, messages);
 }
 
 function taskIdsInTail(tail: Row[], results: Row): Set<string> {

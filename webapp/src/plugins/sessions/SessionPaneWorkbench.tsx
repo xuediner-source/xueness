@@ -16,6 +16,7 @@ import { paneDropSide, readTreePaneDrop } from './paneDrop';
 import { useScopedSessionCommands } from './scopedCommands';
 import { SplitMenu } from './SplitMenu';
 import type { RemoteSessionAdapter } from '../remote/remoteSessionAdapter';
+import { RemoteReconnect } from '../remote/RemoteReconnect';
 import './pane-workbench.css';
 
 
@@ -45,6 +46,8 @@ export type SessionPaneWorkbenchProps = {
   remoteSessions?: readonly PaneSessionRow[];
   resolveRemoteSafetyStopAdapter?: (scope: PaneScope) => RemoteSessionAdapter | null | undefined;
   resolveRemoteAdapter?: (scope: PaneScope) => RemoteSessionAdapter | null | undefined;
+  /** A pane reconnected its host; the new line serves every pane of the same workspace. */
+  onRemoteReconnected?: (adapter: RemoteSessionAdapter) => void;
   onFocusedIdentity?: (identity: PaneIdentity | null) => void;
   onSelectPrimary: (sessionId: string | null) => void;
   registerSelection: (handler: PaneSelectionHandler | null) => void;
@@ -268,10 +271,10 @@ export function SessionPaneWorkbench(props: SessionPaneWorkbenchProps) {
             {primary && !remote ? (restore?.kind === 'unknown' && restore.reason === 'scope-mismatch' ? <p role="status">{tr('会话连接尚未确认')}</p>
               // The layout follows the new session one step later; until then this is only loading.
               : primaryScopeMismatch ? <p role="status" className="xn-view-loading">{tr('正在加载界面…')}</p> : props.children)
-            : remote && !remoteAdapter ? <p role="status">{tr('远程分屏需要独立连接，当前未连接。')}</p> : identity && <ConversationPane identity={identity}
+            : remote && !remoteAdapter ? <RemoteReconnect connectionId={identity?.scope.remoteConnectionId ?? ''} onReconnected={props.onRemoteReconnected} /> : identity && <ConversationPane identity={identity}
             choices={controller.runOptions(leaf.paneId)} onChoicesChange={choices => controller.updateRunOptions(leaf.paneId, choices)}
             enabled={props.enabled && !props.auxiliaryView && visible && (remote ? !!connectedAdapter : paneRestoreAllowsWrites(identity.sessionId, restore))}
-            remoteAdapter={remoteAdapter} safetyStopEnabled={props.enabled && visible && props.effectivePluginIds.has('sessions') && props.effectivePluginIds.has('remote')} filesEffective={props.filesEffective} effectivePluginIds={props.effectivePluginIds}
+            remoteAdapter={remoteAdapter} onRemoteReconnected={props.onRemoteReconnected} safetyStopEnabled={props.enabled && visible && props.effectivePluginIds.has('sessions') && props.effectivePluginIds.has('remote')} filesEffective={props.filesEffective} effectivePluginIds={props.effectivePluginIds}
             draftAlias={tree?.bindings[leaf.paneId]?.draftAlias} sendShortcut={props.sendShortcut} shortcutBindings={props.shortcutBindings}
             onForkSession={id => { const current = controller.identity(leaf.paneId, identity.groupId); if (current?.bindingRevision === identity.bindingRevision && current.sessionId === identity.sessionId) controller.replaceBinding(leaf.paneId, { scope: identity.scope, sessionId: id }, identity.groupId); }}
             onCreateSession={props.onCreateSession} onConfigureModels={props.onConfigureModels} onSessionPromoted={controller.promotionCallback(leaf.paneId)} />}</div>

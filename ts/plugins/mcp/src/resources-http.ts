@@ -7,6 +7,7 @@ import { isDict } from "@xueness/contracts";
 import { realish, resourceDispatch } from "@xueness/sessions";
 import { validateRuntimeMcpServers } from "./config.ts";
 import { validName, type Row } from "./names.ts";
+import { McpTransportError } from "./rpc.ts";
 
 export interface McpResourcesHttpOptions {
   stateDir: string | null;
@@ -19,7 +20,9 @@ const verb = (method: string): string => method.toUpperCase();
 const META_STRINGS = new Set(["createdAt", "updatedAt", "name", "description", "sourcePackage", "sourceFile", "xuenessPackage", "packageId"]);
 const META_BOOLEANS = new Set(["createOnly", "apps", "reviewRequired"]);
 
-function validateItem(id: unknown, raw: unknown, existing?: Row | null): string | null {
+/** `code` names what is wrong with the address, so that the page can say it in the reader's language. */
+type Issue = string | { error: string; code: string };
+function validateItem(id: unknown, raw: unknown, existing?: Row | null): Issue | null {
   if (!validName(id)) return "invalid resource id";
   if (!isDict(raw)) return "MCP server must be a JSON object";
   const candidate: Row = {};
@@ -42,10 +45,13 @@ function validateItem(id: unknown, raw: unknown, existing?: Row | null): string 
   if (Object.hasOwn(raw, "id") && raw.id !== id) return "id in body must match the path";
   candidate.id = id;
   try { validateRuntimeMcpServers({ [id]: candidate }); return null; }
-  catch (error) { return error instanceof Error ? error.message : "invalid MCP server configuration"; }
+  catch (error) {
+    if (error instanceof McpTransportError) return { error: error.message, code: "mcp_" + error.problem };
+    return error instanceof Error ? error.message : "invalid MCP server configuration";
+  }
 }
 
-function validateWrite(stateDir: string, method: string, p: readonly string[], data: unknown): string | null {
+function validateWrite(stateDir: string, method: string, p: readonly string[], data: unknown): Issue | null {
   const v = verb(method);
   if (v === "POST") {
     if (!isDict(data)) return "body must be a JSON object";
@@ -84,7 +90,7 @@ export function createMcpResourcesHttp(o: McpResourcesHttpOptions) {
       if (o.stateDir == null) return [400, { error: "state_dir missing from context" }];
       const stateDir = realish(o.stateDir);
       const issue = validateWrite(stateDir, method, p, data);
-      if (issue) return [400, { error: issue }];
+      if (issue) return [400, typeof issue === "string" ? { error: issue } : issue];
       return resourceDispatch(stateDir, method, p, data);
     },
   };

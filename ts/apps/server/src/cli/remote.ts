@@ -41,12 +41,18 @@ export function register(sub: Sub): void {
 
 const isDirectory = (path: string): boolean => { try { return statSync(path).isDirectory(); } catch { return false; } };
 
+/** A long call says how much of it is not shown, and shows how it ends. */
+function shortened(subject: string): string {
+  const chars = Array.from(subject), cut = chars.length - 1200;
+  return cut <= 40 ? subject : `${chars.slice(0, 1000).join("")} … (${cut} more characters) … ${chars.slice(-200).join("")}`;
+}
+
 /** Python `Gate(root, allow_exec, interactive=True).check('exec', subject)` for one literal call. */
 async function approveExec(allowExec: boolean, call: Row): Promise<void> {
   if (allowExec) return;
   const subject = pyJsonDumps(call, { sortKeys: true, separators: [",", ":"], ensureAscii: false });
   let answer = "";
-  try { answer = await visiblePrompt(`Approve exec ${Array.from(subject).slice(0, 160).join("")}? [y/N] `); } catch { answer = ""; }
+  try { answer = await visiblePrompt(`Approve exec ${shortened(subject)}? [y/N] `); } catch { answer = ""; }
   if (answer.trim().toLowerCase() !== "y") throw new Error("exec requires explicit approval");
 }
 

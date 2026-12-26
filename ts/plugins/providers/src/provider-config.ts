@@ -1,6 +1,6 @@
 /** Resolve saved credentials only after the server has selected an authorized profile. */
 import { PyValueError } from "@xueness/contracts";
-import { AnthropicMessages, isLoopbackLiteral, OpenAICompatible, pyUrlSplit, resolveRuntimeOptions, type ChatProvider } from "@xueness/providers";
+import { AnthropicMessages, httpReach, OpenAICompatible, ProviderConfigError, pyUrlSplit, resolveRuntimeOptions, type ChatProvider, type ConfigProblem } from "@xueness/providers";
 import { ProfileStore, REASONING_LEVELS, reasoningLevels, type Dict } from "./profile-store.ts";
 import { effectiveDefault } from "./default-selection.ts";
 
@@ -78,7 +78,8 @@ export function providerFromRecord(record: Dict, selection: Selection = {}): Ope
   const protocol = String(record.protocol ?? "openai");
   const options = resolveRuntimeOptions(selection.runtimeProfile ? { ...record, runtimeProfile: selection.runtimeProfile } : record, protocol);
   const url = pyUrlSplit(String(record.baseUrl ?? ""));
-  const savedLoopback = record.allowLoopbackHttp === true && url.scheme === "http" && isLoopbackLiteral(url.hostname);
+  const reach = url.scheme === "http" ? httpReach(url.hostname) : null;
+  const savedLoopback = record.allowLoopbackHttp === true && reach === "computer", allowLanHttp = record.allowLanHttp === true && reach === "network";
   const lightweight = record.runtimeProfile === "lightweight" || options.runtime_profile === "lightweight";
   const local = lightweight || savedLoopback;
   const capabilities = record.capabilities;
@@ -91,11 +92,15 @@ export function providerFromRecord(record: Dict, selection: Selection = {}): Ope
   if (protocol === "anthropic") {
     if (levels !== undefined) throw new PyValueError("Anthropic provider cannot declare reasoning levels");
     if (selection.reasoningEffort) throw new PyValueError("Anthropic provider does not declare reasoning-effort support");
-    const provider = new AnthropicMessages({ base, model, key, capabilities: capabilities as string[] | undefined, maxTokens: options.max_output_tokens ?? 4096, allowLoopbackHttp: local ? true : null });
+    const provider = new AnthropicMessages({ base, model, key, capabilities: capabilities as string[] | undefined, maxTokens: options.max_output_tokens ?? 4096, allowLoopbackHttp: local ? true : null, allowLanHttp });
     Object.assign(provider, { runtimeProfile: options.runtime_profile, contextWindow: options.context_window, maxOutputTokens: options.max_output_tokens, toolCalling: options.tool_calling, compatibility: options.compatibility, lightweightOptions: options.lightweight_options });
     return provider;
   }
   if (protocol !== "openai") throw new PyValueError("provider profile uses an unsupported protocol");
   validateEffort(model, levels, selection.reasoningEffort, base);
-  return new OpenAICompatible({ streamUsageRejected: record._streamUsageRejected === true, base, model, key, capabilities: capabilities as string[] | undefined, reasoningEffort: selection.reasoningEffort, runtimeProfile: options.runtime_profile, contextWindow: options.context_window, maxOutputTokens: options.max_output_tokens, toolCalling: options.tool_calling, compatibility: options.compatibility, lightweightOptions: options.lightweight_options, allowLoopbackHttp: local ? true : null, allowEmptyKey: lightweight ? true : savedLoopback ? false : null });
+  return new OpenAICompatible({ streamUsageRejected: record._streamUsageRejected === true, base, model, key, capabilities: capabilities as string[] | undefined, reasoningEffort: selection.reasoningEffort, runtimeProfile: options.runtime_profile, contextWindow: options.context_window, maxOutputTokens: options.max_output_tokens, toolCalling: options.tool_calling, compatibility: options.compatibility, lightweightOptions: options.lightweight_options, allowLoopbackHttp: local ? true : null, allowLanHttp, allowEmptyKey: lightweight ? true : null });
+}
+/** Why a saved profile can not be used as it is, for the person who chose it; null when it can. */
+export function profileProblem(record: Dict): ConfigProblem | "other" | null {
+  try { providerFromRecord(record); return null; } catch (error) { return error instanceof ProviderConfigError && error.problem ? error.problem : "other"; }
 }

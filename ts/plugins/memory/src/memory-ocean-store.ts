@@ -14,8 +14,8 @@
  */
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
-import { foldHostPath, isLink, protectPrivateDirectory, withFileLockSync } from "@xueness/sessions";
+import { basename, dirname, join } from "node:path";
+import { dropCopy, foldHostPath, guardedRead, isLink, protectPrivateDirectory, settingsText, withFileLockSync } from "@xueness/sessions";
 import { writeAtomicBytes } from "./atomic-fs.ts";
 import { projectHash, pyResolve } from "./memory.ts";
 import { similarity, terms } from "./memory-ocean-terms.ts";
@@ -85,6 +85,7 @@ export function normalizeDraft(draft: MemoryDraft): { text: string; summary: str
   return { text, summary, kind, tags, importance, scope };
 }
 
+const OCEAN_FILE = "memory/ocean.json";
 const MAX_CACHED_STORES = 64;
 const SHARED_STORES = new Map<string, MemoryOceanStore>();
 
@@ -116,7 +117,7 @@ export class MemoryOceanStore {
     this.file = join(this.directory, "ocean.json");
   }
 
-  /** Read store plus file stat stamp; only `ENOENT` returns empty, all other read/parse errors fail closed. */
+  /** Read store plus file stat stamp. A damaged file gives way to its last good copy; a link or an unreadable disk is an error. */
   readSnapshot(): { stamp: string; data: OceanFile } {
     let stamp: string;
     try {
@@ -131,16 +132,16 @@ export class MemoryOceanStore {
     }
     if (this.#cache?.stamp === stamp) return this.#cache;
     if (isLink(this.file)) throw new OceanError(500, "the memory ocean store cannot be a link");
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(readFileSync(this.file, "utf8"));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        this.#cache = null;
-        return { stamp: "missing", data: { version: 1, memories: [], events: [] } };
-      }
-      throw new OceanError(500, `failed to read memory ocean store: ${error instanceof Error ? error.message : String(error)}`);
-    }
+    try { this.#cache = { stamp, data: guardedRead(dirname(this.directory), OCEAN_FILE, () => this.#parse()) }; }
+    catch (error) { throw error instanceof OceanError ? error : new OceanError(500, `failed to read memory ocean store: ${error instanceof Error ? error.message : String(error)}`); }
+    return this.#cache;
+  }
+
+  #parse(): OceanFile {
+    let bytes: Buffer;
+    try { bytes = readFileSync(this.file); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, memories: [], events: [] }; throw error; }
+    const parsed: unknown = JSON.parse(settingsText(bytes));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       throw new OceanError(500, "memory ocean store is corrupted");
     }
@@ -148,13 +149,11 @@ export class MemoryOceanStore {
     if ((raw.memories !== undefined && !Array.isArray(raw.memories)) || (raw.events !== undefined && !Array.isArray(raw.events))) {
       throw new OceanError(500, "memory ocean store is corrupted");
     }
-    const data: OceanFile = {
+    return {
       version: 1,
       memories: Array.isArray(raw.memories) ? raw.memories.filter(valid) : [],
       events: Array.isArray(raw.events) ? raw.events : [],
     };
-    this.#cache = { stamp, data };
-    return this.#cache;
   }
 
   /** Every memory and the recent events; missing (`ENOENT`) reads as empty, other read/parse errors throw. */
@@ -293,6 +292,7 @@ export class MemoryOceanStore {
       forgotten = removed;
       record(data, { at: now(), kind: "forget", ids: removed });
     });
+    dropCopy(dirname(this.directory), OCEAN_FILE);
     return forgotten;
   }
 

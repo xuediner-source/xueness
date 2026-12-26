@@ -3,6 +3,8 @@
  * workbench); this file only picks the pieces a phone needs and keeps the phone's non-yolo model choice.
  */
 import { dateText, getLocale, t as tr, tf } from "../../../i18n";
+import { runErrorText } from "../../sessions/runFailure";
+import { refusalText } from "../../sessions/messageLimits";
 import type { ComposerCatalog, ComposerModel } from "../../../xuenessComposer";
 import type { RunChoices } from "../../../xuenessBridge";
 import type { DefaultModelSelection } from "../../providers/providerApi";
@@ -108,9 +110,6 @@ export function localizeMobileError(cause: unknown): string {
   const err = cause instanceof SessionRequestError ? cause : null;
   const code = err?.errorCode ?? "";
   const text = err?.detail ?? (cause instanceof Error ? cause.message : typeof cause === "string" ? cause : String(cause));
-  if (/task must be 1\.\.5000 characters|message must be 1\.\./i.test(text)) {
-    return tr("消息内容不能超过 5000 字，请精简后再发送。");
-  }
   if (/attachment type does not match its contents/i.test(text)) {
     return tr("图片文件内容与格式不符，请选择有效的 PNG、JPG、GIF 或 WebP 图片。");
   }
@@ -126,7 +125,7 @@ export function localizeMobileError(cause: unknown): string {
   if (code === "desktop_only" || /only available on the desktop/i.test(text)) {
     return tr("这项操作只能在电脑端完成。");
   }
-  return text || tr("操作没有完成");
+  return text ? runErrorText(refusalText(err ? Object.assign(new Error(text), { code }) : text)) : tr("操作没有完成");
 }
 
 export const loadCatalog = (root?: string, sessionId?: string, signal?: AbortSignal): Promise<ComposerCatalog> => {

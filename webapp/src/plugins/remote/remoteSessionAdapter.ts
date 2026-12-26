@@ -2,10 +2,11 @@ import { createRemoteHistoryMediaTransport, createRemoteMediaTransport, validate
 import { get, post, readJsonResponse } from '../../xuenessApi';
 import { fetchCsrfToken, invalidateCsrfToken, isCsrfErrorResponse } from '../../xuenessBridge';
 import type { prepareComposer, loadComposerCatalog } from '../../xuenessComposer';
+import { commandInterrupted } from '../sessions/commandReceipt';
 import { SessionCommandClient, CommandDeliveryUnconfirmedError, validateCreateCommandResult, validateEditCommandResult, validateSendCommandResult } from '../sessions/commandClient';
 import { remoteConnections, remoteWorkspaceKey, type RemoteOwner, type RemoteSessionRow } from './remoteConnectionStore';
 export type RemoteOperation = { requestId: string; connectionId: string; generation: string;
-  status: 'pending' | 'connected' | 'failed' | 'cancelled'; error?: string };
+  status: 'pending' | 'connected' | 'failed' | 'cancelled'; error?: string; /** Why it failed, as a code; see `remoteFailure.ts`. */ reason?: string };
 const notSent = (message: string) => Object.assign(new Error(message), { requestNotSent: true });
 // Keep status information: a lost command response must enter receipt recovery,
 // while an explicit remote refusal must not be treated as a successful send.
@@ -25,16 +26,17 @@ async function remoteRequestPost(path: string, body: object, signal?: AbortSigna
   try { return await readJsonResponse(response); }
   catch (error) { if (error instanceof Error && !response.ok) Object.assign(error, { status: response.status }); throw error; }
 }
-export type RemotePendingCommand = { commandId: string; sessionId: string | null; type: string; scopeKey: string; withdrawalIntent?: { queueId: unknown; expectedText: unknown; expectedRevision: unknown } };
+export type RemotePendingCommand = { commandId: string; sessionId: string | null; type: string; scopeKey: string; /** This page still awaits its answer. */ inFlight?: boolean; withdrawalIntent?: { queueId: unknown; expectedText: unknown; expectedRevision: unknown } };
 const pendingCommands = new Map<string, RemotePendingCommand & { validateResult: (value: unknown) => void }>();
 const receiptScope = (owner: RemoteOwner) => JSON.stringify([remoteWorkspaceKey(owner), owner.digest]);
 const receiptKey = (scope: string, id: string) => JSON.stringify([scope, id]);
-function settledReceipt(value: unknown, commandId: string): boolean {
+function settledReceipt(value: unknown, commandId: string, type?: string): boolean {
   if (!value || typeof value !== 'object') return false;
   const ack = value as Record<string, unknown>;
   // A failed writer can have partially committed. Keep its original identity
-  // guarded, matching SessionCommandClient's uncertain-outcome semantics.
-  const statuses = ['accepted','rejected','stale','noop'];
+  // guarded, matching SessionCommandClient's uncertain-outcome semantics. A run
+  // that failed, or a command whose program ended, is over.
+  const statuses = ['accepted','rejected','stale','noop', ...type === 'run' || commandInterrupted(ack) ? ['failed'] : []];
   return ack.commandId === commandId && (statuses.includes(String(ack.status))
     || (ack.status === 'duplicate' && statuses.includes(String(ack.originalStatus))));
 }
@@ -92,8 +94,8 @@ function resultValidator(type: string, sid: string | null, payload: Record<strin
   };
 }
 function settlePending(scopeKey: string, commandId: string, result: unknown): void {
-  if (!settledReceipt(result, commandId)) return;
   const key = receiptKey(scopeKey, commandId), command = pendingCommands.get(key);
+  if (!settledReceipt(result, commandId, command?.type)) return;
   const ack = result as {status: string; originalStatus?: string; result?: unknown};
   const status = ack.status === 'duplicate' ? ack.originalStatus : ack.status;
   if (command && (status === 'accepted' || status === 'noop')) {
@@ -238,7 +240,8 @@ export class RemoteSessionAdapter {
         if (beforeSend && !beforeSend()) throw notSent('Remote command is no longer current');
         const target = route(path), command = body as { commandId: string; type: string; payload: Record<string, unknown> };
         const scopeKey = receiptScope(this.owner);
-        const previous = this.pendingCommands().find(row => row.sessionId === target.sessionId);
+        // A run answers when it is over. Until then the turn may need an approval, or take another message for later.
+        const previous = this.pendingCommands().find(row => row.sessionId === target.sessionId && !(row.type === 'run' && row.inFlight));
         const safeStop = command.type === 'stop' && target.sessionId !== null
           && typeof command.payload.expected_turn_id === 'string' && !!command.payload.expected_turn_id.trim()
           && command.payload.expected_turn_id.length <= 128;
@@ -259,13 +262,16 @@ export class RemoteSessionAdapter {
         if (payload.remote !== undefined && payload.remote !== this.owner.connectionId) throw notSent('Remote command connection mismatch');
         delete payload.remote;
         const key = receiptKey(scopeKey, command.commandId);
-        pendingCommands.set(key, { commandId: command.commandId, sessionId: target.sessionId, type: command.type, scopeKey, validateResult: resultValidator(command.type, target.sessionId, payload, command.commandId), ...(command.type === 'withdraw_queue' ? { withdrawalIntent: { queueId: payload.queueId, expectedText: payload.expectedText, expectedRevision: payload.expectedRevision } } : {}) });
+        pendingCommands.set(key, { commandId: command.commandId, sessionId: target.sessionId, type: command.type, scopeKey, inFlight: true, validateResult: resultValidator(command.type, target.sessionId, payload, command.commandId), ...(command.type === 'withdraw_queue' ? { withdrawalIntent: { queueId: payload.queueId, expectedText: payload.expectedText, expectedRevision: payload.expectedRevision } } : {}) });
+        const answered = () => { const open = pendingCommands.get(key); if (open) open.inFlight = false; };
         try {
           const response = await this.request('command/execute', { ...target, ...command, payload }, signal,
             () => (safeStop ? isSafetyStopEffective() : isEffective()) && (!beforeSend || beforeSend()));
+          answered();
           settlePending(scopeKey, command.commandId, response);
           return response;
         } catch (error) {
+          answered();
           if (error instanceof Error && (('requestNotSent' in error && error.requestNotSent === true)
             || ('status' in error && Number(error.status) >= 400 && Number(error.status) < 500 && Number(error.status) !== 408))) pendingCommands.delete(key);
           throw error;
@@ -342,7 +348,7 @@ export async function connectRemote(id: string, digest: string, signal: AbortSig
       if (!validOperation(operation, requestId, id)) throw new Error('Invalid remote operation');
       progress(operation);
     }
-    if (operation.status !== 'connected') throw new Error(operation.error || `Remote connection ${operation.status}`);
+    if (operation.status !== 'connected') throw Object.assign(new Error(operation.error || `Remote connection ${operation.status}`), { reason: operation.reason });
     const active = await get<{ connections: RemoteOwner[] }>('/api/remote/active', signal);
     const owner = (Array.isArray(active.connections) ? active.connections : []).find(row => validOwner(row) && row.connectionId === id && row.generation === operation.generation && row.digest === digest && row.state === 'connected' && !!row.workspaceIdentity);
     if (!owner) throw new Error('Remote connection could not be verified');

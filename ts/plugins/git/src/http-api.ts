@@ -6,7 +6,7 @@
 import { isDict, pyLen, PyValueError } from "@xueness/contracts";
 import { realpathSync } from "node:fs";
 import { isAbsolute, relative, sep } from "node:path";
-import { isPyOSError, isPyValueError, pyExceptionName, realish, type SessionStore } from "@xueness/sessions";
+import { isPyOSError, isPyValueError, pyExceptionName, realish, undoAllDelivery, type Session, type SessionStore } from "@xueness/sessions";
 import { checkpoint, GitError, isBlockedUncOrDevicePath, listCheckpoints, repository, restoreCheckpoint, type Row } from "./actions.ts";
 import { dispatchClone, ownsClone, type CloneOptions } from "./clone.ts";
 import { dispatchGitPanel, GIT_PANEL_ROUTES, ownsGitPanel } from "./panel-api.ts";
@@ -131,6 +131,7 @@ export function createGitApi(options: GitApiOptions) {
             if (realish(requested) !== realish(pinned)) throw new GitError(403, "--root 与该会话的工作区不一致");
           }
           const target = resolveCheckpoint(session, body.checkpoint as string | null, body.latest === true), result = await restoreCheckpoint(root, target.checkpointId);
+          if (undoAllDelivery(session)) await options.store.save(session as Session);
           return [200, { ...result, turn: target.turn ?? null, restoredFrom: target.checkpointId ?? null }];
         }
         if (body.confirmed !== true) throw new PyValueError(p.length === 7 ? "review and confirm checkpoint restore" : "review and confirm this Git operation");

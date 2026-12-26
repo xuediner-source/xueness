@@ -3,22 +3,27 @@ import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDict } from "@xueness/contracts";
 import { writeFileAtomic } from "@xueness/engine-tools";
+import { guardedRead, settingsText } from "@xueness/sessions";
 import { shellConfig, type ShellConfig } from "./index.ts";
 
+const SETTINGS_FILE = "shell-config.json";
 function settingsPath(stateDir: string): string {
-  const path = join(stateDir, "shell-config.json");
+  const path = join(stateDir, SETTINGS_FILE);
   try { if (!lstatSync(path).isFile()) throw new TypeError("shell config must be a regular file"); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
   return path;
 }
 
+/** The stored settings, or the defaults. A field of another version of the app is left out instead of refusing the file. */
 export function loadShellConfig(stateDir: string): ShellConfig {
-  const path = settingsPath(stateDir);
-  let value: unknown;
-  try { value = JSON.parse(readFileSync(path, "utf8")); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-  if (value !== undefined && !isDict(value)) throw new TypeError("shell config must be an object");
-  return shellConfig(value);
+  const path = settingsPath(stateDir), defaults = shellConfig(undefined);
+  return guardedRead(stateDir, SETTINGS_FILE, () => {
+    let raw: Buffer;
+    try { raw = readFileSync(path); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return defaults; throw error; }
+    const value: unknown = JSON.parse(settingsText(raw));
+    if (!isDict(value)) throw new TypeError("shell config must be an object");
+    return shellConfig(Object.fromEntries(Object.entries(value).filter(([key]) => Object.hasOwn(defaults, key))));
+  });
 }
 
 export function createShellSettingsApi(options: { stateDir: string; enabled(id: string): boolean }) {

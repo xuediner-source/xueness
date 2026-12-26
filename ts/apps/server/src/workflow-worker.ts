@@ -9,9 +9,8 @@
  * a desktop host instead passes its pid and the worker cancels once that host
  * is gone (POSIX parent check, as Python's `owner_gone`).
  */
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { drive, nodeExecutor, recordControl, WorkflowStore } from "@xueness/plugin-workflows";
+import { isEntry } from "./entry.ts";
 import { LENT_MODELS_ENV, storeWithLentModels } from "./lent-models.ts";
 import { effectivePlugins } from "./plugin-state.ts";
 import { createActorHost } from "./workflow-actors.ts";
@@ -43,7 +42,7 @@ export async function runWorkflowWorker(state: string, wid: string, projectRoot 
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntry(import.meta.url)) {
   const [state, wid] = process.argv.slice(2);
   if (!state || !wid) {
     process.stderr.write("usage: workflow-worker <state-dir> <workflow-id>\n");

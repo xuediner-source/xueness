@@ -49,9 +49,22 @@ function numericField(value: string, min: number, max: number): number | null {
   return number >= min && number <= max ? number : null;
 }
 
+const MACROS: Readonly<Record<string, string>> = {
+  "@yearly": "0 0 1 1 *", "@annually": "0 0 1 1 *", "@monthly": "0 0 1 * *", "@weekly": "0 0 * * 0", "@daily": "0 0 * * *", "@midnight": "0 0 * * *", "@hourly": "0 * * * *",
+};
+const NAMES = [["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]] as const;
+/** The five fields in figures, read as the service reads them (`ts/plugins/automation/src/cron.ts`): `@daily`, `MON-FRI`, `7` for Sunday. */
+function cronFields(expression: string): string[] {
+  const text = expression.trim(), named = (word: string, names: readonly string[], first: number) => word.replace(/[a-z]+/giu, (name) => {
+    const at = names.indexOf(name.toLowerCase());
+    return at < 0 ? name : String(at + first);
+  });
+  return (MACROS[text.toLowerCase()] ?? text).split(/\s+/).map((word, index) => index === 3 ? named(word, NAMES[0], 1) : index === 4 ? named(word.replace(/-sun\b/giu, "-7"), NAMES[1], 0) : word);
+}
+
 /** Convert the backend's five-field cron syntax into controls when it is common. */
 export function scheduleDraftFromCron(expression: string): ScheduleDraft {
-  const fields = expression.trim().split(/\s+/);
+  const fields = cronFields(expression);
   if (fields.length !== 5) return { ...DEFAULT_SCHEDULE, mode: "custom", custom: expression };
   const [minuteText, hourText, dayOfMonth, month, dayOfWeek] = fields;
   const minute = numericField(minuteText, 0, 59);
@@ -65,8 +78,8 @@ export function scheduleDraftFromCron(expression: string): ScheduleDraft {
   }
   if (dayOfWeek === "*") return { ...DEFAULT_SCHEDULE, mode: "daily", minute, hour, custom: expression };
   if (dayOfWeek === "1-5") return { ...DEFAULT_SCHEDULE, mode: "weekdays", minute, hour, custom: expression };
-  const weekday = numericField(dayOfWeek, 0, 6);
-  if (weekday !== null) return { ...DEFAULT_SCHEDULE, mode: "weekly", minute, hour, weekday, custom: expression };
+  const weekday = numericField(dayOfWeek, 0, 7);
+  if (weekday !== null) return { ...DEFAULT_SCHEDULE, mode: "weekly", minute, hour, weekday: weekday % 7, custom: expression };
   return { ...DEFAULT_SCHEDULE, mode: "custom", custom: expression };
 }
 
@@ -90,9 +103,9 @@ function checkCronField(value: string, min: number, max: number): boolean {
 }
 
 export function validateCron(expression: string): string | null {
-  const fields = expression.trim().split(/\s+/);
+  const fields = cronFields(expression);
   if (fields.length !== 5) return "时间表需要五个 Cron 字段。";
-  const bounds: Array<[number, number]> = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 6]];
+  const bounds: Array<[number, number]> = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]];
   return fields.every((field, index) => checkCronField(field, ...bounds[index]))
     ? null
     : "Cron 字段超出范围或格式无效。";

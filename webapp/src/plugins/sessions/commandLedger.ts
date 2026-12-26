@@ -1,5 +1,5 @@
 // sessions.command_ack: reference-only receipts survive same-tab page reloads.
-import { CommandDeliveryUnconfirmedError, validateCreateCommandResult, validateEditCommandResult, validateSendCommandResult } from './commandReceipt';
+import { CommandDeliveryUnconfirmedError, commandInterrupted, validateCreateCommandResult, validateEditCommandResult, validateSendCommandResult } from './commandReceipt';
 import type { SessionCommandAck } from './commandClient';
 export type CommandReceiptStorage = Pick<Storage, 'getItem' | 'setItem'>;
 export type PendingCommandReference = { sessionId: string | null; commandId: string; type: string };
@@ -166,7 +166,8 @@ export class CommandReceiptLedger {
     // A run's stored `failed` ACK is written only after /run has returned its
     // terminal response. It is safe to release the run fence; the session
     // projection and ACK message carry the failure the user needs to see.
-    if(status==='failed'&&entry.type==='run'){this.retireConfirmed(sessionId,commandId);return true;}
+    // A command that ended with its program cannot do anything any more either.
+    if(status==='failed'&&(entry.type==='run'||commandInterrupted(ack))){this.retireConfirmed(sessionId,commandId);return true;}
     if(status!=='accepted'&&status!=='noop')return false;
     try{await validate(entry,ack.result);}catch{return false;}
     if(!canSettle())return false;

@@ -4,7 +4,7 @@
  * user input as incoming-message reminders. The journal itself is never rewritten,
  * so the view is rebuilt from scratch on every request and reminders never pile up.
  */
-import { appendUserText, splitEnvelope } from "@xueness/providers";
+import { appendUserText, requestCopy, splitEnvelope } from "@xueness/providers";
 import { buildContext, type ContextBuilderConfig } from "./builder.ts";
 import type { InstructionSource } from "./env-sections.ts";
 import { formatIncomingMessage, wrapSystemReminderForSource } from "./system-reminder.ts";
@@ -50,7 +50,7 @@ export function buildPromptView(messages: readonly Row[], input: PromptViewInput
       // parent, not the user, so they keep the coordinator attribution.
       const presentation = message._coordination === true ? "coordinator_steer" : "user_steer";
       const [text, envelope] = splitEnvelope(message.content);
-      rest.push({ ...message, content: wrapSystemReminderForSource("incoming_message", formatIncomingMessage(text, presentation)) + envelope });
+      rest.push(requestCopy(message, wrapSystemReminderForSource("incoming_message", formatIncomingMessage(text, presentation)) + envelope));
       continue;
     }
     rest.push(message);
@@ -64,7 +64,7 @@ export function buildPromptView(messages: readonly Row[], input: PromptViewInput
     // that prefix can stay stable; the model still sees them as window material.
     const text = "Host guidance for this step (from Xueness, not the user; it applies to your next reply only):\n" + host.join("\n");
     const last = rest.at(-1);
-    if (last?.role === "user" && typeof last.content === "string") rest[rest.length - 1] = { ...last, content: appendUserText(last.content, `\n\n${text}`) };
+    if (last?.role === "user" && typeof last.content === "string") rest[rest.length - 1] = requestCopy(last, appendUserText(last.content, `\n\n${text}`));
     else rest.push({ role: "user", content: text, _input_kind: "host_guidance" });
   }
   return [...system, ...meta, ...rest];

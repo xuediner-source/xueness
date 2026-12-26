@@ -1,6 +1,6 @@
 /** Planning owns durable goal edits and user corrections to delivery requirements. */
 import { isDict, pyTruthy } from "@xueness/contracts";
-import { isPyOSError, isPyValueError, pyExceptionName, type Session, type SessionStore } from "@xueness/sessions";
+import { isPyOSError, isPyValueError, markDelivery, pyExceptionName, type Session, type SessionStore } from "@xueness/sessions";
 import { clearGoal, transitionGoal, updateGoalBudget } from "./goal-actions.ts";
 import { GoalError, publicGoal, stageGoal } from "./goal.ts";
 import { normalizeDelivery, type Row } from "./delivery.ts";
@@ -42,7 +42,7 @@ export function createPlanningApi(o: { store: SessionStore; enabled(id: string):
         }
         lease = await o.store.lease(sid);
         let s; try { s = await o.store.load(sid); } catch (e) { if (!delivery && (isPyOSError(e) || isPyValueError(e))) throw new GoalError("session not found", 404); throw e; }
-        if (delivery) { const items = pyTruthy(data.items) ? normalizeDelivery(data.items) : []; s.delivery_requirements = items; s.completion = null; if (s.status === "completed") s.status = "paused"; await o.store.save(s); return [200, { items }]; }
+        if (delivery) { const items = pyTruthy(data.items) ? normalizeDelivery(data.items) : []; s.delivery_requirements = items; s.delivery_marks = []; markDelivery(s, items.map((item) => item.id), "user"); s.completion = null; if (s.status === "completed") s.status = "paused"; await o.store.save(s); return [200, { items }]; }
         const record = method === "DELETE" ? clearGoal(s, o.enabled) : data.action === "budget" ? updateGoalBudget(s, data.budget, o.enabled, o.source ?? "http") : Object.hasOwn(data, "action") ? transitionGoal(s, String(data.action), o.enabled, o.source ?? "http") : stageGoal(s, data.text, { enabled: o.enabled, replace: data.replace === true, budget: data.budget, source: o.source ?? "http" });
         await o.store.save(s); return [200, { session: sid, goal: record }];
       } catch (e) {

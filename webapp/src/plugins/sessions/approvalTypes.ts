@@ -15,4 +15,6 @@ export type PendingApproval = {
   /** Asked by an alwaysAsk / ask rule or remote exec: approve once only, no "allow for this session". */
   oneShot?: boolean;
   projectRules?: string[];
+  /** The danger guarded mode recognised, e.g. `guarded.git-reset-hard`. */
+  guardedRule?: string;
 };

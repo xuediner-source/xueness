@@ -1,5 +1,6 @@
 import { requestMutation } from "./sessionHttp";
 import { t as tr } from '../../i18n';
+import { messageTooLong } from './messageLimits';
 import type { SessionCommandClient } from './commandClient';
 import { CommandDeliveryUnconfirmedError } from './commandReceipt';
 import { DeliveryUnconfirmedError } from './submissionTransport';
@@ -110,7 +111,7 @@ export async function getQueueWithdrawal(sessionId: string, root: string, id: st
   const result = await readWithdrawal(withdrawalPath(sessionId, id), signal);
   const metadata = parseWithdrawal(result.withdrawal, sessionId, root);
   const row = record(result.withdrawal);
-  if (metadata.id !== id || typeof row.text !== 'string' || !row.text.trim() || row.text.includes('\0') || Array.from(row.text).length > 5000) throw new Error('Invalid withdrawal recovery text');
+  if (metadata.id !== id || typeof row.text !== 'string' || !row.text.trim() || row.text.includes('\0') || messageTooLong(row.text)) throw new Error('Invalid withdrawal recovery text');
   return { ...metadata, text: row.text };
 }
 export async function dismissQueueWithdrawal(sessionId: string, id: string, signal?: AbortSignal, enabled?: () => boolean): Promise<void> {

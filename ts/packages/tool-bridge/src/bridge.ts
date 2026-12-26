@@ -44,6 +44,8 @@ export interface ApprovalRequest {
   readonly message: string;
   /** Rules the user may remember; null when only a one-shot approval can pass. */
   readonly remember: RememberOptions | null;
+  /** The rule that asks, when one does. */
+  readonly rule?: string;
   /** Aborted when the call is cancelled: stop asking. */
   readonly signal: AbortSignal;
 }
@@ -132,7 +134,7 @@ export function awaitingApprovalResult(request: Omit<ApprovalRequest, "signal">)
     output: `${request.message}; waiting for the user to approve this call`,
     error: { code: "approval_required", message: request.message },
     user_reason: "等待你批准工具调用；批准后继续。",
-    data: { awaitingApproval: true, waiting: true, reason: request.code, kind: request.kind, subject: request.subject, remember: request.remember },
+    data: { awaitingApproval: true, waiting: true, reason: request.code, kind: request.kind, subject: request.subject, remember: request.remember, ...(request.rule ? { rule: request.rule } : {}) },
   };
 }
 
@@ -320,7 +322,7 @@ export class ToolBridge {
     try {
       const question: ApprovalRequest = Object.freeze({
         callId: request.callId as string, tool: request.tool, kind: request.kind, subject: request.subject,
-        code: decision.code, message: decision.message, remember: decision.remember, signal: asking.signal,
+        code: decision.code, message: decision.message, remember: decision.remember, ...(decision.rule ? { rule: decision.rule } : {}), signal: asking.signal,
       });
       // The approver registers its answer channel synchronously, before the request is visible.
       let answer: Promise<ApprovalAnswer>;

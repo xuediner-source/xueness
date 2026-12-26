@@ -5,7 +5,7 @@ import { checkedUrl } from "./http.ts";
 import { validName, type Row } from "./names.ts";
 import { SUPPORTED_PROTOCOL_VERSIONS } from "./rpc.ts";
 
-const FIELDS = new Set(["id", "enabled", "type", "transport", "command", "args", "cwd", "env", "url", "headersEnv", "timeout", "timeoutMs", "protocolVersion", "elicitation", "allowLoopbackHttp", "oauth", "isolation", "alwaysLoad"]);
+const FIELDS = new Set(["id", "enabled", "type", "transport", "command", "args", "cwd", "env", "url", "headersEnv", "timeout", "timeoutMs", "protocolVersion", "elicitation", "allowLoopbackHttp", "allowLanHttp", "oauth", "isolation", "alwaysLoad"]);
 const TRANSPORTS = new Set(["stdio", "http", "streamable-http", "sse"]);
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 function fail(field: string): never { throw new TypeError(`invalid MCP runtime configuration: ${field}`); }
@@ -24,7 +24,7 @@ export function validateRuntimeMcpServers(value: unknown): asserts value is Reco
     if (!validName(id) || !isDict(row)) fail("server name or object");
     if (Object.keys(row).some(key => !FIELDS.has(key))) fail(`${id}: unsupported field`);
     if (row.id !== undefined && row.id !== id) fail(`${id}: id`);
-    for (const field of ["enabled", "elicitation", "allowLoopbackHttp"] as const) if (row[field] !== undefined && typeof row[field] !== "boolean") fail(`${id}: ${field}`);
+    for (const field of ["enabled", "elicitation", "allowLoopbackHttp", "allowLanHttp"] as const) if (row[field] !== undefined && typeof row[field] !== "boolean") fail(`${id}: ${field}`);
     for (const field of ["type", "transport"] as const) if (row[field] !== undefined && !TRANSPORTS.has(String(row[field]))) fail(`${id}: ${field}`);
     if (row.type !== undefined && row.transport !== undefined && row.type !== row.transport) fail(`${id}: transport conflict`);
     for (const field of ["command", "cwd", "url"] as const) if (row[field] !== undefined && (typeof row[field] !== "string" || !(row[field] as string).trim() || (row[field] as string).includes("\0"))) fail(`${id}: ${field}`);

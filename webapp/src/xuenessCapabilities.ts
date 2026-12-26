@@ -128,7 +128,7 @@ export async function toggleCapabilityItem(
     if (!item) return { ok: false, error: "toggle returned no usable item" };
     return { ok: true, value: item };
   } catch (error) {
-    return { ok: false, error: toErrorMessage(error) };
+    return { ok: false, error: await saveErrorText(kind, error) };
   }
 }
 
@@ -150,6 +150,15 @@ export function validateCapabilityId(id: string): string {
   return "";
 }
 
+/** A refused connector or hook names its problem; the texts are loaded only then. */
+export async function saveErrorText(kind: CapabilityKind, error: unknown): Promise<string> {
+  try {
+    if (kind === "mcp") return (await import("./plugins/mcp/connectorProblems")).connectorSaveError(error);
+    if (kind === "hooks") return (await import("./plugins/hooks/hookProblems")).hookSaveError(error);
+  } catch { /* the words of the service will do */ }
+  return toErrorMessage(error);
+}
+
 export async function createCapabilityItem(
   kind: CapabilityKind,
   input: { id: string; createOnly?: boolean } & Record<string, unknown>,
@@ -162,7 +171,7 @@ export async function createCapabilityItem(
     if (!item) return { ok: false, error: "create returned no usable item" };
     return { ok: true, value: item };
   } catch (error) {
-    return { ok: false, error: toErrorMessage(error) };
+    return { ok: false, error: await saveErrorText(kind, error) };
   }
 }
 
@@ -184,10 +193,17 @@ export async function deleteCapabilityItem(
 export type CapabilityFieldSpec = {
   key: string;
   label: string;
-  kind: "text" | "textarea" | "boolean" | "json";
+  /** `lines`: a list, one entry per line. `pairs`: names and values, `NAME=value` per line. */
+  kind: "text" | "textarea" | "boolean" | "json" | "select" | "lines" | "pairs";
   required?: boolean;
   placeholder?: string;
+  options?: readonly { value: string; label: string }[];
+  /** One sentence below the field. */
+  hint?: string;
+  /** Shown and sent only while another field has one of these values. */
+  when?: { key: string; in: readonly string[] };
 };
+const TOOL_EVENTS = ["PreToolUse", "PermissionRequest", "PostToolUse", "PostToolUseFailure"], LOCAL_PROGRAM = { key: "transport", in: ["stdio"] }, NETWORK_ADDRESS = { key: "transport", in: ["http", "sse"] };
 
 /**
  * Per-kind editable fields for the create/edit dialog. The id is handled
@@ -195,9 +211,7 @@ export type CapabilityFieldSpec = {
  * backend accepts but we do not commit to (mcp custom config, subagent
  * prompt, …) stay unlisted — the API layer passes bodies through as-is.
  *
- * `hooks.event` mirrors HOOK_EVENTS at the top of `xueness/hooks.py`; the
- * field renders as text (no select type) with the valid values in its
- * placeholder.
+ * `hooks.event` mirrors HOOK_EVENTS in `ts/plugins/hooks/src/load.ts`.
  */
 export const CAPABILITY_FIELD_SPECS: Record<CapabilityKind, CapabilityFieldSpec[]> = {
   skills: [
@@ -212,23 +226,25 @@ export const CAPABILITY_FIELD_SPECS: Record<CapabilityKind, CapabilityFieldSpec[
     { key: "enabled", label: "启用", kind: "boolean" },
   ],
   hooks: [
-    {
-      key: "event",
-      label: "事件",
-      kind: "text",
-      required: true,
-      placeholder: "SessionStart / UserPromptSubmit / PreToolUse / PermissionRequest / PostToolUse / PostToolUseFailure / Stop",
-    },
-    { key: "command", label: "命令", kind: "text", required: true, placeholder: "例如 python3 hook.py" },
+    { key: "event", label: "什么时候运行", kind: "select", required: true, options: [
+      { value: "PreToolUse", label: "工具运行之前，可以拦下（PreToolUse）" }, { value: "PostToolUse", label: "工具成功之后（PostToolUse）" }, { value: "PostToolUseFailure", label: "工具失败之后（PostToolUseFailure）" },
+      { value: "PermissionRequest", label: "开始等你批准时（PermissionRequest）" }, { value: "UserPromptSubmit", label: "你发出消息时（UserPromptSubmit）" },
+      { value: "SessionStart", label: "每次开始运行时（SessionStart）" }, { value: "Stop", label: "回答结束时（Stop）" },
+    ] },
+    { key: "matcher", label: "只对这些工具", kind: "text", placeholder: "Bash|Write|Edit", hint: "多个名字用 | 隔开，留空就是全部工具。连接器的工具写 mcp__名字__.*", when: { key: "event", in: TOOL_EVENTS } },
+    { key: "command", label: "程序", kind: "text", required: true, placeholder: "python", hint: "要运行的程序。整行命令也可以写在这里，路径里有空格时请加双引号。" },
+    { key: "args", label: "程序参数", kind: "lines", placeholder: "hooks\\check.py\n--strict", hint: "一行一个参数，不用加引号。" },
     { key: "enabled", label: "启用", kind: "boolean" },
   ],
   mcp: [
-    { key: "transport", label: "传输方式", kind: "text", placeholder: "stdio / http" },
-    { key: "command", label: "程序路径", kind: "text", placeholder: "python3" },
-    { key: "args", label: "参数 JSON", kind: "json", placeholder: '["server.py"]' },
-    { key: "url", label: "HTTP URL", kind: "text", placeholder: "https://example.com/mcp" },
-    { key: "headersEnv", label: "认证环境变量 JSON", kind: "json", placeholder: '{"Authorization":"MCP_AUTH"}' },
-    { key: "allowLoopbackHttp", label: "允许本机 HTTP", kind: "boolean" },
+    { key: "transport", label: "传输方式", kind: "select", options: [{ value: "stdio", label: "本机程序（stdio）" }, { value: "http", label: "网址（HTTP）" }, { value: "sse", label: "网址，旧版（SSE）" }] },
+    { key: "command", label: "程序", kind: "text", required: true, placeholder: "npx", when: LOCAL_PROGRAM },
+    { key: "args", label: "程序参数", kind: "lines", placeholder: "-y\n@modelcontextprotocol/server-filesystem\nD:\\资料", hint: "一行一个参数，不用加引号。", when: LOCAL_PROGRAM },
+    { key: "env", label: "环境变量", kind: "pairs", placeholder: "API_KEY=…", hint: "一行一个，写成 名字=值。值保存在本机的设置文件里。", when: LOCAL_PROGRAM },
+    { key: "url", label: "网址", kind: "text", required: true, placeholder: "https://example.com/mcp", hint: "照服务给的整个地址填，包括后面的 ?key=…。", when: NETWORK_ADDRESS },
+    { key: "headersEnv", label: "认证环境变量 JSON", kind: "json", placeholder: '{"Authorization":"MCP_AUTH"}', hint: "密钥要放在请求头里时才填：左边是请求头，右边是放密钥的环境变量名。", when: NETWORK_ADDRESS },
+    { key: "allowLoopbackHttp", label: "允许本机 HTTP", kind: "boolean", when: NETWORK_ADDRESS },
+    { key: "allowLanHttp", label: "允许局域网 HTTP（内容不加密）", kind: "boolean", when: NETWORK_ADDRESS },
     { key: "elicitation", label: "允许 MCP 询问少量信息", kind: "boolean" },
     { key: "description", label: "描述", kind: "text", placeholder: "这个服务器做什么（可选）" },
     { key: "enabled", label: "启用", kind: "boolean" },
@@ -338,6 +354,6 @@ export async function updateCapabilityFields(
     if (!item) return { ok: false, error: "update returned no usable item" };
     return { ok: true, value: item };
   } catch (error) {
-    return { ok: false, error: toErrorMessage(error) };
+    return { ok: false, error: await saveErrorText(kind, error) };
   }
 }

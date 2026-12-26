@@ -47,7 +47,7 @@ const definitions: readonly SectionDefinition[] = [
   ['comfyui', 'ComfyUI 画室', '本机画图与视频：ComfyUI 的安装、启动、模型和文本模型。', 'extensions', 'comfyui'],
   ['model-monitor', '返回模型监测', '对比请求型号与上游返回型号。', 'extensions', 'model_monitor'],
   ['tavern', '酒馆', '角色卡、世界书、预设与人设；在酒馆面板中开始角色扮演对话。', 'extensions', 'tavern'],
-  ['remote', 'SSH 工作区', '管理远程工作区连接。', 'extensions', 'remote'],
+  ['remote', 'SSH 工作区', '保存要连接的主机。用这台电脑上已有的 SSH 密钥登录，不会问密码。', 'extensions', 'remote'],
   ['phone-remote', '手机遥控', '用配对的安卓手机控制这台电脑上的 Xueness。', 'extensions', 'phone_remote'],
   ['automations', '自动化', '管理定时任务与审批。', 'extensions', 'automation'],
   ['about', '关于 Xueness', '查看应用版本和本机数据位置。', 'extensions', 'desktop'],

@@ -9,6 +9,7 @@ import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, ren
 import { join } from "node:path";
 import { isDict, pyJsonDumps, pyJsonLoads } from "@xueness/contracts";
 import { protectPrivateFile } from "./journal-fs.ts";
+import { guardedRead, settingsText } from "./state-guard.ts";
 
 export const MODEL_PROTOCOLS = ["openai", "anthropic"] as const;
 export interface ModelEndpoint { protocol: (typeof MODEL_PROTOCOLS)[number]; baseUrl: string; model: string }
@@ -46,7 +47,14 @@ export function readSettingsFile(path: string): unknown {
   try { stat = lstatSync(path); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
   if (!stat.isFile()) throw new EndpointSettingsError("the settings must be a regular file");
   if (stat.size > MAX_BYTES) throw new EndpointSettingsError("the settings file is too large");
-  return pyJsonLoads(readFileSync(path, "utf8"));
+  return pyJsonLoads(settingsText(readFileSync(path)));
+}
+/** Settings of one plugin for `normalize`, or null when there are none. A field of another version of the app is left out. */
+export function guardedSettings<T>(stateDir: string, file: string, fields: ReadonlySet<string>, normalize: (stored: unknown) => T): T | null {
+  return guardedRead(stateDir, file, () => {
+    const stored = readSettingsFile(join(stateDir, ...file.split("/")));
+    return stored === null ? null : normalize(isDict(stored) ? Object.fromEntries(Object.entries(stored).filter(([key]) => fields.has(key))) : stored);
+  });
 }
 
 /** Owner-only and atomic: the file is protected before the first byte is written. */

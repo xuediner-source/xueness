@@ -11,7 +11,7 @@
  */
 import { platform } from "node:os";
 import { isDict, pyLen, pySlice, pyStrip } from "@xueness/contracts";
-import { AgentRunner, CLI_PREFIX_PROMPT, internalToolName, kernelAgentHooks, modelInputOf, modelToolName, sessionEnvInfo, toolContractExtension, toolMediaExtension, type AgentProvider, type Row } from "@xueness/agent";
+import { AgentRunner, CLI_PREFIX_PROMPT, internalToolName, kernelAgentHooks, modelInputOf, modelToolName, sessionEnvInfo, toolContractExtension, toolMediaExtension, wireNamesIn, wireNamesOut, type AgentProvider, type Row } from "@xueness/agent";
 import { createToolEnv, type ToolEnv, type ToolResult } from "@xueness/engine-tools";
 import type { Context } from "@xueness/kernel";
 import { PermissionSession } from "@xueness/permissions";
@@ -23,7 +23,7 @@ import { filesReadStateExtension, filesHistoryExtension } from "@xueness/plugin-
 import { contextLensExtension } from "@xueness/plugin-context_lens";
 import { batchCallsExtension } from "@xueness/plugin-batch_calls";
 import { nativeOpsExtension, type NativeOpsBinding } from "@xueness/plugin-native_ops";
-import { providerActivityExtension, providerModelExecutionExtension, providerRequestShapingExtension, providerToolResultBudgetExtension } from "@xueness/plugin-providers";
+import { offeredToolsExtension, providerActivityExtension, providerModelExecutionExtension, providerRequestShapingExtension, providerToolResultBudgetExtension } from "@xueness/plugin-providers";
 import { networkActivityExtension } from "@xueness/plugin-network";
 import { type Session } from "@xueness/sessions";
 import { loadSettings as loadUserSettings } from "@xueness/plugin-settings";
@@ -214,8 +214,8 @@ export async function executeChild(host: ChildRunHost, input: Row, taskId: strin
   const scope = { foreground: true } as const;
   const base = kernelAgentHooks(host.kernel, { enabled: host.enabled, extensions: [
     sessionsRuntimeEventsExtension(), sessionsTurnRuntimeExtension(), sessionsStableBoundariesExtension(), sessionsCompactPersistenceExtension(),
-    filesReadStateExtension(toolEnv.tracker), filesHistoryExtension(), networkActivityExtension(toolEnv), toolContractExtension(),
-    batchCallsExtension, ...host.nativeOps ? [nativeOpsExtension(host.nativeOps)] : [], toolMediaExtension(), providerRequestShapingExtension(),
+    filesReadStateExtension(toolEnv.tracker), filesHistoryExtension(), networkActivityExtension(toolEnv), wireNamesIn(), toolContractExtension(),
+    batchCallsExtension, ...host.nativeOps ? [nativeOpsExtension(host.nativeOps)] : [], toolMediaExtension(), providerRequestShapingExtension(), wireNamesOut(), offeredToolsExtension(),
     providerModelExecutionExtension({ admissionScope: scope }), providerActivityExtension(),
     toolJudgeFor({ stateDir: host.stateDir, ...judgeToolRegistry(host.kernel), scope, override: "off",
       root, tracker: toolEnv.tracker, shell: executionShell.shell, shellInitConfigured: host.shellInitConfigured }),

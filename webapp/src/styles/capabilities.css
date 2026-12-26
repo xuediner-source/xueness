@@ -476,6 +476,10 @@
 .xn-cap-detail .xn-cap-dialog__field--boolean label { color: var(--fg); font-size: 12px; }
 .xn-cap-detail .xn-cap-dialog__field--boolean input[type="checkbox"] { accent-color: var(--primary); }
 .xn-cap-detail .xn-cap-dialog__textarea { min-height: 180px; resize: vertical; font-family: var(--font-mono); font-size: 12px; }
+.xn-cap-detail .xn-cap-dialog__field .xn-select { width: 100%; height: 37px; padding: 0 10px; border-color: var(--border-strong); border-radius: 8px; font-size: 13px; }
+.xn-cap-detail .xn-cap-dialog__textarea--short { min-height: 74px; }
+.xn-cap-detail .xn-cap-dialog__hint { margin: 0; color: var(--fg-muted); font-size: 11px; line-height: 1.6; }
+.xn-cap-detail .xn-cap-dialog__required { margin-inline-start: 6px; color: var(--fg-muted); font-style: normal; }
 .xn-cap-detail .xn-cap-dialog__id-input:read-only { color: var(--fg-muted); background: var(--bg-hover); }
 .xn-cap-detail .xn-cap-dialog__error { margin: -9px 0 12px; color: var(--error-fg); font-size: 11px; overflow-wrap: anywhere; }
 

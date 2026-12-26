@@ -8,6 +8,7 @@ import manifest from "../manifest.json" with { type: "json" };
 import { officeTools, type OfficeToolsOptions } from "./tools.ts";
 
 export { deliveryContentText, buildDocument, readDocument, safeZip } from "./read.ts";
+export { documentText, type DocumentText } from "./document-text.ts";
 export { previewBytes } from "./preview.ts";
 export { documentObject, FORMATS, type OfficeFormat } from "./document.ts";
 export { officeTools, officeTarget, type OfficeToolsOptions } from "./tools.ts";

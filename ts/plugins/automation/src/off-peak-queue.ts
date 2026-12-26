@@ -17,7 +17,7 @@ import {
   ACTIVE, appendHistory, errorText, hostIsIdle, inWindow, MAX_QUEUE_BYTES, MAX_TASKS, nextWindowOpen, pick,
   planFor, QUEUE_FILE, requireEnabled, RUNNING, SETTINGS_FILE, timestamp, type Row, type WorkflowBridge,
 } from "./off-peak.ts";
-import { buildTaskRow, cancelActiveTasks, readStateFile, stopWorkflow, withQueueLock, writeStateJson } from "./off-peak-state.ts";
+import { buildTaskRow, cancelActiveTasks, readStateFile, stopWorkflow, taskRows, withQueueLock, writeStateJson } from "./off-peak-state.ts";
 import { readSettings, writeSettings } from "./off-peak-settings.ts";
 import {
   ACTIVE_TICKET_SECONDS, markTicketOutput, renewTicketState, resignTicketState, settleTicketState, takeoverTicketState,
@@ -80,10 +80,7 @@ export class OffPeakQueue {
 
   /** `_rows`: the stored task array, or an empty one before the first write. */
   #rows(): Row[] {
-    const rows = readStateFile(this.path, MAX_QUEUE_BYTES, "队列");
-    if (rows === undefined) return [];
-    if (!Array.isArray(rows)) throw new PyValueError("闲时队列必须是 JSON 数组");
-    return rows as Row[];
+    return (readStateFile(this.path, MAX_QUEUE_BYTES, "队列", taskRows) ?? []) as Row[];
   }
 
   list(): Row[] { return this.#rows(); }

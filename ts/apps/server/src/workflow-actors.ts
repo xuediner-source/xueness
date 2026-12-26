@@ -13,7 +13,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentRunner, answerSession, kernelAgentHooks, modelInputOf, toolContractExtension, toolMediaExtension, type AgentExtension, type AgentProvider, type ModelRequest, type Row } from "@xueness/agent";
+import { AgentRunner, answerSession, kernelAgentHooks, modelInputOf, toolContractExtension, toolMediaExtension, wireNamesIn, wireNamesOut, type AgentExtension, type AgentProvider, type ModelRequest, type Row } from "@xueness/agent";
 import { createToolEnv, type ToolDefinition } from "@xueness/engine-tools";
 import { Context, PluginHost } from "@xueness/kernel";
 import { PermissionSession } from "@xueness/permissions";
@@ -22,7 +22,7 @@ import { UNTRUSTED_PREAMBLE } from "@xueness/plugin-memory";
 import { createNetwork, networkActivityExtension } from "@xueness/plugin-network";
 import { createOffice } from "@xueness/plugin-office";
 import { createPlanning } from "@xueness/plugin-planning";
-import { ProfileStore, providerActivityExtension, providerModelExecutionExtension, providerRequestShapingExtension, resolveSavedProvider } from "@xueness/plugin-providers";
+import { offeredToolsExtension, ProfileStore, providerActivityExtension, providerModelExecutionExtension, providerRequestShapingExtension, resolveSavedProvider } from "@xueness/plugin-providers";
 import { createShell, shellBackgroundExtension, loadShellConfig, type ShellRuntimeBinding } from "@xueness/plugin-shell";
 import { createSessionsStore, sessionsTurnRuntimeExtension, sessionsRuntimeEventsExtension, sessionsStableBoundariesExtension, sessionsCompactPersistenceExtension } from "@xueness/plugin-sessions";
 import { createProviderResultTools, providerToolResultBudgetExtension } from "@xueness/plugin-providers";
@@ -108,7 +108,7 @@ export function createActorHost(options: ActorHostOptions): AgentNodeHost {
         const hooks = kernelAgentHooks(kernel, { enabled: options.enabled, extensions: [
           sessionsRuntimeEventsExtension(), sessionsTurnRuntimeExtension(), sessionsStableBoundariesExtension(), sessionsCompactPersistenceExtension(),
           filesReadStateExtension(env.tracker), filesHistoryExtension(), shellBackgroundExtension(shellBinding), networkActivityExtension(env),
-          toolContractExtension(), dependencyMemory(request.context, options.enabled), toolMediaExtension(), providerRequestShapingExtension(),
+          wireNamesIn(), toolContractExtension(), dependencyMemory(request.context, options.enabled), toolMediaExtension(), providerRequestShapingExtension(), wireNamesOut(), offeredToolsExtension(),
           providerModelExecutionExtension({ admissionScope: scope }), providerActivityExtension(),
           toolJudgeFor({ stateDir: options.stateDir, ...judgeToolRegistry(kernel), scope, override: "off", root, tracker: env.tracker, shell, shellInitConfigured }),
           providerToolResultBudgetExtension(),

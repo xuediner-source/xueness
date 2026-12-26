@@ -1,4 +1,5 @@
 import { findRemoteRestore, claimRemoteRestore, unclaimRemoteRestore, beginRemoteRestore, disposeRemoteRestore, ownRemoteRestoreRefs, releasedRemoteRestoreRef, remoteRestoreParams, validateRemoteRestoreReceipt } from './remoteRestoreLedger';
+import { messageTooLong } from '../sessions/messageLimits';
 import { deferComposerAttachmentAbort } from '../sessions/composerAttachmentCleanup';
 import { isComposerAttachmentLifecycleEnabled } from '../sessions/composerAttachmentLifecycle';
 import { parseAttachmentRef } from '../sessions/composerAttachmentRef';
@@ -87,7 +88,7 @@ export function createRemoteWorkflowTransport(adapter: RemoteSessionAdapter, isC
     get: async (sid, root, recoveryId, signal) => {
       const result = row(await request('withdrawal/get', sid, { recoveryId }, signal));
       const r = row(result.withdrawal), meta = metadata(r, sid, root);
-      if (meta.id !== recoveryId || typeof r.text !== 'string' || !r.text.trim() || r.text.includes('\0') || Array.from(r.text).length > 5000) throw new Error('Invalid withdrawal text');
+      if (meta.id !== recoveryId || typeof r.text !== 'string' || !r.text.trim() || r.text.includes('\0') || messageTooLong(r.text)) throw new Error('Invalid withdrawal text');
       const proof = { ...meta, text: r.text } as QueueWithdrawal;
       if (!adapter.confirmWithdrawalProof(sid, proof)) throw new Error('Withdrawal proof does not match the original remote command');
       return proof;

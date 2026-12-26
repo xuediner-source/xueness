@@ -8,6 +8,8 @@ import {
   promptContextExtension,
   toolContractExtension,
   toolMediaExtension,
+  wireNamesIn,
+  wireNamesOut,
   withExtensionStage,
   type AgentExtension,
   type AgentExtensionStage,
@@ -33,6 +35,7 @@ import {
   lightweightRuntimeExtension,
   providerActivityExtension,
   providerModelExecutionExtension,
+  offeredToolsExtension,
   providerRequestShapingExtension,
   providerToolResultBudgetExtension,
   zcodeCompactionExtension,
@@ -56,7 +59,7 @@ import {
 import { replyLanguageExtension } from "@xueness/plugin-settings";
 import { shellBackgroundExtension, type ShellRuntimeBinding } from "@xueness/plugin-shell";
 import { BUNDLED_SKILLS_DIR, skillsExtension } from "@xueness/plugin-skills";
-import { subagentsExtension, type SubagentsBinding, type TaskCoordinator } from "@xueness/plugin-subagents";
+import { subagentsExtension, undelegatedTools, type SubagentsBinding, type TaskCoordinator } from "@xueness/plugin-subagents";
 import { swarmParentExtension, type SwarmService } from "@xueness/plugin-swarm";
 import { INSPECT_IMAGE, visionExtension } from "@xueness/plugin-vision";
 import { dynamicWorkflowParentExtension, type DynamicWorkflowService } from "@xueness/plugin-workflows";
@@ -265,12 +268,13 @@ export function buildRunExtensions(input: RunExtensionsInput): AgentExtension[] 
 
   // Lightweight view precedes subagents/promptContext/toolContract/compaction/provider shaping.
   const view = stageGroup("view", [
+    wireNamesIn(),
     lightweightRuntimeExtension({
       discoveredCatalog: () => input.kernel.tools.list().map((tool) => tool.name),
       toolPolicy: () => {
         const tools = input.kernel.tools.list();
         return {
-          disallow: input.policy.permissionMode === "yolo" ? [] : input.policy.disallowed,
+          disallow: [...input.policy.permissionMode === "yolo" ? [] : input.policy.disallowed, ...input.delegation ? [] : undelegatedTools(input.session as unknown as Record<string, unknown>)],
           // A model that cannot see needs the way to ask about pictures in view, not behind a search.
           alwaysLoad: [...tools.filter((tool) => tool.alwaysLoad === true).map((tool) => tool.name), ...input.env.modelInput?.image === false && input.env.imageReader ? [INSPECT_IMAGE] : []],
           deferred: tools.filter((tool) => tool.shouldDefer === true).map((tool) => tool.name),
@@ -320,6 +324,8 @@ export function buildRunExtensions(input: RunExtensionsInput): AgentExtension[] 
     contextLensExtension(input.contextLensConfig),
     { id: "sessions", beforeModelRequest: input.beforeModelRequest },
     toolMediaExtension(),
+    wireNamesOut(),
+    offeredToolsExtension(),
   ]);
 
   return orderExtensions([...runtime, ...context, ...view, ...postView, ...input.productExtensions, ...finalize]);

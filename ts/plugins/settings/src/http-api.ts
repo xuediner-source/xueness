@@ -13,13 +13,13 @@
  * Python desktop host until the desktop family moves.
  */
 import { isDict } from "@xueness/contracts";
-import { isPyOSError, isPyValueError } from "@xueness/sessions";
+import { isPyOSError, isPyValueError, seenStateRepairs, stateRepairs } from "@xueness/sessions";
 import { chooseNativeDirectory, nativePickerCapability, PickerFailed, PickerUnavailable, registerNativeSelection, validateNativeSelection, type DirectoryChooser, type PickerCapability } from "./native-picker.ts";
 import { dispatchSettings, type Reply } from "./store.ts";
 import { Workspaces, type WorkspaceOptions } from "./workspaces.ts";
 
 const PICKER_ROUTES = ["GET /api/workspaces/native-picker", "POST /api/workspaces/native-picker"];
-export const SETTINGS_ROUTES: readonly string[] = Object.freeze(["GET /api/settings", "GET /api/settings/:section", "POST /api/settings/:section",
+export const SETTINGS_ROUTES: readonly string[] = Object.freeze(["GET /api/settings", "GET /api/settings/repairs", "POST /api/settings/repairs", "GET /api/settings/:section", "POST /api/settings/:section",
   "GET /api/workspaces", "POST /api/workspaces/default", "POST /api/workspaces/confirm", ...PICKER_ROUTES]);
 /** The methods Python's handler routes to plugin dispatch (`do_GET` ... `do_PUT`). */
 const API_METHODS: ReadonlySet<string> = new Set(["GET", "POST", "PUT", "DELETE", "PATCH"]);
@@ -34,6 +34,12 @@ export interface SettingsApiOptions extends WorkspaceOptions {
 export interface SettingsRequest { loopback?: boolean }
 
 const methodNotAllowed = (): Reply => [405, { error: "method not allowed" }];
+/** Damaged files of the data folder and what became of them; `seen` takes notes off the page, never a file off the disk. */
+function repairs(method: string, data: unknown, stateDir: string): Reply {
+  if (method === "GET") return [200, { folder: stateDir, repairs: stateRepairs(stateDir) }];
+  if (!isDict(data) || Object.keys(data).length !== 1 || !Array.isArray(data.seen) || data.seen.length > 100 || !data.seen.every((id) => typeof id === "string" && id.length <= 64)) return [400, { error: "expected seen: a list of note ids" }];
+  return [200, { folder: stateDir, repairs: seenStateRepairs(stateDir, data.seen as string[]) }];
+}
 const valueError = (error: unknown): Reply => {
   if (isPyValueError(error)) return [400, { error: (error as Error).message }];
   throw error;
@@ -124,6 +130,7 @@ export function createSettingsApi(options: SettingsApiOptions) {
     async dispatch(method: string, parts: readonly string[], query: Record<string, unknown>, data: unknown, request: SettingsRequest = {}): Promise<Reply | null> {
       if (!owns(method, parts)) return null;
       if (!options.enabled("settings")) return [403, { error: "plugin disabled or dependency unavailable: settings", plugin: "settings", code: "plugin_disabled" }];
+      if (parts[1] === "settings" && parts[2] === "repairs") return repairs(method, data, options.stateDir);
       if (parts[1] === "settings") return dispatchSettings(method, parts, data, options.stateDir);
       return workspaceRoute(method, parts, query, data, request.loopback === true);
     },

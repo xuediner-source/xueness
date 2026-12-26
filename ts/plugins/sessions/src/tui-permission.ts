@@ -1,5 +1,6 @@
 import type { Key } from 'node:readline';
 import type { TuiDialog, TuiDialogView, TuiPermissionAnswer, TuiPermissionRequest } from './tui-types.ts';
+import { permissionReason, subjectPage } from './tui-subject.ts';
 import { cellWidth, graphemes } from './tui-text.ts';
 
 type Choice = 'allowonce' | 'allowproject' | 'deny';
@@ -8,6 +9,7 @@ export function permissionDialog(request: TuiPermissionRequest): TuiDialog<TuiPe
   const canRemember = request.remember !== null && request.code === 'approval_required';
   const choices: Choice[] = canRemember ? ['allowonce', 'allowproject', 'deny'] : ['allowonce', 'deny'];
   let selected = 0;
+  let page = 0;
   let editingFeedback = false;
   let feedback = '';
   let result: TuiPermissionAnswer | undefined;
@@ -31,8 +33,8 @@ export function permissionDialog(request: TuiPermissionRequest): TuiDialog<TuiPe
     const lines = [
       `${zh ? '工具' : 'Tool'}: ${request.tool}`,
       `${zh ? '类型' : 'Kind'}: ${request.kind}`,
-      `${zh ? '对象' : 'Subject'}: ${request.subject}`,
-      `${zh ? '说明' : 'Message'}: ${request.message}`,
+      ...subjectPage(request.subject, page, zh).lines,
+      `${zh ? '说明' : 'Message'}: ${permissionReason(request, zh)}`,
     ];
     if (request.remember) {
       lines.push(zh ? '精确范围（仅供项目记忆）:' : 'Exact scope (project memory):');
@@ -72,6 +74,10 @@ export function permissionDialog(request: TuiPermissionRequest): TuiDialog<TuiPe
       }
       if (key.name === 'up' || key.name === 'down') {
         selected = Math.max(0, Math.min(choices.length - 1, selected + (key.name === 'up' ? -1 : 1)));
+        return { done: false };
+      }
+      if (key.name === 'pageup' || key.name === 'pagedown') {
+        page = Math.max(0, Math.min(subjectPage(request.subject, page, true).last, page + (key.name === 'pageup' ? -1 : 1)));
         return { done: false };
       }
       if (key.name === 'escape') { commit('deny'); return { done: true, value: result! }; }

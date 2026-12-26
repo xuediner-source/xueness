@@ -1,6 +1,6 @@
 /** Providers-owned lightweight behavior plugged into the shared agent driver. */
 import { isDict } from "@xueness/contracts";
-import type { AgentContext, AgentExtension, ModelRequest, Row } from "@xueness/agent";
+import { wireName, type AgentContext, type AgentExtension, type ModelRequest, type Row } from "@xueness/agent";
 import { finishReason, incompleteReason, normalizeNative } from "@xueness/providers";
 import { observeUsage, providerKey, runtimeOptions, type RuntimeProvider } from "./runtime-budget.ts";
 import { measurePrefixReuse } from "./runtime-prefix.ts";
@@ -32,7 +32,7 @@ export function lightweightRuntimeExtension(config: LightweightRuntimeOptions = 
     // discovery (F02.02); this request-side catalog carries only what the schema source exposed,
     // and the selected view below is the lightweight exposure decision. Search and call admission
     // read the same catalog, so what the model is told about and what runs cannot drift apart.
-    noteCallableTools(context.session, catalog.map(runtimeToolName));
+    noteCallableTools(context.session, catalog.map((tool) => { const name = runtimeToolName(tool); return [name, provider.toolCalling === "json" ? name : wireName(name)] as const; }));
     const historyWindow = isDict(context.session.runtime_history_window) ? { ...context.session.runtime_history_window } : {};
     const [messages, stats, listed] = promptView(request.messages, tools, provider, { maxChars: context.options.maxChars,
       maxTokens: context.options.maxTokens, shrink, systemPrompt: request.systemPrompt, repair: request.repair, hostInstructions: request.hostInstructions,

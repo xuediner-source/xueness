@@ -1,4 +1,5 @@
 import { CommandDeliveryUnconfirmedError, CommandRefusedError, createSessionCommandId, uncertain } from './commandClient';
+import { commandInterrupted } from './commandReceipt';
 import type { ApprovalReceipt, RememberedCommand, SessionCommandAck, SessionCommandClient } from './commandClient';
 import { DeliveryUnconfirmedError } from './submissionTransport';
 import type { PendingApproval, SubmissionResult } from '../../xuenessWorkbench';
@@ -75,7 +76,7 @@ function finishApproval(entry: RememberedCommand, outcome: { value: unknown } | 
       if (result === 'unknown') throw new CommandDeliveryUnconfirmedError(entry.commandId);
       const ack = result as SessionCommandAck;
       const status = ack.status === 'duplicate' ? ack.originalStatus : ack.status;
-      if (status === 'failed') throw new CommandDeliveryUnconfirmedError(entry.commandId);
+      if (status === 'failed' && !commandInterrupted(ack)) throw new CommandDeliveryUnconfirmedError(entry.commandId);
       if (status !== 'accepted' && status !== 'noop') throw new CommandRefusedError(ack);
       result = ack.result;
     }

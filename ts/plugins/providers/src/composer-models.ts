@@ -6,9 +6,9 @@
  */
 import { createHash } from "node:crypto";
 import { isDict, pySlice, pyStrip } from "@xueness/contracts";
-import { pyUrlSplit } from "@xueness/providers";
+import { isThisComputer, pyUrlSplit } from "@xueness/providers";
 import { REASONING_LEVELS, reasoningLevels, type Dict, type ProfileStore } from "./profile-store.ts";
-import { providerFromRecord, resolveSavedProvider } from "./provider-config.ts";
+import { profileProblem, providerFromRecord, resolveSavedProvider } from "./provider-config.ts";
 
 const MEDIA_CAPABILITIES = ["image", "pdf", "video"];
 const RUNTIME_FIELDS = ["runtimeProfile", "contextWindow", "maxOutputTokens", "toolCalling", "compatibility"];
@@ -49,7 +49,7 @@ export function supplierMetadata(record: Dict): Dict {
   } catch { authority = ""; host = ""; }
   if (!authority) return { supplierId: "environment", supplierName: "环境模型", supplierNameEn: "Environment models" };
   let name = authority, nameEn = authority;
-  if (["localhost", "127.0.0.1", "::1"].includes(host.toLowerCase())) { name = "本机模型 · " + authority; nameEn = "Local models · " + authority; }
+  if (isThisComputer(host)) { name = "本机模型 · " + authority; nameEn = "Local models · " + authority; }
   else if (Object.hasOwn(KNOWN_HOSTS, host)) name = nameEn = KNOWN_HOSTS[host]!;
   return { supplierId: "endpoint:" + createHash("sha256").update(authority, "utf8").digest("hex").slice(0, 16), supplierName: pySlice(name, 160), supplierNameEn: pySlice(nameEn, 160) };
 }
@@ -83,6 +83,7 @@ export function composerModels(store: ProfileStore, env: NodeJS.ProcessEnv = pro
     }
     catch { configured = false; capabilities = Array.isArray(record.capabilities) ? mediaOf(record.capabilities) : []; }
     const option: Dict = { id: pid, name: safeLabel(record.name, pid), model: safeLabel(model, "", 200), configured, protocol, capabilities, reasoningLevels: safeLevels(item.reasoningLevels) };
+    if (!configured && record.source !== "subscription") option.problem = profileProblem(record);
     for (const key of RUNTIME_FIELDS) if (Object.hasOwn(item, key)) option[key] = item[key];
     // A provider plugin's record may declare the runtime profiles it resolves (only the two known names pass).
     if (record.source === "subscription" && Array.isArray(record.runtimeProfiles)) {

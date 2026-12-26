@@ -6,6 +6,7 @@ import { prepareComposer } from '../../xuenessComposer';
 import type { UploadTransport } from './composerAttachmentUpload';
 import type { RemoteAttachmentEndpoint } from './composerAttachmentRef';
 import { requestMutation } from '../../xuenessWorkbench';
+import { MAX_MESSAGE_CHARS, messageLength } from './messageLimits';
 import { COMPOSER_REF_LIMITS, attachmentsFromRefs, parseAttachmentRef, type ComposerAttachment } from './composerAttachmentRef';
 
 export type MessageEditAttachmentTransport = {
@@ -49,7 +50,7 @@ export function parseMessageEditDraft(value: unknown, fallback: string): Message
   const plain = { text: messageEditPlainText(fallback), attachments: [], unavailable: true };
   if (!value || typeof value !== 'object' || Array.isArray(value)) return plain;
   const record = value as Record<string, unknown>;
-  if (typeof record.text !== 'string' || record.text.length > 50_000 || record.text.includes('\0')) return plain;
+  if (typeof record.text !== 'string' || messageLength(record.text) > MAX_MESSAGE_CHARS || record.text.includes('\0')) return plain;
   if (typeof record.root !== 'string' || !record.root || record.root.length > 4096 || record.root.includes('\0')
     || !Array.isArray(record.refs) || record.refs.length > COMPOSER_REF_LIMITS.count) return plain;
   const refs = record.refs.map(parseAttachmentRef);

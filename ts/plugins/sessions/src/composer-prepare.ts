@@ -6,7 +6,8 @@
 import { randomBytes } from "node:crypto";
 import { dirname, basename } from "node:path";
 import { pyLen, pyStrip } from "@xueness/contracts";
-import { attachmentMetadata, realish, withAttachments, type Attachment } from "@xueness/sessions";
+import { attachmentMetadata, MAX_MESSAGE_CHARS, MAX_TOTAL_CHARS, MULTIMODAL_MARKER, realish, withAttachments, type Attachment } from "@xueness/sessions";
+import { pdfAsText } from "./attachment-text.ts";
 import { decodeBrowserAttachments, checkKeys, resolveRefs, workspaceAttachments } from "./composer-attachments.ts";
 import { skillsCatalog, type ComposerCatalogOptions } from "./composer-catalog.ts";
 import { capabilityContext, pluginContext, sessionContext, skillContext, type SkillReader } from "./composer-context.ts";
@@ -19,7 +20,7 @@ import { ownerRow } from "./queue-media.ts";
 type Row = Record<string, unknown>;
 const REASONING = new Set(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
 const PERMISSION_MODES = ["build", "edit", "yolo", "plan", "guarded"];
-const MAX_TEXT = 5000, MAX_PREPARED = 6 * 1024 * 1024, TTL_SECONDS = 300, MAX_ENTRIES = 8;
+const MAX_PREPARED = 6 * 1024 * 1024, TTL_SECONDS = 300, MAX_ENTRIES = 8;
 
 export interface ComposerOptions extends ComposerCatalogOptions {
   running: ReadonlySet<string>;
@@ -29,6 +30,8 @@ export interface ComposerOptions extends ComposerCatalogOptions {
   /** `provider_config.resolve(state, id or None, model, reasoning_effort=...)`. */
   resolveModel?(providerId: string | null, model: string, effort: string | null): { capabilities: Iterable<unknown> };
   configurationGuidance?: string;
+  /** Another model looks at pictures for one that can not (the vision plugin is on and has a model). */
+  picturesRead?(): boolean;
   /** `commands.expand(commands.load(state, root, language=...), text)`. */
   expand?(text: string, root: string, language: unknown): { text: string; invocation: Row | null };
 }
@@ -103,6 +106,12 @@ export function consumePrepared(o: ComposerOptions, cache: PreparedCache, token:
   return cache.take(o, token, requested);
 }
 
+const LIGHTWEIGHT_WINDOW = 16_384;
+/** An estimate on the low side: a Chinese character is about one token, other text about four characters each. Embedded pictures do not count. */
+export function roughTokens(text: string): number {
+  const own = text.split(MULTIMODAL_MARKER, 1)[0]!, wide = own.match(/[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/gu)?.length ?? 0;
+  return Math.round(wide * 0.8 + (own.length - wide) / 4.5);
+}
 const mediaKind = (mime: string): string | null => mime.startsWith("image/") ? "image" : mime === "application/pdf" ? "pdf" : mime.startsWith("video/") ? "video" : null;
 
 /** `/name …`: the enabled skill whose id or name is `name` (case-insensitive), if any. */
@@ -116,7 +125,9 @@ export function slashSkillId(o: ComposerCatalogOptions, text: string): string | 
 export async function prepareInput(o: ComposerOptions, cache: PreparedCache, data: unknown): Promise<Row> {
   const body = checkKeys(data, ["text", "root", "session_id", "provider_id", "model", "reasoning_effort", "permission_mode", "input", "language"], "request");
   if (body.permission_mode !== undefined && body.permission_mode !== null && !PERMISSION_MODES.includes(body.permission_mode as string)) throw new ComposerError(400, "permission_mode must be 'build', 'edit', 'yolo', 'plan', or 'guarded'");
-  if (typeof body.text !== "string" || pyLen(body.text) > MAX_TEXT) throw new ComposerError(400, "text must be at most 5000 characters");
+  if (typeof body.text !== "string") throw new ComposerError(400, "invalid text");
+  const typed = pyLen(body.text);
+  if (typed > MAX_MESSAGE_CHARS) throw new ComposerError(400, `text must be at most ${MAX_MESSAGE_CHARS} characters`, "message_long", { chars: typed, limit: MAX_MESSAGE_CHARS });
   const text = pyStrip(body.text);
   const input = checkKeys(Object.hasOwn(body, "input") ? body.input : {}, ["attachments", "attachmentRefs", "files", "sessions", "skills", "plugins", "capabilities", "remote", "goal"], "input");
   const goal = Object.hasOwn(input, "goal") ? input.goal : false;
@@ -146,19 +157,24 @@ export async function prepareInput(o: ComposerOptions, cache: PreparedCache, dat
   const durable: [MediaRef, Owner][] = [];
   const [refBrowser, refWorkspace] = await resolveRefs(o, root, typeof sid === "string" ? sid : null, input.attachmentRefs, durable);
   if (isolated && refWorkspace.length) throw new ComposerError(400, "isolated workspaces cannot reference shared files or sessions");
-  const browser = [...await decodeBrowserAttachments(input.attachments), ...refBrowser];
-  const workspace = [...await workspaceAttachments(o, root, files), ...refWorkspace];
+  const available = new Set([...provider.capabilities].filter((cap): cap is string => typeof cap === "string"));
+  // A PDF for a model that takes none goes along as its text.
+  const readable = (item: Attachment): Attachment => item.mimeType === "application/pdf" && !available.has("pdf") ? pdfAsText(item, o.documentText?.()) : item;
+  const browser = [...await decodeBrowserAttachments(input.attachments, o.documentText?.()), ...refBrowser].map(readable);
+  const workspace = [...await workspaceAttachments(o, root, files), ...refWorkspace].map(readable);
   const attachments: Attachment[] = [...browser, ...workspace];
-  if (attachments.length > 4) throw new ComposerError(400, "at most four inline attachments and workspace files are supported");
-  if (attachments.length + durable.length > 8) throw new ComposerError(400, "at most eight attachments and workspace files are supported");
+  if (attachments.length > 4) throw new ComposerError(400, "at most four inline attachments and workspace files are supported", "attachment_count");
+  if (attachments.length + durable.length > 8) throw new ComposerError(400, "at most eight attachments and workspace files are supported", "attachment_count");
   const mediaTotal = attachments.filter((item) => item.mimeType).reduce((sum, item) => sum + item.size, 0);
-  if (durable.reduce((sum, [ref]) => sum + ref.size, 0) + mediaTotal > 64 * 1024 * 1024) throw new ComposerError(400, "attachments exceed the total media size limit");
+  if (durable.reduce((sum, [ref]) => sum + ref.size, 0) + mediaTotal > 64 * 1024 * 1024) throw new ComposerError(400, "attachments exceed the total media size limit", "attachment_total");
   const textTotal = attachments.filter((item) => !item.mimeType).reduce((sum, item) => sum + pyLen(item.content), 0);
-  if (mediaTotal > 4 * 1024 * 1024 || textTotal > 16000) throw new ComposerError(400, "attachments exceed the total size limit");
+  if (mediaTotal > 4 * 1024 * 1024) throw new ComposerError(400, "attachments exceed the total size limit", "attachment_total");
+  if (textTotal > MAX_TOTAL_CHARS) throw new ComposerError(400, "attachments exceed the total size limit", "attachment_text_total", { chars: textTotal, limit: MAX_TOTAL_CHARS });
   const required = new Set<string>(durable.length ? ["image"] : []);
   for (const item of attachments) { const kind = item.mimeType ? mediaKind(item.mimeType) : null; if (kind) required.add(kind); }
-  const available = new Set([...provider.capabilities].filter((cap): cap is string => typeof cap === "string"));
-  if ([...required].some((cap) => !available.has(cap))) throw new ComposerError(400, "selected model does not support one or more attachments");
+  if (required.has("image") && !available.has("image") && o.picturesRead?.()) required.delete("image");
+  const unseen = [...required].find((cap) => !available.has(cap));
+  if (unseen) throw new ComposerError(400, "selected model does not support one or more attachments", "attachment_model_" + unseen, { model: choice.model });
   const sessionBlocks: string[] = [], sessionMeta: Row[] = [];
   if (sessions.length) {
     requireEnabled(o, "sessions");
@@ -174,6 +190,8 @@ export async function prepareInput(o: ComposerOptions, cache: PreparedCache, dat
   if (pyLen(prepared) > MAX_PREPARED) throw new ComposerError(400, "prepared input exceeds the size limit");
   if (!pyStrip(prepared) && durable.length) prepared = "Please review the attached images.";
   if (!pyStrip(prepared)) throw new ComposerError(400, "add a task, attachment or context before preparing input");
+  const window = typeof choice.contextWindow === "number" ? choice.contextWindow : choice.runtimeProfile === "lightweight" ? LIGHTWEIGHT_WINDOW : null, tokens = window === null ? 0 : roughTokens(prepared.slice(0, MAX_PREPARED));
+  if (window !== null && tokens > window * 0.8 && textTotal + typed > 4000) throw new ComposerError(400, "the message does not fit into the model's context", "message_window", { tokens, window });
   const metadata: Row = { ...durable.length ? { media_refs: durable.map(([ref]) => ref) } : {}, attachments: browser.map(attachmentMetadata), files: workspace.map(attachmentMetadata),
     sessions: sessionMeta, skills: skillMeta, plugins: pluginMeta, capabilities: capabilityMeta, ...invocations.length ? { commandInvocations: invocations } : {},
     modelSelection: { provider_id: choice.id, model: choice.model, protocol: choice.protocol, capabilities: [...available].sort(), ...body.reasoning_effort !== undefined && body.reasoning_effort !== null ? { reasoning_effort: body.reasoning_effort } : {} } };

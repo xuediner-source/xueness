@@ -20,6 +20,7 @@ import {
   timeoutResult,
   type Row,
 } from "./handshake.ts";
+import { remoteDirectory } from "./connect-failure.ts";
 import { digest, loadConnections, posixOrThrow, sshArgv, sshEnv, type RemoteConnection } from "./store.ts";
 
 export const COMMAND_TIMEOUT_SECONDS = 40;
@@ -84,7 +85,7 @@ export function posixQuote(text: string): string {
 
 /** `cd -- <quoted directory> && exec <shlex.join(argv)>`. */
 export function remoteCommand(directory: string, argv: readonly string[]): string {
-  return `cd -- ${posixQuote(directory)} && exec ${argv.map(posixQuote).join(" ")}`;
+  return `cd -- ${remoteDirectory(directory)} && exec ${argv.map(posixQuote).join(" ")}`;
 }
 
 const tails = new Map<string, Promise<void>>();

@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { watch } from "node:fs";
 import { isDict, pyLen, pyStrip, uuid4Hex } from "@xueness/contracts";
-import { attachmentMetadata, type Attachment, type SessionStore, withAttachments } from "@xueness/sessions";
+import { type Attachment, attachmentMetadata, MAX_MESSAGE_CHARS, type SessionStore, withAttachments } from "@xueness/sessions";
 import { MessageQueue } from "./queue.ts";
 import { SteeringInbox } from "./steering.ts";
+import type { DocumentReader } from "./attachment-text.ts";
 import { snapshot } from "./composer-attachments.ts";
 import { listWorkspacePaths } from "./tui-files.ts";
 import { readClipboardPng, writeClipboardText } from "./tui-clipboard.ts";
@@ -15,6 +16,8 @@ export interface TuiSessionPortOptions {
   root(): string;
   sessionId(): string | null;
   enabled(id: string): boolean;
+  /** The Office plugin's reader for attached documents, or null while the plugin is off. */
+  documentText?(): DocumentReader | null;
   commands(): readonly TuiChoice[];
   selection(): { providerId?: string | null; model?: string | null; effort?: string | null };
   reasoningLevels?(): readonly string[];
@@ -244,7 +247,7 @@ export function createTuiSessionPort(o: TuiSessionPortOptions): {
 
   const sendInput = async (input: string, attachments: readonly TuiAttachment[], delivery: "queue" | "steer"): Promise<TuiQueuedInput> => {
     const sid = activeId();
-    if (pyLen(input) < 1 || pyLen(input) > 5000 || !pyStrip(input)) throw new Error("Message must contain 1..5000 characters");
+    if (pyLen(input) < 1 || pyLen(input) > MAX_MESSAGE_CHARS || !pyStrip(input)) throw new Error(`Message must contain 1..${MAX_MESSAGE_CHARS} characters`);
     const session = await o.store.load(sid);
     const selected = pickAttachments(attachments, false);
     const prepared = selected.length ? {
@@ -333,7 +336,7 @@ export function createTuiSessionPort(o: TuiSessionPortOptions): {
     async attach(path: string) {
       requireSessions();
       if (!o.enabled("files")) throw new Error("files plugin is disabled or unavailable");
-      const attachment = await snapshot(o.root(), path);
+      const attachment = await snapshot(o.root(), path, o.documentText?.());
       const id = sha256(attachment.path);
       cached.set(id, attachment);
       return { id, label: `@${attachment.path}`, path: attachment.path };

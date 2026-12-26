@@ -30,7 +30,7 @@ export async function previewAttachment(files: AttachmentFiles, data: unknown): 
   return files.transaction(async () => {
     const { root, sid, id, directory } = await files.target(data), record = await files.record(directory, id, root, sid);
     if (record.status !== "committed") throw new AttachmentError();
-    return attachmentPreview(record, await authorizedAttachment(files, root, directory, record), data.chunkIndex);
+    return attachmentPreview(record, await authorizedAttachment(files, root, directory, record), data.chunkIndex, files.options.documentText?.() ?? null);
   });
 }
 export async function statusAttachment(files: AttachmentFiles, data: unknown): Promise<AttachmentRow> {
@@ -41,6 +41,8 @@ export async function statusAttachment(files: AttachmentFiles, data: unknown): P
     return uploadProgress(record);
   });
 }
+/** `code` and its details let the page name the reason in the reader's language. */
+export const attachmentRefusal = (error: AttachmentError): AttachmentRow => ({ error: error.message, ...error.code ? { code: "attachment_" + error.code, details: error.details } : {} });
 export function createAttachmentsApi(options: AttachmentOptions) {
   const files = new AttachmentFiles(options);
   const actions = ["begin", "chunk", "abort", "commit", "status", "release", "preview", "restore-epoch", "restore-status", "restore-abort", "restore"];
@@ -65,7 +67,7 @@ export function createAttachmentsApi(options: AttachmentOptions) {
           case "restore": return [200, await restoreAttachments(files, data)];
           default: return [404, { error: "unknown attachment action" }];
         }
-      } catch (error) { return error instanceof AttachmentError ? [error.status, { error: error.message }] : [400, { error: "invalid attachment" }]; }
+      } catch (error) { return error instanceof AttachmentError ? [error.status, attachmentRefusal(error)] : [400, { error: "invalid attachment" }]; }
     },
   };
 }

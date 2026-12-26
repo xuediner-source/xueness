@@ -12,7 +12,7 @@
  */
 import { randomBytes } from "node:crypto";
 import {
-  calculateRetryDelay, classifyModelFailure, isRetryableFailure, ModelRetryBudget, ProviderCancelled, ProviderRequestError, ProviderTransportError, reportedUsage, resolveModelRetryOptions,
+  calculateRetryDelay, classifyModelFailure, isRetryableFailure, ModelRetryBudget, ProviderCancelled, ProviderRequestError, ProviderTransportError, rejectionReason, reportedUsage, resolveModelRetryOptions,
   resolveRetryOptionsForBudget, retryBudgetAllows, retryBudgetMaxAttempts, type ClassifiedModelFailure, type ModelRetryOptions, type ResolvedModelRetryOptions, type ModelRequestAdmissionTicket,
 } from "@xueness/providers";
 import type { AgentContext, AgentExtension, Row } from "./types.ts";
@@ -155,6 +155,9 @@ export class ModelRetry {
       ...error instanceof ProviderRequestError ? { phase: error.stage } : {},
       ...failure.statusCode !== undefined ? { statusCode: failure.statusCode } : {},
       ...failure.providerCode !== undefined ? { providerErrorCode: failure.providerCode } : {},
+      ...failure.networkCode !== undefined ? { networkCode: failure.networkCode } : {},
+      // The service's own words, one redacted line: for the person to read, never for the model.
+      ...terminal && rejectionReason(error) !== null ? { serviceReason: rejectionReason(error) } : {},
       ...failure.retryAfterMs !== undefined ? { retryAfterMs: failure.retryAfterMs } : {} }, extensions);
   }
 

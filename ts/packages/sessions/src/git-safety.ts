@@ -1,17 +1,20 @@
 /**
  * Reading a repository must not run programs that the repository itself names.
  *
- * A folder that arrives with its own `.git/config` can point `core.fsmonitor`
- * or a content filter at any command, and an ordinary `git status` runs it. The
- * host reads the status of a project as soon as it is opened, so every Git call
- * it makes starts with these arguments. Filters set up in the user's own Git
+ * A folder that arrives with its own `.git` can point `core.fsmonitor` or a
+ * content filter at any command, and an ordinary `git status` runs it. Hooks of
+ * the repository run just as quietly: `post-index-change` on a status,
+ * `reference-transaction` on a checkpoint. The host reads the status of a project
+ * as soon as it is opened and takes checkpoints on its own, so every Git call it
+ * makes starts with these arguments. Filters set up in the user's own Git
  * configuration keep working, and so does a repository that uses Git LFS.
  * Callers also pass `--no-ext-diff --no-textconv` to diffs and
  * `--no-show-signature` to logs, which cannot be switched off from here.
  */
 import { execFile, execFileSync } from "node:child_process";
 
-const BASE: readonly string[] = Object.freeze(["-c", "core.fsmonitor=false"]);
+export const GIT_NULL_PATH = process.platform === "win32" ? "nul" : "/dev/null";
+const BASE: readonly string[] = Object.freeze(["-c", "core.fsmonitor=false", "-c", `core.hooksPath=${GIT_NULL_PATH}`]);
 /** Reads no attributes at all, and with them no filter; for names that `-c` cannot express. */
 const NO_ATTRIBUTES = "--attr-source=4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const QUERY = [...BASE, "config", "--includes", "--show-scope", "-z", "--get-regexp", "^filter\\..*\\.(clean|smudge|process)$"];

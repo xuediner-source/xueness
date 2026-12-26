@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { t as tr, tf } from "../../i18n";
+import { messageTooLong } from "./messageLimits";
 import { answerQuestion, answerQuestionCards, loadQuestion, questionCardsComplete, type QuestionCardAnswer, type QuestionCardAnswers, type PendingQuestionRecord, type QuestionResponse, type AnswerResponse } from "./questionApi";
 import { evaluatePendingQuestionKey } from "../shared";
 import { deferCompositionEnd } from "../../xuenessShortcutDisplay";
@@ -67,7 +68,7 @@ export class PendingQuestionModel {
     const answer = draft.trim();
     const cards = question?.questions;
     if (!this.enabled || !question || saving) return false;
-    if (cards ? !questionCardsComplete(cards, answers) || !this.transport.answerCards : !answer || Array.from(answer).length > 5000) return false;
+    if (cards ? !questionCardsComplete(cards, answers) || !this.transport.answerCards : !answer || messageTooLong(answer)) return false;
     const generation = this.generation;
     this.update({ saving: true, error: "" });
     try {
@@ -111,9 +112,9 @@ export function PendingQuestion({ sessionId, pendingQuestion, enabled, disabled 
   if (!enabled || !pendingQuestion) return null;
   const current = state.sessionId === sessionId;
   const busy = disabled || !current || state.loading || state.saving;
-  const count = Array.from(state.draft.trim()).length;
+  const tooLong = messageTooLong(state.draft);
   const cards = current ? state.question?.questions : undefined;
-  const complete = cards ? questionCardsComplete(cards, state.answers) : count >= 1 && count <= 5000;
+  const complete = cards ? questionCardsComplete(cards, state.answers) : !!state.draft.trim() && !tooLong;
   const submit = async (continueRun: boolean) => {
     if (busy || !context.current.enabled || context.current.sessionId !== sessionId) return;
     if (await model.submit()) {
@@ -186,7 +187,7 @@ export function PendingQuestion({ sessionId, pendingQuestion, enabled, disabled 
         }
       }} /></>}
     {(state.error || continuingError) && <p role="alert">{tf("答复操作失败：{0}", [state.error || continuingError])}</p>}
-    <footer><small aria-live="polite">{state.loading ? tr("正在加载问题…") : count > 5000 ? tr("答复不能超过 5000 个字符。") : tr("提交答复不会批准工具操作。")}</small>
+    <footer><small aria-live="polite">{state.loading ? tr("正在加载问题…") : tooLong ? tooLong : tr("提交答复不会批准工具操作。")}</small>
       <div>{state.error && <button type="button" className="xn-btn xn-btn--secondary xn-btn--sm" disabled={busy} onClick={() => void model.activate(sessionId, enabled)}>{tr("刷新问题")}</button>}
       <button type="button" className="xn-btn xn-btn--secondary xn-btn--sm" disabled={busy || !state.question || !complete} onClick={() => void submit(false)}>{tr("仅保存答复")}</button>
       <button type="button" className="xn-btn xn-btn--primary xn-btn--sm" disabled={busy || !state.question || !complete} onClick={() => void submit(true)}>{tr("答复并继续")}</button></div>

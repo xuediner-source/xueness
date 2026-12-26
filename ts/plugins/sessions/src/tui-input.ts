@@ -1,6 +1,6 @@
 import { StringDecoder } from 'node:string_decoder';
 import { PassThrough } from 'node:stream';
-import { emitKeypressEvents, type Key } from 'node:readline';
+import { emitKeypressEvents, type Interface, type Key } from 'node:readline';
 import { parseTerminalTheme } from './tui-theme.ts';
 
 export interface TuiMouse {
@@ -50,7 +50,8 @@ export class TuiInputDecoder {
   private readonly callbacks: Callbacks;
   constructor(callbacks: Callbacks) {
     this.callbacks = callbacks;
-    emitKeypressEvents(this.input);
+    // A lone Escape has waited long enough here already; readline would hold it for another half second.
+    emitKeypressEvents(this.input, { escapeCodeTimeout: 5 } as unknown as Interface);
     this.input.on('keypress', this.onKeypress);
   }
 

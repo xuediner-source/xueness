@@ -2,7 +2,7 @@
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
-import { mkstemp, protectPrivateFile, replaceFile, writeAll } from "@xueness/sessions";
+import { guardedRead, mkstemp, protectPrivateFile, replaceFile, settingsText, writeAll } from "@xueness/sessions";
 import { resolveStrict } from "./paths.ts";
 import { within } from "./workspaces.ts";
 
@@ -131,7 +131,7 @@ export function mergeRuntimeConfigPatches(...patches: readonly RuntimeConfigPatc
   return result as RuntimeConfigPatch;
 }
 
-export interface RuntimeConfigUserPatchRead { present: boolean; valid: boolean; patch: RuntimeConfigPatch | null }
+export interface RuntimeConfigUserPatchRead { present: boolean; valid: boolean; patch: RuntimeConfigPatch | null; error?: unknown }
 function regularFileState(path: string): "absent" | "regular" | "invalid" {
   try { return lstatSync(path).isFile() ? "regular" : "invalid"; }
   catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT" ? "absent" : "invalid"; }
@@ -142,15 +142,21 @@ function parseStoredPatch(path: string): RuntimeConfigUserPatchRead {
   if (kind === "absent") return { present: false, valid: true, patch: null };
   if (kind !== "regular") return { present: true, valid: false, patch: null };
   try {
-    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+    const parsed: unknown = JSON.parse(settingsText(readFileSync(path)));
     const patch = normalizeRuntimeConfigPatch(parsed);
     return patch ? { present: true, valid: true, patch } : { present: true, valid: false, patch: null };
-  } catch { return { present: true, valid: false, patch: null }; }
+  } catch (error) { return { present: true, valid: false, patch: null, error }; }
 }
 
 /** Read the persisted user patch for the settings API's partial update. */
 export function readRuntimeConfigUserPatch(stateDir: string): RuntimeConfigUserPatchRead {
-  return parseStoredPatch(join(stateDir, USER_FILE));
+  try {
+    return guardedRead(stateDir, USER_FILE, () => {
+      const read = parseStoredPatch(join(stateDir, USER_FILE));
+      if (!read.valid) throw read.error ?? new TypeError("the run configuration is not valid");
+      return read;
+    });
+  } catch { return { present: true, valid: false, patch: null }; }
 }
 
 interface TrustDocument { entries: { root: string; digest: string }[] }

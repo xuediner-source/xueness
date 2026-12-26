@@ -3,9 +3,11 @@
  *
  * Python validates `XUENESS_API_BASE` with `urllib.parse.urlparse` and
  * `ipaddress`: HTTPS only, or plain HTTP to a loopback IP *literal* after an
- * explicit opt-in. Hostnames such as `localhost` and numeric tricks such as
- * `2130706433` are not literals. The checks here follow those modules'
- * rules so a base URL accepted by one backend is accepted by the other.
+ * explicit opt-in. Numeric tricks such as `2130706433` are not literals.
+ * `localhost` counts as this computer because it is never looked up (http.ts
+ * connects it to 127.0.0.1 and ::1). Plain HTTP inside the person's own network
+ * needs a permission of its own; a name used for it is looked up and refused
+ * when it leads outside.
  */
 import { PyValueError, pyStrip } from "@xueness/contracts";
 
@@ -115,6 +117,31 @@ export function isLoopbackLiteral(hostname: string | null | undefined): boolean 
   return ipv6 >> 32n === 0xffffn && Number((ipv6 >> 24n) & 0xffn) === 127;
 }
 
+const LOCAL_NAME = /^(?:[a-z0-9-]+\.)*localhost\.?$/i;
+/** This computer: a loopback literal, or its own name, which no DNS answer can send elsewhere. */
+export function isThisComputer(hostname: string | null | undefined): boolean {
+  return isLoopbackLiteral(hostname) || typeof hostname === "string" && LOCAL_NAME.test(hostname);
+}
+
+/** An address inside the person's own network: RFC 1918, link-local, 100.64/10 (carrier NAT, Tailscale) and their IPv6 counterparts. */
+export function isPrivateAddress(address: string): boolean {
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1] ?? address, ipv4 = mapped.includes("/") ? null : parseIPv4(mapped);
+  if (ipv4 !== null) {
+    const a = ipv4 >>> 24, b = ipv4 >>> 16 & 255;
+    return a === 10 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168 || a === 169 && b === 254 || a === 100 && b >= 64 && b <= 127;
+  }
+  const ipv6 = parseIPv6(address);
+  if (ipv6 === null) return false;
+  if (ipv6 >> 32n === 0xffffn) return isPrivateAddress([24n, 16n, 8n, 0n].map((shift) => String(ipv6 >> shift & 255n)).join("."));
+  return ipv6 >> 121n === 0x7en || ipv6 >> 118n === 0x3fan;
+}
+
+/** How far plain HTTP to this host goes. A name is taken for the own network here and checked again when it is looked up. */
+export function httpReach(hostname: string | null | undefined): "computer" | "network" | "internet" {
+  if (isThisComputer(hostname)) return "computer";
+  return typeof hostname === "string" && (!isIpLiteral(hostname) || isPrivateAddress(hostname)) ? "network" : "internet";
+}
+
 function checkBracketedHost(hostname: string): void {
   if (hostname.startsWith("v")) {
     if (!/^v[a-fA-F0-9]+\.[^\n]+$/.test(hostname)) throw new PyValueError("IPvFuture address is invalid");
@@ -216,5 +243,22 @@ export function loopbackHttpEnabled(explicit: boolean | null | undefined, env: N
   return ["1", "true", "yes", "on"].includes(pyStrip(env[LOOPBACK_HTTP_ENV] ?? "").toLowerCase());
 }
 
+/** Why a model profile can not be used; pages say it in their own words. */
+export type ConfigProblem = "address" | "http_computer" | "http_network" | "http_internet" | "key" | "model";
 /** A provider configuration problem (Python's `ValueError` from the constructor). */
-export class ProviderConfigError extends PyValueError {}
+export class ProviderConfigError extends PyValueError {
+  readonly problem: ConfigProblem | null;
+  constructor(message: string, problem: ConfigProblem | null = null) { super(message); this.problem = problem; }
+}
+
+export interface PlainHttpPermission { allowLoopbackHttp?: boolean | null; allowLanHttp?: boolean | null; env?: NodeJS.ProcessEnv }
+/** Refuses an address that is neither HTTPS nor plain HTTP the person allowed; `true` when it is such plain HTTP. */
+export function checkTransport(url: SplitUrl, { allowLoopbackHttp, allowLanHttp, env = process.env }: PlainHttpPermission, shape: string): boolean {
+  if (url.scheme === "https") return false;
+  if (url.scheme !== "http") throw new ProviderConfigError(shape, "address");
+  const reach = httpReach(url.hostname);
+  if (reach === "internet") throw new ProviderConfigError("plain HTTP to an address on the internet is refused; use https", "http_internet");
+  if (reach === "network" && allowLanHttp !== true) throw new ProviderConfigError("plain HTTP inside your own network needs the permission allowLanHttp", "http_network");
+  if (reach === "computer" && !loopbackHttpEnabled(allowLoopbackHttp, env)) throw new ProviderConfigError("plain HTTP to this computer needs the permission allowLoopbackHttp", "http_computer");
+  return true;
+}

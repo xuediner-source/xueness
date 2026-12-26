@@ -1,7 +1,7 @@
 /** Non-destructive small-context view, including calibrated budget enforcement. */
 import { createHash } from "node:crypto";
 import { pyJsonDumps, pyLen, pySlice } from "@xueness/contracts";
-import { appendUserText, DEFERRED_TOOL_CALL, LIGHTWEIGHT_CONTEXT_WINDOW } from "@xueness/providers";
+import { appendUserText, DEFERRED_TOOL_CALL, LIGHTWEIGHT_CONTEXT_WINDOW, requestCopy } from "@xueness/providers";
 import { calibrationFactor, estimateTokens, historyDigest, providerKey, runtimeOptions, textOnly, type RuntimeProvider } from "./runtime-budget.ts";
 import { runtimeToolName, textMessages } from "./runtime-protocol.ts";
 import { windowResult } from "./runtime-window.ts";
@@ -97,7 +97,7 @@ export function promptView(messages: Row[], tools: Row[], provider: RuntimeProvi
       // Later tools and per-step notes stay at the tail so the system prompt, catalog and earlier history can keep a stable prefix.
       // Extend a trailing plain user turn instead of adding a second one: some chat templates require alternating roles.
       const last = view.at(-1)!;
-      if (last.role === "user" && typeof last.content === "string") view[view.length - 1] = { ...last, content: appendUserText(last.content, "\n\n" + text) };
+      if (last.role === "user" && typeof last.content === "string") view[view.length - 1] = requestCopy(last, appendUserText(last.content, "\n\n" + text));
       else view.push({ role: "user", content: text, _input_kind: "host_guidance" });
     }
     return view;

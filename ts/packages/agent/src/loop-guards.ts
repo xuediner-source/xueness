@@ -10,6 +10,8 @@ import { createHash } from "node:crypto";
 import { argumentsObject } from "@xueness/providers";
 import type { Row } from "./types.ts";
 
+/** Said once in a turn that would end without a word; small models do that, mostly right after a tool's result. */
+export const EMPTY_ANSWER_PROMPT = "Your last reply was empty. If the task is done, tell the user what you found or did, in their language. If it is not, take the next step now.";
 export const OUTPUT_TOKEN_CONTINUE_PROMPT = "Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.";
 export const MAX_OUTPUT_TOKEN_CONTINUATIONS = 3;
 const OUTPUT_LIMIT_RAW_REASONS = new Set(["max_tokens", "max_output_tokens", "model_context_window_exceeded"]);

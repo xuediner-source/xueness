@@ -6,6 +6,7 @@ import {
   withInitialUserMessage,
 } from '../../xuenessWorkbench';
 import { markArchivedToolRows } from './conversationCompaction';
+import { withPlainAnswers } from './plainWords';
 import { projectReferenceRows } from './referenceRows';
 import { projectSubagentRows } from './subagentRows';
 
@@ -28,5 +29,5 @@ export function projectSnapshotTimelineRows(snapshot: ConversationSnapshot, file
     snapshot.session.task,
   );
   const rows = hydrateTimelineJournalRows(rowsWithTask, journal, history, timing).filter(row => !isListUpdate(row));
-  return projectSubagentRows(projectReferenceRows(markArchivedToolRows(rows, journal), journal, { filesEffective }), journal);
+  return projectSubagentRows(withPlainAnswers(projectReferenceRows(markArchivedToolRows(rows, journal), journal, { filesEffective })), journal);
 }

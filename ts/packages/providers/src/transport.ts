@@ -13,17 +13,18 @@ import {
 import { openHttp, type HttpRequestSpec, type HttpResponse } from "./http.ts";
 import { sanitizeProviderCode } from "./failure-codes.ts";
 import { carryRejection, noteRejection } from "./rejection.ts";
+import { saysNoMoney, saysTooLong, serviceMessage } from "./service-words.ts";
 import { retryAfterMilliseconds, retryAfterSeconds, shouldNotRetry } from "./retry-after.ts";
 import { matchesThinkingSignatureRejection } from "./reasoning-history-normalization.ts";
 
 export const QUOTA_ERROR_CODES = new Set(["AccountQuotaExceeded", "QUOTA_EXCEEDED", "insufficient_quota"]);
-export const CONTEXT_OVERFLOW_CODES = new Set(["context_length_exceeded", "context_window_exceeded", "model_context_exceeded", "model_context_window_exceeded", "context_exceeded", "prompt_too_long", "1261"]);
 const STREAM_ERROR_STATUSES: Record<string, number> = {
   invalid_request_error: 400, authentication_error: 401, invalid_api_key: 401, permission_error: 403,
   permission_denied: 403, not_found_error: 404, rate_limit_error: 429, rate_limit_exceeded: 429,
   server_error: 500, internal_error: 500, api_error: 500, overloaded_error: 503,
 };
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+const MAX_ERROR_BYTES = 65_536;
 
 /** Time source for deadlines (monotonic seconds) and backoff sleeps. */
 export interface ProviderClock {
@@ -101,18 +102,18 @@ export async function httpErrorMetadata(response: HttpResponse, secrets: readonl
   if (status < 400 || status > 599) return [false, false, null, null, false];
   try {
     response.setIdleTimeout(250);
-    const raw = await response.read(8193);
-    if (raw.length > 8192) return [false, false, null, null, false];
-    const payload = pyJsonLoadsBytes(raw, { rejectDuplicates: true });
-    noteRejection(response, Array.isArray(payload) ? payload[0] : payload, secrets);
+    // Validation errors echo the request, so the body may be larger than its one sentence.
+    const raw = await response.read(MAX_ERROR_BYTES + 1);
+    if (raw.length > MAX_ERROR_BYTES) return [false, false, null, null, false];
+    const body = pyJsonLoadsBytes(raw, { rejectDuplicates: true }), payload = Array.isArray(body) ? body[0] : body;
+    noteRejection(response, payload, secrets);
     if (!isDict(payload)) return [false, false, null, null, false];
     const error = pyGet(payload, "error");
     const details = isDict(error) ? error : payload;
     const providerCode = errorCodeToken(details);
-    if (status !== 400 && status !== 413 && status !== 429) return [false, false, null, providerCode, false];
-    const codes = ["code", "type"].map((key) => pyGet(details, key)).filter((code): code is string => typeof code === "string");
-    const contextOverflow = (status === 400 || status === 413) && codes.some((code) => CONTEXT_OVERFLOW_CODES.has(code));
-    const quota = status === 429 && codes.some((code) => QUOTA_ERROR_CODES.has(code));
+    const codes = ["code", "type"].map((key) => pyGet(details, key)).filter((code): code is string => typeof code === "string"), said = serviceMessage(payload);
+    const contextOverflow = [400, 413, 422, 500].includes(status) && saysTooLong(codes, said);
+    const quota = status === 429 && codes.some((code) => QUOTA_ERROR_CODES.has(code)) || !contextOverflow && saysNoMoney(status, said);
     return [contextOverflow, quota, quota ? quotaResetFromMessage(pyGet(details, "message")) : null, providerCode,
       matchesThinkingSignatureRejection(status, pyGet(details, "message"))];
   } catch (error) {
@@ -196,7 +197,7 @@ export async function openWithRetry(spec: HttpRequestSpec, delivered: () => bool
 
 /** `_raise_stream_error`: an SSE error envelope is classified like an HTTP error. */
 export function raiseStreamError(payload: Record<string, unknown>): never {
-  const details = pyGet(payload, "error");
+  const details = pyGet(payload, "error"), said = serviceMessage(payload);
   let status: number | null = null;
   let overflow = false;
   let quota = false;
@@ -215,16 +216,21 @@ export function raiseStreamError(payload: Record<string, unknown>): never {
     quota = codes.some((code) => QUOTA_ERROR_CODES.has(code));
     if (status === null) {
       for (const code of codes) {
-        if (CONTEXT_OVERFLOW_CODES.has(code)) status = 400;
+        if (saysTooLong([code], "")) status = 400;
         else if (QUOTA_ERROR_CODES.has(code)) status = 429;
         else status = Object.hasOwn(STREAM_ERROR_STATUSES, code) ? (STREAM_ERROR_STATUSES[code] as number) : null;
         if (status !== null) break;
       }
     }
-    overflow = (status === 400 || status === 413) && codes.some((code) => CONTEXT_OVERFLOW_CODES.has(code));
+    overflow = (status === null || status === 400 || status === 413) && saysTooLong(codes, said);
+    if (overflow) status ??= 400;
     if (quota) resetAt = quotaResetFromMessage(pyGet(details, "message"));
   }
-  if (status === null) throw new ProviderRequestError({ category: "upstream_failure", stage: "response", providerCode });
+  if (status === null) {
+    const failure = new ProviderRequestError(saysNoMoney(400, said) ? { category: "quota_exhausted", stage: "response", providerCode } : { category: "upstream_failure", stage: "response", providerCode });
+    noteRejection(failure, payload);
+    throw failure;
+  }
   const failure = new RetryableProviderError({
     retryable: !quota && (status === 408 || status === 429 || (status >= 500 && status <= 599)),
     status, contextOverflow: overflow, category: quota ? "quota_exhausted" : null, quotaResetAt: resetAt, providerCode,

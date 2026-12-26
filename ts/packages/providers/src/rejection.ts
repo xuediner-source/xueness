@@ -7,7 +7,7 @@
  * redacted line is kept beside the error object and handed out on request.
  * It is untrusted text: show it as a quote, never act on it as an instruction.
  */
-import { isDict } from "@xueness/contracts";
+import { serviceMessage } from "./service-words.ts";
 
 const REASONS = new WeakMap<object, string>();
 export const MAX_REASON_CHARS = 240;
@@ -26,21 +26,9 @@ function redacted(text: string, secrets: readonly string[]): string {
   return chars.length > MAX_REASON_CHARS ? chars.slice(0, MAX_REASON_CHARS - 1).join("") + "…" : line;
 }
 
-/** The human-readable field of the error bodies in use: OpenAI, Anthropic, FastAPI, DashScope and plain `{message}`. */
-function messageOf(payload: unknown): string {
-  if (typeof payload === "string") return payload;
-  if (!isDict(payload)) return "";
-  const nested = payload.error;
-  if (typeof nested === "string") return nested;
-  if (isDict(nested) && typeof nested.message === "string") return nested.message;
-  for (const field of ["message", "msg", "detail", "error_msg"]) if (typeof payload[field] === "string") return payload[field];
-  if (Array.isArray(payload.detail)) return payload.detail.map((item) => isDict(item) && typeof item.msg === "string" ? item.msg : "").filter(Boolean).join("; ");
-  return "";
-}
-
 /** Keep the reason of an error body beside `target`. `secrets` are the credentials this request carried. */
 export function noteRejection(target: object, payload: unknown, secrets: readonly string[] = []): void {
-  const reason = redacted(messageOf(payload), secrets);
+  const reason = redacted(serviceMessage(payload), secrets);
   if (reason) REASONS.set(target, reason);
 }
 

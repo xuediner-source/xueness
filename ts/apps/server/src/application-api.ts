@@ -2,7 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { isDict } from "@xueness/contracts";
+import { isDict, pySlice } from "@xueness/contracts";
 import { createHttpRouter, createPluginSwitchBus, optionalAsset, type HttpRequestContext } from "@xueness/kernel";
 import { createSettingsApi, createRuntimeConfigApi, declaredWorkspaceRoots, loadSettings as loadUserSettings, nativePickerCapability, PickerFailed, within } from "@xueness/plugin-settings";
 import { auxiliaryModelAdmission, configurationError, createProvidersApi, declaredReasoningLevels, loadSettings, requestAuxiliaryText } from "@xueness/plugin-providers";
@@ -15,6 +15,7 @@ import { isLink, isPyOSError, isPyValueError, NativeFileLocks, SessionStore, typ
 import type { ApiDispatcher } from "./api-body.ts";
 import { BUNDLED_INDEX_TOOLS } from "./api-router.ts";
 import { effectivePlugins } from "./plugin-state.ts";
+import { checkStateFiles } from "./state-check.ts";
 import { createContextLensHttp, ownersFromManifests } from "@xueness/plugin-context_lens";
 import { BUNDLED_TS_PLUGINS } from "./bundled-plugins.ts";
 import { createAgentService, type AgentServiceOptions } from "./agent-service.ts";
@@ -40,6 +41,7 @@ import { createBrowserHandoff } from "./browser-handoff.ts";
 import { currentWorker, shutdownBrowser } from "@xueness/plugin-browser";
 import { createAuxText } from "./aux-text.ts";
 import { createComposerFeatures } from "./composer-features.ts";
+import { documentReader } from "./document-reader.ts";
 import { isLoopbackAddress } from "./loopback-url.ts";
 import { createHostServices } from "./host-services-http.ts";
 import { createIntegrations } from "./integrations-http.ts";
@@ -58,6 +60,8 @@ export interface ApplicationApiOptions {
   stateDir: string;
   webRuns: string;
   workspaceRoots?: readonly string[];
+  /** Folders the person at this process named (the command line). Asked every time, never stored, unknown to the page. */
+  ownFolders?: () => readonly string[];
   desktopToken?: string;
   /** Desktop host: Electron answers updates, the permission guide and the folder dialog over stdio. */
   desktopBridge?: DesktopBridgeLike;
@@ -105,11 +109,15 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
     ...(options.desktopBridge ? desktopPicker(options.desktopBridge, enabled) : {}) });
   // `workspaces_api.allowed_roots`/`get_default_root`; a corrupt settings file still leaves the configured roots.
   const workspaces = settingsApi.workspaces;
-  const allowedRoots = (): string[] => { try { return workspaces.allowedRoots(); } catch { return workspaces.allowedRoots(false); } };
+  const allowedRoots = (): string[] => {
+    const own = options.ownFolders?.() ?? [];
+    try { return [...workspaces.allowedRoots(), ...own]; } catch { return [...workspaces.allowedRoots(false), ...own]; }
+  };
   const locks = new NativeFileLocks();
   const store = createSessionsStore(options.stateDir, { locks, enabled, env });
   await recoverInterruptedSessions(store, enabled);
   const providers = createProvidersApi({ stateDir: options.stateDir, enabled, allowReal: options.allowReal });
+  checkStateFiles(options.stateDir, providers.store);
   const approvals: ApprovalBuckets = new Map();
   const running = new Set<string>(), activeContext = new Map<string, Record<string, unknown>>();
   const projectDir = options.projectDir ?? options.projectRoot, defaultRoot = (): string => workspaces.defaultRoot(allowedRoots());
@@ -121,7 +129,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const consumePrepared = (token: string, root: string): Promise<Record<string, unknown>> => composer.consumePrepared(token, root);
   const expandCommands = composer.expandCommands;
   const media = new MediaArtifactStore(options.stateDir, locks);
-  const applyGoal = (session: Session, text: string): void => { stageGoal(session, text, { enabled, replace: true, source: "composer" }); };
+  const applyGoal = (session: Session, text: string): void => { stageGoal(session, pySlice(text, 5000), { enabled, replace: true, source: "composer" }); };
   const applyPersistent = (session: Session, requested: unknown, queued = false): void => applyPersistentRun(session, requested, { settings: persistentSettings(loadSettings(options.stateDir).agent), enabled, queued });
   const taskRegistry = new TaskRegistry();
   const listSwarmModels = () => hostModels(providers.store);
@@ -138,6 +146,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
       return session;
     }, answerActor: dynamicDriver.answer, actorJournal: (run, actor) => readDynamicActorJournal(options.stateDir, enabled, run, actor, locks) });
   const dynamicWorkflowApi = createDynamicWorkflowApi(dynamicWorkflows);
+  if (options.scheduler !== false && enabled("workflows")) setImmediate(() => { try { dynamicWorkflows.recoverLost(); } catch { /* the page still offers it by hand */ } });
   const swarmActivityCache = new Map<string, { stamp: string; at: number; activity: string }>();
   const setSwarmActivity = (key: string, entry: { stamp: string; at: number; activity: string }): void => {
     swarmActivityCache.delete(key);
@@ -181,7 +190,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
     approvals, liveApprovals: agent.liveApprovals, running, activeContext, resolveProvider: agent.resolveProvider, createRunner: agent.createRunner, knownTools: agent.knownTools, tasks: (sid) => taskRegistry.list(sid),
     supports: (session, request) => agent.supports(session, request), goalView: publicGoal, presentation: (session) => tavernRoleplay.presentation(session as Record<string, unknown>), settings: () => loadSettings(options.stateDir), applyPersistent, runQueue: (session, _policy, run) => run(session), checkRemote: integrations.checkRemote };
   const attachmentOptions = { store, stateDir: options.stateDir, webRuns: options.webRuns, projectDir, enabled,
-    allowedRoots };
+    allowedRoots, documentText: () => documentReader(enabled) };
   const attachments = createAttachmentsApi(attachmentOptions);
   const runtime = createSessionRuntimeApi({ store, stateDir: options.stateDir, enabled, running, activeContext, resolveProvider: agent.resolveProvider, activeProvider: agent.activeProvider, permissionControl: agent.permissionControl,
     levels: (selection) => declaredReasoningLevels(providers.store, selection.provider_id as string | null, selection.model as string | null), configurationError,

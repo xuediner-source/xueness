@@ -1,6 +1,6 @@
 import { isAbsolute, relative, sep } from "node:path";
 import { isDict, pyEquals, pyLen, pyStrip, pyTruthy, PyValueError } from "@xueness/contracts";
-import { isPyOSError, isPyValueError, pyExceptionName, realish } from "@xueness/sessions";
+import { isPyOSError, isPyValueError, MAX_MESSAGE_CHARS, MESSAGE_LENGTH_ERROR, pyExceptionName, realish } from "@xueness/sessions";
 import type { SessionReply } from "./http-api.ts";
 import { MessageQueue } from "./queue.ts";
 import { actionableTurn, settlingTurn } from "./run-turn.ts";
@@ -66,7 +66,7 @@ export async function dispatchQueue(o: SessionCommandsOptions, method: string, p
     }
     if (method !== "DELETE") return [405, { error: "method not allowed" }];
     if (data != null && (!isDict(data) || !onlyKeys(data, ["expectedText", "expectedRevision"]))) return [400, { error: "queue deletion accepts only optional expectedText and expectedRevision" }];
-    if ("expectedText" in body && (typeof body.expectedText !== "string" || pyLen(body.expectedText) > 5000)) return [400, { error: "expectedText must be a string of at most 5000 characters" }];
+    if ("expectedText" in body && (typeof body.expectedText !== "string" || pyLen(body.expectedText) > MAX_MESSAGE_CHARS)) return [400, { error: `expectedText must be a string of at most ${MAX_MESSAGE_CHARS} characters` }];
     try {
       const result = await queue.locked(sid, async () => { session = await store.load(sid); return queue.cancelLocked(sid, id, session.current_queue_item_id, body.expectedText, body.expectedRevision); });
       return result === "not_found" ? [404, { error: "queued message not found" }] : result === "claimed" ? [409, { error: "queued message is already claimed" }] : [200, result];
@@ -86,7 +86,7 @@ export async function dispatchQueue(o: SessionCommandsOptions, method: string, p
   const fenced = "expected_turn_id" in body;
   try { if (fenced) validateExpectedTurn(body.expected_turn_id); } catch (e) { return [400, { error: (e as Error).message }]; }
   if ("request_id" in body && (typeof body.request_id !== "string" || !SID.test(body.request_id))) return [400, { error: "request_id must be 32 lowercase hexadecimal characters" }];
-  if (typeof body.text !== "string" || !pyStrip(body.text) || pyLen(body.text) > 5000) return [400, { error: "message must be 1..5000 characters" }];
+  if (typeof body.text !== "string" || !pyStrip(body.text) || pyLen(body.text) > MAX_MESSAGE_CHARS) return [400, { error: MESSAGE_LENGTH_ERROR }];
   if (body.prepared_token != null && (typeof body.prepared_token !== "string" || pyLen(body.prepared_token) > 128)) return [400, { error: "prepared input invalid or expired" }];
   const fp = fingerprint({ text: body.text, prepared_token: body.prepared_token ?? null, ...(fenced ? { expected_turn_id: body.expected_turn_id } : {}) });
   try { if (!fenced && !await reconcileInactive(o, queue, sid)) return [404, { error: "session not found" }]; }

@@ -233,26 +233,19 @@ export function resolveShortcutBinding(
   return defaultBinding ?? "";
 }
 
-/** Shifted punctuation and arrows keep a stable identity in event.code. */
-const PHYSICAL_SHORTCUT_KEYS: Record<string, string> = {
-  BracketLeft: "[",
-  BracketRight: "]",
-  Backslash: "\\",
-  IntlBackslash: "\\",
-  Minus: "-",
-  Equal: "=",
-  ArrowLeft: "arrowleft",
-  ArrowRight: "arrowright",
-  ArrowUp: "arrowup",
-  ArrowDown: "arrowdown",
-};
+/** Keys whose place counts even when they produce a character of their own. */
+const PHYSICAL_SHORTCUT_KEYS = new Set(["BracketLeft", "BracketRight", "Backslash", "IntlBackslash", "Minus", "Equal"]);
 
+/**
+ * The rule recording follows: the character, or the physical key when the character is none the app can store
+ * (Shift+9 gives "(", Option+R a sign, a Cyrillic layout its own letter). A shortcut that can be recorded also fires.
+ */
 function eventMatchesShortcutKey(event: ShortcutEventLike, expected: string): boolean {
   const direct = event.key === " " ? "space" : event.key.toLowerCase();
   if (direct === expected) return true;
-  if (event.altKey && event.code && /^Key[A-Z]$/.test(event.code) && event.code.slice(3).toLowerCase() === expected) return true;
-  const physical = event.code ? PHYSICAL_SHORTCUT_KEYS[event.code] : undefined;
-  return physical === expected;
+  const code = event.code ?? "";
+  if (canonicalPhysicalKey(code)?.toLowerCase() !== expected) return false;
+  return canonicalKey(event.key) === null || PHYSICAL_SHORTCUT_KEYS.has(code) || Boolean(event.altKey) && /^Key[A-Z]$/.test(code);
 }
 
 export function matchesShortcut(

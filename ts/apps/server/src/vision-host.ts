@@ -4,12 +4,9 @@
  * admission governor, and the running session's read rules.
  */
 import type { AgentProvider } from "@xueness/agent";
-import { saveToolMedia } from "@xueness/agent";
 import { admissionWithScope, ProfileStore, providerAdmissionForState, requestImageAnswer, resolveSavedProvider } from "@xueness/plugin-providers";
-import { pyJsonDumps } from "@xueness/contracts";
-import { MULTIMODAL_MARKER, splitMultimodal } from "@xueness/providers";
 import { endpointProvider, explained } from "./own-endpoint.ts";
-import { INSPECT_IMAGE, safeVisionSettings, unseenNote, visionDirectory, visionTarget, type VisionPorts, type VisionSelection, type VisionTarget } from "@xueness/plugin-vision";
+import { INSPECT_IMAGE, safeVisionSettings, visionDirectory, visionTarget, type VisionPorts, type VisionSelection, type VisionTarget } from "@xueness/plugin-vision";
 
 export type VisionResolver = (selection: VisionSelection) => AgentProvider;
 /** The running session's read rules, filled in when its permissions exist; nothing is readable before that. */
@@ -19,31 +16,13 @@ export function visionReady(stateDir: string): boolean {
   return visionTarget(safeVisionSettings(stateDir)) !== null;
 }
 
+/** Looking at a picture is part of planning; sending it still asks unless the user switched that off. */
+export const visionPlanTools: readonly string[] = [INSPECT_IMAGE];
+
 /** Allow rules for a run: the user switched the confirmation before a send off. */
 export function visionAllowRules(stateDir: string): string[] {
   const settings = safeVisionSettings(stateDir);
   return visionTarget(settings) && !settings.confirmBeforeSending ? [INSPECT_IMAGE] : [];
-}
-
-/** Keeps the user's attachments as conversation media and returns the line that tells a text-only model how to ask about them. */
-export async function unseenAttachments(stateDir: string, sid: string, attachments: readonly Record<string, unknown>[]): Promise<string | null> {
-  const refs = await saveToolMedia(stateDir, sid, attachments.map((item) => ({ ...item, placeholder: "Attached image" })));
-  return refs.length ? unseenNote(refs, "user") : null;
-}
-
-/**
- * The command line puts `--attach` pictures into the message itself. For a model that takes none, the same line of
- * text replaces them, in the request's own copies of the messages; other files stay for the model or its refusal.
- */
-export async function describeUnseenPictures(stateDir: string, sid: string, messages: readonly Record<string, unknown>[]): Promise<void> {
-  for (const message of messages) {
-    if (message.role !== "user" || typeof message.content !== "string" || !message.content.includes(MULTIMODAL_MARKER)) continue;
-    let text: string, attachments: Record<string, unknown>[];
-    try { [text, attachments] = splitMultimodal(message.content); } catch { continue; /* the provider reports it */ }
-    const images = attachments.filter((item) => String(item.mimeType).startsWith("image/")), rest = attachments.filter((item) => !images.includes(item));
-    const note = images.length ? await unseenAttachments(stateDir, sid, images) : null;
-    if (note) message.content = [text, note].filter(Boolean).join("\n\n") + (rest.length ? MULTIMODAL_MARKER + pyJsonDumps(rest, { separators: [",", ":"] }) : "");
-  }
 }
 
 /** The adapter for the user's choice: their own endpoint with its stored key, or a model Xueness knows. */

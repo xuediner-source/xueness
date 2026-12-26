@@ -4,16 +4,16 @@
  * the OpenAI / Anthropic message conversions that embed attachments.
  */
 import {
-  PyTypeError, PyValueError, isDict, pyCasefold, pyDictGet, pyIter, pyJoin, pyJsonLoads, pyStr,
-  pyTruthy, pyTypeName,
+  MULTIMODAL_MARKER, PyTypeError, PyValueError, isDict, pyCasefold, pyDictGet, pyIter, pyJoin, pyJsonLoads, pyStr,
+  pyTruthy, pyTypeName, standsFor,
 } from "@xueness/contracts";
+export { appendUserText, MULTIMODAL_MARKER, splitEnvelope } from "@xueness/contracts";
 import { withReportedUsage } from "./metadata.ts";
 import { nativeReasoning, replayableReasoning } from "./reasoning-metadata.ts";
 import { normalizeModelToolArguments } from "./tool-input-normalization.ts";
 
 type Dict = Record<string, unknown>;
 
-export const MULTIMODAL_MARKER = "\n\nXUENESS_MULTIMODAL_V1:";
 export const SUPPORTED_IMAGES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 const ATTACHMENT_TYPES = new Set([...SUPPORTED_IMAGES, "application/pdf", "video/mp4", "video/quicktime", "video/webm"]);
 const MIB = 1024 * 1024;
@@ -179,20 +179,6 @@ export function splitMultimodal(content: unknown): [string, Dict[]] {
   return [text, items as Dict[]];
 }
 
-/**
- * The user's words and the attachment envelope behind them ("" without attachments). The envelope is
- * JSON up to the end of the message, so whatever a request view adds or wraps has to stay in front of it.
- */
-export function splitEnvelope(content: string): [string, string] {
-  const cut = content.lastIndexOf(MULTIMODAL_MARKER);
-  return cut < 0 ? [content, ""] : [content.slice(0, cut), content.slice(cut)];
-}
-/** Adds text to a user message without touching its attachments. */
-export function appendUserText(content: string, added: string): string {
-  const [text, envelope] = splitEnvelope(content);
-  return text + added + envelope;
-}
-
 export interface MediaProvider {
   readonly capabilities: ReadonlySet<string>;
 }
@@ -247,6 +233,11 @@ const TOOL_MEDIA = new WeakMap<Dict, readonly Dict[]>();
 export function hasRequestMedia(message: Dict): boolean { return BOUND_MEDIA_MESSAGES.has(message) || TOOL_MEDIA.has(message) || !!message._media_refs; }
 export function bindToolMedia<T extends Dict>(message: T, attachments: readonly Dict[]): T { TOOL_MEDIA.set(message, attachments.map((item) => ({ ...item }))); return message; }
 export function transferToolMedia(from: Dict, to: Dict): void { const media = TOOL_MEDIA.get(from); if (media) TOOL_MEDIA.set(to, media); }
+
+/** A reworded copy for one request that still stands for its journal message and carries its pictures. */
+export function requestCopy(message: Dict, content: string): Dict {
+  const copy = standsFor({ ...message, content }, message); transferToolMedia(message, copy); return copy;
+}
 
 function attachmentsFor(message: Dict, content: unknown, provider: MediaProvider, media: RequestMedia): [string, Dict[]] {
   const [text, attachments] = splitMultimodal(content);

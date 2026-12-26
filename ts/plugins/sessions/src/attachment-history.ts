@@ -3,9 +3,10 @@ import { randomBytes } from "node:crypto";
 import { basename } from "node:path";
 import { isDict, isPyIntValue, pyEquals, pyJsonLoads, pyLen } from "@xueness/contracts";
 import { validMediaSignature } from "@xueness/providers";
-import { MULTIMODAL_MARKER, TEXT_SNAPSHOT_MARKER as TEXT_MARKER, withAttachments, type Attachment, type Session } from "@xueness/sessions";
+import { MAX_ATTACHMENT_CHARS, MAX_TOTAL_CHARS, MULTIMODAL_MARKER, TEXT_SNAPSHOT_MARKER as TEXT_MARKER, withAttachments, type Attachment, type Session } from "@xueness/sessions";
 import type { AttachmentFiles } from "./attachment-fs.ts";
 import { decodeAttachment, workspaceBytes } from "./attachment-content.ts";
+import { textDigest } from "./attachment-text.ts";
 import { AttachmentError, byteLimit, digest, validName, type AttachmentRow } from "./attachment-types.ts";
 import { MediaArtifactStore } from "./media-store.ts";
 import { messageOwner, messageRefs } from "./media-history.ts";
@@ -42,13 +43,13 @@ export async function messageSnapshot(files: AttachmentFiles, s: Session, index:
       if (!payload || seen.has(identity)) continue;
       let raw: Buffer, attachment: Attachment;
       if (item.mimeType) { raw = decodeAttachment(payload.data); if (!validMediaSignature(raw, mime)) continue; attachment = { path, content: "", size: Number(size), sha256: hash, mimeType: mime, dataBase64: payload.data }; }
-      else { if (typeof payload.content !== "string" || payload.content.includes("\0") || pyLen(payload.content) > 8000) continue; raw = Buffer.from(payload.content, "utf8"); attachment = { path, content: payload.content, size: Number(size), sha256: hash }; }
+      else { if (typeof payload.content !== "string" || payload.content.includes("\0") || pyLen(payload.content) > MAX_ATTACHMENT_CHARS) continue; raw = Buffer.from(payload.content, "utf8"); attachment = { path, content: payload.content, size: Number(size), sha256: hash }; }
       if (raw.length !== Number(size) || digest(raw) !== hash) continue;
       const record: AttachmentRow = { id: randomBytes(16).toString("hex"), origin: source === "workspace" ? "workspace" : "file", source, name: basename(path), mimeType: mime, size: Number(size), root, session_id: s.id, path: source === "workspace" ? path : "", sha256: hash, status: "committed", created: Math.floor(Date.now() / 1000), restored: true };
       if (!validName(record.name) || source === "upload" && path !== record.name) continue;
-      if (source === "workspace") { const current = (await workspaceBytes(files, root, path, mime)).raw; if (current.length !== Number(size) || digest(current) !== hash) continue; }
+      if (source === "workspace") { const current = await workspaceBytes(files, root, path, item.mimeType ? mime : undefined); if ((item.mimeType ? digest(current.raw) : textDigest(current.text)) !== hash) continue; }
       const nextMedia = mediaTotal + (item.mimeType ? Number(size) : 0), nextText = textTotal + (!item.mimeType ? pyLen(attachment.content) : 0);
-      if (nextMedia > 4 * 1024 * 1024 || nextText > 16000) continue;
+      if (nextMedia > 4 * 1024 * 1024 || nextText > MAX_TOTAL_CHARS) continue;
       mediaTotal = nextMedia; textTotal = nextText; seen.add(identity); recovered.push({ record, attachment, raw });
     } catch (e) { if (!(e instanceof AttachmentError) && !(e instanceof TypeError) && !(e instanceof RangeError)) throw e; }
   }

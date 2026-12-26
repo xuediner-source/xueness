@@ -3,7 +3,7 @@ import { performance } from "node:perf_hooks";
 import { isDict, pyJsonDumps, pyJsonLoads, pyJsonLoadsBytes, PyValueError, pyLen, uuid4Hex } from "@xueness/contracts";
 import {
   AnthropicMessages, OpenAICompatible, anthropicMessagesUrl, anthropicMessage, buildOpenAiPayload, buildResponsesPayload,
-  chatCompletionsUrl, envelopeText, finiteJsonText, isLoopbackLiteral, isResponsesEndpoint, LIGHTWEIGHT_CONTEXT_WINDOW,
+  chatCompletionsUrl, envelopeText, finiteJsonText, isResponsesEndpoint, isThisComputer, LIGHTWEIGHT_CONTEXT_WINDOW,
   modelsDiscoveryUrl, openChecked, parseResponsesBody, pyUrlSplit, readBody, readOpenAiStream, readResponsesStream,
   responsesUrl, validateCompatibility,
 } from "@xueness/providers";
@@ -25,7 +25,7 @@ async function exchange(provider: DiagnosticProvider, target: string, body: Dict
   const headers: Record<string, string> = body ? { "Content-Type": "application/json" } : { Accept: "application/json" };
   if (provider instanceof AnthropicMessages) { headers["x-api-key"] = provider.key; headers["anthropic-version"] = "2023-06-01"; }
   else if (provider.key) headers.Authorization = "Bearer " + provider.key;
-  return openChecked({ url, method: body ? "POST" : "GET", headers, body: body ? Buffer.from(pyJsonDumps(body, { ensureAscii: true })) : null, timeoutMs: timeout * 1000, deadlineMs: deadline, ...(isLoopbackLiteral(url.hostname) ? { proxy: null } : {}) });
+  return openChecked({ url, method: body ? "POST" : "GET", headers, body: body ? Buffer.from(pyJsonDumps(body, { ensureAscii: true })) : null, timeoutMs: timeout * 1000, deadlineMs: deadline, ...(isThisComputer(url.hostname) ? { proxy: null } : {}) });
 }
 export async function testConnection(provider: DiagnosticProvider, timeout = 8): Promise<Dict> {
   const responses = provider instanceof OpenAICompatible && isResponsesEndpoint(provider.base);

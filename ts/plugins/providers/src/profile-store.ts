@@ -34,6 +34,7 @@ export function publicBaseUrl(value: unknown): string {
 export function publicProfile(record: Dict): Dict {
   const result: Dict = { id: record.id ?? "", name: record.name ?? "", baseUrl: publicBaseUrl(record.baseUrl), model: record.model ?? "", hasKey: !!record.apiKey };
   if (record.allowLoopbackHttp === true) result.allowLoopbackHttp = true;
+  if (record.allowLanHttp === true) result.allowLanHttp = true;
   if (record.protocol === "anthropic") result.protocol = "anthropic";
   if (Array.isArray(record.capabilities) && record.capabilities.length) result.capabilities = [...record.capabilities];
   let levels: unknown = record.reasoningLevels;
@@ -81,7 +82,7 @@ export class ProfileStore {
     if (!path) return null;
     try {
       const record = pyJsonLoads(pyDecodeUtf8(readRegularBytes(path)));
-      if (!isDict(record) || (Object.hasOwn(record, "allowLoopbackHttp") && typeof record.allowLoopbackHttp !== "boolean")) return null;
+      if (!isDict(record) || ["allowLoopbackHttp", "allowLanHttp"].some((field) => Object.hasOwn(record, field) && typeof record[field] !== "boolean")) return null;
       resolveRuntimeOptions(record, String(record.protocol ?? "openai"));
       return record;
     } catch { return null; }
@@ -122,6 +123,8 @@ export class ProfileStore {
     const merged = (field: string, fallback: unknown = undefined) => Object.hasOwn(data, field) ? data[field] : existing?.[field] ?? fallback;
     const allow = merged("allowLoopbackHttp", false);
     if (typeof allow !== "boolean") return [400, { error: "allowLoopbackHttp must be a boolean" }];
+    const allowLan = merged("allowLanHttp", false);
+    if (typeof allowLan !== "boolean") return [400, { error: "allowLanHttp must be a boolean" }];
     const protocol = merged("protocol", "openai");
     if (protocol !== "openai" && protocol !== "anthropic") return [400, { error: "protocol must be openai or anthropic" }];
     const runtime: Dict = { protocol };
@@ -157,6 +160,7 @@ export class ProfileStore {
     for (const [field, value] of Object.entries(runtime)) if (field !== "protocol") record[field] = value;
     if (protocol === "anthropic") record.protocol = protocol;
     if (allow) record.allowLoopbackHttp = true;
+    if (allowLan) record.allowLanHttp = true;
     if (Array.isArray(capabilities) && capabilities.length) record.capabilities = [...capabilities].sort();
     if (levels !== null) record.reasoningLevels = [...levels as string[]];
     if (key) record.apiKey = key;

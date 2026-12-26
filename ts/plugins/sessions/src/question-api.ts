@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { answerSession } from "@xueness/agent";
 import { isDict, pyEncodeUtf8, pyLen, pyStrip } from "@xueness/contracts";
-import { isPyOSError, isPyValueError, pyExceptionName } from "@xueness/sessions";
+import { ANSWER_LENGTH_ERROR, isPyOSError, isPyValueError, MAX_MESSAGE_CHARS, pyExceptionName } from "@xueness/sessions";
 import { questionIdentity } from "./question-id.ts";
 import { externalRun, sessionBusy, validateWorkspace } from "./queue-http.ts";
 import { answerDigestSource, formatQuestionAnswers, normalizeAnswers, pendingQuestions } from "./structured-questions.ts";
@@ -23,13 +23,13 @@ function prepareAnswer(data: unknown): AnswerPreparation {
     return { reply: error(400, "invalid questionId", "invalid_request") };
   }
   if (!structured && typeof data.answer !== "string") {
-    return { reply: error(400, "answer must be 1..5000 characters", "invalid_answer") };
+    return { reply: error(400, ANSWER_LENGTH_ERROR, "invalid_answer") };
   }
   try {
     const answers = structured ? normalizeAnswers(data.answers) : null;
     const normalized = structured ? answerDigestSource(answers!) : pyStrip(data.answer as string);
-    if (!structured && (pyLen(normalized) < 1 || pyLen(normalized) > 5000)) {
-      return { reply: error(400, "answer must be 1..5000 characters", "invalid_answer") };
+    if (!structured && (pyLen(normalized) < 1 || pyLen(normalized) > MAX_MESSAGE_CHARS)) {
+      return { reply: error(400, ANSWER_LENGTH_ERROR, "invalid_answer") };
     }
     const hash = createHash("sha256").update(pyEncodeUtf8(normalized)).digest("hex");
     return { answer: { questionId, structured, answers, normalized, hash } };

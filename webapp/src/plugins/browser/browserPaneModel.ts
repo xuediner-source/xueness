@@ -246,6 +246,14 @@ export function friendlyError(message: string, action?: BrowserAction['action'])
   if (/evaluate disabled/i.test(text)) return tr('页面脚本执行已禁用，可在浏览器设置中按需开启。');
   if (/credential field: ask the user/i.test(text)) return tr('密码或支付字段需由你亲自接管输入。');
   if (/page load timed out/i.test(text)) return tr('页面加载超时，请稍后重试或换一个网址。');
+  if (/page refused the connection|ERR_CONNECTION_REFUSED/i.test(text)) return tr('这个地址没有回应（拒绝连接）。请检查网址和端口，本机网页要先启动它的服务。');
+  if (/page address not found|ERR_NAME_NOT_RESOLVED/i.test(text)) return tr('找不到这个网址，请检查有没有写错。');
+  if (/page redirects in a circle|ERR_TOO_MANY_REDIRECTS/i.test(text)) return tr('这个网站一直来回跳转，打不开。可能需要先登录，或换一个网址。');
+  if (/page has no valid certificate|ERR_CERT_|ERR_SSL_/i.test(text)) return tr('这个网站的安全证书无效，浏览器没有打开它。');
+  if (/page closed the connection|ERR_CONNECTION_(?:RESET|CLOSED)|ERR_EMPTY_RESPONSE/i.test(text)) return tr('网站中断了连接，请稍后再试。');
+  if (/proxy did not let the page through/i.test(text)) return tr('代理没有放行这个网页，请检查代理设置。');
+  if (/page cannot be reached from this computer|ERR_INTERNET_DISCONNECTED/i.test(text)) return tr('这台电脑现在连不到这个网页，请检查网络。');
+  if (/page could not be loaded/i.test(text)) return tr('这个网页打不开。');
   if (/public HTTPS URL required/i.test(text)) return tr('只能打开公开的 HTTPS 网址，不支持 http、本机或内网地址。');
   if (/navigate to a public HTTPS page first|page unavailable/i.test(text)) return tr('请先在地址栏打开一个 HTTPS 网页。');
   if (/worker unavailable/i.test(text)) return tr('浏览器进程不可用。请关闭此标签页后新建一个。');

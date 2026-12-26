@@ -7,18 +7,19 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { extname, resolve } from "node:path";
-import { isDict, pyDecodeUtf8, pyLen } from "@xueness/contracts";
+import { isDict, pyLen } from "@xueness/contracts";
 import { b64decodeStrict, validMediaSignature } from "@xueness/providers";
-import { MAX_FILES, MAX_MEDIA_TOTAL_BYTES, MAX_TOTAL_CHARS, realish, type Attachment } from "@xueness/sessions";
+import { MAX_DOCUMENT_BYTES, MAX_FILES, MAX_MEDIA_TOTAL_BYTES, MAX_TEXT_BYTES, MAX_TOTAL_CHARS, realish, type Attachment } from "@xueness/sessions";
 import { authorizedAttachment } from "./attachment-content.ts";
 import { AttachmentFiles } from "./attachment-fs.ts";
-import { MEDIA_TYPES, textMime, type AttachmentRow } from "./attachment-types.ts";
+import { boundedAttachmentText, textAttachment, workspaceText, type DocumentReader } from "./attachment-text.ts";
+import { AttachmentError, DOCUMENT_TYPES, isDocument, MEDIA_TYPES, textMime, type AttachmentRow } from "./attachment-types.ts";
 import type { MediaRef } from "./media-db.ts";
 import { MediaArtifactStore } from "./media-store.ts";
 import type { Owner } from "./media-owner.ts";
 import { ComposerError, ignoredFileSelection, isolatedRoots, parts, requireEnabled, rootCrossesIgnored, within, type ComposerScope } from "./composer-roots.ts";
 
-const MAX_FILE_BYTES = 65536, MAX_FILE_CHARS = 8000, MAX_MEDIA_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_MEDIA_FILE_BYTES = 2 * 1024 * 1024;
 const sha256 = (raw: Uint8Array): string => createHash("sha256").update(raw).digest("hex");
 export const checkKeys = (value: unknown, allowed: readonly string[], field: string): Record<string, unknown> => {
   if (!isDict(value) || Object.keys(value).some((key) => !allowed.includes(key))) throw new ComposerError(400, "invalid " + field);
@@ -35,7 +36,7 @@ export function videoFrames(raw: Uint8Array): Promise<string[]> {
     const chunks: Buffer[] = []; let settled = false;
     const finish = (error: Error | null, frames?: string[]) => { if (settled) return; settled = true; clearTimeout(timer); if (error) reject(error); else done(frames!); };
     const timer = setTimeout(() => { child.kill("SIGKILL"); finish(fail("video could not be decoded within the local preview limit")); }, 8000);
-    child.on("error", (error: NodeJS.ErrnoException) => finish(fail(error.code === "ENOENT" ? "video attachments require ffmpeg; extract up to 6 frames and attach those images" : "video could not be decoded within the local preview limit")));
+    child.on("error", (error: NodeJS.ErrnoException) => finish(new ComposerError(400, error.code === "ENOENT" ? "video attachments require ffmpeg; extract up to 6 frames and attach those images" : "video could not be decoded within the local preview limit", error.code === "ENOENT" ? "attachment_ffmpeg" : "attachment_video")));
     child.stdout!.on("data", (part: Buffer) => chunks.push(part));
     child.stderr!.resume(); child.stdin!.on("error", () => {});
     child.once("close", (code) => {
@@ -56,7 +57,7 @@ export function videoFrames(raw: Uint8Array): Promise<string[]> {
 }
 
 /** `_decode_browser_attachments`: inline uploads become text or media snapshots. */
-export async function decodeBrowserAttachments(items: unknown): Promise<Attachment[]> {
+export async function decodeBrowserAttachments(items: unknown, read?: DocumentReader | null): Promise<Attachment[]> {
   if (items === null || items === undefined) return [];
   if (!Array.isArray(items) || items.length > MAX_FILES) throw new ComposerError(400, "at most four attachments are supported");
   const result: Attachment[] = [];
@@ -66,27 +67,26 @@ export async function decodeBrowserAttachments(items: unknown): Promise<Attachme
     if (typeof name !== "string" || !name || pyLen(name) > 255 || /[/\\\x00-\x1f\x7f]/u.test(name) || name === "." || name === "..") throw new ComposerError(400, "invalid attachment");
     if (typeof mime !== "string" || typeof encoded !== "string") throw new ComposerError(400, "invalid attachment");
     const expected = MEDIA_TYPES[extname(name).toLowerCase()];
-    if (encoded.length > 4 * Math.floor((MAX_MEDIA_FILE_BYTES + 2) / 3)) throw new ComposerError(400, "attachment exceeds its size limit");
+    const readable = textMime(mime) || isDocument(name, mime), most = isDocument(name, mime) ? MAX_DOCUMENT_BYTES : readable ? MAX_TEXT_BYTES : MAX_MEDIA_FILE_BYTES;
+    if (encoded.length > 4 * Math.floor((most + 2) / 3)) throw new ComposerError(400, "attachment exceeds its size limit", "attachment_size", { limit: most });
     let raw: Buffer;
     try { raw = b64decodeStrict(encoded, "3.11"); } catch { throw new ComposerError(400, "invalid attachment data"); }
-    if (raw.length > MAX_MEDIA_FILE_BYTES) throw new ComposerError(400, "attachment exceeds its size limit");
+    if (raw.length > most) throw new ComposerError(400, "attachment exceeds its size limit", "attachment_size", { limit: most });
     const digest = sha256(raw);
-    if (textMime(mime)) {
-      if (expected !== undefined || raw.length > MAX_FILE_BYTES) throw new ComposerError(400, "text attachment exceeds its size limit");
-      let content: string;
-      try { content = pyDecodeUtf8(raw); } catch { throw new ComposerError(400, "text attachments must be UTF-8"); }
-      if (content.includes("\0") || pyLen(content) > MAX_FILE_CHARS) throw new ComposerError(400, "text attachment exceeds its size limit");
-      totalText += pyLen(content);
-      result.push({ path: name, content, size: raw.length, sha256: digest });
+    if (readable) {
+      if (expected !== undefined) throw new ComposerError(400, "attachment type does not match its contents", "attachment_type");
+      const text = textAttachment(name, boundedAttachmentText(raw, name, mime, read));
+      totalText += pyLen(text.content);
+      result.push(text);
       continue;
     }
-    if (expected !== mime || !validMediaSignature(raw, mime)) throw new ComposerError(400, "attachment type does not match its contents");
+    if (expected !== mime || !validMediaSignature(raw, mime)) throw new ComposerError(400, "attachment type does not match its contents", "attachment_type");
     totalMedia += raw.length;
     if (totalMedia > MAX_MEDIA_TOTAL_BYTES) throw new ComposerError(400, "attachments exceed the total media size limit");
     if (mime.startsWith("video/")) result.push({ path: name, content: "", size: raw.length, sha256: digest, mimeType: mime, dataBase64: null, frames: await videoFrames(raw) });
     else result.push({ path: name, content: "", size: raw.length, sha256: digest, mimeType: mime, dataBase64: encoded });
   }
-  if (totalText > MAX_TOTAL_CHARS) throw new ComposerError(400, "text attachments exceed the total size limit");
+  if (totalText > MAX_TOTAL_CHARS) throw new ComposerError(400, "text attachments exceed the total size limit", "attachment_text_total", { chars: totalText, limit: MAX_TOTAL_CHARS });
   return result;
 }
 
@@ -101,24 +101,24 @@ function readBounded(path: string, limit: number): Buffer {
 }
 
 /** `cli_input.snapshot`: one regular workspace file, named by its resolved relative path. */
-export async function snapshot(root: string, name: string): Promise<Attachment> {
+export async function snapshot(root: string, name: string, read?: DocumentReader | null): Promise<Attachment> {
   const base = realish(root), target = realish(resolve(base, name));
   if (!within(base, target)) throw new Error("附件必须位于当前工作区内");
   const mime = MEDIA_TYPES[extname(target).toLowerCase()];
-  const limit = mime ? MAX_MEDIA_FILE_BYTES : MAX_FILE_BYTES;
+  const limit = mime ? MAX_MEDIA_FILE_BYTES : MAX_DOCUMENT_BYTES;
   const data = readBounded(target, limit);
-  if (data.length > limit) throw new Error(mime ? "media attachment exceeds 2 MiB" : "附件超过 64 KiB，未添加");
+  if (data.length > limit) throw new AttachmentError(mime ? "media attachment exceeds 2 MiB" : "附件超过 8 MB，未添加", 400, "size", { limit });
   const path = parts(base, target).join("/");
   if (mime) {
     if (!validMediaSignature(data, mime)) throw new Error("media extension does not match its file contents");
     const frames = mime.startsWith("video/") ? await videoFrames(data) : [];
     return { path, content: "", size: data.length, sha256: sha256(data), mimeType: mime, dataBase64: frames.length ? null : data.toString("base64"), frames };
   }
-  const content = pyDecodeUtf8(data);
-  if (content.includes("\0")) throw new Error("不支持二进制附件");
-  if (pyLen(content) > MAX_FILE_CHARS) throw new Error("附件超过 8000 字符，未添加；请选取较小文件");
-  return { path, content, size: data.length, sha256: sha256(data) };
+  return textAttachment(path, workspaceText(data, path, DOCUMENT_TYPES[extname(target).toLowerCase()] ?? "text/plain", read));
 }
+
+/** What is wrong with the file itself may be said; anything about its place stays unnamed. */
+const named = (error: unknown): Error => error instanceof AttachmentError && error.code ? error : new ComposerError(400, "workspace file unavailable");
 
 /** `_workspace_attachments`: selected workspace files, never inside ignored directories. */
 export async function workspaceAttachments(o: ComposerScope, root: string, values: unknown): Promise<Attachment[]> {
@@ -129,8 +129,8 @@ export async function workspaceAttachments(o: ComposerScope, root: string, value
   for (const value of values) {
     if (typeof value !== "string" || !value || pyLen(value) > 1024) throw new ComposerError(400, "invalid workspace file selection");
     if (ignoredFileSelection(root, value)) throw new ComposerError(400, "workspace file unavailable");
-    try { result.push(await snapshot(root, value)); }
-    catch { throw new ComposerError(400, "workspace file unavailable"); }
+    try { result.push(await snapshot(root, value, o.documentText?.())); }
+    catch (error) { throw named(error); }
   }
   return result;
 }
@@ -142,7 +142,7 @@ export async function resolveRefs(o: ComposerScope, root: string, sid: string | 
   if (!refs.length) return [[], []];
   requireEnabled(o, "sessions");
   if (refs.length > 8) throw new ComposerError(400, "at most eight attachments are supported");
-  const files = new AttachmentFiles({ store: o.store, stateDir: o.stateDir, webRuns: o.webRuns, projectDir: o.projectDir, enabled: o.enabled, allowedRoots: o.allowedRoots });
+  const files = new AttachmentFiles({ store: o.store, stateDir: o.stateDir, webRuns: o.webRuns, projectDir: o.projectDir, enabled: o.enabled, allowedRoots: o.allowedRoots, documentText: () => o.documentText?.() ?? null });
   const browser: Attachment[] = [], workspace: Attachment[] = [], seen = new Set<string>();
   await files.transaction(async () => {
     for (const item of refs) {
@@ -162,12 +162,12 @@ export async function resolveRefs(o: ComposerScope, root: string, sid: string | 
         if (isolatedRoots(o).includes(root)) throw new ComposerError(400, "isolated workspaces cannot reference shared files or sessions");
         if (ignoredFileSelection(root, record.path)) throw new ComposerError(400, "workspace file unavailable");
         let shot: Attachment;
-        try { shot = await snapshot(root, record.path); } catch { throw new ComposerError(400, "workspace file unavailable"); }
+        try { shot = await snapshot(root, record.path, o.documentText?.()); } catch (error) { throw named(error); }
         if (record.restored && shot.sha256 !== record.sha256) throw new ComposerError(400, "workspace file unavailable");
         workspace.push(shot);
       } else {
         const raw = await authorizedAttachment(files, root, directory, record);
-        browser.push(...await decodeBrowserAttachments([{ name: record.name, mimeType: record.mimeType, data: raw.toString("base64") }]));
+        browser.push(...await decodeBrowserAttachments([{ name: record.name, mimeType: record.mimeType, data: raw.toString("base64") }], o.documentText?.()));
       }
     }
   });

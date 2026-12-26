@@ -15,11 +15,12 @@ import { performance } from "node:perf_hooks";
 import type { Readable } from "node:stream";
 import tls from "node:tls";
 import zlib from "node:zlib";
-import { ProviderCancelled, ProviderProtocolError, ProviderTransportError, type TransportHint } from "./errors.ts";
+import { ProviderCancelled, ProviderProtocolError, ProviderRequestError, ProviderTransportError, type TransportHint } from "./errors.ts";
 import { isTlsCode } from "./failure-codes.ts";
 import { isIpLiteral, type SplitUrl } from "./endpoint.ts";
 import { ByteQueue, originAgent } from "./http-buffer.ts";
 import { IdleTimer } from "./idle.ts";
+import { lookupFor, PLAIN_HTTP_OUTSIDE } from "./own-network.ts";
 import { httpsProxyFor, pyUnquote, type ProxyTarget } from "./proxy.ts";
 import { trustedSecureContext } from "./trust.ts";
 
@@ -269,15 +270,17 @@ class Exchange {
     if (isTlsCode(code)) hint = "tls";
     if (code.startsWith("HPE_")) return new ProviderProtocolError("BadStatusLine", "invalid HTTP response");
     if (code === "ERR_UNESCAPED_CHARACTERS" || code === "ERR_INVALID_CHAR") return new ProviderProtocolError("InvalidURL", "invalid URL");
+    // Trying again leads to the same place.
+    if (code === PLAIN_HTTP_OUTSIDE) return new ProviderRequestError({ category: "connection_failed", stage: "connect", noRetry: true, networkCode: code });
     if (this.phase === "connect") {
       const category = code === "ECONNREFUSED" ? "service_unready" : code === "ETIMEDOUT" ? "timeout" : "connection_failed";
-      return new ProviderTransportError(category, "URLError", undefined, hint);
+      return new ProviderTransportError(category, "URLError", undefined, hint, code);
     }
     if (code === "ECONNRESET" && /socket hang up/.test(error.message)) {
-      return new ProviderTransportError("connection_failed", "RemoteDisconnected", undefined, hint);
+      return new ProviderTransportError("connection_failed", "RemoteDisconnected", undefined, hint, code);
     }
     const [category, name] = TRANSPORT_CODES[code] ?? ["connection_failed", "OSError"];
-    return new ProviderTransportError(category, name, undefined, hint);
+    return new ProviderTransportError(category, name, undefined, hint, code);
   }
 
   close(): void {
@@ -366,8 +369,9 @@ export async function openHttp(spec: HttpRequestSpec): Promise<HttpResponse> {
     return await new Promise<HttpResponse>((resolve, reject) => {
       const tlsOptions = secure ? { secureContext: trustedSecureContext(), ...(isIpLiteral(host) ? {} : { servername: host }) } : {};
       const viaTunnel = tunnel ? { createConnection: () => tls.connect({ socket: tunnel, ...tlsOptions }), agent: false as const } : null;
+      const lookup = lookupFor(host, secure);
       const options: https.RequestOptions = {
-        host, port, path, method: spec.method, headers, ...tlsOptions,
+        host, port, path, method: spec.method, headers, ...tlsOptions, ...lookup ? { lookup } : {},
         ...(viaTunnel ?? { agent: originAgent(secure, host, port) }),
       };
       const req = (secure ? https : http).request(options);

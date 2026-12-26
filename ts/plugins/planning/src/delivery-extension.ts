@@ -1,6 +1,6 @@
 import type { AgentContext, AgentExtension } from "@xueness/agent";
 import { pyTruthy } from "@xueness/contracts";
-import { bindSessionDeliveryOptions, checkDelivery, requestsFileOutput, seedDelivery, unbindSessionDeliveryOptions, type DeliveryCheckOptions } from "./delivery.ts";
+import { bindSessionDeliveryOptions, finishDelivery, requestsFileOutput, seedDelivery, unbindSessionDeliveryOptions, type DeliveryCheckOptions } from "./delivery.ts";
 import { checklistPolicy, workPolicy } from "./work-policy.ts";
 import { goalReminder, mergeGoalCompletion, verifyGoalCompletion } from "./goal-completion.ts";
 import { deliveryWrapup } from "./delivery-wrapup.ts";
@@ -41,6 +41,6 @@ export function planningDeliveryExtension(options: (context: AgentContext) => De
       if (reportStep) notes.push(reportStep);
       return notes;
     },
-    async completionChecks(context, answer) { return { planning: mergeGoalCompletion(await checkDelivery(context.root, context.session, answer, options(context)), verifyGoalCompletion(context.session, answer)), module_import: verification.checks(context) }; },
+    async completionChecks(context, answer) { return { planning: mergeGoalCompletion(await finishDelivery(context.root, context.session, answer, options(context)), verifyGoalCompletion(context.session, answer)), module_import: verification.checks(context) }; },
   };
 }

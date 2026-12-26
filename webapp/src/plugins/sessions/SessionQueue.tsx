@@ -4,6 +4,8 @@ import { ArrowDown, ArrowUp, ArrowUpFromLine, ChevronDown, CornerDownRight, Corn
   ListOrdered, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import './SessionQueue.css';
 import { dateText, t as tr, tf } from "../../i18n";
+import { pauseReasonText } from "./plainWords";
+import { messageTooLong } from "./messageLimits";
 import type { QueuedMessage } from "../../xuenessWorkbench";
 import { sessionStatusPresentation } from './statusPresentation';
 
@@ -24,12 +26,6 @@ function focusOutsideMenu(trigger: HTMLElement | null, menu: HTMLElement | null,
 }
 
 /** The server's own reasons are codes; the rest is text written for the person. */
-function pauseReason(reason: string): string {
-  if (reason === "stopped") return tr("任务已停止");
-  if (reason === "goal_complete") return tr("前面的目标已完成，等你决定是否继续");
-  return reason;
-}
-
 function statusLabel(status: QueuedMessage["status"]): string {
   return sessionStatusPresentation(status)?.label ?? tr(String(status));
 }
@@ -181,7 +177,7 @@ export function SessionQueue({ items, queueRevision, cancellingId, currentId, on
     finally { if (mounted.current) setReordering(false); }
   };
   const submitEdit = async () => {
-    if (!editing || !onEdit || saving || disabled || !editing.draft.trim() || Array.from(editing.draft.trim()).length > 5000) return;
+    if (!editing || !onEdit || saving || disabled || !editing.draft.trim() || messageTooLong(editing.draft)) return;
     setSaving(true); setError("");
     try {
       await onEdit(editing.id, editing.draft, editing.original, editing.revision);
@@ -262,7 +258,7 @@ export function SessionQueue({ items, queueRevision, cancellingId, currentId, on
                 <pre tabIndex={0}>{item.text}</pre>
               </details> : <p>{item.text}</p>}
             </div>
-            {item.status === "paused" && item.pause_reason && <small className="xn-session-queue__pause-reason">{tf("暂停原因：{0}", [pauseReason(item.pause_reason)])}</small>}
+            {item.status === "paused" && item.pause_reason && <small className="xn-session-queue__pause-reason">{tf("暂停原因：{0}", [pauseReasonText(item.pause_reason)])}</small>}
           </div>
           <span className="xn-session-queue__mode"><CornerDownRight size={13} aria-hidden="true" />{tr('排队')}</span>
           <span className="xn-session-queue__status" data-status={item.status}>{statusLabel(item.status)}</span>
@@ -288,11 +284,11 @@ export function SessionQueue({ items, queueRevision, cancellingId, currentId, on
         </div>
         {editing?.id === item.id && <div className="xn-session-queue__editor">
           <label htmlFor={`${listId}-edit`}>{tr("编辑排队消息")}</label>
-          <textarea id={`${listId}-edit`} autoFocus rows={3} value={editing.draft} disabled={disabled || saving} maxLength={10000}
+          <textarea id={`${listId}-edit`} autoFocus rows={3} value={editing.draft} disabled={disabled || saving}
             onChange={event => setEditing({ ...editing, draft: event.currentTarget.value })} />
-          <small>{tr("已有附件与上下文会保留。")}</small>
+          <small>{messageTooLong(editing.draft) ?? tr("已有附件与上下文会保留。")}</small>
           <div><button type="button" className="xn-btn xn-btn--secondary xn-btn--sm" disabled={saving} onClick={() => { setEditing(null); setError(""); }}>{tr("取消")}</button>
-            <button type="button" className="xn-btn xn-btn--primary xn-btn--sm" disabled={disabled || saving || !editing.draft.trim() || Array.from(editing.draft.trim()).length > 5000 || !["queued", "paused"].includes(item.status)} onClick={() => void submitEdit()}>{tr(saving ? "正在保存…" : "保存")}</button></div>
+            <button type="button" className="xn-btn xn-btn--primary xn-btn--sm" disabled={disabled || saving || !editing.draft.trim() || !!messageTooLong(editing.draft) || !["queued", "paused"].includes(item.status)} onClick={() => void submitEdit()}>{tr(saving ? "正在保存…" : "保存")}</button></div>
         </div>}
       </li>;
       })}

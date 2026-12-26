@@ -28,6 +28,7 @@ import { dispatchImports, IMPORT_ROUTES, nativeImporter, ownsImports, type Packa
 import type { ResourceWriter } from "./activation.ts";
 
 export { loadManifests as loadDataManifests } from "./sdk.ts";
+export { switchesInForce, type SwitchState } from "./runtime.ts";
 export { downloadIndex, refreshOfficialIndex } from "./official-install.ts";
 export { IMPORT_ROUTES, manifestDocument, nativeImporter, type PackageImporter, type PackagePreview, type PackageView } from "./imports.ts";
 export { importCommand, importSkillsCommand, type ImportApi, type ImportCommandArgs } from "./import-cli.ts";
@@ -197,7 +198,7 @@ export function createExtensionsHttp(options: ExtensionsHttpOptions) {
             await withStateLock(() => {
               const state = readState(options.stateDir);
               state.enabled[artifact.id] = false;
-              writeState(options.stateDir, state.enabled, state.profile);
+              writeState(options.stateDir, state);
             });
             await options.optionalChanged?.(artifact.id);
             removeOfficialArtifact(options.stateDir, artifact.packageId);
@@ -220,7 +221,7 @@ export function createExtensionsHttp(options: ExtensionsHttpOptions) {
               if (!update) {
                 const state = readState(options.stateDir);
                 state.enabled[artifact.id] = false;
-                writeState(options.stateDir, state.enabled, state.profile);
+                writeState(options.stateDir, state);
               }
               return installAll(options.stateDir, [{ ...(item.manifest as Record<string, unknown>), enabled: false }]);
             });

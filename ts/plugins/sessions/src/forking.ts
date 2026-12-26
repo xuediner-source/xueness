@@ -17,8 +17,10 @@ export { sessionsStableBoundariesExtension } from "./stable-boundaries.ts";
 function modelConfig(source: Row): Row {
   const out: Row = {}, selection = source.model_selection;
   if (selection != null) {
-    if (!isDict(selection) || Object.keys(selection).some((k) => !["provider_id", "model", "reasoning_effort"].includes(k)) || Object.values(selection).some((v) => v !== null && !validForkText(v, 256))) throw new ForkError("session model selection is invalid");
-    out.model_selection = { ...selection };
+    // The choice itself travels. What a run notes beside it (`tool_calling` for the environment's model) is found again by the next run.
+    const chosen = isDict(selection) ? Object.entries(selection).filter(([key]) => ["provider_id", "model", "reasoning_effort"].includes(key)) : [];
+    if (!isDict(selection) || chosen.some(([, value]) => value != null && value !== "" && !validForkText(value, 256))) throw new ForkError("session model selection is invalid");
+    out.model_selection = Object.fromEntries(chosen.map(([key, value]) => [key, value == null || value === "" ? null : value]));
   }
   if (source.runtime_profile != null) { if (!["standard", "lightweight"].includes(source.runtime_profile)) throw new ForkError("session runtime profile is invalid"); out.runtime_profile = source.runtime_profile; }
   return out;
@@ -53,7 +55,9 @@ export async function makeFork(options: SessionsApiOptions, source: Row, revisio
   const [truncated, reason] = forkTruncation(source, source.messages), cleanTitle = validateTitle(title === undefined ? pySubstring("Fork: " + pyStrip(source.title || source.task), 0, 120) : title);
   const id = uuid4Hex(), parent: Row = { sourceId: source.id, sourceRevision: revision, turn: boundary.turn, endIndex: boundary.endIndex, historyTruncated: truncated, truncationReason: reason };
   if (checkpoint) { parent.checkpointId = checkpoint.checkpointId; parent.checkpointTurn = checkpoint.turn; }
-  const child: Session = { id, task: source.task, title: cleanTitle, root: realish(source.root), status: "pending", messages, results: selectedResults, compactions: [], archived_messages: [], steps: 0, completion: null, todos: [], pending_question: null, fork_parent: parent, ...modelConfig(source), ...pluginRefs(source) };
+  const child: Session = { id, task: source.task, title: cleanTitle, root: realish(source.root), status: "pending", messages, results: selectedResults, compactions: [], archived_messages: [], steps: 0, completion: null, todos: [], pending_question: null, fork_parent: parent, ...modelConfig(source), ...pluginRefs(source),
+    // The first task was answered before the branch: its files are not asked for a second time.
+    ...copied.some((m) => m.role === "assistant" && !m.tool_calls?.length) ? { delivery_seeded: true } : {} };
   const marker = copied.findLast((m) => ["user", "assistant"].includes(m.role)); if (typeof marker?._message_id === "string") child.fork_marker_message_id = marker._message_id;
   let media: MediaArtifactStore | undefined;
   for (const [raw, m] of mediaPairs) {

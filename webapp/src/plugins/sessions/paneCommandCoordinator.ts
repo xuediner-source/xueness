@@ -2,6 +2,8 @@
 import { CommandDeliveryUnconfirmedError, createSessionCommandId, validateCreateCommandResult, validateEditCommandResult,
   validateSendCommandResult, type SessionCommandAck, type SessionCommandClient } from './commandClient';
 import { matchesFollowupPending, type FollowupAdmission } from './commandLedger';
+import { isRunInProgress } from './commandsInFlight';
+import { commandInterrupted } from './commandReceipt';
 
 const commandBarriers = new WeakMap<SessionCommandClient, () => boolean>();
 export type PanePendingCommand = { sessionId: string | null; commandId: string; type: string };
@@ -53,7 +55,7 @@ export function createPaneCommandCoordinator(client: SessionCommandClient, scope
     const entry = unknown.get(id);
     if (!entry || entry.sessionId !== sessionId || ack === 'unknown' || ack.commandId !== id) return;
     const status = ack.status === 'duplicate' ? ack.originalStatus : ack.status;
-    if (status === 'rejected' || status === 'stale') { unknown.delete(id); return; }
+    if (status === 'rejected' || status === 'stale' || (status === 'failed' && (entry.type === 'run' || commandInterrupted(ack)))) { unknown.delete(id); return; }
     if (status !== 'accepted' && status !== 'noop') return;
     try { entry.validate(ack.result, id); unknown.delete(id); } catch { /* Malformed receipt stays unknown. */ }
   };
@@ -90,7 +92,9 @@ export function createPaneCommandCoordinator(client: SessionCommandClient, scope
       const followup = property === 'submit' && type === 'queue' ? args[5] as FollowupAdmission | undefined : undefined;
       const certifiedQueue = followup?.proof.sessionId === sessionId && payload.expected_turn_id === followup.proof.expectedTurnId
         && followup.current() && matchesFollowupPending(pendingReferences(), followup.proof);
-      if (!safeStop && !certifiedQueue && (state.pending.size || unknown.size)) throw blocked();
+      // An approval answers a call that waits inside the running turn, so that run cannot be what holds it up.
+      const waiting = property === 'submitApproval' ? [...state.pending.values()].filter(row => row.type !== 'run').length : state.pending.size;
+      if (!safeStop && !certifiedQueue && (waiting || unknown.size)) throw blocked();
       const validate = property === 'submitQueue' ? args[4] as Validator : validator(type, sessionId, payload);
       // Generate basic-command IDs here so malformed success receipts remain queryable.
       const idIndex = property === 'submit' ? 4 : create ? 2 : -1;
@@ -147,8 +151,15 @@ export function createPaneMutationCoordinator(isCurrent: () => boolean = () => t
 
 /** A long normal-turn request retains its lease; certified follow-ups have one separate lease. */
 export function createPaneFollowupOperationGate(commands: SessionCommandClient, isCurrent: () => boolean) {
-  const normal=createPaneMutationCoordinator(isCurrent), followups=createPaneMutationCoordinator(isCurrent);
-  return {acquire:(followup?:FollowupAdmission):(()=>void)|null=>{
+  const normal=createPaneMutationCoordinator(isCurrent), followups=createPaneMutationCoordinator(isCurrent), answers=createPaneMutationCoordinator(isCurrent);
+  return {
+  /** For an answer the running turn waits for: neither that run nor the lease of the message that started it is in the way. */
+  acquireAnswer:(liveRunCommandId?:string|null):(()=>void)|null=>{
+    if(!isCurrent()||!commands.isEffective()||commands.recoveryStorageError()
+      ||panePendingCommands(commands).some(row=>!isRunInProgress(row,liveRunCommandId)))return null;
+    const lease=answers.acquire();return lease?()=>lease.release():null;
+  },
+  acquire:(followup?:FollowupAdmission):(()=>void)|null=>{
     if(followup) {
       if(!isCurrent()||!commands.isEffective()||commands.recoveryStorageError()||!followup.current()
         ||!matchesFollowupPending(commands.pendingCommands(),followup.proof))return null;

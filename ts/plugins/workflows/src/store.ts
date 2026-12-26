@@ -212,6 +212,20 @@ export class WorkflowStore {
     });
   }
 
+  /**
+   * Runs that still say they are active although nobody holds their runner lock: the worker was killed or the computer
+   * lost power. They become `interrupted`, as `recover` does on request. One that was queued a moment ago may still be
+   * waiting for its worker.
+   */
+  recoverLost(graceSeconds = 60): string[] {
+    const found: string[] = [];
+    for (const row of this.list()) {
+      if (!ACTIVE.has(row.status) || row.status === "queued" && Date.now() / 1000 - Number(numericValue(row.updated_at)) < graceSeconds) continue;
+      try { this.control(row.id, "recover"); found.push(row.id as string); } catch { /* A live worker holds it. */ }
+    }
+    return found;
+  }
+
   log(wid: unknown, node: unknown): { output: string; truncated: boolean } {
     const record = this.load(wid);
     if (typeof node !== "string" || !Object.hasOwn(record.nodes as Row, node)) throw new PyValueError("node not found");

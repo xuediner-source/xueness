@@ -48,7 +48,7 @@ export async function queryOriginalPaneReceipts(commands: SessionCommandClient, 
   return created;
 }
 /** The receipt is written a moment after the session settles, so a quiet read may come just too early. */
-const QUIET_CHECKS = 5, QUIET_CHECK_MS = 1200;
+const QUIET_CHECKS = 5, QUIET_CHECK_MS = 1200, OFFLINE_CHECK_MS = 2500;
 export function CommandReceiptRecovery({ commands, enabled, sessionId, liveRunCommandId, autoCheck = false, onRefresh, onOpenSession }: {
   commands: SessionCommandClient; enabled: boolean; sessionId?: string | null;
   /** The command the server says it is running now: after a reload its receipt is open, not lost. */
@@ -93,7 +93,12 @@ export function CommandReceiptRecovery({ commands, enabled, sessionId, liveRunCo
       if (!quiet || !unresolved) await onRefresh?.();
       else if (left > 0) retry.current = setTimeout(() => check(targets, true, left - 1), QUIET_CHECK_MS);
       else giveUp(targets);
-    }).catch(error => { if (!current()) return; if (quiet) giveUp(targets); else setMessage(error instanceof Error ? error.message : String(error)); })
+    }).catch(error => {
+      if (!current()) return;
+      // Nobody answers at the moment, for example while the program starts again: that says nothing about the command, so ask again.
+      if (quiet && error instanceof TypeError) { retry.current = setTimeout(() => check(targets, true, left), OFFLINE_CHECK_MS); return; }
+      if (quiet) giveUp(targets); else setMessage(error instanceof Error ? error.message : String(error));
+    })
       .finally(() => { lock.current = false; if (current()) { setBusy(false); redraw(value => value + 1); } });
   };
   // A few exact reads per idle transition (for example after a reload during a run);

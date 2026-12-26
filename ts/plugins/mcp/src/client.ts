@@ -6,7 +6,8 @@ import { HttpTransport, SseTransport } from "./http.ts";
 import { type Row } from "./names.ts";
 import { appsEnabled } from "./apps-protocol.ts";
 import { USER_WAIT_SECONDS } from "./elicitation-protocol.ts";
-import { CLIENT_INFO, handshakeOf, HTTP_PROTOCOL_VERSION, McpCancelledError, McpServerError, McpTransportError, timeoutMs, versionLadder, type ServerAnswer } from "./rpc.ts";
+import type { McpProblem } from "./problems.ts";
+import { callTimeoutMs, CLIENT_INFO, connectTimeoutMs, handshakeOf, HTTP_PROTOCOL_VERSION, McpCancelledError, McpServerError, McpSessionEndedError, McpTransportError, versionLadder, type ServerAnswer } from "./rpc.ts";
 import { StdioTransport, type Transport } from "./stdio.ts";
 
 const PAGE_LIMIT = 50;
@@ -28,6 +29,8 @@ export interface ProgressSignalMetadata { type: "progress"; progressToken: numbe
 
 const metadata = (error: unknown): string => error instanceof McpTransportError || error instanceof McpServerError ? error.message : `${error instanceof Error ? error.name : "Error"}: MCP request failed`;
 
+const problemOf = (error: unknown): McpProblem => error instanceof McpTransportError ? error.problem : error instanceof McpServerError ? "refused" : "other";
+
 export class McpClient {
   readonly server: Row;
   readonly kind: Kind;
@@ -43,7 +46,11 @@ export class McpClient {
   #progressCount = 0;
   #toolListRevision = 0;
   #toolsDirty = false;
+  /** A session that ended is opened again; nobody has to hear of the moment in between. */
+  #renewal: Promise<boolean> | null = null;
   error: string | null = null;
+  /** The kind of the last failure, while `error` is set. */
+  problem: McpProblem | null = null;
   /** Copied onto the channel after every `open`, which replaces that channel. */
   answerServer: ServerAnswer | null = null;
   negotiatedVersion: string | null = null;
@@ -54,7 +61,7 @@ export class McpClient {
   constructor(ctx: Context, server: Row, cwd: string) {
     this.server = server;
     this.kind = kindOf(server);
-    this.timeoutMs = timeoutMs(server);
+    this.timeoutMs = connectTimeoutMs(server, this.kind === "stdio");
     this.#transport = this.kind === "stdio" ? new StdioTransport(ctx, server, cwd) : this.kind === "http" ? new HttpTransport(ctx, server, this.timeoutMs) : new SseTransport(ctx, server, this.timeoutMs);
     this.#installChannel();
   }
@@ -116,7 +123,7 @@ export class McpClient {
       else if (message.method === "notifications/resources/updated") this.#recordResourceSignal("resource_updated");
       else if (message.method === "notifications/progress") this.#recordProgress(message.params);
     };
-    channel.onClosed = () => this.#emit("disconnected");
+    channel.onClosed = () => { if (!this.#renewal) this.#emit("disconnected"); };
   }
 
   /** Connect and finish `initialize`. Concurrent callers share this handshake. */
@@ -129,7 +136,7 @@ export class McpClient {
   }
 
   async #start(): Promise<boolean> {
-    this.error = null;
+    this.error = null; this.problem = null;
     this.negotiatedVersion = null;
     this.serverInfo = {};
     this.capabilities = {};
@@ -143,7 +150,7 @@ export class McpClient {
         if (appsEnabled(this.server)) capabilities.apps = {};
         const result = await this.#transport.channel.request("initialize", { protocolVersion: ladder[index], capabilities, clientInfo: { ...CLIENT_INFO } }, this.timeoutMs);
         const handshake = handshakeOf(result);
-        if ("error" in handshake) throw new McpTransportError(handshake.error);
+        if ("error" in handshake) throw new McpTransportError(handshake.error, handshake.error.startsWith("unsupported") ? "version" : "not_mcp");
         this.negotiatedVersion = handshake.version;
         this.serverInfo = handshake.info;
         this.capabilities = handshake.capabilities;
@@ -155,20 +162,23 @@ export class McpClient {
       } catch (error) {
         await this.#transport.close();
         this.error = this.kind === "stdio" ? metadata(error) : this.kind === "http" ? "HTTP MCP initialization failed (details suppressed)" : "SSE MCP initialization failed";
+        this.problem = problemOf(error);
         if (!(error instanceof McpServerError) || index + 1 >= ladder.length) return false;
       }
     }
     return false;
   }
 
-  async #request(method: string, params: Row, signal?: AbortSignal, id?: number): Promise<Row> {
+  /** `tool` names the call for questions the server asks meanwhile. */
+  async #request(method: string, params: Row, signal?: AbortSignal, tool?: string, renewed = false): Promise<Row> {
     if (signal?.aborted) {
       this.#emit("cancelled");
       throw new McpCancelledError(Promise.resolve());
     }
-    const waitMs = this.server.elicitation === true && method === "tools/call"
-      ? Math.max(this.timeoutMs, USER_WAIT_SECONDS * 1000 + this.timeoutMs)
-      : this.timeoutMs;
+    const calling = method === "tools/call", limit = calling ? callTimeoutMs(this.server) : this.timeoutMs;
+    const waitMs = calling && this.server.elicitation === true ? USER_WAIT_SECONDS * 1000 + limit : limit;
+    const id = this.#transport.channel.nextId();
+    if (tool !== undefined) this.#inflight.set(String(id), tool);
     try { return await this.#transport.channel.request(method, params, waitMs, id, signal); }
     catch (error) {
       if (error instanceof McpCancelledError || signal?.aborted) {
@@ -180,10 +190,23 @@ export class McpClient {
         throw error instanceof McpCancelledError ? error : new McpCancelledError(Promise.resolve());
       }
       if (error instanceof McpServerError && this.kind === "stdio") throw error;
+      if (error instanceof McpSessionEndedError && !renewed && await this.#renew(error.sessionId)) return await this.#request(method, params, signal, tool, true);
       await this.#transport.close();
-      if (error instanceof McpServerError) throw new McpTransportError("HTTP MCP server rejected request");
+      if (error instanceof McpServerError) throw new McpTransportError("HTTP MCP server rejected request", "refused");
       throw error;
-    }
+    } finally { this.#inflight.delete(String(id)); }
+  }
+
+  /** A new session after the server forgot `ended`; calls that find out at the same time share it. */
+  async #renew(ended: string): Promise<boolean> {
+    const current = this.#transport as Transport & { sessionId?: string | null };
+    if (!this.#renewal && this.active && current.sessionId && current.sessionId !== ended) return true;
+    // The old channel stays open for the calls that are still on their way with the old session: each learns by itself that
+    // it has ended, and asks the new one.
+    this.#renewal ??= this.start();
+    const pending = this.#renewal, ready = await pending.catch(() => false);
+    if (this.#renewal === pending) { this.#renewal = null; if (!ready) this.#emit("disconnected"); }
+    return ready;
   }
 
   async #pages(method: string, field: string, signal?: AbortSignal): Promise<Row[]> {
@@ -213,6 +236,7 @@ export class McpClient {
       return this.tools;
     } catch (error) {
       this.error = this.kind === "stdio" ? metadata(error) : "HTTP MCP tool discovery failed";
+      this.problem = problemOf(error);
       if (this.kind !== "stdio" && !(error instanceof McpCancelledError)) await this.#transport.close();
       return [];
     }
@@ -224,16 +248,14 @@ export class McpClient {
     const params: Row = { name, arguments: isDict(args) ? args : {} };
     if (typeof progressToken === "number" || typeof progressToken === "string") params._meta = { progressToken };
     let result: Row;
-    const id = this.#transport.channel.nextId();
-    this.#inflight.set(String(id), name);
-    try { result = await this.#request("tools/call", params, signal, id); }
+    try { result = await this.#request("tools/call", params, signal, name); }
     catch (error) {
       if (error instanceof McpCancelledError || signal?.aborted) return { ok: false, text: "", error: "cancelled", toolError: false, cancelled: true };
       this.error = metadata(error);
+      this.problem = problemOf(error);
       if (error instanceof McpTransportError && this.kind === "stdio") await this.#transport.close();
       return { ok: false, text: "", error: this.error, toolError: false };
     }
-    finally { this.#inflight.delete(String(id)); }
     const projected = projectCallContent(String(this.server.id ?? ""), result);
     return projected.ok
       ? {

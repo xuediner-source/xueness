@@ -101,6 +101,12 @@ export type WorkbenchSession = {
   runtime_activity_history?: WorkbenchRuntimeActivity[] | null;
   tool_timings?: { step: number; name: string; tool_call_id: string; seconds: number; ok: boolean }[];
   pause_reason?: string | null;
+  /** Why the last model request failed for good (runFailure.ts). */
+  model_failure?: import('./runFailure').ModelFailure | null;
+  /** Connectors the last run could not reach (plugins/mcp/connectorProblems.ts). */
+  connector_failures?: { id: string; problem: string }[];
+  /** Hooks that did not do their work in the last run (plugins/hooks/hookProblems.ts). */
+  hook_problems?: { id: string; event: string; problem: string; detail?: string }[];
   /** Stable reason code for resumable execution-budget pauses. */
   pause_code?: string | null;
   permission_mode?: PermissionMode;

@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { isDict, pyJsonDumps, pyLen, pyStrip, pyTruthy } from "@xueness/contracts";
 import { protectPrivateDirectory, protectPrivateFile, withFileLockSync } from "@xueness/sessions";
 import type { Row } from "./errors.ts";
-import { DEFAULT_ENDPOINTS, getSettings, PROVIDERS, readJson, SettingsValueError, validEndpoint, type Env, type Provider } from "./settings.ts";
+import { DEFAULT_ENDPOINTS, getSettings, PROVIDERS, readSettings, SettingsValueError, validEndpoint, type Env, type Provider } from "./settings.ts";
 
 const MAX_KEY_LENGTH = 4096;
 const ALLOWED = new Set(["searchProvider", "searchEndpoint", "imageSearchEndpoint", "dohEndpoint", "searchMode", "searchKey", "clearSearchKey", "searchModelEndpoint", "searchModel", "searchModelKey", "clearSearchModelKey"]);
@@ -155,7 +155,7 @@ export function updateSettings(stateDir: string, data: unknown, env: Env = proce
   const next = normalized(data);
   const directory = ensureNetworkDir(stateDir);
   return withFileLockSync(join(directory, ".settings.lock"), { timeoutSeconds: 10 }, () => {
-    const current = readJson(join(directory, "settings.json"));
+    const current = readSettings(stateDir);
     const settings: Row = {};
     for (const key of COPIED) if (typeof current[key] === "string") settings[key] = current[key];
     const oldProvider = providerOf(current, env);
