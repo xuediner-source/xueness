@@ -11,7 +11,8 @@
 import { createHash } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
-import { gzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { gzip as gzipLater } from "node:zlib";
 
 export const ASSET_TYPES: Readonly<Record<string, string>> = Object.freeze({
   ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png",
@@ -36,6 +37,9 @@ export type StaticResponse =
   | { kind: "file"; status: 200; body: Buffer; contentType: string; headers?: Record<string, string> }
   | { kind: "not-modified"; status: 304; headers: Record<string, string> }
   | { kind: "error"; status: 404 | 503; payload: { error: string } };
+
+/** Off the main thread: a page that opens asks for a hundred files at once, and conversations wait behind them. */
+const gzipped: (body: Buffer) => Promise<Buffer> = promisify(gzipLater);
 
 interface CachedAsset {
   stamp: string;
@@ -100,7 +104,7 @@ async function loadCachedAsset(path: string, compressible: boolean): Promise<Cac
   const etag = `"${createHash("sha256").update(body).digest("hex").slice(0, 16)}"`;
   let gzip: Buffer | null = null;
   if (compressible && body.length >= GZIP_MIN_BYTES) {
-    const compressed = gzipSync(body);
+    const compressed = await gzipped(body);
     if (compressed.length < body.length) gzip = compressed;
   }
   const entry: CachedAsset = { stamp, etag, body, gzip, bytes: body.length + (gzip?.length ?? 0) };
@@ -175,7 +179,7 @@ export async function serveStatic(
     const downloaded = optionalAsset?.(name);
     if (!downloaded) return NOT_FOUND;
     if (compressible && downloaded.length >= GZIP_MIN_BYTES && acceptsGzip(headers.acceptEncoding)) {
-      const compressed = gzipSync(downloaded);
+      const compressed = await gzipped(downloaded);
       if (compressed.length < downloaded.length) {
         return { kind: "file", status: 200, body: compressed, contentType: type, headers: { "Cache-Control": "no-store", "Content-Encoding": "gzip", Vary: "Accept-Encoding" } };
       }

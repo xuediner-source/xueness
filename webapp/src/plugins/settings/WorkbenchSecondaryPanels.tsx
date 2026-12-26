@@ -1,5 +1,6 @@
 import React, { Suspense } from "react";
 import { t as tr, tf } from "../../i18n";
+import { ViewLoading } from "../../ui/ViewLoading";
 import { get, type MemoryTrack, type XuenessPlugin } from "../../xuenessApi";
 import type { WorkbenchPanel } from "../../xuenessPluginRegistry";
 import type { CapabilityKind } from "../../xuenessCapabilities";
@@ -75,7 +76,7 @@ function renderSecondaryPanel({
       return <RemoteConnections onUse={() => { startNewTask(); setRemoteDialogOpen(true); }} />;
     case "subagents":
       return (
-        <Suspense fallback={<p role="status" className="xn-view-loading">{tr("正在加载界面…")}</p>}>
+        <Suspense fallback={<ViewLoading />}>
           <SubagentSidePane
             sessionId={activeId}
             isOpen={true}

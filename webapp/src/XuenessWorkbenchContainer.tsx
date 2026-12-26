@@ -75,6 +75,9 @@ import { WorkbenchCommandPalette, WorkbenchDialogs } from "./plugins/sessions/Wo
 import { WorkbenchPrimaryStage, preloadWorkbenchConversation } from "./plugins/sessions/WorkbenchPrimaryStage";
 import { WorkbenchSessionHeader } from "./plugins/sessions/WorkbenchSessionHeader";
 import { useWorkbenchSidebarSlots } from "./plugins/sessions/WorkbenchSidebar";
+import { WorkbenchNotice } from "./plugins/sessions/WorkbenchNotice";
+import { preloadViews } from "./plugins/settings/preloadViews";
+import { ViewLoading } from "./ui/ViewLoading";
 export { evaluateWorkbenchGlobalKey, type WorkbenchGlobalKeyAction } from './plugins/settings/workbenchShortcutActions';
 export { shouldIgnoreSessionResponse, createCleanSessionTransientState } from './plugins/sessions/workbenchSessionState';
 export { composerModelRecoveryFor, shouldPreservePersistedDefaultDraftScope, shouldHydrateEmptyPrimaryDraftScope } from './plugins/sessions/workbenchDrafts';
@@ -201,6 +204,7 @@ export function XuenessWorkbenchContainer() {
   useEffect(() => {
     if (activeId) preloadWorkbenchConversation();
   }, [activeId]);
+  useEffect(() => pluginCatalogReady ? preloadViews() : undefined, [pluginCatalogReady]);
 
   return (
     <CodeDisplayProvider settings={settingsValues.codePreviewSettings} dark={settings.darkTheme}>
@@ -242,23 +246,17 @@ export function XuenessWorkbenchContainer() {
           setConversationFindRequest={data.setConversationFindRequest} views={panelOptions(lightweightLayout)} files={activeId ? filesPanel.files : []} loadFiles={activeId && isPluginEffective("files") ? () => { void filesPanel.loadFileCandidates(activeId); } : undefined}
           onOpenFile={activeId && isPluginEffective("files") ? path => { void filesPanel.handleSelectFile(path); setPanel("files"); } : undefined} />
 
-        {(error || dataErrors.active || dataErrors.list) && (
-          <div role="alert" className="xn-error-banner">
-            <span>{error || dataErrors.active || dataErrors.list}</span>
-            <button type="button" disabled={busy} onClick={() => { setError(""); void handleRefreshAll(); }}>{tr("重新加载")}</button>
-            {error && <button type="button" aria-label={tr("关闭提示")} onClick={() => setError("")}>{tr("关闭")}</button>}
-          </div>
-        )}
+        <WorkbenchNotice error={error} dataError={dataErrors.active || dataErrors.list} busy={busy} onRetry={() => { setError(""); void handleRefreshAll(); }} onClose={() => setError("")} />
 
         {isPluginEffective("settings") && <Suspense fallback={null}><StateRepairNotice /></Suspense>}
 
         <RegionBoundary resetKey={`${panel}:${activeId ?? "hero"}`} onReload={() => window.location.reload()} onRecover={() => setPanel("plugins")}>
-          <Suspense fallback={<p role="status" className="xn-view-loading">{tr("正在加载界面…")}</p>}>
+          <Suspense fallback={<ViewLoading />}>
             {serviceUnavailable && panel !== "plugins" ? (
               <ServiceUnavailable detail={pluginCatalogError} busy={pluginCatalogLoading} onRetry={() => void refreshPluginCatalog()} />
             ) : !pluginCatalogReady && panel === "chat" ? (
               // Until the catalog arrives nobody knows what is switched off, so nothing may be called unavailable yet.
-              <p role="status" className="xn-view-loading">{tr("正在加载界面…")}</p>
+              <ViewLoading />
             ) : panel === "settings" ? secondaryPanel("settings") : !isPluginEffective("sessions") ? panel === 'chat' ? (
               <FeatureUnavailable feature={tr("会话")} onManage={() => setPanel("plugins")} />
             ) : (

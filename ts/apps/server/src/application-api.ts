@@ -11,7 +11,8 @@ import { createFilesHttp, createFileRewindApi, createFileBytesApi, listLevel, st
 import { previewBytes } from "@xueness/plugin-office";
 import { createMemoryHttp, createMemoryDreamApi, createOceanDreamApi, type MemoryDreamService } from "@xueness/plugin-memory";
 import { createMemoryDreamDriver, createOceanDreamDriver } from './memory-dream-driver.ts';
-import { isLink, isPyOSError, isPyValueError, NativeFileLocks, SessionStore, type Session } from "@xueness/sessions";
+import { createStallLog } from "@xueness/plugin-diagnostics";
+import { isLink, isPyOSError, isPyValueError, NativeFileLocks, noticeSilence, PLACE_SILENT, placesAnswer, SessionStore, watchPlaces, type Session } from "@xueness/sessions";
 import type { ApiDispatcher } from "./api-body.ts";
 import { BUNDLED_INDEX_TOOLS } from "./api-router.ts";
 import { effectivePlugins } from "./plugin-state.ts";
@@ -109,6 +110,9 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
     ...(options.desktopBridge ? desktopPicker(options.desktopBridge, enabled) : {}) });
   // `workspaces_api.allowed_roots`/`get_default_root`; a corrupt settings file still leaves the configured roots.
   const workspaces = settingsApi.workspaces;
+  const stalls = createStallLog(options.stateDir, () => enabled("diagnostics"));
+  const forgetPlaces = watchPlaces(() => workspaces.places());
+  await placesAnswer(1500);
   const allowedRoots = (): string[] => {
     const own = options.ownFolders?.() ?? [];
     try { return [...workspaces.allowedRoots(), ...own]; } catch { return [...workspaces.allowedRoots(false), ...own]; }
@@ -124,7 +128,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const browseRoots = [...workspaces.options.declaredRoots, projectDir, options.webRuns];
   const integrations = createIntegrations({ stateDir: options.stateDir, projectDir, enabled, store, locks, providers: providers.store, createRoots: () => browseRoots, env, switchBus });
   const { commands, composer } = createComposerFeatures({ projectRoot: options.projectRoot, projectDir, stateDir: options.stateDir, webRuns: options.webRuns, store, providers: providers.store,
-    running, enabled, allowedRoots, defaultRoot, allowReal: options.allowReal === true, env, remote: integrations.composerRemote, refineText: () => auxText,
+    running, enabled, allowedRoots, offeredRoots: () => [...workspaces.offeredRoots(), ...options.ownFolders?.() ?? []], defaultRoot, allowReal: options.allowReal === true, env, remote: integrations.composerRemote, refineText: () => auxText,
     persistentMode: () => { const mode = persistentSettings(loadSettings(options.stateDir).agent); return mode.enabled && enabled("planning") ? { rounds: mode.maxRounds, minutes: mode.maxMinutes } : null; } });
   const consumePrepared = (token: string, root: string): Promise<Record<string, unknown>> => composer.consumePrepared(token, root);
   const expandCommands = composer.expandCommands;
@@ -290,7 +294,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
     const page = await fetchPage(catalogNet, url);
     return { output: typeof page.output === "string" ? page.output : "", truncated: page.truncated === true };
   } });
-  const hostServices = createHostServices({ schedulerStatus: workflowsAutomation.schedulerStatus, stateDir: options.stateDir, enabled, store, allowedRoots, resolveAllowed: (value) => workspaces.resolveAllowed(value), taskRegistry, sessionsRunning: () => running.size > 0, switchBus, ...(options.desktopBridge ? { desktopBridge: options.desktopBridge } : {}), ...(options.desktopToken ? { desktopToken: options.desktopToken } : {}), ...(options.webappDir ? { webappDir: options.webappDir } : {}) });
+  const hostServices = createHostServices({ stalls: stalls.list, schedulerStatus: workflowsAutomation.schedulerStatus, stateDir: options.stateDir, enabled, store, allowedRoots, resolveAllowed: (value) => workspaces.resolveAllowed(value), taskRegistry, sessionsRunning: () => running.size > 0, switchBus, ...(options.desktopBridge ? { desktopBridge: options.desktopBridge } : {}), ...(options.desktopToken ? { desktopToken: options.desktopToken } : {}), ...(options.webappDir ? { webappDir: options.webappDir } : {}) });
   const phoneRemote = createPhoneRemote({ stateDir: options.stateDir, enabled, ...(options.phoneDoor ? { door: options.phoneDoor } : {}) });
   const pluginManager = createPluginManager({
     projectRoot: options.projectRoot, stateDir: options.stateDir, locks, enabled,
@@ -353,10 +357,18 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
     routes: router.routes,
     owns: (method, parts) => router.owns(method, parts),
     lossless: (method, parts) => router.lossless(method, parts),
-    dispatch: (method, parts, query, data, request) => router.dispatch(method, parts, query, data, request),
+    async dispatch(method, parts, query, data, request) {
+      const ended = stalls.begin(method, parts, query);
+      try {
+        await placesAnswer();
+        // "not permitted" would send people looking for a mistake of theirs.
+        return await noticeSilence(() => router.dispatch(method, parts, query, data, request), (reply) => (reply?.[0] ?? 0) >= 400, [503, { error: PLACE_SILENT, code: "folder_silent" }]);
+      } finally { ended(); }
+    },
     close() {
       return closing ??= (async () => {
         switchBus.dispose();
+        forgetPlaces(); stalls.close();
         await Promise.allSettled([
           Promise.resolve().then(() => phoneRemote.close()),
           Promise.resolve().then(() => tavernRoleplay.close()),

@@ -3,6 +3,7 @@ import { readdirSync, statSync } from "node:fs";
 import { arch, platform } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { isLink } from "@xueness/sessions";
+import type { Stall } from "./stalls.ts";
 
 const SYSTEM: Record<string, string> = { win32: "Windows", linux: "Linux", darwin: "Darwin" };
 const GROUPS = ["sessions", "workflows", "resources", "mcp-oauth"] as const;
@@ -49,6 +50,7 @@ export async function diagnosticReport(options: {
   stateDir: string;
   store: { list(): unknown };
   catalog?: () => readonly CatalogRow[];
+  stalls?: () => readonly Stall[];
   now?: () => number;
 }): Promise<Record<string, unknown>> {
   const root = resolve(options.stateDir);
@@ -71,6 +73,7 @@ export async function diagnosticReport(options: {
     plugins: (options.catalog?.() ?? []).map((item) => ({ id: item.id, effective: item.effective, version: item.version ?? null })),
     sessions,
     storage,
+    ...(options.stalls ? { stalls: options.stalls() } : {}),
     ...(options.schedulerStatus ? { scheduler: options.schedulerStatus() } : {}),
     redacted: true,
   };

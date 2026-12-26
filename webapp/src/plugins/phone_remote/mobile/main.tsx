@@ -19,6 +19,7 @@ import { MobileApp } from "./MobileApp";
 import { MobileErrorBoundary } from "./MobileControls";
 import { installMobileBackBridge } from "./mobileBackStack";
 import { installNativeDownloadBridge } from "./mobileDownload";
+import { letRunsGo } from "../../sessions/sessionWriteApi";
 
 function readInitialTheme(): ThemePreference {
   try { return normalizeTheme(localStorage.getItem("xueness.theme")); } catch { return "system"; }
@@ -73,6 +74,7 @@ function MobileRoot(): React.JSX.Element {
 async function mount(): Promise<void> {
   installNativeDownloadBridge();
   installMobileBackBridge();
+  letRunsGo();
   await loadStartupLocale();
   const rootElement = document.getElementById("root");
   if (!rootElement) return;

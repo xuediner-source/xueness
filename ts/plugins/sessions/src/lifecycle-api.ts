@@ -1,6 +1,7 @@
 import { appendUserTurn, answerSession } from "@xueness/agent";
 import { isDict, pyLen, pyStrip, pyUtcNow, PyValueError, uuid4Hex } from "@xueness/contracts";
 import { ANSWER_LENGTH_ERROR, isPyOSError, isPyValueError, MAX_MESSAGE_CHARS, MESSAGE_LENGTH_ERROR, pyExceptionName, type Session } from "@xueness/sessions";
+import { asksDetached, detachedAnswer } from "./command-settled.ts";
 import { pendingDenials } from "./public-session.ts";
 import { requestedSelection, selectionRecord, validateRun } from "./run-validation.ts";
 import { runErrorResponse } from "./run-errors.ts";
@@ -194,14 +195,14 @@ export function createSessionLifecycleApi(options: LifecycleOptions) {
   };
   return {
     owns: ownsLifecycleRoute, requestStop, stop, run, send,
-    async dispatch(method: string, parts: string[], _query: Row, data: unknown): Promise<SessionReply | null> {
+    async dispatch(method: string, parts: string[], query: Row, data: unknown): Promise<SessionReply | null> {
       if (!ownsLifecycleRoute(method, parts)) return null;
       if (!options.enabled("sessions")) return [403, { error: "plugin disabled or dependency unavailable: sessions", plugin: "sessions", code: "plugin_disabled" }];
       if (!isDict(data)) return [400, { error: "invalid json body", code: "invalid_json" }];
       // Live state belongs to the process holding the operating-system lease.
       if (parts[3] === "stop") return stop(parts[2]!);
       if (await externalRun(parts[2]!)) return sessionBusy();
-      if (parts[3] === "run") return run(parts[2]!, data);
+      if (parts[3] === "run") { const id = parts[2]!, work = run(id, data); return asksDetached(query) ? detachedAnswer(work, { id }, () => options.running.has(id)) : work; }
       if (parts[3] === "messages" || parts[3] === "answer") return send(parts[2]!, data, parts[3] === "answer");
       if (parts[3] === "approvals") return approveSession(options, parts[2]!, data);
       return null;

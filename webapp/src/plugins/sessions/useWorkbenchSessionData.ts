@@ -232,7 +232,9 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
   const fileCandidatesRef = useRef(loadFileCandidates);
   fileCandidatesRef.current = loadFileCandidates;
   const loadActive = useMemo(() => {
-    const refresh = createSingleFlightRefresh(async (id: string, includeFiles?: boolean) => {
+    const load = async (id: string, includeFiles?: boolean) => {
+      // The list of files may take long in a large project or on a slow drive; the conversation does not wait for it.
+      if (includeFiles !== false && pluginEffectiveRef.current('sessions') && pluginEffectiveRef.current('files')) void fileCandidatesRef.current(id).catch(() => {});
       const transport = transportRef.current;
       if (transport?.sessionId === id && transport.authoritativeRef.current) {
         await transport.refresh();
@@ -245,11 +247,14 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
       } else {
         await activeLoaderRef.current(id);
       }
-      if (includeFiles !== false && id === activeIdRef.current && pluginEffectiveRef.current('sessions') && pluginEffectiveRef.current('files')) {
-        await fileCandidatesRef.current(id);
-      }
-    });
-    return (id: string, includeFiles?: boolean) => id === activeIdRef.current ? refresh(id, includeFiles) : Promise.resolve();
+    };
+    // Refreshes of one conversation are joined; another conversation starts at once instead of queueing behind the one before.
+    let current: { id: string; refresh: typeof load } | null = null;
+    return (id: string, includeFiles?: boolean): Promise<void> => {
+      if (id !== activeIdRef.current) return Promise.resolve();
+      if (current?.id !== id) current = { id, refresh: createSingleFlightRefresh(load) };
+      return current.refresh(id, includeFiles);
+    };
   }, []);
 
   const pollActiveSession = useCallback(() => activeId ? loadActive(activeId, false) : Promise.resolve(), [activeId, loadActive]);

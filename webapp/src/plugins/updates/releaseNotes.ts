@@ -7,15 +7,13 @@ export type NewThing = { title: string; detail: string; /** The view it lives in
  * its id with each release: a new id is what brings the notice back once.
  */
 export const WHATS_NEW: { id: string; items: readonly NewThing[] } = {
-  id: "2026-12-25b",
+  id: "2026-12-26",
   items: [
-    { title: "图片又能正常发了", detail: "0.2.9 在页面上发图片一定失败，已经修好。模型看不了图时，附图会交给识图模型。" },
-    { title: "设置文件坏了会自己恢复", detail: "断电或磁盘满弄坏的设置会换回上一份能用的，坏掉的那份留着，并告诉你发生了什么。" },
-    { title: "守护执行在 Windows 上真的会拦", detail: "会丢工作的 git 命令、删整个文件夹、直接运行网上下载的内容都会先问你，并说明为什么。" },
-    { title: "通过 SSH 使用另一台电脑", detail: "以前一直连不上。现在能连，连不上时会说是哪一步、该做什么。" },
-    { title: "连接器和钩子能用了", detail: "带 ?key= 的网址、中文工具名、带参数的钩子都可以。连不上或没运行时，对话里会说明原因。" },
-    { title: "本机和局域网里的模型", detail: "localhost 和局域网地址能直接用。各家服务不同的写法都读得懂，失败时显示服务自己给的原因。" },
-    { title: "一条消息能放更多", detail: "文字最多 60000 个字；Word、Excel、PowerPoint 和 GBK 文件都能附加。" },
-    { title: "手机上能停止和批准", detail: "在手机上开始的任务，运行中就能停止，也能批准它要做的事。" },
+    { title: "点会话没反应、界面空白，修好了", detail: "同时跑几个任务，或某个硬盘反应慢的时候，以前整个界面会卡住。现在其他会话和界面照常打开。" },
+    { title: "没有回应时说得清楚", detail: "不再是一条粉红色的「读取超时」。页面会自己重试，恢复后提示自动消失。" },
+    { title: "诊断里有卡顿记录", detail: "再遇到卡住，到「设置 → 诊断」就能看到是什么时候、当时在忙什么，也可以导出。" },
+    { title: "画室能自己启动 ComfyUI 了", detail: "以前在 Windows 上点「启动」会一直卡住。请先在插件市场把画室更新到 1.1.1。" },
+    { title: "在对话里就能画图", detail: "直接说「画一张图」，模型就能找到画室。画室没有打开时，会告诉你去哪里打开。" },
+    { title: "画室 1.1.1 的其他修正", detail: "LoRA 对比能用了，局部重画的边缘更柔和，ComfyUI 重新启动后会自己接上。" },
   ],
 };

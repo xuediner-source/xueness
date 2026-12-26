@@ -79,6 +79,7 @@ export async function reach(path: string, init: RequestInit): Promise<Response> 
 const JSON_PROBLEM = /(?:Expecting (?:value|property name enclosed in double quotes|'.' delimiter)|Unterminated string starting at|Invalid control character at|Invalid \\(?:escape|uXXXX escape)|Extra data|Illegal trailing comma before end of \w+|Maximum JSON nesting depth exceeded): line (\d+) column (\d+) \(char \d+\)/u;
 /** What a JSON reader says about a wrong sign, as a place a person can go to; every other text stays as it is. */
 export function plainServerText(message: string): string {
+  if (message === "The folder is on a drive that is not answering right now") return tr("这个文件夹所在的硬盘现在没有回应：可能刚从休眠醒来，或者连接断了。它一有回应就能继续用。");
   return message.replace(JSON_PROBLEM, (_, line: string, column: string) => tf("内容不是有效的 JSON（第 {0} 行第 {1} 个字符附近有问题）", [line, column]));
 }
 

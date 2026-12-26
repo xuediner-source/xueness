@@ -144,11 +144,15 @@ export function ElicitationForm({
 }
 
 /** A session key fences both read and submit completions after switching tasks. */
-export function McpElicitation({ sessionId }: { sessionId: string }): React.JSX.Element | null {
-  return <SessionElicitation key={sessionId} sessionId={sessionId} />;
+export function McpElicitation({ sessionId, running = true }: { sessionId: string; running?: boolean }): React.JSX.Element | null {
+  return <SessionElicitation key={sessionId} sessionId={sessionId} running={running} />;
 }
 
-function SessionElicitation({ sessionId }: { sessionId: string }): React.JSX.Element | null {
+function SessionElicitation({ sessionId, running }: { sessionId: string; running: boolean }): React.JSX.Element | null {
+  const runningRef = useRef(running);
+  runningRef.current = running;
+  // A run that starts may ask soon; the rare reading of an idle session is too slow for that.
+  useEffect(() => { if (running) refreshSubscription.current?.(); }, [running]);
   const [pending, setPending] = useState<ElicitationPending | null>(null);
   const [values, setValues] = useState<ElicitationFormState>({});
   const [error, setError] = useState("");
@@ -166,7 +170,7 @@ function SessionElicitation({ sessionId }: { sessionId: string }): React.JSX.Ele
   }, []);
   useEffect(() => {
     if (!sessionId) return undefined;
-    const subscription = subscribeElicitation({ sessionId, accept: body => {
+    const subscription = subscribeElicitation({ sessionId, active: () => runningRef.current || pendingTracker.current.pending !== null, accept: body => {
       const update = pendingTracker.current.receive(body);
       if (update.accepted) setPending(update.pending);
     } });

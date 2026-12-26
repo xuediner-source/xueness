@@ -70,6 +70,10 @@ export async function approvePending(
     .catch(error => ({ ok: false, error: toErrorMessage(error) }));
 }
 
+let runsLetGo = false;
+/** For a page that does not wait for its runs, as the phone's: they are done once they have started, and give their connection back. What becomes of them is told in the conversation. */
+export function letRunsGo(): void { runsLetGo = true; }
+
 /**
  * Shared run body: user choices + opt-ins. Runs never add a step budget: the
  * server loop follows ZCode and runs until the model stops calling tools
@@ -94,7 +98,7 @@ async function runSessionWith(id: string, choices?: RunChoices, options?: { cont
     validateSendCommandResult(id, await commands.submit(id, 'run', body,
       signal => requestPost(sessionPath(id, '/run'), body, signal, mayStart), commandId), commandId);
   }
-  else await requestPost(sessionPath(id, '/run'), body, undefined, mayStart);
+  else await requestPost(sessionPath(id, runsLetGo ? '/run?detach=1' : '/run'), body, undefined, mayStart);
 }
 
 export async function createSession(

@@ -486,6 +486,8 @@
     "plugins/sessions/ApprovalChoiceMenu.tsx",
     "plugins/sessions/approvalKeys.ts",
     "plugins/sessions/plainWords.ts",
+    "plugins/sessions/runSettlement.ts",
+    "plugins/sessions/WorkbenchNotice.tsx",
     "plugins/sessions/ApprovalRequestPreview.tsx",
     "plugins/sessions/permissionChoices.tsx",
     "plugins/sessions/approvalTypes.ts",

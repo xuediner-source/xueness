@@ -25,6 +25,8 @@ export interface ComposerFeatureOptions {
   running: ReadonlySet<string>;
   enabled(id: string): boolean;
   allowedRoots(): readonly string[];
+  /** The same for a list: with folders whose drive does not answer at the moment. */
+  offeredRoots?(): readonly string[];
   defaultRoot(): string;
   allowReal: boolean;
   /** One text request with the model selected in the composer; undefined where no model calls are made. */

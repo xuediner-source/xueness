@@ -24,6 +24,7 @@
     "diagnostics"
   ],
   "features": [
+    { "id": "diagnostics.stalls", "name": "后台停顿与慢请求记录", "nameEn": "Record of service stalls and slow requests" },
     { "id": "diagnostics.scheduler", "name": "自动化调度状态与最近成功检查", "nameEn": "Automation scheduler health and last successful check" },
     {
       "id": "diagnostics.export",
@@ -47,6 +48,7 @@
     }
   ],
   "frontendModules": [
-    "plugins/diagnostics/index.tsx"
+    "plugins/diagnostics/index.tsx",
+    "plugins/diagnostics/StallRecord.tsx"
   ]
 }

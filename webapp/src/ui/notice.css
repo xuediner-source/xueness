@@ -11,5 +11,8 @@
 .xn-notice-row button:focus-visible { outline: 2px solid var(--focus-ring, var(--primary)); outline-offset: 1px; }
 .xn-notice-row small { display: block; color: var(--fg-muted); font-size: 11px; }
 .xn-shell-main__panel > .xn-notice-row { flex: none; margin: 8px 12px; }
+/* The button that opens the side bar lies in this corner. */
+.xn-shell-layout--sidebar-collapsed:not(.xn-shell-layout--desktop-titlebar) .xn-shell-main__panel > .xn-notice-row { margin-inline-start: 52px; }
+@media (max-width: 900px) { .xn-shell-layout:not(.xn-shell-layout--desktop-titlebar) .xn-shell-main__panel > .xn-notice-row { margin-inline-start: 52px; } }
 @media (max-width: 640px) { .xn-notice-row { grid-template-columns: auto minmax(0, 1fr); } .xn-notice-row div { grid-column: 2; } }
 }

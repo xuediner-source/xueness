@@ -7,6 +7,10 @@ import { t as tr, tf as trf } from '../../i18n';
 import { fetchCsrfToken, invalidateCsrfToken, plainServerText } from '../../xuenessBridge';
 import { SessionRequestError, createSessionHttpError, createSessionNetworkError, createUnreadableSessionResponseError, friendlyModelSetupError } from './sessionRequestErrors';
 
+/** The service took the request and never answered. The page keeps asking by itself, so this is a state and no failure. */
+export const readTimedOut = (message: string): boolean => message === tr('读取超时，请稍后重试。');
+export const serviceAway = (message: string): boolean => message === tr('连不上 Xueness 后台服务，正在自动重试。');
+
 export function toErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

@@ -6,6 +6,7 @@ export { removeSettledLogs } from "./cleanup.ts";
 export { doctor, type DoctorOptions } from "./doctor.ts";
 export { createDiagnosticsHttp, DIAGNOSTICS_ROUTES, type DiagnosticsHttpOptions } from "./http.ts";
 export { runtimeSnapshot } from "./metrics.ts";
+export { createStallLog, type Stall, type StallLog } from "./stalls.ts";
 export { diagnosticReport, type CatalogRow } from "./report.ts";
 export {
   ENTRY_ACCEPTANCE_SCHEMA, ENTRY_PLATFORMS, PRODUCTION_ENTRIES, EntryAcceptanceError,

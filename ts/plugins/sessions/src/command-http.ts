@@ -1,8 +1,9 @@
 /** Durable admission claims prevent retries from executing uncertain writes twice. */
 import { pyTruthy } from "@xueness/contracts";
 import { isPyOSError, isPyValueError } from "@xueness/sessions";
-import type { SessionReply } from "./http-api.ts";
+import type { SessionReply, SessionRequest } from "./http-api.ts";
 import { CommandReceipts, acknowledgement, MAX_COMMANDS } from "./command-receipts.ts";
+import { commandSettled, detachedAnswer, ownsSettled, settledCommands, wantsDetached } from "./command-settled.ts";
 import { validateCommand, validateNewCommand } from "./command-validation.ts";
 import { dispatchQueue, externalRun } from "./queue-http.ts";
 import { dispatchWithdrawals, ownsWithdrawalRoute, withdrawQueue } from "./queue-withdrawals.ts";
@@ -102,13 +103,16 @@ export async function dispatchCommand(o: SessionCommandsOptions, method: string,
     return result ?? await perform(o, sid, envelope, receipts);
   } catch (e) {
     if (isPyOSError(e) || isPyValueError(e)) return [503, { error: "command acknowledgement storage unavailable", commandId, reasonCode: "command_storage_unavailable" }]; throw e;
-  } finally { if (owner) handling.delete(key); }
+  } finally { if (owner) { handling.delete(key); commandSettled(); } }
 }
 export function createSessionCommandsApi(options: SessionCommandsOptions) {
   return {
     owns(method: string, parts: readonly string[]): boolean { return ownsCommandRoute(method, parts) || ownsQueueRoute(method, parts) || ownsWithdrawalRoute(method, parts) || ownsSteeringRoute(method, parts); },
-    async dispatch(method: string, parts: string[], _query: Row, data: unknown): Promise<SessionReply | null> {
-      return await dispatchCommand(options, method, parts, data) ?? await dispatchSteering(options, method, parts, data) ?? await dispatchWithdrawals(options, method, parts, data) ?? await dispatchQueue(options, method, parts, data);
+    async dispatch(method: string, parts: string[], query: Row, data: unknown, request: SessionRequest = {}): Promise<SessionReply | null> {
+      if (ownsSettled(method, parts)) return settledCommands(query, request.signal, (sid, id) => handling.has(`${sid}:${id}`), (sid, id) => dispatchCommand(options, "GET", ["api", "sessions", sid, "commands", id], {}));
+      const work = dispatchCommand(options, method, parts, data);
+      if (wantsDetached(method, query, data)) { const { commandId } = data as Row; return detachedAnswer(work, { commandId }, () => handling.has(`${parts[2]}:${String(commandId)}`)); }
+      return await work ?? await dispatchSteering(options, method, parts, data) ?? await dispatchWithdrawals(options, method, parts, data) ?? await dispatchQueue(options, method, parts, data);
     },
   };
 }

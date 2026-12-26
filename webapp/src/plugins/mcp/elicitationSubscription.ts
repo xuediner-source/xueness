@@ -3,9 +3,10 @@ import { get } from '../../xuenessApi';
 type Schedule = { setTimeout(callback: () => void, delay: number): unknown; clearTimeout(handle: unknown): void };
 export type ElicitationSubscription = (() => void) & { refresh: () => void };
 
-/** The MCP plugin owns this read-only subscription. An idle request waits on
- * the server; older hosts that ignore wait retain the bounded polling pace. */
-export function subscribeElicitation({ sessionId, accept,
+const PACE_MS = 1200, IDLE_PACE_MS = 6000;
+/** The MCP plugin owns this read-only subscription. It asks in short requests: one that waits on the server would keep one
+ * of the six connections a browser opens to the service. A connector can only ask during a run, so without one it asks rarely. */
+export function subscribeElicitation({ sessionId, accept, active = () => true,
   request = (path: string, signal: AbortSignal) => get<unknown>(path, signal),
   visible = () => document.visibilityState !== 'hidden',
   subscribeVisibility = (listener: () => void) => {
@@ -17,6 +18,8 @@ export function subscribeElicitation({ sessionId, accept,
 }: {
   sessionId: string;
   accept: (body: unknown) => void;
+  /** Whether a run is going on in this session. */
+  active?: () => boolean;
   request?: (path: string, signal: AbortSignal) => Promise<unknown>;
   visible?: () => boolean;
   subscribeVisibility?: (listener: () => void) => () => void;
@@ -41,7 +44,7 @@ export function subscribeElicitation({ sessionId, accept,
         onAbort = () => reject(new Error('Elicitation read aborted'));
         current.signal.addEventListener('abort', onAbort, { once: true });
         deadline = schedule.setTimeout(() => current.abort(), 30000);
-        Promise.resolve(request(`/api/sessions/${encodeURIComponent(sessionId)}/elicitation?wait=20000`, current.signal))
+        Promise.resolve(request(`/api/sessions/${encodeURIComponent(sessionId)}/elicitation?wait=0`, current.signal))
           .then(resolve, reject);
       });
       if (!stopped && controller === current && !current.signal.aborted) {
@@ -60,7 +63,7 @@ export function subscribeElicitation({ sessionId, accept,
         if (!stopped && visible()) {
           clearTimer();
           timer = schedule.setTimeout(() => { timer = undefined; void poll(); },
-            Math.min(10000, 1200 * 2 ** Math.min(failures, 4)));
+            Math.max(active() ? 0 : IDLE_PACE_MS, Math.min(10000, PACE_MS * 2 ** Math.min(failures, 4))));
         }
       }
     }

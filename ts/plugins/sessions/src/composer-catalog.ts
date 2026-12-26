@@ -159,7 +159,7 @@ export async function composerCatalog(o: ComposerCatalogOptions, root: string): 
   // Git runs in its own processes, so it can start before the reading below.
   const branches = o.enabled("git") && o.gitCatalog ? o.gitCatalog(root) : Promise.resolve(null);
   branches.catch(() => undefined);
-  const roots = o.allowedRoots().map((path) => ({ path, name: basename(path) || path }));
+  const roots = (o.offeredRoots?.() ?? o.allowedRoots()).map((path) => ({ path, name: basename(path) || path }));
   const response: Row = { root, roots, isolatedRoot: realish(o.webRuns), files: fileCatalog(o, root), sessions: await sessionCatalog(o, root), skills: skillsCatalog(o),
     plugins: pluginCatalog(o), capabilities: capabilityCatalog(o), models: providersOn && o.models ? [...o.models().options] : [], allowReal: o.allowReal === true && providersOn, persistentMode: o.persistentMode?.() ?? null };
   if (o.enabled("remote")) response.remoteConnections = remoteCatalog(o);
