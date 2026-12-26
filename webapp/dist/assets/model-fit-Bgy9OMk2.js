@@ -1,0 +1,1 @@
+import{k as o,p as r}from"./reasoningLevels-CeaSQyqR.js";function i(e=!1,t){return o(`/api/providers/model-fit${e?"?refresh=1":""}`,t)}function l(e){return r("/api/providers/model-fit/evaluate",e)}export{l as e,i as l};
