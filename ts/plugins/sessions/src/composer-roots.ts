@@ -29,6 +29,8 @@ export interface ComposerScope {
   enabled(id: string): boolean;
   /** `workspaces_api.allowed_roots`: canonical permitted bases. */
   allowedRoots(): readonly string[];
+  /** The same for a list: with folders whose drive does not answer at the moment. */
+  offeredRoots?(): readonly string[];
   /** `workspaces_api.get_default_root`; throws when none is usable. */
   defaultRoot(): string;
   /** `Path.expanduser`, as the settings plugin applies it. */

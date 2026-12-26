@@ -5704,4 +5704,48 @@ Object.assign(messages, {
   "手机上能停止和批准": "Stop and approve on the phone",
   "在手机上开始的任务，运行中就能停止，也能批准它要做的事。": "A task started on the phone can be stopped while it runs, and what it asks for can be approved there.",
 });
+
+// The service does not answer; views on their way.
+Object.assign(messages, {
+  "后台这会儿没有回应": "The service is not answering right now",
+  "可能正忙，或某个硬盘反应慢。正在自动重试，恢复后这条会自己消失。": "It may be busy, or a drive may be slow to answer. Retrying by itself; this goes away once it is back.",
+  "正在重试…": "Retrying…",
+  "比平常久，后台可能正忙。好了会自己打开。": "This takes longer than usual; the service may be busy. It opens by itself.",
+});
+
+// A drive that does not answer.
+Object.assign(messages, {
+  "这个文件夹所在的硬盘现在没有回应：可能刚从休眠醒来，或者连接断了。它一有回应就能继续用。": "The drive this folder is on is not answering right now. It may be waking up, or its connection may be lost. The folder works again as soon as it answers.",
+});
+
+// Diagnostics: stalls.
+Object.assign(messages, {
+  "卡顿记录": "Stalls",
+  "后台停住或回应很慢的时刻，重启后仍保留。遇到卡住时，把导出的 JSON 发给开发者就能看出是什么拖住了。": "Moments when the service stood still or answered very slowly, kept over a restart. If it hangs, the exported JSON shows the developers what held it up.",
+  "整个后台停住 {0} 秒": "The whole service stood still for {0} s",
+  "一个请求用了 {0} 秒": "One request took {0} s",
+  "没有记录到卡顿。": "No stalls recorded.",
+});
+
+// The service is away.
+Object.assign(messages, {
+  "连不上后台服务": "The service cannot be reached",
+  "正在自动重试，连上后这条会自己消失。": "Retrying by itself; this goes away once it is back.",
+});
+
+// What's new in 0.2.11.
+Object.assign(messages, {
+  "点会话没反应、界面空白，修好了": "Conversations that did not open and empty views are fixed",
+  "同时跑几个任务，或某个硬盘反应慢的时候，以前整个界面会卡住。现在其他会话和界面照常打开。": "With several tasks running, or a drive slow to answer, the whole window used to hang. Other conversations and views now open as usual.",
+  "没有回应时说得清楚": "Plain words when nothing answers",
+  "不再是一条粉红色的「读取超时」。页面会自己重试，恢复后提示自动消失。": "No more pink “reading timed out” bar. The page retries by itself, and the notice leaves once the service is back.",
+  "诊断里有卡顿记录": "Stalls are recorded in the diagnostics",
+  "再遇到卡住，到「设置 → 诊断」就能看到是什么时候、当时在忙什么，也可以导出。": "If it hangs again, Settings → Diagnostics shows when it happened and what it was busy with. It can be exported.",
+  "画室能自己启动 ComfyUI 了": "The studio starts ComfyUI by itself",
+  "以前在 Windows 上点「启动」会一直卡住。请先在插件市场把画室更新到 1.1.1。": "On Windows, Start used to hang for good. Update the studio to 1.1.1 in the plugin marketplace first.",
+  "在对话里就能画图": "Draw from a conversation",
+  "直接说「画一张图」，模型就能找到画室。画室没有打开时，会告诉你去哪里打开。": "Just ask for a picture and the model finds the studio. When the studio is off, it says where to turn it on.",
+  "画室 1.1.1 的其他修正": "More fixes in studio 1.1.1",
+  "LoRA 对比能用了，局部重画的边缘更柔和，ComfyUI 重新启动后会自己接上。": "Comparing LoRAs works, repainted parts have softer edges, and the studio reconnects after ComfyUI is restarted.",
+});
 }

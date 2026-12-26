@@ -126,12 +126,14 @@ export function searchToolCatalog(query: string, catalog: readonly ToolSearchCat
     if (!name || name === SEARCH_TOOL || seen.has(name)) continue; // a self-hit or a second registration only wastes a slot
     seen.add(name);
     const description = String(entry.description ?? "").toLowerCase();
-    let score = 0;
+    let score = 0, hanWords: string[] | null = null;
     const folded = name.toLowerCase(), seenAs = shown(name).toLowerCase();
     for (const term of terms) {
       if (folded === term || seenAs === term) score += 8;
       else if (folded.includes(term) || seenAs.includes(term)) score += 4;
       else if (term.length > 1 && description.includes(term)) score += 1;
+      // Chinese is written without spaces: "帮我画一张图片" is one term, and holds the word a description names.
+      else if (HAN.test(term) && (hanWords ??= description.match(/[\u4e00-\u9fff]{2,}/g) ?? []).some((word) => term.includes(word))) score += 1;
     }
     if (score > 0) scored.push({ entry: { ...entry, name }, score });
   }

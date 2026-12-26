@@ -2,6 +2,7 @@ import { usePaneControlShortcuts } from './paneShortcutActions';
 import React, { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { t as tr, tf } from '../../i18n';
+import { ViewLoading } from '../../ui/ViewLoading';
 import type { RunChoices } from '../../xuenessBridge';
 import { ConversationPane } from './secondaryConversationPane';
 import type { PaneComposerProps } from './secondaryPaneComposer';
@@ -270,7 +271,7 @@ export function SessionPaneWorkbench(props: SessionPaneWorkbenchProps) {
             {!primary && restore?.kind === 'absent' && <p role="status">{tr('此会话已不可用，分屏草稿仍保留。')}</p>}
             {primary && !remote ? (restore?.kind === 'unknown' && restore.reason === 'scope-mismatch' ? <p role="status">{tr('会话连接尚未确认')}</p>
               // The layout follows the new session one step later; until then this is only loading.
-              : primaryScopeMismatch ? <p role="status" className="xn-view-loading">{tr('正在加载界面…')}</p> : props.children)
+              : primaryScopeMismatch ? <ViewLoading /> : props.children)
             : remote && !remoteAdapter ? <RemoteReconnect connectionId={identity?.scope.remoteConnectionId ?? ''} onReconnected={props.onRemoteReconnected} /> : identity && <ConversationPane identity={identity}
             choices={controller.runOptions(leaf.paneId)} onChoicesChange={choices => controller.updateRunOptions(leaf.paneId, choices)}
             enabled={props.enabled && !props.auxiliaryView && visible && (remote ? !!connectedAdapter : paneRestoreAllowsWrites(identity.sessionId, restore))}

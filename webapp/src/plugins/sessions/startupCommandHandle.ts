@@ -7,7 +7,7 @@
 import type { SessionCommandClient } from './commandClient';
 import { CommandReceiptLedger, type PendingCommandReference } from './commandLedger';
 import { commandInFlight } from './commandsInFlight';
-import { requestGet, requestPost } from './sessionHttp';
+import { requestGet } from './sessionHttp';
 
 type CommandModule = typeof import('./commandClient');
 let commandModuleLoading: Promise<CommandModule> | undefined;
@@ -40,11 +40,11 @@ class StartupCommandHandle {
 
   private open(): Promise<SessionCommandClient> {
     if (this.instance) return Promise.resolve(this.instance);
-    return this.opening ??= loadCommandModule().then(({ SessionCommandClient: CommandClient }) => {
+    return this.opening ??= loadCommandModule().then(({ SessionCommandClient: CommandClient, postSessionCommand }) => {
       if (!this.instance) {
         this.instance = new CommandClient({
           isEffective: () => this.effective(), receiptScope: this.receiptScope,
-          post: (path, body, signal, beforeSend) => requestPost(path, body, signal, () => this.effective() && (!beforeSend || beforeSend())),
+          post: (path, body, signal, beforeSend) => postSessionCommand(path, body, signal, () => this.effective() && (!beforeSend || beforeSend())),
           get: (path, signal) => requestGet(path, signal),
         });
         if (this.disposed) this.instance.dispose();

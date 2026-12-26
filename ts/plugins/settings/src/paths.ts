@@ -7,7 +7,7 @@
 import { accessSync, constants, existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
-import { realish } from "@xueness/sessions";
+import { placeFacts, realish, type PlaceFacts } from "@xueness/sessions";
 
 export const WINDOWS = process.platform === "win32";
 
@@ -72,7 +72,9 @@ export function isAbsolutePath(path: string): boolean {
 
 /** `Path(raw).resolve(strict=True)`; throws when any component is missing. */
 export function resolveStrict(path: string): string {
-  return realpathSync.native(purePath(path));
+  const known = placeFacts(purePath(path));
+  if (known && known.real === null) throw Object.assign(new Error(`ENOENT: no such file or directory, realpath '${path}'`), { code: "ENOENT" });
+  return known?.real ?? realpathSync.native(purePath(path));
 }
 
 /** `Path(raw).resolve()` (non-strict). */
@@ -80,13 +82,14 @@ export function resolveLoose(path: string): string {
   return realish(purePath(path));
 }
 
+const factsOf = (path: string): PlaceFacts | null => isAbsolutePath(path) ? placeFacts(path) : null;
 export function isDirectory(path: string): boolean {
-  try { return statSync(path).isDirectory(); } catch { return false; }
+  try { return factsOf(path)?.directory ?? statSync(path).isDirectory(); } catch { return false; }
 }
 
 /** `os.access(path, os.W_OK | os.X_OK)`. */
 export function writable(path: string): boolean {
-  try { accessSync(path, constants.W_OK | constants.X_OK); return true; } catch { return false; }
+  try { const known = factsOf(path); if (known) return known.writable; accessSync(path, constants.W_OK | constants.X_OK); return true; } catch { return false; }
 }
 
 /** `PurePath.name or str(path)`. */

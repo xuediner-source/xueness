@@ -84,6 +84,7 @@
     "plugins/settings/capabilityFields.ts",
     "plugins/settings/StateRepairNotice.tsx",
     "plugins/settings/stateRepairs.ts",
+    "plugins/settings/preloadViews.ts",
     "plugins/settings/AppearancePicker.tsx",
     "plugins/settings/workbenchShortcutActions.ts",
     "plugins/settings/useWorkbenchSettings.ts",
@@ -91,7 +92,8 @@
     "plugins/settings/WorkbenchSecondaryPanels.tsx",
     "plugins/settings/usePanelHistory.ts",
     "plugins/settings/workbenchSettingsViews.ts",
-    "ui/codeDisplaySettings.tsx"
+    "ui/codeDisplaySettings.tsx",
+    "ui/ViewLoading.tsx"
   ],
   "modules": [
     "runtime_config",

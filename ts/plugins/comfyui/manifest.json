@@ -3,7 +3,7 @@
   "id": "comfyui",
   "name": "ComfyUI 画室",
   "description": "在自己的电脑上画图、做视频：用一句话说想要什么，Xueness 里的文本模型写提示词、选工作流、连节点，再交给本机的 ComfyUI 生成。会看你的显卡，从五十个左右的模型家族里为每件事推荐合适的。支持文生图、改图、局部重画、放大、文生视频和图生视频，带节点图、队列、历史、官方模板和教程。带 LoRA 市场：实时连着社区，先让文本模型审查再安装；也能用自己的图片练 LoRA，把一张图反推成提示词。ComfyUI 是独立程序，可以接已经装好的，也可以在引导下安装官方版本。",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "defaultEnabled": false,
   "installPackage": "xueness-comfyui",
   "dependencies": ["providers"],

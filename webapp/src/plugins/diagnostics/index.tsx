@@ -2,10 +2,11 @@ import React, { useEffect, useRef, useState } from "react";
 import { get, post } from "../../xuenessApi";
 import { dateText, t as tr, tf } from "../../i18n";
 import { shouldDismissModalOnEscape, useModalFocusScope } from "../shared";
+import { StallRecord } from "./StallRecord";
 import "../../styles/diagnostics.css";
 
 type DiagnosticsPluginRow = { id?: unknown; effective?: unknown; version?: unknown };
-type Diagnostics = { scheduler?: {running: boolean; lastSuccess: number | null; failed: boolean; cleanupPending: boolean}; runtime?: Record<string, unknown>; plugins?: unknown[]; sessions?: unknown; storage?: Record<string, unknown> };
+type Diagnostics = { scheduler?: {running: boolean; lastSuccess: number | null; failed: boolean; cleanupPending: boolean}; runtime?: Record<string, unknown>; plugins?: unknown[]; sessions?: unknown; stalls?: unknown; storage?: Record<string, unknown> };
 
 const STORAGE_LABELS: Record<string, string> = {
   sessions: "会话记录",
@@ -268,6 +269,7 @@ export function XuenessDiagnosticsPanel({ embedded = false }: { embedded?: boole
         {tr("自动化调度")} · {snapshot.scheduler.cleanupPending ? tr("清理待重试") : !snapshot.scheduler.running ? tr("已停用") : snapshot.scheduler.failed ? tr("调度异常，等待重试") : tr("运行中")}
         {" · "}{tr("最近成功检查")} {snapshot.scheduler.lastSuccess == null ? "—" : dateText(snapshot.scheduler.lastSuccess * 1000)}
       </p>}
+      <StallRecord stalls={snapshot.stalls} />
       <DiagnosticsSessionsSummary sessions={snapshot.sessions} />
       <section className="xn-diagnostics__cleanup"><h4>{tr("清理旧日志")}</h4><label>{tr("保留天数")}<input type="number" min={1} max={3650} value={days} onChange={e => setDays(Number(e.target.value))} /></label><button type="button" disabled={busy || !Number.isInteger(days) || days < 1 || days > 3650} onClick={() => setConfirmCleanup(true)}>{tr("查看清理确认")}</button></section>
     </>}

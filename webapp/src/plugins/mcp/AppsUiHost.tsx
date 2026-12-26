@@ -21,7 +21,8 @@ export interface AppsConnection {
   tools: string[];
 }
 
-export const APPS_POLL_WAIT_MS = 20000;
+/** No waiting on the server: every connector with an app would keep one of the browser's six connections. */
+export const APPS_POLL_WAIT_MS = 0;
 const APPS_POLL_BASE_DELAY = 1200;
 const APPS_POLL_MAX_DELAY = 10000;
 
@@ -177,9 +178,7 @@ function SessionAppsHost({ sessionId, serverId }: { sessionId: string; serverId:
     return () => { mounted.current = false; };
   }, []);
 
-  // A confirmed reply re-polls immediately: the server parks the GET on the
-  // connection state, so the long wait itself paces an idle host. Only
-  // failures back off. Pause and abort in-flight long-polls while hidden.
+  // Short requests at a steady pace; failures back off. Nothing is asked while hidden.
   useEffect(() => {
     if (!sessionId || !serverId) return undefined;
     let stopped = false;
@@ -210,7 +209,7 @@ function SessionAppsHost({ sessionId, serverId }: { sessionId: string; serverId:
           controller = null;
           if (!stopped && isVisible()) {
             clearTimer();
-            const delay = failures > 0 ? nextAppsPollDelay(failures) : 100;
+            const delay = nextAppsPollDelay(failures);
             timer = setTimeout(() => { timer = undefined; void poll(); }, delay);
           }
         }

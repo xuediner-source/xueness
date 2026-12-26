@@ -3,6 +3,7 @@ import { isDict, isPyIntValue } from "@xueness/contracts";
 import { removeSettledLogs } from "./cleanup.ts";
 import { runtimeSnapshot } from "./metrics.ts";
 import { diagnosticReport, type CatalogRow } from "./report.ts";
+import type { Stall } from "./stalls.ts";
 
 export const DIAGNOSTICS_ROUTES = ["GET /api/diagnostics", "GET /api/diagnostics/runtime", "POST /api/diagnostics/cleanup"] as const;
 
@@ -12,6 +13,7 @@ export interface DiagnosticsHttpOptions {
   enabled: boolean | ((id: string) => boolean);
   store: { list(): unknown };
   catalog?: () => readonly CatalogRow[];
+  stalls?: () => readonly Stall[];
   now?: () => number;
 }
 

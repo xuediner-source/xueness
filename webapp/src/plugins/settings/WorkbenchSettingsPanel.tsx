@@ -7,6 +7,7 @@
 import React, { lazy, Suspense } from "react";
 import "../../styles/settings.css";
 import { t as tr, type useLocale } from "../../i18n";
+import { ViewLoading } from "../../ui/ViewLoading";
 import { get, type XuenessPlugin } from "../../xuenessApi";
 import { createCapabilityItem, type CapabilityKind } from "../../xuenessCapabilities";
 import type { WorkbenchSession } from "../../xuenessWorkbench";
@@ -84,7 +85,7 @@ export function WorkbenchSettingsPanel(props: WorkbenchSettingsPanelProps) {
   return <XuenessSettingsView sections={settingsSections} activeSection={settingsSection} onSelect={setSettingsSection}
       dirty={settingsDirty} saving={settingsSaving} loading={settingsLoading} error={settingsError} account={settingsAccount}
       onBack={() => setPanel("chat")} onRetry={() => settingsDirty ? handleSaveSettings() : handleLoadAllSettings()}>
-      <RegionBoundary resetKey={settingsSection} onReload={() => window.location.reload()} onRecover={() => setPanel("plugins")}><Suspense fallback={<p role="status" className="xn-view-loading">{tr("正在加载界面…")}</p>}>{settingsContent(props)}</Suspense></RegionBoundary>
+      <RegionBoundary resetKey={settingsSection} onReload={() => window.location.reload()} onRecover={() => setPanel("plugins")}><Suspense fallback={<ViewLoading />}>{settingsContent(props)}</Suspense></RegionBoundary>
     </XuenessSettingsView>;
 }
 

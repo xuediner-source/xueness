@@ -298,6 +298,7 @@ details.xn-zc-work > .xn-zc-work-content > :nth-child(n + 6) { animation-delay: 
   background-clip: text;
   animation: xn-fade-in 320ms 180ms ease-out backwards, xn-shimmer 2.4s 500ms linear infinite;
 }
+.xn-view-loading > small { color: var(--fg-muted); font-size: 12px; animation: xn-fade-in 320ms ease-out backwards; }
 .xn-view-loading::before {
   content: "";
   width: 22px;

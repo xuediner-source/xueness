@@ -11,6 +11,7 @@ export * from "./limits.ts";
 export * from "./locks.ts";
 export * from "./model-endpoint.ts";
 export * from "./native-locks.ts";
+export * from "./places.ts";
 export * from "./realish.ts";
 export * from "./resource-store.ts";
 export * from "./store.ts";

@@ -1,0 +1,14 @@
+@layer components {
+.xn-workbench-notice { align-items: center; padding-block: 9px; border-inline-start-width: 1px; border-radius: 10px; }
+.xn-workbench-notice p { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.xn-workbench-notice[data-tone=error] { border-color: var(--error-border); }
+.xn-workbench-notice[data-tone=error] > svg { margin-top: 0; color: var(--error-fg); }
+.xn-workbench-notice[data-tone=waiting] { border-color: var(--border); }
+.xn-workbench-notice[data-tone=waiting] > svg { margin-top: 0; color: var(--fg-muted); }
+.xn-workbench-notice button:disabled { opacity: .55; text-decoration: none; cursor: default; }
+.xn-flatline__rest { opacity: .28; }
+.xn-flatline__beat { stroke-dasharray: .34 1; stroke-dashoffset: .34; animation: xn-flatline 2.2s linear infinite; }
+@keyframes xn-flatline { to { stroke-dashoffset: -1; } }
+html[data-xn-motion=reduced] .xn-flatline__beat { animation: none; stroke-dasharray: none; opacity: .5; }
+@media (prefers-reduced-motion: reduce) { .xn-flatline__beat { animation: none; stroke-dasharray: none; opacity: .5; } }
+}

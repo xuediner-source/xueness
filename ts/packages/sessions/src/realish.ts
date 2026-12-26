@@ -4,10 +4,14 @@
  */
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { placeFacts } from "./places.ts";
 
 export function realish(path: string): string {
   const missing: string[] = [];
   let current = resolve(path);
+  const known = placeFacts(current);
+  if (known?.real) return known.real;
+  if (known) throw Object.assign(new Error(`ENOENT: no such file or directory, realpath '${current}'`), { code: "ENOENT" });
   for (;;) {
     try {
       const real = realpathSync.native(current);

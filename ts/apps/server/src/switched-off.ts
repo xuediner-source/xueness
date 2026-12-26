@@ -12,7 +12,7 @@ const ACCESS = "设置 > Agent 访问 (Settings > Agent access)", HELPERS = "设
 /** What people call the work of a plugin. Words that many tools share ("read", "file", "list") are left out. */
 const WORDS: Readonly<Record<string, string>> = {
   automation: "automation schedule scheduled cron timer offpeak 自动化 定时 闲时", browser: "browser web webpage website page click 浏览器 网页 网站",
-  colab: "colab google gpu tpu notebook 显卡", comfyui: "comfyui comfy image picture draw drawing paint diffusion video lora 画图 生图 绘图 图片 视频",
+  colab: "colab google gpu tpu notebook 显卡", comfyui: "comfyui comfy image picture draw drawing paint diffusion video lora 画图 生图 绘图 画一 作画 图片 视频",
   files: "file files folder directory 文件", memory: "memory memories remember recall forget 记忆 记住", native_ops: "csv table move copy 复制 移动",
   network: "web internet online fetch url http search news 联网 网络 网页 搜索", office: "office word excel powerpoint docx xlsx pptx pdf document documents spreadsheet slides presentation 文档 表格 幻灯片",
   os_cua: "computer desktop screen screenshot mouse keyboard window windows app apps clipboard 电脑 桌面 屏幕 鼠标 键盘 窗口", planning: "plan todo todos goal question 计划 待办 目标",

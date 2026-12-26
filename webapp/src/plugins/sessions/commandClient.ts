@@ -38,6 +38,8 @@ export {
   type SessionCommandType,
 } from './commandClientProtocol';
 
+export { postSessionCommand } from './runSettlement';
+
 let approvalCommands: typeof import('./approvalCommands') | undefined;
 let approvalLoading: Promise<typeof import('./approvalCommands')> | undefined;
 

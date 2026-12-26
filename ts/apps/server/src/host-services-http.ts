@@ -3,7 +3,7 @@ import { isDict } from "@xueness/contracts";
 import type { HttpReply, PluginSwitchBus } from "@xueness/kernel";
 import { loadSettings } from "@xueness/plugin-settings";
 import { childJournalCounters } from "@xueness/plugin-sessions";
-import { createDiagnosticsHttp } from "@xueness/plugin-diagnostics";
+import { createDiagnosticsHttp, type Stall } from "@xueness/plugin-diagnostics";
 import { createDesktopHttp } from "@xueness/plugin-desktop";
 import { createOnboardingHttp } from "@xueness/plugin-onboarding";
 import type { TaskRegistry } from "@xueness/plugin-subagents";
@@ -22,6 +22,7 @@ export interface HostServicesOptions {
   enabled(id: string): boolean;
   store: SessionStore;
   allowedRoots(): readonly string[];
+  stalls?(): readonly Stall[];
   resolveAllowed(value: unknown): string;
   taskRegistry: TaskRegistry;
   sessionsRunning(): boolean;
@@ -55,7 +56,7 @@ export function createHostServices(options: HostServicesOptions) {
   const modelMonitorHttp = createOptionalMonitor({ stateDir, enabled: monitorOn, env: process.env, ...(options.switchBus ? { switchBus: options.switchBus } : {}) });
   const tavernHttp = createOptionalTavern({ stateDir, enabled, env: process.env, ...(options.switchBus ? { switchBus: options.switchBus } : {}) });
   const onboardingHttp = createOnboardingHttp({ stateDir, enabled, desktop: !!options.desktopToken });
-  const diagnosticsHttp = createDiagnosticsHttp({ schedulerStatus: options.schedulerStatus, stateDir, enabled, store, catalog: () => catalog(enabled) });
+  const diagnosticsHttp = createDiagnosticsHttp({ schedulerStatus: options.schedulerStatus, ...(options.stalls ? { stalls: options.stalls } : {}), stateDir, enabled, store, catalog: () => catalog(enabled) });
   const toolsHttp = createToolsHttp({ stateDir, enabled, store, allowedRoots: options.allowedRoots });
   const terminalHttp = createTerminalHttp({ enabled, store, broker: terminalBroker, allowedRoot: (root) => options.resolveAllowed(root), defaultShell: () => defaultShell(stateDir) });
   const updatesHttp = createUpdatesHttp({

@@ -165,7 +165,7 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
           {activeRuntimeProfile === "lightweight" && isPluginEffective("providers") && isPluginEffective("diagnostics") &&
             <Suspense fallback={<p role="status">{tr("正在加载界面…")}</p>}><LocalRuntimeMonitor lightweight session={runtimeMonitorSession} onOpenLocalDeploy={() => setPanel('local-deploy')} /></Suspense>}
           </div>
-          {isPluginEffective("mcp") && <Suspense fallback={null}><McpElicitation sessionId={session.id} /></Suspense>}
+          {isPluginEffective("mcp") && <Suspense fallback={null}><McpElicitation sessionId={session.id} running={session.status === 'running' || session.streaming?.status === 'streaming'} /></Suspense>}
           {isPluginEffective("mcp") && <Suspense fallback={null}><McpAppsHost sessionId={session.id} /></Suspense>}
           <Suspense fallback={null}><PendingQuestion transport={primaryQuestionTransport} sessionId={session.id} pendingQuestion={session.status === "awaiting_user" ? session.pending_question : null}
             enabled={isPluginEffective("sessions")}
