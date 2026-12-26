@@ -4,7 +4,7 @@
 
 <div align="center">
 
-# Xueness 0.2.9
+# Xueness 0.2.10
 
 </div>
 
@@ -128,9 +128,9 @@ The guides are written in Chinese.
 | Models and runtime | [Lightweight mode](docs/xueness-local-lightweight-mode.md) · [Permission modes](docs/xueness-permission-modes.md) · [Reliability and updates](docs/xueness-reliability-and-updates.md) |
 | Conversations and context | [Persistent mode and task list](docs/xueness-persistent-mode.md) · [Conversation experience](docs/xueness-conversation-experience.md) · [Composer capabilities](docs/xueness-composer-capabilities.md) · [Goals and compaction](docs/session-goals-and-context-compaction.md) · [Message queue](docs/xueness-message-queue.md) · [Resume and cancel](docs/sessions-resume-cancel.md) · [Event protocol v1](docs/xueness-event-protocol-v1.md) |
 | Memory and collaboration | [Memory Ocean](docs/xueness-memory-ocean.md) · [Swarm](docs/xueness-swarm.md) · [Sub-agent coordination](docs/xueness-subagent-coordination.md) |
-| Tools and channels | [Reading images](docs/xueness-image-reading.md) · [Tool-call judge](docs/xueness-tool-judge.md) · [Tool outcomes](docs/xueness-tool-outcomes.md) · [Network tools](docs/xueness-network-tools.md) · [Browser tools](docs/xueness-browser-tools.md) · [Browser profiles](docs/xueness-browser-profiles.md) · [Channel inbox (bots)](docs/xueness-bots.md) |
+| Tools and channels | [Reading images](docs/xueness-image-reading.md) · [Tool-call judge](docs/xueness-tool-judge.md) · [Tool outcomes](docs/xueness-tool-outcomes.md) · [Network tools](docs/xueness-network-tools.md) · [Browser tools](docs/xueness-browser-tools.md) · [Browser profiles](docs/xueness-browser-profiles.md) · [Connectors and hooks](docs/xueness-connectors-and-hooks.md) · [Channel inbox (bots)](docs/xueness-bots.md) |
 | Plugins and extensions | [Plugin architecture](docs/xueness-plugin-architecture.md) · [Plugin SDK](docs/xueness-plugin-sdk.md) · [Plugins and skills](docs/optional-plugins-and-folder-skills.md) · [Plugin adapters](docs/XUENESS-PLUGIN-ADAPTERS.md) · [Seagull skills](docs/SEAGULL-SKILLS.md) · [DeepSeek Harness guide](docs/DEEPSEEK-HARNESS-GUIDE.md) |
-| Remote and protocol | [Remote handshake](docs/remote-handshake.md) · [Host capability](docs/host-capability.md) |
+| Remote and protocol | [Another computer over SSH](docs/xueness-ssh-workspaces.md) · [Remote handshake](docs/remote-handshake.md) · [Host capability](docs/host-capability.md) |
 | Interface | [UI design](docs/xueness-ui-design.md) · [Settings and workspaces](docs/xueness-settings-workspaces.md) · [Start interface](docs/xueness-start-interface.md) |
 
 ## Development
