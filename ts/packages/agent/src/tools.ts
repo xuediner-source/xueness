@@ -4,6 +4,7 @@ import { awaitingApprovalResult, planBatches, turnControlOf, type ApprovalReques
 import { toolExposure } from "@xueness/engine-tools";
 import { evidenceAliases } from "./completion.ts";
 import { internalToolName } from "./tool-contract/names.ts";
+import { offeredToolName } from "./tool-contract/wire-names.ts";
 import { similarToolNames } from "./tool-suggest.ts";
 import { effectiveExtensions } from "./finalize.ts";
 import { modelInputOf, saveToolMedia } from "./tool-media.ts";
@@ -27,7 +28,7 @@ export async function runTools(context: AgentContext, runner: AgentRunnerOptions
   const results = session.results as Row;
   const extensions = runner.hooks.extensions ?? [];
   // The model sees ZCode names for the core tools; the journal holds the Xueness names.
-  const visible = new Map(activeTools.map((tool) => isDict(tool.function) && typeof tool.function.name === "string" ? [internalToolName(tool.function.name), tool.function.name] as const : [null, ""] as const));
+  const visible = new Map(activeTools.map((tool) => isDict(tool.function) && typeof tool.function.name === "string" ? [offeredToolName(session as Row, tool.function.name), tool.function.name] as const : [null, ""] as const));
   const active = new Set(visible.keys());
   /** A mistyped or borrowed name gets the names it probably meant. */
   const unknownTool = (name: string): Row => {

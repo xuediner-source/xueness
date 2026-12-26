@@ -2,10 +2,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowUp, Camera, Image, Square } from "lucide-react";
 import { t as tr, tf, useLocale } from "../../../i18n";
+import { messageTooLong } from "../../sessions/messageLimits";
 import { attachmentMime, COMPOSER_REF_LIMITS, isDurableImageMime } from "../../sessions/composerAttachmentRef";
 
 const MAX_PHOTOS = 4;
-const MAX_MESSAGE_CHARS = 5000;
 const MIME_EXT: Record<string, string> = {
   "image/jpeg": ".jpg",
   "image/png": ".png",
@@ -106,10 +106,8 @@ export function MobileComposer({
     if (busy || submittingRef.current) return;
     const trimmed = text.trim();
     if (!trimmed && !photos.length) return;
-    if (Array.from(trimmed).length > MAX_MESSAGE_CHARS) {
-      setNotice(tf("消息内容不能超过 {0} 字，请精简后再发送。", [MAX_MESSAGE_CHARS]));
-      return;
-    }
+    const tooLong = messageTooLong(trimmed);
+    if (tooLong) { setNotice(tooLong); return; }
     submittingRef.current = true;
     setNotice("");
     try {

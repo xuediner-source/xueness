@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { isDict, pyJsonDumps } from "@xueness/contracts";
 import type { AgentExtension } from "@xueness/agent";
-import { MULTIMODAL_MARKER, TEXT_SNAPSHOT_MARKER } from "@xueness/sessions";
+import { deliveryMet, MULTIMODAL_MARKER, TEXT_SNAPSHOT_MARKER } from "@xueness/sessions";
 type Row = Record<string, unknown>;
 const GREETING = /^(?:hi|hello|hey|你好|您好|嗨|早上好|晚上好|下午好|早安|晚安|哈喽|在吗)/iu;
 const TARGET = /\b(?:this|the|my|our)\s+(?:repo(?:sitory)?|workspace|project|codebase|file|folder|directory|branch|app|application)\b|\b(?:in|within|inside|against)\s+(?:the\s+)?(?:repo(?:sitory)?|workspace|project|codebase)\b|\b(?:src\/|tests?\/|docs\/|[\w.-]+\.(?:py|ts|tsx|js|jsx|json|md|txt|toml|yaml|yml))\b|(?:这个|该|当前)(?:仓库|代码库|工作区|项目|文件|目录|分支|应用)|(?:仓库|代码库|工作区)|(?:项目|文件|目录)里|(?:附件|附加文件)/iu;
@@ -17,6 +17,8 @@ export function deliveryPlanSettled(session: Row): boolean {
   if (!isDict(latest) || latest.delivery_status !== "passed" || !["verified", "not_applicable"].includes(String(latest.status))) return false;
   const users = (Array.isArray(session.messages) ? session.messages : []).filter((row) => isDict(row) && row.role === "user" && row._input_kind !== "background_notice").length;
   if (latest.turn_id === `turn-${Math.max(1, users)}` || typeof latest.turn_id !== "string" || !/^turn-[1-9][0-9]*$/.test(latest.turn_id)) return false;
+  // The list is shorter than the one that passed when something was undone since.
+  if (deliveryMet(session)) return true;
   try { return latest.delivery_plan_digest === createHash("sha256").update(pyJsonDumps(requirements, { sortKeys: true, ensureAscii: true }), "ascii").digest("hex"); }
   catch { return false; }
 }

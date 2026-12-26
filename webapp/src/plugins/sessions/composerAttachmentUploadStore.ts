@@ -1,12 +1,16 @@
 import { deferComposerAttachmentAbort, deferComposerAttachmentRelease } from './composerAttachmentCleanup';
 import { registerComposerAttachmentInvalidator } from './composerAttachmentLifecycle';
-import { COMPOSER_REF_LIMITS as LIMITS, isDurableImageMime, attachmentBaseName, attachmentMime, parseAttachmentRef, type AttachmentOrigin, type AttachmentRef, type ComposerAttachment } from "./composerAttachmentRef";
+import { COMPOSER_REF_LIMITS as LIMITS, isDocumentMime, isDurableImageMime, attachmentBaseName, attachmentMime, parseAttachmentRef, unsupportedReason, type AttachmentOrigin, type AttachmentRef, type ComposerAttachment } from "./composerAttachmentRef";
+import { t, tf } from "../../i18n";
+import { refusalText, refusedForGood } from "./messageLimits";
 import { canonicalUploadOwner, uploadComposerAttachment, type UploadInput, type UploadOwner, type UploadTransport } from "./composerAttachmentUpload";
 
 export type AttachmentUploadState = "queued" | "uploading" | "ready" | "failed";
 export type AttachmentUploadItem = {
   id: string; name: string; mimeType: string; size: number; origin: AttachmentOrigin;
   state: AttachmentUploadState; uploadedBytes: number; progress: number; error?: string; ref?: AttachmentRef;
+  /** The file itself is the reason, so trying again is no use. */
+  final?: boolean;
 };
 type Ephemeral = { file: File; uploadId: string; controller?: AbortController; pendingId?: string };
 export type AttachmentUploadStoreOptions = {
@@ -60,7 +64,7 @@ export class ComposerAttachmentUploadStore {
       for (const controller of this.cleanupControllers) controller.abort();
       this.cleanupControllers.clear();
       this.items = this.items.map(item => item.state === "queued" || item.state === "uploading"
-        ? { ...item, state: "failed", error: "Upload paused. Retry when this draft is active." } : item);
+        ? { ...item, state: "failed", error: t("上传停下了，请重试。") } : item);
       this.emit();
     }
     this.pump();
@@ -68,7 +72,7 @@ export class ComposerAttachmentUploadStore {
   }
   enqueue(files: readonly File[], origin: Exclude<AttachmentOrigin, "workspace"> = "file"): { accepted: number; rejected: string[] } {
     const rejected: string[] = [];
-    if (!this.enabled) return { accepted: 0, rejected: ["Attachment uploads are disabled."] };
+    if (!this.enabled) return { accepted: 0, rejected: [t("现在不能添加附件。")] };
     const limits = this.options.transport?.attachmentLimits;
     let accepted = 0;
     let total = this.items.reduce((sum, item) => sum + item.size, 0);
@@ -77,15 +81,19 @@ export class ComposerAttachmentUploadStore {
     const next = [...this.items];
     for (const file of files) {
       const mimeType = attachmentMime(file.name, file.type);
-      if (!mimeType) { rejected.push("Unsupported attachment type."); continue; }
+      if (!mimeType) { rejected.push(unsupportedReason(file.name, file.type) ?? file.name); continue; }
       const image = isDurableImageMime(mimeType);
       const media = MEDIA.test(mimeType);
-      if (next.length >= Math.min(limits?.count ?? LIMITS.count, LIMITS.count) || !Number.isSafeInteger(file.size) || file.size < 0
-          || file.size > (image ? Math.min(limits?.imageBytes ?? LIMITS.imageBytes, LIMITS.imageBytes) : media ? LIMITS.mediaBytes : LIMITS.textBytes)
-          || (!image && nonImageCount >= LIMITS.nonImageCount)
-          || (!image && media && nonImageMediaBytes + file.size > LIMITS.nonImageMediaBytes)
+      const most = image ? Math.min(limits?.imageBytes ?? LIMITS.imageBytes, LIMITS.imageBytes) : media ? LIMITS.mediaBytes : isDocumentMime(mimeType) ? LIMITS.documentBytes : LIMITS.textBytes;
+      if (next.length >= Math.min(limits?.count ?? LIMITS.count, LIMITS.count) || (!image && nonImageCount >= LIMITS.nonImageCount)) {
+        rejected.push(tf("「{0}」没有添加：最多 8 个附件，其中图片以外的文件最多 4 个。", [attachmentBaseName(file.name)])); continue;
+      }
+      if (!Number.isSafeInteger(file.size) || file.size < 0 || file.size > most) {
+        rejected.push(tf("「{0}」太大（{1} MB），这类附件最大 {2} MB。", [attachmentBaseName(file.name), (file.size / 1024 / 1024).toFixed(1), Math.round(most / 1024 / 1024)])); continue;
+      }
+      if ((!image && media && nonImageMediaBytes + file.size > LIMITS.nonImageMediaBytes)
           || total + file.size > Math.min(limits?.totalBytes ?? LIMITS.totalBytes, LIMITS.totalBytes)) {
-        rejected.push("Attachment limit exceeded (8 total; images 20 MiB each, 64 MiB total; up to 4 other files, PDF/video 2 MiB each and 4 MiB combined, text 64 KiB)."); continue;
+        rejected.push(tf("「{0}」没有添加：PDF 和视频合计最多 4 MB，全部附件合计最多 64 MB。", [attachmentBaseName(file.name)])); continue;
       }
       const id = crypto.randomUUID();
       this.ephemeral.set(id, { file, uploadId: id });
@@ -105,7 +113,7 @@ export class ComposerAttachmentUploadStore {
     const item = this.items.find(candidate => candidate.id === id);
     const runtime = this.ephemeral.get(id);
     if (!this.enabled || item?.state !== "failed" || !runtime || runtime.controller) return;
-    this.patch(id, { state: "queued", error: undefined });
+    this.patch(id, { state: "queued", error: undefined, final: undefined });
     this.pump();
   }
   remove(id: string): void {
@@ -152,7 +160,7 @@ export class ComposerAttachmentUploadStore {
       const item = this.items.find(candidate => candidate.state === "queued");
       if (!item) break;
       const runtime = this.ephemeral.get(item.id);
-      if (!runtime) { this.patch(item.id, { state: "failed", error: "Please reattach this file." }); continue; }
+      if (!runtime) { this.patch(item.id, { state: "failed", error: t("请重新添加这个文件。") }); continue; }
       this.active++;
       runtime.controller = new AbortController();
       const controller = runtime.controller;
@@ -181,7 +189,7 @@ export class ComposerAttachmentUploadStore {
         this.patch(item.id, { state: "ready", ref, progress: 100, uploadedBytes: item.size });
       }).catch(error => {
         if (!current()) return;
-        this.patch(item.id, { state: "failed", error: error instanceof Error ? error.message : "Attachment upload failed." });
+        this.patch(item.id, { state: "failed", error: refusalText(error) || t("附件上传失败"), final: refusedForGood(error) });
       }).finally(() => {
         if (runtime.controller === controller) runtime.controller = undefined;
         this.active--;

@@ -10,6 +10,7 @@ import { optionalComponent } from "../extensions/optionalFrontend";
 export const CapabilitiesPanel = lazy(() => import('../../XuenessCapabilitiesPanel').then(module => ({ default: module.CapabilitiesPanel })));
 export const WhatsNewList = lazy(() => import("../updates/WhatsNew").then(module => ({ default: module.WhatsNewList })));
 export const WhatsNewNotice = lazy(() => import("../updates/WhatsNew").then(module => ({ default: module.WhatsNewNotice })));
+export const StateRepairNotice = lazy(() => import("./StateRepairNotice").then(module => ({ default: module.StateRepairNotice })));
 export const DesktopUpdates = lazy(() => import("../updates/DesktopUpdates").then(module => ({ default: module.DesktopUpdates })));
 export const ModelManager = lazy(() => import("../providers").then(module => ({ default: module.ModelManager })));
 export const LocalDeployPage = lazy(() => import("../providers/localDeploy/LocalDeployPage"));

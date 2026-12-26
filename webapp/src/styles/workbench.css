@@ -45,7 +45,8 @@
 .xn-shell-layout .xn-shell-nav__group { color: var(--fg-muted); font-weight: 500; }
 .xn-shell-layout .xn-sidebar-archived { margin: 6px 12px; }
 .xn-shell-layout .xn-shell-backdrop { position: fixed; inset: 0; z-index: 35; border: 0; padding: 0; background: rgb(0 0 0 / .3); cursor: default; }
-.xn-shell-layout .xn-shell-main__panel { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
+/* `clip`, not only `hidden`: the hidden native selects of a long form reach below the frame, and bringing a field into view would move the whole frame. */
+.xn-shell-layout .xn-shell-main__panel { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; overflow: clip; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
 .xn-shell-layout--sidebar-collapsed { grid-template-columns: minmax(0, 1fr); }
 .xn-shell-layout--sidebar-collapsed .xn-shell-sidebar { display: none; }
 .xn-shell-layout--sidebar-collapsed .xn-shell-sidebar-toggle { display: inline-flex; position: absolute; top: 12px; left: 14px; z-index: 31; }

@@ -100,9 +100,22 @@ function captureAfterBestEffort(root: string, path: string): FileImage | undefin
   }
 }
 
+/** The transcript still says these files were changed; the person has put them back since. */
+export function undoneChanges(session: Session): string | null {
+  const kept = new Set((Array.isArray(session.messages) ? session.messages : []).filter(isDict).map(m => m._message_id)), last = new Map<string, { at: string; action: string }>();
+  for (const undo of Array.isArray(session.file_rewind_history) ? session.file_rewind_history.filter(isDict) : []) if (kept.has(undo.messageId)) {
+    for (const item of Array.isArray(undo.results) ? undo.results.filter(isDict) : []) last.set(String(item.path), { at: String(undo.at), action: String(item.action) });
+  }
+  for (const row of history(session)) if (row.status !== 'rewound') for (const path of Array.isArray(row.paths) ? row.paths : []) if (String(row.at) > (last.get(String(path))?.at ?? '')) last.delete(String(path));
+  if (!last.size) return null;
+  const files = [...last].slice(-20).map(([path, { action }]) => `${JSON.stringify(path)} ${action === 'delete' ? 'was removed again' : 'was put back to its earlier content'}`);
+  return `The user undid file changes made earlier in this conversation: ${files.join('; ')}. Read a file before relying on it, and do not repeat an undone change unless asked.`;
+}
+
 export function filesHistoryExtension(): AgentExtension {
   const pending = new WeakMap<AgentContext, Map<string, FileHistoryRecord>>();
   return { id: 'files', capabilities: ['files.rewind_snapshots'],
+    completionInstructions(context) { const note = undoneChanges(context.session); return note ? [note] : []; },
     async toolExecutionStarted(context, call) {
       const paths = [...new Set(pathsFor(call))];
       if (!paths.length) return;

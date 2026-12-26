@@ -6,7 +6,7 @@
 import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { isDict, pyCasefold, pyDecodeUtf8, pyJsonLoads, pyLen, pyStrip } from "@xueness/contracts";
-import { isLink, pyCodeCompare, realish } from "@xueness/sessions";
+import { MAX_SESSION_FILE_BYTES, isLink, pyCodeCompare, realish } from "@xueness/sessions";
 import { COMPOSER_CAPABILITIES } from "./composer-data.ts";
 import { remoteCatalog, type ComposerRemotePort } from "./composer-remote.ts";
 import { hasIgnoredComponent, IGNORED_DIRS, isolatedRoots, parts, requireEnabled, rootCrossesIgnored, safeLabel, within, type ComposerScope } from "./composer-roots.ts";
@@ -75,7 +75,7 @@ export function fileCatalog(o: ComposerCatalogOptions, root: string): Row[] {
 }
 
 /** A larger conversation cannot be read when it is referenced, so it is not offered. */
-const MAX_REFERENCED_BYTES = 8n * 1024n * 1024n, MAX_SESSIONS = 120;
+const MAX_REFERENCED_BYTES = BigInt(MAX_SESSION_FILE_BYTES), MAX_SESSIONS = 120;
 /** How long one answer may spend on conversations that no list has read yet; the next answer goes on from there. */
 const FIRST_READING_MS = 1_200;
 

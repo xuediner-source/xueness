@@ -23,6 +23,8 @@ export const preloadWorkbenchConversation = () => { void import("./WorkbenchConv
 const PluginChatStage = lazy(() => import("./PluginChatStage").then(module => ({ default: module.PluginChatStage })));
 
 export type WorkbenchPrimaryStageProps = {
+  /** Opens the settings on one of their pages. */
+  openSettings: (section: string) => void;
   panel: WorkbenchPanel;
   setPanel: (panel: WorkbenchPanel) => void;
   activeId: string | null;
@@ -65,7 +67,7 @@ export type WorkbenchPrimaryStageProps = {
 
 /** Primary workspace surface when `sessions` is effective and settings is not active. */
 export function WorkbenchPrimaryStage({
-  panel, setPanel, activeId, locale, isPluginEffective, effectivePluginIds, isSessionsEffective, settingsValues, shortcutBindings,
+  panel, setPanel, openSettings, activeId, locale, isPluginEffective, effectivePluginIds, isSessionsEffective, settingsValues, shortcutBindings,
   lightweightLayout, claudexAppearance, composerShared, composerModelRecovery, hydrateEmptyPrimaryDraftScope, onConfigureModels,
   workspaceContext, startNotice, sessionHeader, secondaryContent, tavernSpace, stagePresentation, activeStagePanel, activeStagePanelLabel, tavernPanel, openTavernSession,
   receiveFocusedIdentity, activity, sessionCore, workspace, filesPanel, shareDialogOpen, setShareDialogOpen, goalEditorOpen,
@@ -136,6 +138,7 @@ export function WorkbenchPrimaryStage({
       remoteSessions={remoteAdapter?.sessions}
       resolveRemoteAdapter={scope => isPluginEffective('remote') && remoteAdapter?.isCurrent() && scope.remoteConnectionId === remoteAdapter.owner.connectionId && scope.workspaceIdentity === JSON.stringify(['remote', remoteAdapter.owner.connectionId, remoteAdapter.owner.workspaceIdentity]) ? remoteAdapter : undefined}
       resolveRemoteSafetyStopAdapter={scope => isPluginEffective('remote') && remoteAdapter?.isSafetyStopAvailable() && scope.remoteConnectionId === remoteAdapter.owner.connectionId && scope.workspaceIdentity === JSON.stringify(['remote', remoteAdapter.owner.connectionId, remoteAdapter.owner.workspaceIdentity]) ? remoteAdapter : undefined}
+      onRemoteReconnected={workspace.setRemoteAdapter}
       primaryBinding={{ sessionId: activeId, scope: { ...(choices.remote ? { remoteConnectionId: choices.remote, workspaceIdentity: remoteAdapter?.owner.connectionId === choices.remote ? JSON.stringify(['remote', remoteAdapter.owner.connectionId, remoteAdapter.owner.workspaceIdentity]) : `remote:unconfirmed:${choices.remote}` } : {}), workspaceRoot: (session?.id === activeId ? session.root : liveSessions.find(item => item.id === activeId)?.root) ?? composer.primaryPaneRoot } }}
       initialRunOptions={choices}
       filesEffective={isPluginEffective('files')}
@@ -164,7 +167,7 @@ export function WorkbenchPrimaryStage({
               shareDialogOpen={shareDialogOpen} setShareDialogOpen={setShareDialogOpen} goalEditorOpen={goalEditorOpen} setGoalEditorOpen={setGoalEditorOpen}
               deliveryEditorRequest={deliveryEditorRequest} contextSidepaneOpen={contextSidepaneOpen} setContextSidepaneOpen={setContextSidepaneOpen}
               commandRoot={commandRoot} workspaceRoot={draftRoot ?? composerCatalog.root} composer={composerShared} composerDisabled={composerDisabled}
-              sendDisabled={!composerModelReady || composerCatalogLoading} modelRecovery={composerModelRecovery} onSend={handleSend}
+              sendDisabled={!composerModelReady || composerCatalogLoading} modelRecovery={composerModelRecovery} onSend={handleSend} openSettings={openSettings}
             />
           </Suspense>
         </div>

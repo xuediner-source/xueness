@@ -659,6 +659,16 @@ export function createActor({ tabs, allowedUrl, allowEvaluate = false }) {
   };
 }
 
+const LOAD_PROBLEMS = [
+  [/ERR_CONNECTION_REFUSED/u, 'page refused the connection'], [/ERR_NAME_NOT_RESOLVED|ERR_DNS_|ERR_NAME_RESOLUTION/u, 'page address not found'],
+  [/ERR_TOO_MANY_REDIRECTS/u, 'page redirects in a circle'], [/ERR_CERT_|ERR_SSL_|ERR_BAD_SSL/u, 'page has no valid certificate'],
+  [/ERR_(?:CONNECTION_)?TIMED_OUT/u, 'page load timed out'], [/ERR_(?:CONNECTION_(?:RESET|CLOSED|ABORTED)|EMPTY_RESPONSE|HTTP2_\w+|QUIC_\w+)/u, 'page closed the connection'],
+  [/ERR_(?:PROXY|TUNNEL)_\w+/u, 'proxy did not let the page through'], [/ERR_(?:INTERNET_DISCONNECTED|NETWORK_CHANGED|NETWORK_ACCESS_DENIED|ADDRESS_UNREACHABLE)/u, 'page cannot be reached from this computer'],
+  [/ERR_(?:BLOCKED_BY_\w+|INVALID_\w+|UNSAFE_\w+|FILE_NOT_FOUND|FAILED|UNKNOWN_URL_SCHEME)/u, 'page could not be loaded'],
+];
+/** Chromium's code behind a page that did not load, in words; null for every other error. */
+export function loadProblem(message) { return LOAD_PROBLEMS.find(([pattern]) => pattern.test(String(message)))?.[1] ?? null; }
+
 export const REASONS = new Set(['public HTTPS URL required', 'navigate to a public HTTPS page first', 'page unavailable', 'fakeip DNS answer blocked',
   'screenshot exceeds the size limit', 'file screenshot output unsupported', 'invalid action', 'invalid page id', 'invalid upload path',
   'invalid ref', 'target required', 'invalid key', 'invalid form fields', 'wait needs text, textGone, target, url or seconds', 'text did not change in time',
@@ -667,7 +677,7 @@ export const REASONS = new Set(['public HTTPS URL required', 'navigate to a publ
 
 export function failureReply(error) {
   const reason = error instanceof Error && REASONS.has(error.message) ? error.message
-    : error instanceof Error && error.name === 'TimeoutError' ? 'page load timed out' : 'browser action failed';
+    : error instanceof Error && error.name === 'TimeoutError' ? 'page load timed out' : loadProblem(error instanceof Error ? error.message : '') ?? 'browser action failed';
   const filled = error instanceof Error && Number.isInteger(error.filled) ? { filled: error.filled } : {};
   return { ok: false, error: reason, ...filled };
 }

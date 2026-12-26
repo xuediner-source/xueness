@@ -121,7 +121,7 @@ function posixRead(root: string, parts: string[], maximum: number, singleLink: b
 }
 
 export function readRegularBeneath(root: string, relative: string, maximum: number, singleLink = false): { raw: Buffer; size: number } | null {
-  if (!Number.isSafeInteger(maximum) || maximum < 0 || maximum > 64 * 1024 * 1024) throw new RangeError("invalid bounded file read");
+  if (!Number.isSafeInteger(maximum) || maximum < 0 || maximum > 256 * 1024 * 1024) throw new RangeError("invalid bounded file read");
   const parts = relative.split("/");
   if (!parts.length || parts.some((part) => !part || part === "." || part === ".." || part.includes("\\") || part.includes("\0"))) return null;
   return process.platform === "win32" ? windowsRead(root, parts, maximum, singleLink) : posixRead(root, parts, maximum, singleLink);

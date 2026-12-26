@@ -215,6 +215,7 @@ async function start() {
     getWindow: () => window,
     getOrigin: () => backend?.origin,
     dataDir: data,
+    settingsDir: join(data, 'state'),
   });
   const iabBridge = await inAppBrowser.start();
   backend = new Backend({ executable: command.executable, args: command.args, env: command.env,

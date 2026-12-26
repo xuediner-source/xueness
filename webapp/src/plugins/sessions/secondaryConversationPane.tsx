@@ -5,7 +5,7 @@ import { createRemoteMessageEditAttachmentTransport } from '../remote/remoteWork
 import { usePaneHistoryActions } from './paneHistoryActions';
 import React, { useCallback, useMemo, useState, useSyncExternalStore, useRef, useEffect } from 'react';
 import { t as tr } from '../../i18n';
-import { parseConversationSnapshot, loadSession, createSessionCommandClient, type WorkbenchSession, type ConversationSnapshot } from '../../xuenessWorkbench';
+import { parseConversationSnapshot, loadSession, createSessionCommandClient, withAssistantStream, type WorkbenchSession, type ConversationSnapshot } from '../../xuenessWorkbench';
 import { conversationCompactionBoundary } from './conversationCompaction';
 import { useConversationTransport } from './conversationTransport';
 import { ConversationTimelineViewport } from './ConversationTimelineViewport';
@@ -23,6 +23,7 @@ import { PaneSessionControls } from './PaneSessionControls';
 import { SessionRecoveryNotice, showInterruptedRecovery } from './SessionRecoveryNotice';
 import type { QueueWithdrawal } from './queueApi';
 import type { RemoteSessionAdapter } from '../remote/remoteSessionAdapter';
+import { RemoteReconnect } from '../remote/RemoteReconnect';
 
 const noRemoteSubscription = () => () => undefined;
 const remoteUnavailable = () => false;
@@ -31,7 +32,7 @@ const remoteUnavailable = () => false;
 const settledBindings = new Set<string>();
 
 /** Secondary conversation plus its own composer. The transport subscriber is independent of the primary pane. */
-export function SecondaryConversationPane({ sessionId, subscriberId, enabled, filesEffective, effectivePluginIds, workspaceRoot = '', sendShortcut = 'enter', shortcutBindings = {}, identity, choices, onChoicesChange, onConfigureModels, draftAlias, onCreateSession, onSessionPromoted, allowDraftCreation, remoteAdapter, safetyStopEnabled = false, onForkSession }: {
+export function SecondaryConversationPane({ sessionId, subscriberId, enabled, filesEffective, effectivePluginIds, workspaceRoot = '', sendShortcut = 'enter', shortcutBindings = {}, identity, choices, onChoicesChange, onConfigureModels, draftAlias, onCreateSession, onSessionPromoted, allowDraftCreation, remoteAdapter, onRemoteReconnected, safetyStopEnabled = false, onForkSession }: {
   sessionId: string;
   subscriberId: string;
   enabled: boolean;
@@ -49,6 +50,7 @@ export function SecondaryConversationPane({ sessionId, subscriberId, enabled, fi
   onCreateSession?: PaneComposerProps['onCreateSession'];
   onSessionPromoted?: PaneComposerProps['onSessionPromoted'];
   remoteAdapter?: RemoteSessionAdapter | null;
+  onRemoteReconnected?: (adapter: RemoteSessionAdapter) => void;
   safetyStopEnabled?: boolean;
   onForkSession?: (id: string) => void;
 }) {
@@ -110,7 +112,9 @@ export function SecondaryConversationPane({ sessionId, subscriberId, enabled, fi
     return current() && result.ok && result.value.id === runtimeSessionId ? result.value : null;
   }, [remote, adapter, bindingKey, bindingGeneration, runtimeSessionId]);
   const paneFilesEffective = filesEffective && !remote;
-  const rows = useMemo(() => snapshot ? projectSnapshotTimelineRows(snapshot, paneFilesEffective) : [], [snapshot, paneFilesEffective]);
+  const settledRows = useMemo(() => snapshot ? projectSnapshotTimelineRows(snapshot, paneFilesEffective) : [], [snapshot, paneFilesEffective]);
+  // The answer that is still being written is a row too, as in the main view.
+  const rows = useMemo(() => withAssistantStream(settledRows, snapshot?.session.streaming), [settledRows, snapshot]);
   const marker = useMemo(() => snapshot ? conversationCompactionBoundary(rows, snapshot.session.compactions) : null, [rows, snapshot]);
   // Those cards still own local endpoint loaders; never give them a remote session ID.
   const plugins = remote ? new Set([...(effectivePluginIds ?? ['sessions'])].filter(id => id !== 'files' && id !== 'subagents'))
@@ -128,7 +132,7 @@ export function SecondaryConversationPane({ sessionId, subscriberId, enabled, fi
   const pendingToolIds = useMemo(() => new Set((session?.pending ?? []).map(item => item.tool_call_id)), [session?.pending]);
   const running = session?.status === 'running' || session?.streaming?.status === 'streaming';
   return <div className="xn-pane-conversation" data-testid="xn-pane-secondary-conversation" data-subscriber={runtimeSubscriber} data-connected={transport.connected ? 'true' : 'false'}>
-    {unsupportedRemote && <p role="status">{tr('远程分屏连接尚未就绪')}</p>}
+    {unsupportedRemote && <RemoteReconnect connectionId={identity.scope.remoteConnectionId!} onReconnected={onRemoteReconnected} />}
     {unsupportedRemote && adapter && identity && session && <DisconnectedRemoteStop identity={identity} adapter={adapter} session={session}
       enabled={safetyStopEnabled && !!effectivePluginIds?.has('sessions') && !!effectivePluginIds?.has('remote')} />}
     {invalid && <p role="alert">{tr('分屏会话投影无效')}</p>}

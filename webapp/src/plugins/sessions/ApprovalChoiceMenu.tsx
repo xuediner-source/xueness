@@ -1,21 +1,25 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Info } from 'lucide-react';
 import { t as tr } from '../../i18n';
 import { isImeComposingEvent } from '../../xuenessShortcutDisplay';
+import { approvalChoiceFor, emptyMessageBox, typeInto } from './approvalKeys';
 import './ApprovalChoiceMenu.css';
 
 /**
  * The decision list of one approval card. It is a radio group with one tab
  * stop (the selected choice): arrows and number keys move the choice, Tab
- * leaves the group, Enter confirms. Full access is never offered here; the
- * strongest choice is a one-step mode switch (`escalation`).
+ * leaves the group, Enter confirms. The same keys work from an empty message
+ * box when `keys` is set (one card at a time). Full access is never offered
+ * here; the strongest choice is a one-step mode switch (`escalation`).
  */
-export function ApprovalChoiceMenu({ disabled, canRemember, oneShot, onAllow, onProject, escalation, onReject, onSession }: {
-  disabled: boolean; canRemember: boolean; oneShot?: boolean;
+export function ApprovalChoiceMenu({ disabled, canRemember, oneShot, keys = false, onAllow, onProject, escalation, onReject, onSession }: {
+  disabled: boolean; canRemember: boolean; oneShot?: boolean; keys?: boolean;
   onAllow(): void; onProject?: () => void; escalation?: { label: string; detail: string; action(): void }; onReject?: (feedback?: string) => void; onSession?: () => void;
 }) {
   const [selected, setSelected] = useState('once'), [note, setNote] = useState('');
   const optionsRef = useRef<HTMLDivElement>(null), noteRef = useRef<HTMLInputElement>(null);
+  /** The message box the keys came from, and what was typed there since. */
+  const cameFrom = useRef<{ box: HTMLElement; typed: string } | null>(null);
   const choices = [
     { id: 'once', label: tr('允许'), detail: tr('仅允许这一次'), action: onAllow },
     ...(onProject ? [{ id: 'project', label: tr('始终允许本项目'), detail: tr(canRemember ? '后续相同目标与操作不再询问' : '此操作需要单独确认，不能记住为项目规则'), action: onProject, disabled: !canRemember || oneShot }] : []),
@@ -32,11 +36,32 @@ export function ApprovalChoiceMenu({ disabled, canRemember, oneShot, onAllow, on
     if (noteRef.current) noteRef.current.focus();
     else requestAnimationFrame(() => noteRef.current?.focus());
   };
+  const goBack = (typed: string) => {
+    const from = cameFrom.current;
+    cameFrom.current = null;
+    if (from) typeInto(from.box, typed);
+  };
   const confirm = () => {
     if (disabled || active.disabled) return;
     if (active.id === 'feedback' && !note.trim()) { focusNote(); return; }
     active.action();
+    goBack('');
   };
+  const latest = useRef({ choices, selected });
+  latest.current = { choices, selected };
+  useEffect(() => {
+    if (!keys || disabled) return;
+    const onKey = (event: KeyboardEvent) => {
+      const box = emptyMessageBox(event, optionsRef.current);
+      const choice = box && approvalChoiceFor(event.key, latest.current.choices, latest.current.selected);
+      if (!box || !choice) return;
+      event.preventDefault(); event.stopPropagation();
+      cameFrom.current = { box, typed: event.key.length === 1 ? event.key : '' };
+      setSelected(choice.id); focusChoice(choice.id);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [keys, disabled]);
   return <div className="xn-permission-dialog" data-testid="approval-choice-menu" onKeyDown={event => {
     event.stopPropagation(); if (isImeComposingEvent(event)) return;
     if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement && event.target.dataset.confirm)) { event.preventDefault(); confirm(); return; }
@@ -50,13 +75,15 @@ export function ApprovalChoiceMenu({ disabled, canRemember, oneShot, onAllow, on
       }
       return;
     }
-    let next = -1;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
-      next = (current + (event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : -1) + enabled.length) % enabled.length;
-    } else if (/^[1-9]$/.test(event.key)) next = enabled.findIndex(choice => choice.id === choices[Number(event.key) - 1]?.id);
-    if (next < 0) return;
-    event.preventDefault(); const choice = enabled[next]!; setSelected(choice.id);
-    focusChoice(choice.id);
+    const from = cameFrom.current, typed = event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
+    const choice = event.ctrlKey || event.metaKey || event.altKey ? null : approvalChoiceFor(event.key, choices, selected);
+    if (choice) {
+      if (from) from.typed = typed ? from.typed + event.key : '';
+      event.preventDefault(); setSelected(choice.id); focusChoice(choice.id);
+    } else if (from && (typed || event.key === 'Escape')) {
+      // Not for the card after all: the text goes on in the message box, and nothing stronger stays selected.
+      event.preventDefault(); setSelected('once'); goBack(typed ? from.typed + event.key : '');
+    }
   }}>
     <div ref={optionsRef} role="radiogroup" aria-label={tr('审批决定')} className="xn-permission-dialog__choices">
       {choices.map((choice, index) => <button type="button" key={choice.id} role="radio" aria-checked={selected === choice.id}

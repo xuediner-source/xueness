@@ -3,13 +3,14 @@
  * built once per invocation without a listener, a scheduler or a Python
  * backend (`xueness.cli` calls the plugin functions directly).
  */
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pyJsonDumps } from "@xueness/contracts";
-import { NativeFileLocks, SessionStore } from "@xueness/sessions";
+import { NativeFileLocks, realish, SessionStore } from "@xueness/sessions";
 import { createSessionsStore } from '@xueness/plugin-sessions';
+import { isTooBroadNativeRoot } from "@xueness/plugin-settings";
 import { createApplicationApi, type ApplicationApi, type ApplicationApiOptions } from "../application-api.ts";
 import { effectivePlugins } from "../plugin-state.ts";
 import { pyRepr, type Args, type Parser } from "./argparse.ts";
@@ -61,6 +62,9 @@ export class Cli {
   #store: SessionStore | null = null;
   #locks: NativeFileLocks | null = null;
   #enabled: ((id: string) => boolean) | null = null;
+  /** What this command may work in besides the configured folders. */
+  readonly #folders = new Set<string>();
+  readonly #named = new Set<string>();
 
   constructor(args: Args, parser: Parser, projectRoot = PROJECT_ROOT) {
     this.args = args;
@@ -69,6 +73,21 @@ export class Cli {
     this.state = resolve(String(args.state));
     this.stateText = pyPath(args.state);
     this.language = args.language === "en" ? "en" : "zh";
+    if (!isTooBroadNativeRoot(process.cwd())) this.trust(process.cwd());
+    this.trust(args.root);
+  }
+
+  /** A folder the person named or stands in: this process may work there, as `new` and `run` do. Nothing is stored. */
+  trust(folder: unknown): void {
+    if (typeof folder !== "string" || !folder) return;
+    try { const path = realish(resolve(folder)); if (statSync(path).isDirectory()) this.#folders.add(path); } catch { /* the command itself says what is wrong with it */ }
+  }
+
+  /** The folder of a conversation the person named. */
+  async trustSession(id: string): Promise<void> {
+    if (this.#named.has(id) || !/^[0-9a-f]{32}$/u.test(id)) return;
+    this.#named.add(id);
+    try { this.trust((await (await this.store()).load(id)).root); } catch { /* no such conversation: the command says so */ }
   }
 
   /** The parser of the running subcommand (argparse errors name it). */
@@ -84,7 +103,9 @@ export class Cli {
       const webRuns = existsSync(join(this.projectRoot, "webapp")) && resolve(this.state) === resolve(join(this.projectRoot, ".state"))
         ? join(this.projectRoot, ".web-runs") : join(this.state, "web-runs");
       this.#host = createApplicationApi({ projectRoot: this.projectRoot, stateDir: this.state, webRuns, cwd: process.cwd(),
-        allowReal: allowRealDefault(), scheduler: false, ...this.overrides, ...(agent ? { agent } : {}) });
+        allowReal: allowRealDefault(), scheduler: false, ...this.overrides, ...(agent ? { agent } : {}),
+        // A host with roots of its own (the app server, which other programs talk to) keeps to them.
+        ...(this.overrides.workspaceRoots ? {} : { ownFolders: () => [...this.#folders] }) });
     }
     return this.#host;
   }
@@ -109,6 +130,7 @@ export class Cli {
       }
     }
     const parts = pathname.split("/").filter(Boolean).map(decodeURIComponent);
+    if (parts[1] === "sessions" && parts[2]) await this.trustSession(parts[2]);
     const reply = await host.dispatch(method, parts, mergedQuery, data);
     return reply === null ? [404, { error: "not found" }] : [reply[0], reply[1]];
   }

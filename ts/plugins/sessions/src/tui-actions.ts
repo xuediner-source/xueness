@@ -20,7 +20,8 @@ export async function updateTuiMenu(host: TuiActionHost, explicit?: "session" | 
   const { ui, port } = host;
   if (!port || ui.dialog || ui.child || ui.running && ui.prompt !== null) return;
   const editor = activeEditor(ui), request = ++ui.menuRequest;
-  if (!explicit && ui.dismissedMenu === editor.value) return;
+  // Dismissed, or nothing left to complete: a menu from before does not belong to this text.
+  if (!explicit && ui.dismissedMenu === editor.value) { if (ui.menu) { ui.menu = null; host.schedule(); } return; }
   const query = explicit ? { kind: explicit as TuiMenuKind, query: "", from: 0, to: editor.value.length }
     : /^\/resume(?:\s|$)/.test(editor.value) ? { kind: "session" as const, query: editor.value.slice(7).trim(), from: 0, to: editor.value.length }
     : menuQuery(editor.value, editor.cursor);
@@ -156,7 +157,7 @@ export function handleTuiMouse(host: TuiActionHost, event: TuiMouse): void {
       if (selected && selected.start.line === point.line && selected.start.column === point.column) {
         ui.selection = null;
         const line = frame.visibleLines[point.line - frame.transcriptTop];
-        if (line?.action?.startsWith("toggle:")) toggleEntry(ui.child ?? ui.document, line.action.slice(7));
+        if (line?.action?.startsWith("toggle:")) { toggleEntry(ui.child ?? ui.document, line.action.slice(7)); ui.toggled = true; }
         else if (line?.action?.startsWith("retry:")) { ui.draft.replace(line.action.slice(6)); host.submit(); }
       } else if (selected) selected.end = point;
     }

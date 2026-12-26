@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, unlinkSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isDict, pyDecodeUtf8, pyEncodeUtf8, pyJsonDumps, pyJsonLoads, pyLen } from "@xueness/contracts";
-import { isLink, type Session } from "@xueness/sessions";
+import { isLink, MAX_MESSAGE_CHARS, type Session } from "@xueness/sessions";
 import { AttachmentFiles } from "./attachment-fs.ts";
 import { AttachmentError, attachmentKeys, sessionSelection, type AttachmentRow as Row } from "./attachment-types.ts";
 const MAX_BYTES = 512 * 1024, MAX_RECEIPTS = 64;
@@ -86,7 +86,7 @@ export class RestoreReceipts {
 export function replayRestore(record: Row): Row {
   if (record.status !== "committed") throw new AttachmentError("restore request aborted or outcome unknown; query original restoreId", 409);
   const r = record.result;
-  if (!isDict(r) || r.root !== record.root || typeof r.text !== "string" || pyLen(r.text) > 50000 || !Array.isArray(r.refs) || r.refs.length !== record.refs.length || r.refs.some((ref, i) => !isDict(ref) || ref.id !== record.refs[i])) throw new AttachmentError("restore result unavailable", 409);
+  if (!isDict(r) || r.root !== record.root || typeof r.text !== "string" || pyLen(r.text) > MAX_MESSAGE_CHARS || !Array.isArray(r.refs) || r.refs.length !== record.refs.length || r.refs.some((ref, i) => !isDict(ref) || ref.id !== record.refs[i])) throw new AttachmentError("restore result unavailable", 409);
   return r;
 }
 export async function restoreEpoch(files: AttachmentFiles, data: unknown): Promise<Row> {

@@ -197,6 +197,7 @@ export function WorkbenchStartView({
             draftKey="new-task"
             workspaceKey={workspaceKey}
             variant="docked"
+            autoFocus
             topContent={claudexAppearance ? undefined : workspaceContext}
             onSend={onSend}
             disabled={busy || !commandRoot || !isPluginEffective("sessions")}

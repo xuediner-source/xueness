@@ -2,7 +2,7 @@
 import { closeSync, constants, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, rmdirSync, unlinkSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { isDict, pyDecodeUtf8, pyEncodeUtf8, pyJsonDumps, pyJsonLoads, pyLen } from "@xueness/contracts";
-import { isLink, KeyedMutex, mkstemp, protectPrivateDirectory, protectPrivateFile, readRegularBeneath, realish, replaceFile, writeAll, type FileLockHandle, type Session } from "@xueness/sessions";
+import { isLink, KeyedMutex, MAX_SESSION_FILE_BYTES, mkstemp, protectPrivateDirectory, protectPrivateFile, readRegularBeneath, realish, replaceFile, writeAll, type FileLockHandle, type Session } from "@xueness/sessions";
 import { MediaArtifactStore } from "./media-store.ts";
 import { Owner } from "./media-owner.ts";
 import { AttachmentError, attachmentToken, digest, IMAGE_BYTES, ORIGINS, sessionSelection, validName, type AttachmentOptions, type AttachmentRow } from "./attachment-types.ts";
@@ -14,6 +14,7 @@ const isWithinRoot = (base: string, target: string): boolean => {
   return rel === "" || (rel !== ".." && !rel.startsWith(".." + sep) && !rel.startsWith("../") && !isAbsolute(rel));
 };
 
+const sessionRoots = new Map<string, { stamp: string; root: string }>();
 export class AttachmentFiles {
   readonly options: AttachmentOptions;
   constructor(options: AttachmentOptions) { this.options = options; }
@@ -36,15 +37,24 @@ export class AttachmentFiles {
   /** Composer reads are bounded snapshots; they never repair or rewrite journals. */
   session(sid: string): Session | null {
     try {
-      const path = this.options.store.pathFor(sid), maximum = 8 * 1024 * 1024;
+      const path = this.options.store.pathFor(sid), maximum = MAX_SESSION_FILE_BYTES;
       const read = readRegularBeneath(this.options.store.directory, basename(path), maximum + 1);
       if (!read || read.size > maximum || read.raw.length > maximum) return null;
       const value = pyJsonLoads(pyDecodeUtf8(read.raw), { lossless: true });
       return isDict(value) && value.id === sid ? value : null;
     } catch { return null; }
   }
+  /** The conversation's folder. Every piece of an upload asks for it, so a large file is read once while it stays the same. */
+  #rootOf(sid: string): string | null {
+    let path: string, stamp: string;
+    try { path = this.options.store.pathFor(sid); const info = lstatSync(path, { bigint: true }); stamp = [info.dev, info.ino, info.size, info.mtimeNs].join(":"); } catch { return null; }
+    const known = sessionRoots.get(path); if (known?.stamp === stamp) return known.root;
+    const root = this.session(sid)?.root; if (typeof root !== "string") return null;
+    sessionRoots.delete(path); sessionRoots.set(path, { stamp, root }); if (sessionRoots.size > 32) sessionRoots.delete(sessionRoots.keys().next().value!);
+    return root;
+  }
   async scope(root: string, sid: string | null): Promise<string> {
-    if (sid) { const session = this.session(sid); if (!session || typeof session.root !== "string" || realish(session.root) !== root) throw new AttachmentError("workspace root not permitted"); }
+    if (sid) { const own = this.#rootOf(sid); if (own === null || realish(own) !== root) throw new AttachmentError("workspace root not permitted"); }
     const directory = join(this.base(), this.scopeName(root, sid)); this.privateDirectory(directory); return directory;
   }
   path(directory: string, id: string, suffix = ".json"): string { return join(directory, attachmentToken(id) + suffix); }

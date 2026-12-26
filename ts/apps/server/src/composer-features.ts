@@ -7,6 +7,8 @@ import { createCommandsApi, expandCommand, loadCommands } from "@xueness/plugin-
 import { BUNDLED_SKILLS_DIR, listAll, pythonCatalog, readSkill } from "@xueness/plugin-skills";
 import { branchCatalog, GitError, switchBranch } from "@xueness/plugin-git";
 import type { AuxText } from "./aux-text.ts";
+import { documentReader } from "./document-reader.ts";
+import { visionReady } from "./vision-host.ts";
 import { composerModels, CONFIGURATION_GUIDANCE, resolveSavedProvider, type ProfileStore } from "@xueness/plugin-providers";
 import { expandUser } from "@xueness/plugin-settings";
 import { ComposerError, createComposerApi, type ComposerRemotePort } from "@xueness/plugin-sessions";
@@ -51,6 +53,8 @@ export function createComposerFeatures(o: ComposerFeatureOptions) {
     models: () => composerModels(o.providers, o.env),
     resolveModel: (providerId, model, effort) => resolveSavedProvider(o.providers, { providerId, model, reasoningEffort: effort }),
     configurationGuidance: CONFIGURATION_GUIDANCE,
+    documentText: () => documentReader(o.enabled),
+    picturesRead: () => o.enabled("vision") && visionReady(o.stateDir),
     refineText: o.refineText,
     ...o.persistentMode ? { persistentMode: o.persistentMode } : {},
     ...o.remote ? { remote: o.remote } : {},

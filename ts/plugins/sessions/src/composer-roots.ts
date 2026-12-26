@@ -8,11 +8,15 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { pyCasefold, pyLen, pySlice, pyStrip, PyValueError } from "@xueness/contracts";
 import { realish, type Session, type SessionStore } from "@xueness/sessions";
 import { AttachmentFiles } from "./attachment-fs.ts";
+import type { DocumentReader } from "./attachment-text.ts";
 
 export class ComposerError extends PyValueError {
   override name = "ComposerError";
   readonly status: number;
-  constructor(status: number, message: string) { super(message); this.status = status; }
+  /** Names the reason for the page, which says it in the reader's language. */
+  readonly code: string | null;
+  readonly details: Record<string, unknown>;
+  constructor(status: number, message: string, code: string | null = null, details: Record<string, unknown> = {}) { super(message); this.status = status; this.code = code; this.details = details; }
 }
 export const SID_RE = /^[0-9a-f]{32}$/;
 export const IGNORED_DIRS = new Set([".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".state", ".web-runs"]);
@@ -29,6 +33,8 @@ export interface ComposerScope {
   defaultRoot(): string;
   /** `Path.expanduser`, as the settings plugin applies it. */
   expandUser?(path: string): string;
+  /** The Office plugin's reader, or null while the plugin is off. */
+  documentText?(): DocumentReader | null;
 }
 
 export function requireEnabled(o: Pick<ComposerScope, "enabled">, id: string): void {

@@ -122,7 +122,8 @@ async function prepareShellInvocation(
     binding.executable = provider.executable;
   }
 
-  const env = applyEnvOverlay(base.env, provider.envOverlay);
+  const pathName = Object.keys(base.env).find((key) => key.toLowerCase() === "path") ?? "PATH";
+  const env = applyEnvOverlay(base.env, { ...provider.envOverlay, ...provider.programs.length ? { [pathName]: [...provider.programs, base.env[pathName]].filter(Boolean).join(";") } : {} });
   const rootDir = runtimeOptions.stateDir ?? toolEnv.artifactsDir;
   const sources = [];
   if (config.captureInit) {

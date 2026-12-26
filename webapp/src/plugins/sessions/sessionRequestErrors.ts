@@ -61,11 +61,13 @@ export function createSessionHttpError(
   });
 }
 
+const connectionLostText = (): string => tr('网络连接中断，暂时无法确认这项操作的结果。请先检查会话状态；如果刚发送了内容，请查看回执后再决定是否重试。');
 /** Network failures can happen after a mutation was accepted; keep TypeError for retry/recovery semantics. */
 export function createSessionNetworkError(cause: TypeError, changes = true): TypeError {
-  if (!changes) return new TypeError(tr('连不上 Xueness 后台服务，正在自动重试。'), { cause });
-  return new TypeError(tr('网络连接中断，暂时无法确认这项操作的结果。请先检查会话状态；如果刚发送了内容，请查看回执后再决定是否重试。'), { cause });
+  return new TypeError(changes ? connectionLostText() : tr('连不上 Xueness 后台服务，正在自动重试。'), { cause });
 }
+/** The answer got lost on the way; what became of the work is in the conversation. */
+export const isConnectionLost = (error: string | undefined): boolean => error === connectionLostText();
 
 export function createUnreadableSessionResponseError(status: number, cause: unknown): SessionRequestError {
   return new SessionRequestError(tr('服务器返回的数据无法读取，结果暂时无法确认。请先检查会话状态和回执，再决定是否重试。'), {

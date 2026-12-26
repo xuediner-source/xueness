@@ -19,7 +19,7 @@ import {
   pyTruthy, PyKeyError, PyTypeError, PyValueError, pyTypeName, uuid4Hex,
 } from "@xueness/contracts";
 import {
-  fsyncDirectory, isLink, mkstemp, protectPrivateFile, realish, replaceFile, withFileLockSync, writeAll,
+  fsyncDirectory, guardedRead, isLink, mkstemp, protectPrivateFile, realish, replaceFile, withFileLockSync, writeAll,
 } from "@xueness/sessions";
 import { nextRun, validZone } from "./cron.ts";
 import { checkAllowedRoot } from "./off-peak-state.ts";
@@ -28,6 +28,7 @@ export type Row = Record<string, unknown>;
 
 /** The shared plugin-switch lock; the same name Python's `_config_lock` takes. */
 const LOCK_FILE = ".plugin-state.lock";
+const STATE_FILE = "automations.json";
 /** Python blocks forever; a minute means a wedged peer, and the critical section is short. */
 const LOCK_SECONDS = 60;
 const MAX_BYTES = 2_000_000;
@@ -184,7 +185,7 @@ export class Automations {
 
   constructor(state: string, options: AutomationOptions = {}) {
     this.state = state;
-    this.path = join(state, "automations.json");
+    this.path = join(state, STATE_FILE);
     this.#enabled = options.enabled ?? (() => true);
     const roots = options.allowedRoots;
     this.#allowedRoots = typeof roots === "function" ? roots : roots !== undefined ? () => roots : null;
@@ -194,9 +195,13 @@ export class Automations {
       ?? (bridgePlan === undefined ? minimalPlan : (plan, root) => bridgePlan.call(options.bridge, plan, root));
   }
 
-  /** `_load`: the stored rows, or none when the file does not exist yet. */
+  /** The stored rows, or none when the file does not exist yet. A damaged file gives way to its last good copy. */
   #load(): Row[] {
     if (isLink(this.path)) throw new PyValueError("automation state cannot be a symlink");
+    return guardedRead(this.state, STATE_FILE, () => this.#parse());
+  }
+
+  #parse(): Row[] {
     let raw: Buffer;
     try {
       raw = readFileSync(this.path);
@@ -215,7 +220,7 @@ export class Automations {
       // routes classify on that; keep the scanner's message.
       throw new PyValueError(error instanceof Error ? error.message : "invalid automation state");
     }
-    if (!Array.isArray(rows)) throw new PyValueError("invalid automation state");
+    if (!Array.isArray(rows) || !rows.every(isDict)) throw new PyValueError("invalid automation state");
     return rows as Row[];
   }
 

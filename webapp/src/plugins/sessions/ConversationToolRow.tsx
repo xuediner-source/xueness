@@ -10,6 +10,7 @@ import { ToolJudgeBadge } from '../tool_judge/ToolJudgeBadge';
 import { nativeToolPayload } from './nativeToolPayload';
 import { TOOL_DISPLAY_STATUS_LABELS } from './toolDisplayStatus';
 import { toolKindLabel, toolTarget } from './toolLabels';
+import { commandSummary } from './commandLines';
 import { useDisclosure } from './conversationDisclosure';
 import { rowData } from './conversationRows';
 import { toolPathDisplay } from './toolPathDisplay';
@@ -54,6 +55,8 @@ export function ToolRow({ row, pending, defaultOpen, findActive = false, effecti
   const primaryText = row.inputActivity ? '' : rendererId === 'fallback' ? '' : step ? step.target : cuaStep ? cuaStep.target : nativeSummary
     ? nativeSummary.url ?? nativeSummary.fields[0]?.value ?? '' : target?.text ?? '';
   const boundedPrimaryText = primaryText.length > TOOL_SUMMARY_LIMIT ? `${primaryText.slice(0, TOOL_SUMMARY_LIMIT)}…` : primaryText;
+  // One row can hold one line only; the count keeps the others from looking like a part of it.
+  const command = rendererId === 'exec' ? commandSummary(boundedPrimaryText) : null;
   const running = row.status === 'running' || row.status === 'queued';
   const failed = row.status === 'error';
   const baseStatus = row.inputActivity ? (getLocale() === 'en' ? 'Receiving tool input' : '正在接收工具输入') : pending ? tr('等待批准') : row.status === 'ok' ? undefined : tr(TOOL_DISPLAY_STATUS_LABELS[row.status]);
@@ -85,7 +88,8 @@ export function ToolRow({ row, pending, defaultOpen, findActive = false, effecti
     data-status={pending ? 'pendingApproval' : row.status} data-testid={`timeline-item-tool-${row.seq}`}>
     <summary><Icon size={16} /><span className="xn-zc-kind" data-running={running && !pending || undefined}>{kind}</span>
       {target?.path && boundedPrimaryText ? <FileTarget path={boundedPrimaryText} root={workspaceRoot} />
-        : <span className="xn-zc-tool-primary" title={boundedPrimaryText}>{boundedPrimaryText}</span>}
+        : <span className="xn-zc-tool-primary" title={boundedPrimaryText}>{command?.first ?? boundedPrimaryText}</span>}
+      {command && command.more > 0 && <small className="xn-zc-tool-more">{tf('+{0} 行', [command.more])}</small>}
       {diff && (diff.added > 0 || diff.removed > 0) && (
         <span className="xn-zc-diff-count" aria-label={tf("改动：+{0} -{1}", [diff.added, diff.removed])}>
           <span className="xn-diff-added">+{diff.added}</span>{" "}

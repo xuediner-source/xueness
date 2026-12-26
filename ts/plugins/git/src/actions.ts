@@ -3,10 +3,10 @@ import { spawn } from "node:child_process";
 import { closeSync, mkdtempSync, openSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gitSafeArgs } from "@xueness/sessions";
+import { gitSafeArgs, GIT_NULL_PATH } from "@xueness/sessions";
 import { pyDecodeUtf8, pyEncodeUtf8, pyLen, pyStrip, PyValueError, uuid4Hex } from "@xueness/contracts";
 export type Row = Record<string, any>;
-export const GIT_NULL_PATH = process.platform === "win32" ? "nul" : "/dev/null";
+export { GIT_NULL_PATH };
 export class GitError extends PyValueError { override name = "GitApiError"; readonly status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 
 function uncSharePrefix(path: string): string | null {
@@ -107,6 +107,6 @@ export async function restoreCheckpoint(root: string, id: string): Promise<Row> 
   if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id)) throw new PyValueError("invalid checkpoint");
   const hash = await gitCommand(root, ["rev-parse", "refs/xueness/checkpoints/" + id + "^{commit}"]), head = await gitCommand(root, ["rev-parse", "HEAD"]);
   await refuseIgnoredOverlap(root, head, hash); const recovery = await checkpoint(root, "Recovery before restoring " + id.slice(0, 8));
-  await refuseIgnoredOverlap(root, head, hash); await gitCommand(root, ["-c", "core.hooksPath=" + GIT_NULL_PATH, "restore", "--source=" + hash, "--worktree", "--", "."]);
+  await refuseIgnoredOverlap(root, head, hash); await gitCommand(root, ["restore", "--source=" + hash, "--worktree", "--", "."]);
   return { restored: id, recovery };
 }

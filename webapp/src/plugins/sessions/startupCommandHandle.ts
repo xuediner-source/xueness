@@ -6,6 +6,7 @@
  */
 import type { SessionCommandClient } from './commandClient';
 import { CommandReceiptLedger, type PendingCommandReference } from './commandLedger';
+import { commandInFlight } from './commandsInFlight';
 import { requestGet, requestPost } from './sessionHttp';
 
 type CommandModule = typeof import('./commandClient');
@@ -59,9 +60,9 @@ class StartupCommandHandle {
     return this.instance ? this.instance.isEffective() : !this.disposed && this.effective();
   }
 
-  /** Nothing can be in flight before the real client exists. */
+  /** Before the real client exists only another client of this page can have sent it. */
   isInFlight(sessionId: string | null, commandId: string): boolean {
-    return this.instance?.isInFlight(sessionId, commandId) ?? false;
+    return this.instance?.isInFlight(sessionId, commandId) ?? commandInFlight(commandId);
   }
 
   pendingCommands(): PendingCommandReference[] {

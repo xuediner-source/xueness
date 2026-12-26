@@ -15,8 +15,9 @@ import type { WorkbenchPanel } from "../../xuenessPluginRegistry";
 import { DeliveryUnconfirmedError } from './submissionTransport';
 import { guideCurrentTurn, reserveQueuedMessageNow } from './steeringApi';
 import type { InputDelivery } from './CurrentTurnInput';
-import { actionableTurn, canAdmitSessionMutation, canAdmitSessionFollowup, sessionFollowupProof } from './CommandReceiptRecovery';
+import { actionableTurn, canAdmitSessionMutation, canAdmitSessionFollowup, queryOriginalPaneReceipts, sessionFollowupProof } from './CommandReceiptRecovery';
 import { manualCompactNotice, parseCompactCommand, requestManualCompact } from './manualCompact';
+import { NOTICE_MS, SETTLE_MS, followupMessage, turnEndedMeanwhile, waitUntil } from './afterTurn';
 import { trackSessionId, type SessionActivity } from "./workbenchSessionState";
 import type { WorkbenchSessionData } from "./useWorkbenchSessionData";
 import type { SessionRunActions } from "./useSessionRunActions";
@@ -78,22 +79,36 @@ export function useSessionSend({ activeId, activeIdRef, setActiveId, setPanel, i
           setBusy(false);
         }
       }
-      const proof = sessionFollowupProof(session);
-      const observedTurn = actionableTurn(session);
-      const followupCurrent = () => {
-        const latest = sessionSnapshotRef.current;
-        return mountedRef.current && activeIdRef.current === targetSessionId && pluginEffectiveRef.current('sessions')
-          && latest?.id === targetSessionId && latest.root === session.root && latest.status === 'running'
-          && !!observedTurn && actionableTurn(latest) === observedTurn
-          && (!proof || latest.active_run_command_id === proof.runCommandId);
+      const here = () => mountedRef.current && activeIdRef.current === targetSessionId && pluginEffectiveRef.current('sessions');
+      const latest = () => { const value = sessionSnapshotRef.current; return value?.id === targetSessionId ? value : null; };
+      const turnOver = () => { const value = latest(); return !!value && value.status !== 'running' && value.streaming?.status !== 'streaming'; };
+      /** This page still awaits the answer to a command of its own, usually the run whose text is on the screen already. */
+      const awaiting = () => runRequestSessionsRef.current.has(targetSessionId)
+        || sessionCommands.pendingCommands().some(row => row.sessionId === targetSessionId && sessionCommands.isInFlight(targetSessionId, row.commandId));
+      const admission = () => {
+        const current = latest(), proof = sessionFollowupProof(current), observedTurn = actionableTurn(current);
+        const followupCurrent = () => {
+          const now = latest();
+          return here() && !!now && now.root === session.root && now.status === 'running'
+            && !!observedTurn && actionableTurn(now) === observedTurn
+            && (!proof || now.active_run_command_id === proof.runCommandId);
+        };
+        return { proof, followupCurrent, turnId: current?.active_turn_id, admitted: canAdmitSessionFollowup(sessionCommands,targetSessionId,proof,followupCurrent) };
       };
-      if (sessionCommands.recoveryStorageError() || (running
-        ? !canAdmitSessionFollowup(sessionCommands,targetSessionId,proof,followupCurrent)
-        : sessionCommands.pendingCommands().some(row=>row.sessionId===targetSessionId))) {
+      // At the edges of a turn there is for a moment neither a turn to add to nor an idle session.
+      if (running && !turnOver() && !admission().admitted) await waitUntil(() => turnOver() || admission().admitted, here, NOTICE_MS);
+      const following = running && !turnOver();
+      // A command that never got its answer: ask the server for the result before saying that it is unknown.
+      const lost = following ? [] : sessionCommands.pendingCommands().filter(row => row.sessionId === targetSessionId && !sessionCommands.isInFlight(targetSessionId, row.commandId));
+      if (lost.length) await queryOriginalPaneReceipts(sessionCommands, lost, here).catch(() => undefined);
+      const { proof, followupCurrent, turnId, admitted } = admission();
+      if (sessionCommands.recoveryStorageError() || (following
+        ? !admitted
+        : !awaiting() && sessionCommands.pendingCommands().some(row=>row.sessionId===targetSessionId))) {
         throw new Error(sessionCommands.recoveryStorageError() || tr('命令结果仍未确认，请勿重复提交。'));
       }
       const value = text.trim() || tr("附件与上下文");
-      if (running) {
+      const sendFollowup = async (): Promise<boolean> => {
         const selectedDelivery = delivery ?? 'guide';
         if (queueSubmittingSessionsRef.current.has(targetSessionId)) return false;
         queueSubmittingSessionsRef.current.add(targetSessionId);
@@ -109,8 +124,8 @@ export function useSessionSend({ activeId, activeIdRef, setActiveId, setPanel, i
             reasoning_effort: selected.reasoning_effort,
           });
           if (!canAdmitSessionFollowup(sessionCommands,targetSessionId,proof,followupCurrent)) throw new Error('The observed follow-up turn is no longer current');
-          if (selectedDelivery === 'guide' && session?.active_turn_id) {
-            const guided = await guideCurrentTurn(targetSessionId, session.active_turn_id, value, prepared.token,
+          if (selectedDelivery === 'guide' && turnId) {
+            const guided = await guideCurrentTurn(targetSessionId, turnId, value, prepared.token,
               () => canAdmitSessionFollowup(sessionCommands,targetSessionId,proof,followupCurrent));
             if (!guided.ok) {
               await loadActive(targetSessionId, false);
@@ -129,7 +144,6 @@ export function useSessionSend({ activeId, activeIdRef, setActiveId, setPanel, i
           }
           onAccepted?.();
           if (selectedDelivery === 'startNow' && sessionCommands.isEffective()) {
-            const turnId = session?.active_turn_id;
             if (!turnId) {
               setQueueError({ sessionId: targetSessionId, message: tr('无法立即发送：当前轮次已结束。消息已保留在队列中。') });
             } else {
@@ -148,8 +162,17 @@ export function useSessionSend({ activeId, activeIdRef, setActiveId, setPanel, i
           queueSubmittingSessionsRef.current.delete(targetSessionId);
           setQueueSubmittingSessions(new Set(queueSubmittingSessionsRef.current));
         }
-      }
-      if (busy) return false;
+      };
+      if (following) {
+        try { return await sendFollowup(); }
+        catch (reason) {
+          // Refused because its turn ended on the way: then it is the first message of the next one.
+          const message = reason instanceof Error ? reason.message : String(reason);
+          if (reason instanceof DeliveryUnconfirmedError || !turnEndedMeanwhile(message)) throw reason;
+          if (!await waitUntil(turnOver, here, NOTICE_MS)) throw new Error(followupMessage(message));
+        }
+      } else if (busy && !running) return false;
+      if (awaiting() && !await waitUntil(() => !awaiting(), () => here() && turnOver(), SETTLE_MS)) throw new Error(tr('上一轮还在收尾，请稍等再发送。'));
       const selected = getRunChoices();
       if (input?.capabilities?.includes("browser.composer_operation") && isPluginEffective("browser")) selected.browser = true;
       let accepted = false;

@@ -1,3 +1,4 @@
+import { t as tr } from '../../i18n';
 import { type CommandReceiptStorage } from './commandLedger';
 import { couldHaveBeenAccepted } from './submissionTransport';
 import { CommandDeliveryUnconfirmedError } from './commandReceipt';
@@ -60,7 +61,7 @@ export type RememberedCommand = {
 
 export class CommandRefusedError extends Error {
   constructor(readonly ack: SessionCommandAck) {
-    super(ack.message || ack.reasonCode || `Command ${ack.originalStatus ?? ack.status}`);
+    super(ack.reasonCode === 'command_interrupted' ? tr('这个操作没有得到结果就结束了，以会话里看到的为准。') : ack.message || ack.reasonCode || `Command ${ack.originalStatus ?? ack.status}`);
     this.name = 'CommandRefusedError';
   }
 }

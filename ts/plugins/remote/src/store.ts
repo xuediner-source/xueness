@@ -29,8 +29,8 @@ const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}/;
 const HOST_PATTERN = /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}/;
 const USER_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]{0,63}/;
 const SECRET_KEY = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL/i;
-/** `os.devnull` is `nul` on Windows, not `NUL`. */
-const SSH_DEVNULL = process.platform === "win32" ? "nul" : "/dev/null";
+/** No configuration file at all. Unlike a null device, every ssh program knows this word, the one that comes with Git for Windows too. */
+export const SSH_NO_CONFIG: readonly string[] = Object.freeze(["-F", "none"]);
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 const NONBLOCK = constants.O_NONBLOCK ?? 0;
 const SHARING = new Set(["EPERM", "EBUSY", "EACCES"]);
@@ -64,7 +64,7 @@ function portOf(row: Record<string, unknown>): number {
 
 function directoryOf(row: Record<string, unknown>): string {
   const value = Object.hasOwn(row, "directory") ? row.directory : ".";
-  if (typeof value !== "string" || pyLen(value) > 1000 || value.includes("\0")) fail("invalid remote directory");
+  if (typeof value !== "string" || pyLen(value) > 1000 || /[\u0000-\u001f\u007f]/u.test(value)) fail("invalid remote directory");
   return value;
 }
 
@@ -125,11 +125,11 @@ export function posixOrThrow(row: RemoteConnection): void {
   if (row.system !== "posix") fail("invalid remote system");
 }
 
-/** `_ssh_argv`, including `-F` pointed at `os.devnull`. */
-export function sshArgv(row: RemoteConnection, remoteCommand: string): string[] {
+/** `_ssh_argv`: no configuration file, no questions, only known hosts. `extra` holds further ssh options. */
+export function sshArgv(row: RemoteConnection, remoteCommand: string, extra: readonly string[] = []): string[] {
   return [
-    "ssh", "-F", SSH_DEVNULL, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-    "-o", "ConnectTimeout=10", "-p", String(row.port), `${row.user}@${row.host}`, remoteCommand,
+    "ssh", ...SSH_NO_CONFIG, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+    "-o", "ConnectTimeout=10", ...extra, "-p", String(row.port), `${row.user}@${row.host}`, remoteCommand,
   ];
 }
 

@@ -9,7 +9,7 @@
  */
 import { join } from "node:path";
 import { isDict } from "@xueness/contracts";
-import { checkEndpointKey, endpointKey, EndpointSettingsError, normalizeEndpoint, publicEndpoint, readSettingsFile, saveEndpointKey, writeSettingsFile, type ModelEndpoint } from "@xueness/sessions";
+import { checkEndpointKey, endpointKey, EndpointSettingsError, guardedSettings, normalizeEndpoint, publicEndpoint, saveEndpointKey, writeSettingsFile, type ModelEndpoint } from "@xueness/sessions";
 
 export interface VisionSelection { providerId: string; model: string | null }
 export type VisionEndpoint = ModelEndpoint;
@@ -59,10 +59,9 @@ export function normalizeVisionSettings(value: unknown, base: Readonly<VisionSet
     confirmBeforeSending: merged.confirmBeforeSending as boolean, splitLarge: merged.splitLarge as boolean };
 }
 
-/** Stored settings; a missing file is the defaults. A link, an oversized or an invalid file is refused. */
+/** Stored settings; a missing file is the defaults. A damaged file gives way to its last good copy; a link is refused. */
 export function readVisionSettings(stateDir: string): VisionSettings {
-  const stored = readSettingsFile(visionSettingsPath(stateDir));
-  return stored === null ? { ...DEFAULT_VISION_SETTINGS } : normalizeVisionSettings(stored);
+  return guardedSettings(stateDir, "vision/settings.json", KEYS, normalizeVisionSettings) ?? { ...DEFAULT_VISION_SETTINGS };
 }
 
 /** Unreadable settings mean "off, and ask": a damaged file never sends an image. */

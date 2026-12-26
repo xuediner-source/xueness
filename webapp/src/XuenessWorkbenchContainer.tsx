@@ -53,7 +53,7 @@ import { CodeDisplayProvider } from "./ui/codeDisplaySettings";
 import { FeatureUnavailable, ServiceUnavailable, usePanelResource, usePluginCatalog } from "./plugins/shared";
 import { useWorkbenchSettings } from "./plugins/settings/useWorkbenchSettings";
 import { useWorkbenchGlobalShortcuts } from './plugins/settings/workbenchShortcutActions';
-import { DesktopPermissionOnboarding, DesktopUpdates, SkillsSection, WhatsNewNotice } from "./plugins/settings/workbenchSettingsViews";
+import { DesktopPermissionOnboarding, DesktopUpdates, SkillsSection, StateRepairNotice, WhatsNewNotice } from "./plugins/settings/workbenchSettingsViews";
 import { usePanelHistory } from "./plugins/settings/usePanelHistory";
 import { useWorkbenchFiles } from "./plugins/files/useWorkbenchFiles";
 import { useDefaultModelSelection } from "./plugins/providers/useDefaultModelSelection";
@@ -147,12 +147,13 @@ export function XuenessWorkbenchContainer() {
   const { remoteAdapter, setRemoteDialogOpen, chooseWorkspace } = workspace;
   const { receiveFocusedIdentity, scopedSidePanel } = usePrimarySidePanelBinding({ activeId, remoteChoice: choices.remote, session, remoteAdapter, isPluginEffective });
 
+  const openSettings = (section: string) => { settings.setSettingsSection(section); setPanel("settings"); };
   // -- primary composers & plugin slots --------------------------------------
   const { composerShared, composerStartActions, composerModelRecovery, hydrateEmptyPrimaryDraftScope } = useWorkbenchComposerProps({ composer, isPluginEffective, activeId,
     setPanel, setGoalEditorOpen, composerRunning, composerModelReady, composerDraftStore, heroInputRef, settingsValues, shortcutBindings, files: filesPanel.files,
     controls: <WorkbenchComposerControls composer={composer} defaultModel={defaultModel} isPluginEffective={isPluginEffective} setPanel={setPanel} activeId={activeId}
       session={session} busy={busy} branchBusy={workspace.branchBusy} composerRunning={composerRunning} livePermissions={livePermissions} contextReading={contextReading}
-      settingsValues={settingsValues} openSettings={section => { settings.setSettingsSection(section); setPanel("settings"); }} /> });
+      settingsValues={settingsValues} openSettings={openSettings} /> });
   const workspaceContext = <WorkbenchWorkspaceContext composer={composer} workspace={workspace} isPluginEffective={isPluginEffective} busy={busy} setRunError={setRunError} />;
 
   const { capSections, loadCapSlot, capDialog, setCapDialog, capDialogError, capDialogBusy, handleCapSubmit } = useCapabilitySections({
@@ -249,6 +250,8 @@ export function XuenessWorkbenchContainer() {
           </div>
         )}
 
+        {isPluginEffective("settings") && <Suspense fallback={null}><StateRepairNotice /></Suspense>}
+
         <RegionBoundary resetKey={`${panel}:${activeId ?? "hero"}`} onReload={() => window.location.reload()} onRecover={() => setPanel("plugins")}>
           <Suspense fallback={<p role="status" className="xn-view-loading">{tr("正在加载界面…")}</p>}>
             {serviceUnavailable && panel !== "plugins" ? (
@@ -270,7 +273,7 @@ export function XuenessWorkbenchContainer() {
               </div>
             ) : (
               <WorkbenchPrimaryStage
-                panel={panel} setPanel={setPanel} activeId={activeId} locale={locale} isPluginEffective={isPluginEffective}
+                panel={panel} setPanel={setPanel} openSettings={openSettings} activeId={activeId} locale={locale} isPluginEffective={isPluginEffective}
                 effectivePluginIds={pluginAvailability.effectiveIds} isSessionsEffective={isSessionsEffective} settingsValues={settingsValues}
                 shortcutBindings={shortcutBindings} lightweightLayout={lightweightLayout} claudexAppearance={claudexAppearance}
                 composerShared={composerShared} composerModelRecovery={composerModelRecovery} hydrateEmptyPrimaryDraftScope={hydrateEmptyPrimaryDraftScope}

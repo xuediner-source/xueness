@@ -17,7 +17,7 @@ import { editorStateForPlainText } from './composerEditorState';
 import { promotePaneQueuedMessage, type PaneGuidanceTransport } from './paneWorkflowActions';
 import type { InputDelivery } from './CurrentTurnInput';
 import type { QueueWithdrawal } from './queueApi';
-import { validateCreateCommandResult } from './commandReceipt';
+import { commandInterrupted, validateCreateCommandResult } from './commandReceipt';
 import { canAdmitSessionFollowup } from './CommandReceiptRecovery';
 import type { FollowupProof } from './commandLedger';
 
@@ -118,6 +118,22 @@ export function paneDraftAdmission(identity: PaneIdentity): Readonly<DraftAdmiss
   return draftAdmissions.get(paneBindingKey(identity));
 }
 
+/** The first run of a new session can fail after its pane already shows the session; the pane that shows it then says why. */
+const createdRunErrors = new Map<string, string>();
+const createdRunListeners = new Map<string, Set<(message: string) => void>>();
+function reportCreatedRun(sessionId: string, message: string): void {
+  const listeners = createdRunListeners.get(sessionId);
+  if (listeners?.size) listeners.forEach(listener => listener(message));
+  else { if (createdRunErrors.size >= 64) createdRunErrors.delete(createdRunErrors.keys().next().value!); createdRunErrors.set(sessionId, message); }
+}
+export function subscribeCreatedRun(sessionId: string, listener: (message: string) => void): () => void {
+  const early = createdRunErrors.get(sessionId);
+  if (early !== undefined) { createdRunErrors.delete(sessionId); listener(early); }
+  const listeners = createdRunListeners.get(sessionId) ?? new Set();
+  listeners.add(listener); createdRunListeners.set(sessionId, listeners);
+  return () => { listeners.delete(listener); if (!listeners.size) createdRunListeners.delete(sessionId); };
+}
+
 export function retirePromotedDraftAdmissions(sessionId: string, composerKey: string): string | null {
   let error: string | null = null;
   for (const [key, value] of draftAdmissions) {
@@ -151,8 +167,8 @@ export async function recoverPaneDraftCreation(identity: PaneIdentity, adapter: 
     const ack = await commands.queryCreate(admission.commandId);
     if (!current() || ack === 'unknown') return false;
     const status = ack.status === 'duplicate' ? ack.originalStatus : ack.status;
-    if (status === 'rejected' || status === 'stale') {
-      // These are pre-admission refusals. Never release an uncertain/failed create,
+    if (status === 'rejected' || status === 'stale' || commandInterrupted(ack)) {
+      // These are pre-admission refusals, or the program ended with the command: if it did create a session, the list shows it. Never release an uncertain/failed create,
       // or a contradictory refusal containing an already-created identity.
       if (ack.result && typeof ack.result === 'object' && 'id' in ack.result) return false;
       draftAdmissions.delete(key);
@@ -173,6 +189,8 @@ export async function submitPaneDraftTurn(args: Omit<SecondaryPaneSubmitArgs, 's
   onSessionPromoted: (sessionId: string) => void;
   onRunError?: (message: string) => void;
   draftStore?: DraftStore;
+  /** A command client of its own for this one creation. It outlives the draft, so the pane can show the session while its first run goes on. */
+  createCommands?: (isEffective: () => boolean) => SessionCommandClient;
 }): Promise<boolean> {
   const { identity, commands, choices, ensurePermission, onChoicesChange, onAccepted, onSessionPromoted } = args;
   const remote = !!identity.scope.remoteConnectionId;
@@ -190,7 +208,10 @@ export async function submitPaneDraftTurn(args: Omit<SecondaryPaneSubmitArgs, 's
   if (draftAdmissions.size >= 128) throw new Error(tr('仍有待确认的分屏会话，请先检查会话列表。'));
   const admission: DraftAdmission = { phase: 'pending', composerKey: paneComposerKey(identity), draftStore: args.draftStore,
     ...(remote ? { remoteScope: remoteReceiptScope(args.remoteAdapter!) } : {}) };
+  let promoted = false;
   draftAdmissions.set(key, admission); publishDraftAdmission(key);
+  // The draft's own guard holds until the session exists. After that only the server and the connection decide.
+  const runner = args.createCommands?.(() => admission.sessionId ? !remote || remotePaneCreationReady(identity, args.remoteAdapter) : current());
   try {
     const confirmed = await ensurePermission(copyPaneRunOptions(choices), args.permissionMode);
     if (!confirmed || !current()) return false;
@@ -202,18 +223,24 @@ export async function submitPaneDraftTurn(args: Omit<SecondaryPaneSubmitArgs, 's
       ...(confirmed.reasoning_effort ? { reasoning_effort: confirmed.reasoning_effort } : {}),
     });
     if (!current()) return false;
-    const gated = new Proxy(commands, { get(target, property) {
+    const gated = runner ?? new Proxy(commands, { get(target, property) {
       if (property === 'isEffective') return current;
       const value = Reflect.get(target, property);
       return typeof value === 'function' ? value.bind(target) : value;
     } });
     const result = await createSession(args.text.trim() || tr('附件与上下文'), { ...confirmed, goal: prepared.goal },
       { ...(!remote && identity.scope.workspaceRoot ? { root: identity.scope.workspaceRoot } : {}), prepared_token: prepared.token }, id => {
-        // Keep the composer pending until run admission settles; a second Enter cannot create again.
+        // Without a client of its own the run needs this binding: the composer then stays pending until the run settles.
+        const here = !!runner && current();
         admission.sessionId = id;
+        if (!here) return;
+        // From here on the pane shows the conversation itself: its text, its approvals and its stop button.
+        admission.phase = 'created'; promoted = true;
+        onAccepted?.(); onSessionPromoted(id);
       }, gated);
     if (admission.sessionId) {
       admission.phase = 'created';
+      if (promoted) { if (!result.ok) reportCreatedRun(admission.sessionId, result.error); return true; }
       if (!result.ok) admission.error = result.error;
       if (current()) {
         onAccepted?.();
@@ -231,6 +258,7 @@ export async function submitPaneDraftTurn(args: Omit<SecondaryPaneSubmitArgs, 's
     if (error instanceof DeliveryUnconfirmedError && !admission.sessionId) admission.phase = 'unconfirmed';
     throw error;
   } finally {
+    runner?.dispose();
     if (admission.phase === 'pending' && !admission.sessionId) draftAdmissions.delete(key);
     publishDraftAdmission(key);
   }

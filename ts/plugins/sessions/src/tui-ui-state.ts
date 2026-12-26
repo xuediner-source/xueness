@@ -16,6 +16,8 @@ export function createTuiUiState(language: "zh" | "en") {
     exitPressedAt: 0, sidebarPressedAt: 0,
     selection: null as { start: { line: number; column: number }; end: { line: number; column: number } } | null,
     dragging: false,
+    /** A card was opened or closed with the mouse: its line stays where the pointer is. */
+    toggled: false,
   };
 }
 export type TuiUiState = ReturnType<typeof createTuiUiState>;

@@ -50,6 +50,8 @@ export interface ClassifiedModelFailure {
   retryAfterMs?: number;
   statusCode?: number;
   providerCode?: string;
+  /** The system's code for a connection that failed, such as ECONNREFUSED. */
+  networkCode?: string;
 }
 
 export const MODEL_FAILURE_MESSAGES = {
@@ -94,6 +96,7 @@ interface Facts {
   status?: number; category?: string; stage?: string; contextOverflow: boolean; transport?: string | null;
   providerCode?: string; code?: string; retryAfterMs?: number; markedRetryable: boolean; timeoutName: boolean;
   noRetry?: boolean;
+  networkCode?: string;
 }
 
 const TIMEOUT_CODES = new Set(["ETIMEDOUT", "ESOCKETTIMEDOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
@@ -110,10 +113,11 @@ function factsOf(error: unknown): Facts {
     if (error.status !== null) facts.status = error.status;
     if (error.providerCode !== null) facts.providerCode = error.providerCode;
     if (error.retryAfterMs !== null) facts.retryAfterMs = error.retryAfterMs;
+    if (error.networkCode !== null) facts.networkCode = error.networkCode;
     return facts;
   }
   if (error instanceof ProviderTransportError) {
-    return { category: error.category, contextOverflow: false, transport: error.hint, markedRetryable: false, timeoutName: error.category === "timeout" };
+    return { category: error.category, contextOverflow: false, transport: error.hint, markedRetryable: false, timeoutName: error.category === "timeout", ...error.code !== null ? { networkCode: error.code } : {} };
   }
   const record = typeof error === "object" && error !== null ? error as Record<string, unknown> : {};
   const rawStatus = record.status ?? record.statusCode;
@@ -135,6 +139,7 @@ function build(shape: Shape, facts: Facts, withDelay: boolean): ClassifiedModelF
   if (withDelay && effectiveRetryable && facts.retryAfterMs !== undefined) failure.retryAfterMs = facts.retryAfterMs;
   if (facts.status !== undefined) failure.statusCode = facts.status;
   if (facts.providerCode !== undefined) failure.providerCode = facts.providerCode;
+  if (facts.networkCode !== undefined) failure.networkCode = facts.networkCode;
   return failure;
 }
 

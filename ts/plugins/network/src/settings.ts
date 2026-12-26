@@ -6,7 +6,8 @@
  */
 import { closeSync, constants, lstatSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
-import { isDict, pyDecodeUtf8, pyJsonLoads, pyStrip, pyTruthy } from "@xueness/contracts";
+import { isDict, pyJsonLoads, pyStrip, pyTruthy } from "@xueness/contracts";
+import { guardedRead, noteUnreadable, settingsText } from "@xueness/sessions";
 import { NetworkError, type Row } from "./errors.ts";
 import { isGlobal, parseIp } from "./ip.ts";
 import { parseHttpsUrl, urlsplit } from "./urls.ts";
@@ -30,6 +31,7 @@ function networkDir(stateDir: string): string | null {
   return directory;
 }
 
+const INVALID = "network settings file is invalid";
 export function readJson(path: string): Row {
   let fd: number;
   try { if (lstatSync(path).isSymbolicLink()) throw new SettingsValueError("network settings file must not be a symlink, junction, or reparse point"); } catch (error) {
@@ -38,27 +40,32 @@ export function readJson(path: string): Row {
   }
   try { fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)); } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
-    throw new SettingsValueError("network settings file is unavailable");
+    throw Object.assign(new SettingsValueError("network settings file is unavailable"), { code: (error as NodeJS.ErrnoException).code });
   }
   const buffer = Buffer.alloc(MAX_SETTINGS_BYTES + 1);
   let size = 0;
   try { for (let read = 1; read > 0 && size < buffer.length; size += read) read = readSync(fd, buffer, size, buffer.length - size, null); }
-  catch { throw new SettingsValueError("network settings file is unavailable"); } finally { closeSync(fd); }
+  catch (error) { throw Object.assign(new SettingsValueError("network settings file is unavailable"), { code: (error as NodeJS.ErrnoException).code }); } finally { closeSync(fd); }
   if (size > MAX_SETTINGS_BYTES) throw new SettingsValueError("network settings file is too large");
   let value: unknown;
-  try { value = pyJsonLoads(pyDecodeUtf8(buffer.subarray(0, size))); } catch { throw new SettingsValueError("network settings file is invalid"); }
-  if (!isDict(value)) throw new SettingsValueError("network settings file is invalid");
+  try { value = pyJsonLoads(settingsText(buffer.subarray(0, size))); } catch { throw new SettingsValueError(INVALID); }
+  if (!isDict(value)) throw new SettingsValueError(INVALID);
   return value;
 }
 
 const fileIn = (stateDir: string, name: string): Row => { const directory = networkDir(stateDir); return directory ? readJson(join(directory, name)) : {}; };
-const readSettings = (stateDir: string): Row => fileIn(stateDir, "settings.json");
+export const readSettings = (stateDir: string): Row => networkDir(stateDir) ? guardedRead(stateDir, "network/settings.json", () => fileIn(stateDir, "settings.json")) : {};
 const savedKeyFrom = (value: Row): string => typeof value.apiKey === "string" && Array.from(value.apiKey).length <= MAX_KEY_LENGTH ? value.apiKey : "";
 function savedKey(stateDir: string, provider: Provider): string {
   if (provider === "searxng") return "";
-  return savedKeyFrom(fileIn(stateDir, provider === "brave" ? "search-key.json" : "search-key-tavily.json"));
+  return keyIn(stateDir, provider === "brave" ? "search-key.json" : "search-key-tavily.json");
 }
-const savedModelKey = (stateDir: string): string => savedKeyFrom(fileIn(stateDir, "search-model-key.json"));
+/** A key file nobody can read any more counts as no key: the page then asks for it again. */
+function keyIn(stateDir: string, name: string): string {
+  try { return savedKeyFrom(fileIn(stateDir, name)); }
+  catch (error) { if (!(error instanceof SettingsValueError) || error.message !== INVALID) throw error; noteUnreadable(stateDir, "network/" + name); return ""; }
+}
+const savedModelKey = (stateDir: string): string => keyIn(stateDir, "search-model-key.json");
 export const keyUsable = (value: unknown): value is string => typeof value === "string" && !!value && Array.from(value).length <= MAX_KEY_LENGTH && !/[\r\n]/.test(value);
 const providerOf = (settings: Row, env: Env): unknown => pyTruthy(settings.searchProvider) ? settings.searchProvider : env.XUENESS_SEARCH_PROVIDER ?? "brave";
 const isProvider = (value: unknown): value is Provider => typeof value === "string" && (PROVIDERS as readonly string[]).includes(value);

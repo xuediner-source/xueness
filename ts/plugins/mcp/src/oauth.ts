@@ -9,7 +9,7 @@ import { closeSync, fsyncSync, mkdirSync, readFileSync, unlinkSync } from "node:
 import { dirname, join } from "node:path";
 import { isDict, pyDecodeUtf8, pyEncodeUtf8, pyJsonDumps, pyJsonLoads } from "@xueness/contracts";
 import { exists, fsyncDirectory, isLink, mkstemp, protectPrivateFile, replaceFile, writeAll } from "@xueness/sessions";
-import { assertSafeOAuthEndpoint, mergeOauthConfig, oauthClientAuth, readCappedBytes, revokeToken, type ResolvedOauth } from "./oauth-discovery.ts";
+import { assertSafeOAuthEndpoint, mergeOauthConfig, oauthClientAuth, oauthResource, readCappedBytes, revokeToken, type ResolvedOauth } from "./oauth-discovery.ts";
 import type { Row } from "./names.ts";
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -106,10 +106,11 @@ export async function oauthBegin(state: string, server: Row): Promise<Row> {
     const existing = readOauth(state, sid);
     writePrivate(oauthPath(state, sid), { ...existing, verifier, state: nonce, pending_until: Date.now() / 1000 + 600 });
   });
-  if (typeof server.url !== "string") refuse("invalid OAuth endpoint");
+  const resource = oauthResource(server);
+  if (resource === null) refuse("invalid OAuth endpoint");
   const params: (readonly [string, string])[] = [
     ["response_type", "code"], ["client_id", config.clientId], ["redirect_uri", config.redirectUri],
-    ["code_challenge", challenge], ["code_challenge_method", "S256"], ["state", nonce], ["resource", server.url],
+    ["code_challenge", challenge], ["code_challenge_method", "S256"], ["state", nonce], ["resource", resource],
   ];
   if (config.scope) params.push(["scope", config.scope.slice(0, 2000)]);
   return { authorizationUrl: `${config.authorizationEndpoint}?${urlencode(params)}`, state: nonce, expiresIn: 600 };
@@ -145,8 +146,8 @@ async function tokenPost(config: ResolvedOauth, params: (readonly [string, strin
 export async function oauthFinish(state: string, server: Row, code: unknown, nonce: unknown): Promise<Row> {
   const config = mergeOauthConfig(state, server);
   const sid = server.id;
-  const resource = server.url;
-  if (typeof sid !== "string" || typeof resource !== "string") refuse("invalid OAuth server id");
+  const resource = oauthResource(server);
+  if (typeof sid !== "string" || resource === null) refuse("invalid OAuth server id");
   if (typeof code !== "string" || !code || code.length > 4000 || typeof nonce !== "string") refuse("code and state required");
   const verifier = await locked(state, sid, async () => {
     const row = readOauth(state, sid);
@@ -177,8 +178,8 @@ export async function oauthFinish(state: string, server: Row, code: unknown, non
 export async function oauthBearer(state: string, server: Row): Promise<string> {
   const config = mergeOauthConfig(state, server);
   const sid = server.id;
-  const resource = server.url;
-  if (typeof sid !== "string" || typeof resource !== "string") refuse("OAuth authorization required");
+  const resource = oauthResource(server);
+  if (typeof sid !== "string" || resource === null) refuse("OAuth authorization required");
   return locked(state, sid, async () => {
     let row = readOauth(state, sid);
     if (typeof row.access_token !== "string" || !row.access_token) refuse("OAuth authorization required");

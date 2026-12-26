@@ -10,6 +10,7 @@ import { pendingDenials, rejectLegacyFake, snapshot, validateRun, type RunPolicy
 import { stageGoal } from "@xueness/plugin-planning";
 import { enqueueAttachment, pyExceptionName, type Attachment, type Session, type SessionStore } from "@xueness/sessions";
 import type { AgentProvider } from "@xueness/agent";
+import { documentReader } from "../document-reader.ts";
 import type { ApplicationApi } from "../application-api.ts";
 import type { Args, Parser } from "./argparse.ts";
 import { dumps, err, errorText, out, type Cli } from "./host.ts";
@@ -190,7 +191,7 @@ async function runCommand(cli: Cli): Promise<number> {
     prepared = prepareAgent(cli, host, preparedSession);
     mkdirSync(root, { recursive: true });
     const attachments: Attachment[] = [];
-    try { for (const name of a.attach) enqueueAttachment(attachments, await snapshot(root, name)); }
+    try { for (const name of a.attach) enqueueAttachment(attachments, await snapshot(root, name, documentReader((id) => cli.enabled(id)))); }
     catch (error) { cli.error(`无法添加附件: ${errorText(error)}`); }
     // A one-shot prompt that starts with a slash command expands exactly as it does in chat and the web composer.
     const [content, invocation] = expandCommand(commandItems(cli, root), a.prompt);

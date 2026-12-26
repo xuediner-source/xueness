@@ -5,10 +5,12 @@ import { definePlugin, type BundledPlugin } from "@xueness/kernel";
 import manifest from "../manifest.json" with { type: "json" };
 import { McpClient } from "./client.ts";
 import { projectResourceContents } from "./content.ts";
-import { CATALOG_CHARS, clipChars, mcpSubject, parseNamespaced, sanitizeNamePart, toolSchema, type Row } from "./names.ts";
+import { CATALOG_CHARS, clipChars, mcpSubject, MCP_PREFIX, parseNamespaced, toolNames, toolSchema, type Row } from "./names.ts";
+import { PROBLEM_TEXT, type McpProblem } from "./problems.ts";
 import { McpConnectionPool, type McpActivityEvent, type McpConnectionLease, type McpRuntimeBinding } from "./runtime.ts";
 
 export * from "./names.ts";
+export { PROBLEM_TEXT, PROBLEM_TEXT_ZH, type McpProblem } from "./problems.ts";
 export * from "./content.ts";
 export * from "./resources-http.ts";
 export { mcpPackageImporter } from "./package-importer.ts";
@@ -31,7 +33,7 @@ export {
 const failure = (code: string, message: string): ToolResult<never> => ({ ok: false, output: message, error: { code, message } });
 export { McpClient, kindOf } from "./client.ts";
 export { childEnvironment } from "./stdio.ts";
-export { checkedUrl, authHeaders, sseEvents } from "./http.ts";
+export { checkedUrl, authHeaders, shownUrl, sseEvents } from "./http.ts";
 export { isServerRequest, serverRequestReply, versionLadder, handshakeOf, timeoutMs, SUPPORTED_PROTOCOL_VERSIONS, McpCancelledError } from "./rpc.ts";
 
 export interface McpRun {
@@ -72,7 +74,8 @@ function alwaysLoadMatcher(server: Row): (rawName: string | null) => boolean {
 export function serverTools(server: Row, tools: readonly Row[], capabilities: Row, call: (name: string, input: Row, signal?: AbortSignal) => Promise<ToolResult>): ToolDefinition[] {
   const id = String(server.id);
   const alwaysLoad = alwaysLoadMatcher(server);
-  const schemas = tools.map((tool) => toolSchema(id, tool));
+  const named = [...toolNames(id, tools)];
+  const schemas = named.map(([name, tool]) => { const schema = toolSchema(id, tool); return { ...schema, function: { ...schema.function as Row, name } } as Row; });
   for (const kind of ["resources", "prompts"] as const) {
     if (!(kind in capabilities)) continue;
     const operations: Special["operation"][] = kind === "resources" && isDict(capabilities.resources) && capabilities.resources.subscribe === true
@@ -87,7 +90,7 @@ export function serverTools(server: Row, tools: readonly Row[], capabilities: Ro
     const fn = schema.function as Row;
     const name = String(fn.name);
     // Only real server tools carry the connection's alwaysLoad; host specials are matched by nothing.
-    const raw = index < tools.length && isDict(tools[index]) && typeof (tools[index] as Row).name === "string" ? (tools[index] as Row).name as string : null;
+    const own = named[index]?.[1].name, raw = typeof own === "string" ? own : null;
     return {
       name, description: String(fn.description), inputSchema: VALIDATION_SCHEMA, modelSchema: fn.parameters as JsonSchema,
       gate: "mcp", mutating: true, concurrencySafe: false, requires: {}, subjectKind: "text",
@@ -99,6 +102,8 @@ export function serverTools(server: Row, tools: readonly Row[], capabilities: Ro
 }
 
 const failed = (message: string): ToolResult => ({ ...failure("mcp_error", message), user_reason: "MCP 调用失败。" });
+const unreachable = (server: string, problem: McpProblem | null): ToolResult => failed(`The connector ${pyJsonDumps(server)} can not be used now: ${PROBLEM_TEXT[problem ?? "other"]}. Calling it again will not help; tell the user if the task needs it.`);
+const brokenOff = (server: string, problem: McpProblem): ToolResult => failed(`The connector ${pyJsonDumps(server)} failed during this call: ${PROBLEM_TEXT[problem]}. It is not known whether the call had an effect.`);
 const cancelled = (name: string): ToolResult => failure("cancelled", `${name} cancelled`);
 
 export function createMcp(options: { run(): McpRun | null; binding?: McpRuntimeBinding; onActivity?: (event: McpActivityEvent) => void }): BundledPlugin {
@@ -142,19 +147,20 @@ export function createMcp(options: { run(): McpRun | null; binding?: McpRuntimeB
           const nextSpecials = new Map<string, Special>();
           const nextRegistered = new Set<string>();
           const nextDisposers = new Map<string, () => Promise<void>>();
-          for (const definition of serverTools(entry.server, tools, entry.client.capabilities, call)) {
+          const named = toolNames(String(entry.server.id), tools);
+          for (const definition of serverTools(entry.server, tools, entry.client.capabilities, (name, input, signal) => call(entry, name, input, signal))) {
             try {
               const dispose = ctx.tool(definition);
               nextDisposers.set(definition.name, dispose);
               nextRegistered.add(definition.name);
-              const raw = tools.find((tool) => typeof tool.name === "string" && definition.name === `mcp__${String(entry.server.id)}__${sanitizeNamePart(tool.name)}`);
-              if (raw) nextNames.set(definition.name, String(raw.name));
+              const raw = named.get(definition.name);
+              if (raw) nextNames.set(definition.name, typeof raw.name === "string" ? raw.name : "");
               else if (definition.name.startsWith(`mcp__${String(entry.server.id)}___xueness_`)) {
                 const suffix = definition.name.slice(`mcp__${String(entry.server.id)}___xueness_`.length);
                 const match = suffix.match(/^(resources|prompts)_(list|read|subscribe|unsubscribe)$/);
                 if (match) nextSpecials.set(definition.name, { kind: match[1] as ResourceKind, operation: match[2] as Special["operation"] });
               }
-            } catch { /* a conflicting sanitized name keeps the first registration */ }
+            } catch { /* a name that another server already has keeps the first registration */ }
           }
           entry.names = nextNames;
           entry.specials = nextSpecials;
@@ -168,10 +174,10 @@ export function createMcp(options: { run(): McpRun | null; binding?: McpRuntimeB
           return next;
         };
 
-        const call = async (name: string, input: Row, signal?: AbortSignal): Promise<ToolResult> => {
-          const parsed = parseNamespaced(name);
-          const entry = parsed ? bound.get(parsed[0]) : undefined;
-          if (!parsed || !entry || unloading) return failed(parsed ? "mcp server not connected" : "unknown mcp tool");
+        const call = async (entry: Bound, name: string, input: Row, signal?: AbortSignal): Promise<ToolResult> => {
+          // The server is the one that registered the tool: its id may hold what looks like the separator.
+          const server = String(entry.server.id), parsed: [string, string] = [server, name.slice(MCP_PREFIX.length + server.length + 2)];
+          if (unloading) return failed("mcp server not connected");
           if (signal?.aborted) return cancelled(name);
           try {
             await entry.refresh;
@@ -188,7 +194,8 @@ export function createMcp(options: { run(): McpRun | null; binding?: McpRuntimeB
                 return true;
               });
               const target = entry.names.get(name) ?? parsed[1];
-              if (!ready || !entry.client.active || (!entry.client.tools.some((tool) => tool.name === target) && !entry.specials.has(name))) {
+              if (!ready) return unreachable(server, entry.client.problem);
+              if (!entry.client.active || (!entry.client.tools.some((tool) => tool.name === target) && !entry.specials.has(name))) {
                 return failed("mcp tool unavailable after reconnect");
               }
             }
@@ -221,7 +228,7 @@ export function createMcp(options: { run(): McpRun | null; binding?: McpRuntimeB
             }
             return outcome.toolError
               ? { ok: false, output: `MCP tool returned an error:\n${outcome.error ?? ""}`, error: { code: "mcp_tool_error", message: outcome.error ?? "" }, data: { server: parsed[0] } }
-              : failed(outcome.error ?? "mcp call failed");
+              : entry.client.problem && entry.client.problem !== "other" ? brokenOff(server, entry.client.problem) : failed(outcome.error ?? "mcp call failed");
           } catch (error) {
             if (signal?.aborted || error instanceof Error && error.name === "McpCancelledError") return cancelled(name);
             return failed("mcp call failed");
@@ -248,11 +255,13 @@ export function createMcp(options: { run(): McpRun | null; binding?: McpRuntimeB
           }).catch(() => {});
         };
 
-        for (const server of run.servers) {
-          // Disabling the plugin mid-start closes the pool: stop before spawning anything new.
-          if (pool.closed) break;
-          const lease = await pool.acquire(server, run.cwd).catch(() => null);
+        // Side by side, so that several servers that do not answer cost one wait; registered in their order.
+        // Disabling the plugin mid-start closes the pool: nothing new is spawned then.
+        const leases = await Promise.all(run.servers.map((server) => pool.closed ? null : pool.acquire(server, run.cwd).catch(() => null)));
+        for (const [index, server] of run.servers.entries()) {
+          const lease = leases[index];
           if (!lease) continue;
+          if (unloading) { await lease.release(); continue; }
           const entry: Bound = {
             lease, client: lease.client, server, names: new Map(), specials: new Map(), registered: new Set(), disposers: new Map(),
             refresh: Promise.resolve(), removeActivity: () => {},

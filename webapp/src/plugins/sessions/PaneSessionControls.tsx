@@ -16,13 +16,16 @@ import { cancelQueuedMessage, editQueuedMessage, reorderQueuedMessages } from '.
 import { useQueueWithdrawals, type QueueWithdrawalTransport } from './useQueueWithdrawals';
 import { PendingGuidancePanel } from './CurrentTurnInput';
 import { promotePaneQueuedMessage, createLocalPaneGuidance, type PaneGuidanceTransport } from './paneWorkflowActions';
+import { NOTICE_MS, waitUntil } from './afterTurn';
+import { pauseReasonText } from './plainWords';
+import { runFailureText } from './runFailure';
 import type { QueueWithdrawal } from './queueApi';
 import type { SessionCommandClient } from './commandClient';
 import { DeliveryUnconfirmedError } from './submissionTransport';
 import { CommandDeliveryUnconfirmedError, validateSendCommandResult } from './commandClient';
 
 export type PaneSessionControlsProps = {
-  operationGate?: { acquire: () => (() => void) | null }; sharedCommands?: SessionCommandClient; identity: PaneIdentity; session: WorkbenchSession; enabled: boolean; choices: RunChoices;
+  operationGate?: { acquire: () => (() => void) | null; acquireAnswer?: (liveRunCommandId?: string | null) => (() => void) | null }; sharedCommands?: SessionCommandClient; identity: PaneIdentity; session: WorkbenchSession; enabled: boolean; choices: RunChoices;
   onChoicesChange: (choices: RunChoices) => void; onRefresh: () => Promise<unknown>;
   remoteAdapter?: RemoteSessionAdapter | null; questionTransport?: QuestionTransport; withdrawalTransport?: QueueWithdrawalTransport; onRestoreWithdrawal?: (withdrawal: QueueWithdrawal) => void; guidanceTransport?: PaneGuidanceTransport; readSession?: () => Promise<WorkbenchSession | null>;
   /** Guarded mode needs the planning plugin; the approval card offers it only then. */
@@ -66,12 +69,16 @@ export function PaneSessionControls({ operationGate, sharedCommands, identity, s
   const receiptValidator = useRef<((result: unknown) => boolean) | null>(null);
   const [unknown, setUnknown] = useState<string | null>(null);
   const permission = useRunPermissionConfirmation(key, enabled && current());
-  const perform = async (work: () => Promise<void>, propagate = false) => {
+  const perform = async (work: () => Promise<void>, propagate = false, answersTurn = false) => {
     if (!current() || lock.current || unknown !== null || !commands.isEffective()) return;
-    const release = operationGate?.acquire();
-    if (operationGate && !release) return;
+    const acquire = () => answersTurn && operationGate?.acquireAnswer ? operationGate.acquireAnswer(live.current.session.active_run_command_id) : operationGate?.acquire() ?? null;
+    let release = acquire();
     lock.current = true; setBusy(true); setError('');
-    try { await work(); }
+    try {
+      // Whatever is still on its way is usually done within a moment.
+      if (operationGate && !release && !await waitUntil(() => (release = acquire()) !== null, current, NOTICE_MS)) throw new Error(tr('上一个操作还没有结果，请稍等再试。'));
+      await work();
+    }
     catch (problem) {
       if (current()) {
         setError(problem instanceof Error ? problem.message : String(problem));
@@ -113,13 +120,13 @@ export function PaneSessionControls({ operationGate, sharedCommands, identity, s
     if (current() && !resumed) await run();
     return true;
   };
-  const approve = (rows: PendingApproval[], scope?: 'project' | 'session') => perform(async () => { await approveRows(rows, scope); });
+  const approve = (rows: PendingApproval[], scope?: 'project' | 'session') => perform(async () => { await approveRows(rows, scope); }, false, rows.every(row => row.waiting));
   // Allow this call once, then switch the session one step up for the calls after it.
   const approveAndSwitch = (row: PendingApproval, mode: PermissionMode) => perform(async () => {
     if (!await approveRows([row])) return;
     await setSessionPermissionMode(session.id, mode, false, session.active_turn_id);
     if (current()) onChoicesChange({ ...choices, permission_mode: mode, acknowledge_yolo: false });
-  });
+  }, false, row.waiting);
   const reject = (row: PendingApproval, feedback?: string) => perform(async () => {
     if (!current() || !pendingApprovalMatches(row, live.current.session.pending ?? [])) return;
     const kind = row.kind ?? (row.name.startsWith('mcp__') ? 'mcp' : row.name);
@@ -127,7 +134,7 @@ export function PaneSessionControls({ operationGate, sharedCommands, identity, s
     await commands.submitApproval(session.id, 'reject', { kind, tool_call_id: row.tool_call_id, decision: 'reject', ...(feedback ? { message: feedback } : {}) },
       signal => requestMutation('POST', `/api/sessions/${encodeURIComponent(session.id)}/approvals`,
         { kind, tool_call_id: row.tool_call_id, decision: 'reject', ...(feedback ? { message: feedback } : {}) }, signal, current));
-  });
+  }, false, row.waiting);
   const guardedQuestion = useMemo<QuestionTransport | undefined>(() => {
     if (remote && !questionTransport) return undefined;
     const base = questionTransport ?? { load: loadQuestion,
@@ -151,7 +158,7 @@ export function PaneSessionControls({ operationGate, sharedCommands, identity, s
   const running = session.status === 'running' || session.streaming?.status === 'streaming';
   return <section data-testid="pane-session-controls" data-pane-id={identity.paneId}>
     {permission.dialog}
-    {session.pause_reason && <p role="status">{session.pause_reason}</p>}
+    {(session.pause_reason || session.status === 'provider_error') && <p role="status">{session.status === 'provider_error' ? runFailureText(session) : pauseReasonText(session.pause_reason, session.pause_code)}</p>}
     {error && <p role="alert">{error}</p>}
     {unknown !== null && <><p role="status">{tr('命令结果仍未确认，请勿重复提交。')}</p>
       <button type="button" disabled={busy} onClick={() => {

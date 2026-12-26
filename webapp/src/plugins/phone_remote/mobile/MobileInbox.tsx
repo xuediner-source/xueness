@@ -6,6 +6,7 @@ import { approvePending, runSession } from "../../sessions/sessionWriteApi";
 import type { PendingApproval } from "../../sessions/approvalTypes";
 import type { ConversationSnapshot } from "../../sessions/workbenchTypes";
 import { isPermissionMode } from "../../sessions/permissionModes";
+import { isConnectionLost } from "../../sessions/sessionRequestErrors";
 import { detectPhoneAuthBlock, formatMobileAgo, loadMobileSnapshot, localizeMobileError, runChoices, type MobileChoices, type PhoneAuthBlock } from "./mobileApi";
 import { MobileApprovalCard } from "./MobileChatRows";
 import { projectOf, statusLabel, taskTitle, waitsFor, type PhoneTask } from "./mobileOverview";
@@ -50,8 +51,8 @@ export function WaitingTask({ item, choices, onOpen, onAnswered, onAuthBlock }: 
         const next = choicesOf(session, choices);
         // Full access is confirmed inside the task, never from a list.
         if (!next || next.permission === "yolo") { onOpen(); return; }
-        const run = await runSession(item.id, runChoices(next));
-        if (!run.ok) { refused(run.error); return; }
+        // The answer is given; how the run ends is told in the task.
+        void runSession(item.id, runChoices(next)).then(run => { if (!run.ok && !isConnectionLost(run.error)) refused(run.error); }, refused);
       }
       if (alive.current) setSession(current => current && { ...current, pending: (current.pending ?? []).filter(entry => entry.tool_call_id !== request.tool_call_id) });
       onAnswered();

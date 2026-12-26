@@ -27,6 +27,7 @@ const SessionExperimentSettings = lazy(() => import('../sessions/SessionExperime
 const SettingsSections = lazy(() => import("./SettingsSections").then(module => ({ default: module.SettingsSections })));
 const DesktopAbout = lazy(() => import("../desktop/DesktopAbout").then(module => ({ default: module.DesktopAbout })));
 const XuenessSettingsView = lazy(() => import("./XuenessSettingsView").then(module => ({ default: module.XuenessSettingsView })));
+const ProjectHooks = lazy(() => import("../hooks/ProjectHooks").then(module => ({ default: module.ProjectHooks })));
 const HelperSettings = lazy(() => import("./HelperSettings").then(module => ({ default: module.HelperSettings })));
 const PluginProfilePicker = lazy(() => import("../extensions/PluginProfilePicker")
   .then(module => ({ default: module.PluginProfilePicker })));
@@ -143,7 +144,7 @@ function settingsContent({ settings, isPluginEffective, capabilityKinds, capSect
       onRefreshExternal={isPluginEffective("magpie") ? async () => { const s = await get<{ state?: string }>("/api/magpie/status").catch(() => null); if (s?.state === "running") await get("/api/magpie/models").catch(() => null); } : undefined}
       onManageSource={isPluginEffective("magpie") || isPluginEffective("colab") ? source => { if (source === "magpie" && isPluginEffective("magpie")) setSettingsSection("magpie"); if (source === "colab" && isPluginEffective("colab")) setSettingsSection("colab"); } : undefined} />
   </>;
-  if (settingsSection === "mcp") return <><CapabilitiesPanel sections={capSections.filter(section => section.kind === "mcp")} /><XuenessMcpTools /></>;
+  if (settingsSection === "mcp") return <><CapabilitiesPanel sections={capSections.filter(section => section.kind === "mcp")} /><XuenessMcpTools root={session?.root ?? draftRoot ?? composerCatalog.root} revision={capSections.filter(section => section.kind === "mcp").map(section => section.items.map(item => `${item.id}@${item.updatedAt ?? ""}@${item.enabled}`).join()).join()} /></>;
   if (settingsSection === "plugins") return <XuenessPluginSettingsPanel
     plugins={pluginCatalog} loading={pluginCatalogLoading} error={pluginCatalogError}
     onRefresh={refreshPluginCatalog} onToggle={togglePlugin}
@@ -166,6 +167,8 @@ function settingsContent({ settings, isPluginEffective, capabilityKinds, capSect
       onCancelOneEnabledChange={value => void handleUpdateSetting("subagentCancelOneEnabled", value)}
     />
   </>;
+  if (settingsSection === "hooks" && capabilityKinds.includes("hooks")) return <><CapabilitiesPanel sections={capSections.filter(section => section.kind === "hooks")} />
+    <Suspense fallback={null}><ProjectHooks root={session?.root ?? draftRoot ?? composerCatalog.root} /></Suspense></>;
   if (capabilityKinds.includes(settingsSection as CapabilityKind)) return <CapabilitiesPanel scopeLabel={settingsSection === 'skills' ? tr('内置与用户技能') : undefined} sections={capSections.filter(section => section.kind === settingsSection)} />;
   if (settingsSection === "modules") return <XuenessPluginManager embedded plugins={pluginCatalog} loading={pluginCatalogLoading} error={pluginCatalogError} onRefresh={refreshPluginCatalog} onToggle={togglePlugin} />;
   if (settingsSection === 'magpie') return <MagpiePanel embedded onModelsChanged={() => void refreshComposerCatalog()} onSelectModel={id => { selectProviderForCurrentRun(id); setPanel('chat'); }} />;

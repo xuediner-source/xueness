@@ -177,7 +177,7 @@ function renderSecondaryPanel({
         onExit={startNewTask}
       />;
     case "capabilities":
-      return <><CapabilitiesPanel sections={capSections} />{isPluginEffective("mcp") && <XuenessMcpTools />}</>;
+      return <><CapabilitiesPanel sections={capSections} />{isPluginEffective("mcp") && <XuenessMcpTools revision={capSections.filter(section => section.kind === "mcp").map(section => section.items.map(item => `${item.id}@${item.updatedAt ?? ""}@${item.enabled}`).join()).join()} />}</>;
     case "settings":
       return <WorkbenchSettingsPanel settings={settings} isPluginEffective={isPluginEffective} capabilityKinds={capabilityKinds} capSections={capSections}
         loadCapSlot={loadCapSlot} pluginCatalog={pluginCatalog} pluginCatalogLoading={pluginCatalogLoading} pluginCatalogError={pluginCatalogError}

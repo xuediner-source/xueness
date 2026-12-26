@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { isDict, pyEquals, pyLen } from "@xueness/contracts";
+import { MAX_MESSAGE_CHARS } from "@xueness/sessions";
 import type { AttachmentFiles } from "./attachment-fs.ts";
 import { messageSnapshot } from "./attachment-history.ts";
 import { messageRevision } from "./journal-http.ts";
@@ -23,7 +24,7 @@ export async function restoreAttachments(files: AttachmentFiles, data: unknown):
   const messages = session.messages;
   if (!Array.isArray(messages) || index >= messages.length || !isDict(messages[index]) || messages[index].role !== "user") throw new AttachmentError("invalid attachment restore target");
   const snapshot = await messageSnapshot(files, session, index), text = snapshot.text;
-  if (typeof text !== "string" || pyLen(text) > 50000) throw new AttachmentError("invalid attachment restore text");
+  if (typeof text !== "string" || pyLen(text) > MAX_MESSAGE_CHARS) throw new AttachmentError("invalid attachment restore text");
   const recovered: { record: Row; raw: Buffer | null }[] = snapshot.recovered.map((r) => ({ record: r.record, raw: r.raw }));
   const durable = messageRefs(messages[index]), media = new MediaArtifactStore(files.options.stateDir), sourceOwner = durable.length ? messageOwner(session, messages[index]) : null;
   for (const ref of durable) {

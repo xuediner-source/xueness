@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { post } from '../../xuenessApi';
-import { t } from '../../i18n';
+import { t, tf } from '../../i18n';
 import './CompletionChecks.css';
 
 export type DeliveryRequirement = { id: string; label: string; path?: string | null; contains: string[]; min_links: number; headings?: string[]; unchecked?: string[] };
@@ -11,6 +11,13 @@ export type CompletionAssessment = {
   tool_execution_status?: "succeeded" | "failed" | "incomplete" | "not_applicable";
   delivery_checks?: Record<string, { status: string; reason?: string; scope?: string; items?: (DeliveryRequirement & { passed: boolean; missing: string[] })[] }>;
 };
+
+const DETAILS = ['目标文件：{0}', '缺少内容：{0}', '缺少章节：{0}', '只在注释里出现，不算完成：{0}', '来源链接不足：{0}'];
+/** The host's words, in the reader's language; what follows the colon is the person's or the model's own. */
+function checkText(text: string): string {
+  const known = DETAILS.find(detail => text.startsWith(detail.slice(0, -3)));
+  return known ? tf(known, [text.slice(known.length - 3)]) : t(text);
+}
 
 export function CompletionChecks({ sessionId, completion, items, disabled, onSaved, onOpenFile, compact = false, openEditorRequest = 0 }: {
   sessionId: string; completion?: CompletionAssessment | null; items: DeliveryRequirement[];
@@ -71,7 +78,7 @@ export function CompletionChecks({ sessionId, completion, items, disabled, onSav
   return <><div className="xn-delivery-files" data-testid="delivery-files">
     {fileItems.map(item => <div className="xn-delivery-file" key={item.id}>
       <span className="xn-delivery-file__icon" aria-hidden="true">↗</span>
-      <span className="xn-delivery-file__copy"><strong>{item.label}</strong><span title={item.path ?? ''}>{item.path}</span></span>
+      <span className="xn-delivery-file__copy"><strong>{checkText(item.label)}</strong><span title={item.path ?? ''}>{item.path}</span></span>
       <span className="xn-delivery-file__status" data-status={item.passed === true ? 'passed' : item.passed === false ? 'failed' : 'unchecked'}>
         {t(item.passed === true ? '已检查' : item.passed === false ? '检查未通过' : '待检查')}
       </span>
@@ -92,15 +99,15 @@ export function CompletionChecks({ sessionId, completion, items, disabled, onSav
     </summary>
     <div className="xn-delivery-checks__body">
       <p className="xn-delivery-checks__intro">{t('工具成功只证明引用的调用成功；交付检查另行核对文件、必需条目和链接数量。')}</p>
-      {check?.reason && <p className="xn-delivery-checks__reason" role="status">{check.reason}</p>}
+      {check?.reason && <p className="xn-delivery-checks__reason" role="status">{t(check.reason)}</p>}
       {check?.items?.map(item => <div className="xn-delivery-checks__item" data-status={item.passed ? 'passed' : 'failed'} key={item.id}>
-        <strong>{item.passed ? '✓ ' : '○ '}{item.label}</strong>
-        {(item.missing ?? []).length > 0 && <ul>{(item.missing ?? []).map(reason => <li key={reason}>{reason}</li>)}</ul>}
+        <strong>{item.passed ? '✓ ' : '○ '}{checkText(item.label)}</strong>
+        {(item.missing ?? []).length > 0 && <ul>{(item.missing ?? []).map(reason => <li key={reason}>{checkText(reason)}</li>)}</ul>}
         {(item.unchecked ?? []).length > 0 && <small>{t('这些是描述，无法自动核对，请自己看一眼：')}{(item.unchecked ?? []).join('；')}</small>}
       </div>)}
-      {check?.scope && <small className="xn-delivery-checks__scope">{check.scope}</small>}
+      {check?.scope && <small className="xn-delivery-checks__scope">{t(check.scope)}</small>}
       {!completion && items.map(item => <p className="xn-delivery-checks__listed-item" key={item.id}>
-        <strong>{item.label}</strong>{item.path && <span>{item.path}</span>}
+        <strong>{checkText(item.label)}</strong>{item.path && <span>{item.path}</span>}
       </p>)}
       <button className="xn-delivery-checks__button" type="button" disabled={disabled || saving}
         onClick={() => { setDraft(items); setEditing(value => !value); }}>

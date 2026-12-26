@@ -23,6 +23,8 @@ import { Composer } from "./XuenessWorkbenchView";
 import type { ComposerProps } from "./composerTypes";
 import type { ComposerModelRecovery } from "./composerInputHelpers";
 import type { WorkbenchComposerShared } from "./WorkbenchStartView";
+import { pauseReasonText } from './plainWords';
+import { runFailureText } from './runFailure';
 import { SessionRecoveryNotice, showInterruptedRecovery } from './SessionRecoveryNotice';
 import { SessionCommandNotice } from "./SessionCommandNotice";
 import { ConversationTimelineViewport } from "./ConversationTimelineViewport";
@@ -44,6 +46,8 @@ const RequestTiming = lazy(() => import('../providers/LocalRuntimeMonitor').then
 const SessionQueue = lazy(() => import('./SessionQueue').then(module => ({ default: module.SessionQueue })));
 const QueueWithdrawalRecovery = lazy(() => import('./SessionQueue').then(module => ({ default: module.QueueWithdrawalRecovery })));
 const SessionContextPane = lazy(() => import('./SessionContextPane').then(module => ({ default: module.SessionContextPane })));
+const ConnectorNotice = lazy(() => import('../mcp/ConnectorNotice').then(module => ({ default: module.ConnectorNotice })));
+const HookNotice = lazy(() => import('../hooks/HookNotice').then(module => ({ default: module.HookNotice })));
 const McpElicitation = lazy(() => import('../mcp/ElicitationForm').then(module => ({ default: module.McpElicitation })));
 const McpAppsHost = lazy(() => import('../mcp/AppsUiHost').then(module => ({ default: module.McpAppsHost })));
 const PendingQuestion = lazy(() => import('./PendingQuestion').then(module => ({ default: module.PendingQuestion })));
@@ -102,6 +106,7 @@ type WorkbenchConversationProps = {
   sendDisabled: boolean;
   modelRecovery: ComposerModelRecovery | undefined;
   onSend: NonNullable<ComposerProps['onSend']>;
+  openSettings: (section: string) => void;
 };
 
 /** Body of `.xn-conversation-container` for the active session. */
@@ -109,7 +114,7 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
   runtimeMonitorSession, choices, selectedComposerModel, activeSessionRunning, activity, data, runActions, queue, livePermissions, setPanel, selectSession,
   handleRefreshAll, handleSelectFile, workspaceFiles, loadWorkspaceFiles, beginFork, onAddSelection, onAskSelection, appendTextToComposer, shareDialogOpen, setShareDialogOpen, goalEditorOpen,
   setGoalEditorOpen, deliveryEditorRequest, contextSidepaneOpen, setContextSidepaneOpen, commandRoot, workspaceRoot, composer, composerDisabled, sendDisabled,
-  modelRecovery, onSend }: WorkbenchConversationProps) {
+  modelRecovery, onSend, openSettings }: WorkbenchConversationProps) {
   const { busy, runError, runRequestSessions, stoppingSessions, queueError, queueCancelling, queueSubmittingSessions, queueContinuingSessions } = activity;
   const { rows, olderTranscript, loadOlderTranscript, displayTimelineRows, compactionMarker, conversationFindRequest, loadActive, sessionCommands, primaryQuestionTransport } = data;
   const { handleApprove, handleApproveAll, handleReject, handleAllowProject, handleAllowSession, handleQuestionSubmitted, handleRetryTool, handleMessageEdit, handleMessageFeedback, handleRetryRun, handleStop, handleReplyAction, handleRewind } = runActions;
@@ -150,7 +155,9 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
             {session.forkParent.historyTruncated && <span>{tr(" · 较早的压缩归档未继承，仅保留当前可定位历史")}</span>}
             <button type="button" className="xn-session-fork-provenance__open" data-testid="fork-open-parent" disabled={busy} onClick={() => selectSession(session.forkParent!.sourceId)}>{tr("打开原会话")}</button>
           </p>}
-          {session.pause_reason && ["paused", "needs_review"].includes(session.status) && <p role="status" className="xn-run-recovery">{tf("暂停原因：{0}", [session.pause_reason])}</p>}
+          {session.pause_reason && ["paused", "needs_review"].includes(session.status) && <p role="status" className="xn-run-recovery">{tf("暂停原因：{0}", [pauseReasonText(session.pause_reason, session.pause_code)])}</p>}
+          {!!session.connector_failures?.length && isPluginEffective('mcp') && <Suspense fallback={null}><ConnectorNotice key={session.id} failures={session.connector_failures} onOpenSettings={() => openSettings('mcp')} /></Suspense>}
+          {!!session.hook_problems?.length && isPluginEffective('hooks') && <Suspense fallback={null}><HookNotice key={session.id} problems={session.hook_problems} onOpenSettings={() => openSettings('hooks')} /></Suspense>}
           {isPluginEffective('planning') && <Suspense fallback={null}><CompletionChecks compact openEditorRequest={deliveryEditorRequest?.id === session.id ? deliveryEditorRequest.version : 0}
             sessionId={session.id} completion={session.completion} items={session.delivery_requirements ?? []} disabled={busy || session.status === 'running'} onSaved={() => void handleRefreshAll()}
             onOpenFile={isPluginEffective('files') ? path => { void handleSelectFile(path); setPanel('files'); } : undefined} /></Suspense>}
@@ -221,7 +228,7 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
             status={session.status} pendingQuestion={session.pending_question} disabled={busy || runRequestSessions.has(session.id)} onResume={handleRetryRun} /></Suspense>
           {(runError || session.status === "provider_error" || (!busy && !runRequestSessions.has(session.id) && session.status === "pending" && session.streaming?.status !== 'interrupted')) && (
             <SessionRecoveryNotice kind={runError || session.status === 'provider_error' ? 'failed' : 'interrupted'}
-              reason={runError || tr(session.status === 'provider_error' ? '模型连接失败，可以重试。' : '任务还没有完成，可以继续运行。')}
+              reason={runFailureText(session, runError) || tr('任务还没有完成，可以继续运行。')}
               actionLabel={tr('重试运行')} onAction={!busy && !runRequestSessions.has(session.id) ? () => { void handleRetryRun(); } : undefined} />
           )}
           {/* 队列 bottom dock：贴在 composer 上方，与输入框融合成底 dock（对标 ZCode -mb-7 pb-7 磨砂贴合）。 */}

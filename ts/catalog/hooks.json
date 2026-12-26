@@ -40,7 +40,14 @@
     {"id": "hooks.output_control", "name": "Hook 上下文、输入更新与有限续跑", "nameEn": "Hook context, input updates and bounded continuation"},
     {"id": "hooks.lifecycle", "name": "明确启用的生命周期事件钩子", "nameEn": "Explicitly enabled lifecycle hooks"},
     {"id": "hooks.approval", "name": "钩子命令审批与运行记录", "nameEn": "Hook command approval and run records"},
-    {"id": "hooks.tool_events", "name": "工具执行事件管线接入", "nameEn": "Tool event pipeline integration"}
+    {"id": "hooks.tool_events", "name": "工具执行事件管线接入", "nameEn": "Tool event pipeline integration"},
+    {"id": "hooks.command_line", "name": "整行命令、参数与带空格的路径", "nameEn": "Whole command lines, arguments and paths with spaces"},
+    {"id": "hooks.problem_notice", "name": "没有正常运行的钩子在对话里说明原因", "nameEn": "The conversation says which hook did not work and why"},
+    {"id": "hooks.project_review", "name": "在设置页查看并信任项目自带的钩子", "nameEn": "Review and trust the hooks of a project in the settings"}
   ],
-  "frontendModules": []
+  "frontendModules": [
+    "plugins/hooks/HookNotice.tsx",
+    "plugins/hooks/ProjectHooks.tsx",
+    "plugins/hooks/hookProblems.ts"
+  ]
 }

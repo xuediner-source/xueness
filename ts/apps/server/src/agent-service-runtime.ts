@@ -41,7 +41,7 @@ export function evictIdleEnvironments<T extends DisposableEnvironment>(
 }
 
 export function stateConfigSignature(stateDir: string): string {
-  return ["plugin-state.json", "settings.json", "runtime-config.json", "optional-plugins", "shell.json", ...OPTIONAL_IDS.map(id => join("optional-plugins", id, "active.json"))].map((name) => {
+  return ["plugin-state.json", "settings.json", "runtime-config.json", "optional-plugins", "shell-config.json", ...OPTIONAL_IDS.map(id => join("optional-plugins", id, "active.json"))].map((name) => {
     try {
       const s = lstatSync(join(stateDir, name), { bigint: true });
       return `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`;

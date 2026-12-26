@@ -1,4 +1,4 @@
-import { t as tr } from "./i18n";
+import { t as tr, tf } from "./i18n";
 import { isPermissionMode, type PermissionMode } from "./plugins/sessions/permissionModes";
 
 /** 后端 session_events() 派生的只读事件尾；payload 都是截断摘要，不含文件正文。 */
@@ -76,6 +76,12 @@ export async function reach(path: string, init: RequestInit): Promise<Response> 
   }
 }
 
+const JSON_PROBLEM = /(?:Expecting (?:value|property name enclosed in double quotes|'.' delimiter)|Unterminated string starting at|Invalid control character at|Invalid \\(?:escape|uXXXX escape)|Extra data|Illegal trailing comma before end of \w+|Maximum JSON nesting depth exceeded): line (\d+) column (\d+) \(char \d+\)/u;
+/** What a JSON reader says about a wrong sign, as a place a person can go to; every other text stays as it is. */
+export function plainServerText(message: string): string {
+  return message.replace(JSON_PROBLEM, (_, line: string, column: string) => tf("内容不是有效的 JSON（第 {0} 行第 {1} 个字符附近有问题）", [line, column]));
+}
+
 /** A 2xx answer that is not JSON: usually a proxy or sign-in page in between. */
 export function unreadableResponse(): Error {
   return Object.assign(new Error(tr("后台返回的内容无法读取，可能被代理或登录页拦截了。")), { responseUnreadable: true });
@@ -99,7 +105,7 @@ export async function readJsonResponse<T>(response: Response): Promise<T> {
     const detail = (payload as { error?: unknown } | null | undefined)?.error;
     const code = (payload as { code?: unknown } | null | undefined)?.code;
     // The reason code and its details let a panel say what to do instead of repeating the message.
-    throw Object.assign(new Error(typeof detail === "string" && detail ? detail : `HTTP ${response.status}`), typeof code === "string" ? { code, payload } : {});
+    throw Object.assign(new Error(typeof detail === "string" && detail ? plainServerText(detail) : `HTTP ${response.status}`), typeof code === "string" ? { code, payload } : {});
   }
   if (!parsed) throw unreadableResponse();
   return payload as T;

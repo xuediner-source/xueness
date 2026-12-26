@@ -4,6 +4,7 @@ import { t as tr, tf } from "../../i18n";
 import { get } from "../../xuenessApi";
 import "./StartPageRemoteDialog.css";
 import { connectRemote, type RemoteSessionAdapter } from "../remote/remoteSessionAdapter";
+import { RemoteFailureNotice } from "../remote/RemoteFailureNotice";
 import { shouldDismissModalOnEscape, useModalFocusScope } from "../shared";
 
 export type RemoteConnectionInfo = {
@@ -52,6 +53,7 @@ export function StartPageRemoteDialog({
 }: StartPageRemoteDialogProps): React.JSX.Element | null {
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [failed, setFailed] = useState<{ item: RemoteConnectionInfo; message: string; reason?: string } | null>(null);
   const pendingRef = useRef<AbortController | null>(null);
   useEffect(() => { if (!open || !allowRemote) pendingRef.current?.abort(); }, [open, allowRemote]);
   useEffect(() => () => pendingRef.current?.abort(), []);
@@ -60,11 +62,14 @@ export function StartPageRemoteDialog({
     if (pendingRef.current) return;
     if (!item.digest) { setError(tr("连接前需要刷新连接配置。")); return; }
     const controller = new AbortController(); pendingRef.current = controller;
-    setPending(item.id); setError('');
+    setPending(item.id); setError(''); setFailed(null);
     try {
       const adapter = await connectRemote(item.id, item.digest, controller.signal, () => undefined);
       if (!controller.signal.aborted) { onSelectRemote(item.id, adapter); onClose(); }
-    } catch (cause) { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : String(cause)); }
+    } catch (cause) {
+      const reason = cause instanceof Error && 'reason' in cause && typeof cause.reason === 'string' ? cause.reason : undefined;
+      if (!controller.signal.aborted) setFailed({ item, message: cause instanceof Error ? cause.message : String(cause), reason });
+    }
     finally { if (pendingRef.current === controller) { pendingRef.current = null; setPending(null); } }
   };
   const [query, setQuery] = useState("");
@@ -170,7 +175,8 @@ export function StartPageRemoteDialog({
         </div>
 
         {pending && <p role="status" data-testid="remote-connect-progress">{tf("正在连接 {0}…", [pending])}</p>}
-        {error && <p role="alert" data-testid="remote-connect-error">{error}</p>}
+        {error && <p role="alert">{error}</p>}
+        {failed && <RemoteFailureNotice reason={failed.reason} message={failed.message} target={failed.item} />}
         <div className="xn-remote-dialog__search">
           <Search size={14} aria-hidden="true" />
           <input

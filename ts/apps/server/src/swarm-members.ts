@@ -11,6 +11,7 @@
  * a contract between members (owner decision, 2026-11-14). Model calls queue
  * under the swarm's run scope; the swarm's judge choice applies.
  */
+import { MAX_MESSAGE_CHARS } from "@xueness/sessions";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -83,7 +84,7 @@ export function createSwarmMemberRunner(options: SwarmMemberHostOptions): Member
       let session: Session;
       if (member.sessionId) {
         session = await store.load(member.sessionId);
-        await appendUserTurn(session, store, Array.from(request.input).slice(0, 5000).join(""));
+        await appendUserTurn(session, store, Array.from(request.input).slice(0, MAX_MESSAGE_CHARS).join(""));
       } else {
         const forkDigest = await forkContextDigest(store, member.forkFromSessionId);
         const intro = forkDigest ? `${request.input}\n\n[Warm handoff from prior session ${member.forkFromSessionId}:]\n${forkDigest}` : request.input;

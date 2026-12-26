@@ -11,7 +11,9 @@ import {
   type CapabilityKind,
 } from "./xuenessCapabilities";
 import { isImeComposingEvent } from "./xuenessShortcutDisplay";
+import { fieldDraft, fieldProblem, fieldsToSend, shownFields } from "./plugins/settings/capabilityFields";
 import { useModalFocusScope } from "./plugins/shared";
+import { Select } from "./ui/Select";
 
 const FOCUSABLE = [
   "a[href]",
@@ -117,19 +119,8 @@ function readInitialRaw(initial: CapabilityItem | null, key: string): unknown {
   return initial.extra?.[key];
 }
 
-/** Normalise a spec key's initial value into the dialog's draft shape. */
-function seedFieldValue(kind: CapabilityKind, spec: CapabilityFieldSpec, initial: CapabilityItem | null): unknown {
-  const raw = readInitialRaw(initial, spec.key);
-  if (spec.kind === "boolean") {
-    // Resource manifests stay inert when first saved. Other new resources keep
-    // their existing enabled-by-default behavior.
-    if (raw === undefined || raw === null) return spec.key === "enabled" && !initial ? kind !== "plugins" : false;
-    return raw === true;
-  }
-  if (spec.kind === "json") return raw == null ? "" : JSON.stringify(raw, null, 2);
-  if (kind === "plugins" && spec.key === "apiVersion" && typeof raw === "number") return String(raw);
-  return typeof raw === "string" ? raw : "";
-}
+const seedFieldValue = (kind: CapabilityKind, spec: CapabilityFieldSpec, initial: CapabilityItem | null): unknown =>
+  fieldDraft(kind, spec, readInitialRaw(initial, spec.key), initial);
 
 function seedFields(kind: CapabilityKind, initial: CapabilityItem | null): Record<string, unknown> {
   const fields: Record<string, unknown> = {};
@@ -151,12 +142,14 @@ export function XuenessCapabilityDialog({
   const [draftId, setDraftId] = React.useState(() => (mode === "edit" ? initial?.id ?? "" : ""));
   const [fields, setFields] = React.useState<Record<string, unknown>>(() => seedFields(kind, initial));
   const dialogRef = React.useRef<HTMLElement | null>(null);
+  // An empty field that nobody has touched is not a mistake yet.
+  const [idTouched, setIdTouched] = React.useState(false);
 
   // Re-seed whenever the dialog (re)opens or its source changes; SSR renders
   // from the lazy initializers above.
   React.useEffect(() => {
     if (open) {
-      setDraftId(mode === "edit" ? initial?.id ?? "" : "");
+      setDraftId(mode === "edit" ? initial?.id ?? "" : ""); setIdTouched(false);
       setFields(seedFields(kind, initial));
     }
   }, [open, mode, kind, initial]);
@@ -175,25 +168,18 @@ export function XuenessCapabilityDialog({
 
   if (!open) return null;
 
+  const specs = shownFields(CAPABILITY_FIELD_SPECS[kind], fields);
   const idError = mode === "create" ? validateCapabilityId(draftId.trim()) : "";
   const id = mode === "edit" ? initial?.id ?? "" : draftId.trim();
   const initialHasForbiddenPluginCode = kind === "plugins" && Boolean(
     readInitialRaw(initial, "entrypoint") || readInitialRaw(initial, "command"),
   );
 
-  const missingRequired = CAPABILITY_FIELD_SPECS[kind].some(
+  const missingRequired = specs.some(
     (spec) => spec.required === true && String(fields[spec.key] ?? "").trim() === "",
   );
 
-  const invalidJson = CAPABILITY_FIELD_SPECS[kind].some(spec => {
-    if (spec.kind !== "json" || !String(fields[spec.key] ?? "").trim()) return false;
-    try {
-      const value = JSON.parse(String(fields[spec.key]));
-      if (spec.key === "capabilities") return !Array.isArray(value) || value.some(x => typeof x !== "string");
-      return spec.key === "args" ? !Array.isArray(value) || value.some(x => typeof x !== "string") :
-        !value || Array.isArray(value) || typeof value !== "object" || Object.values(value).some(x => typeof x !== "string");
-    } catch { return true; }
-  });
+  const problems = specs.map(spec => fieldProblem(spec, fields[spec.key])), invalidJson = problems.includes("json"), invalidPairs = problems.includes("pairs");
   const pluginValidationError = kind === "plugins" ? validatePluginManifestDraft(id, fields) : "";
   const buildFields = (): Record<string, unknown> => {
     if (kind === "plugins") {
@@ -208,38 +194,17 @@ export function XuenessCapabilityDialog({
         enabled: fields.enabled === true,
       };
     }
-    const payload: Record<string, unknown> = {};
-    for (const spec of CAPABILITY_FIELD_SPECS[kind]) {
-      const value = fields[spec.key];
-      if (spec.kind === "boolean") {
-        // Booleans always travel: an untouched checkbox is still a statement.
-        payload[spec.key] = value === true;
-        continue;
-      }
-      if (spec.kind === "json") {
-        if (String(value ?? "").trim()) payload[spec.key] = JSON.parse(String(value));
-        else if (mode === "edit" && seedFieldValue(kind, spec, initial)) payload[spec.key] = spec.key === "args" || spec.key === "capabilities" ? [] : {};
-        continue;
-      }
-      if (mode === "create") {
-        if (spec.key === "name" && !String(value ?? "").trim()) { payload[spec.key] = id; continue; }
-        if (!spec.required && !String(value ?? "").trim()) continue;
-        payload[spec.key] = value;
-        continue;
-      }
-      if (value !== seedFieldValue(kind, spec, initial)) payload[spec.key] = value;
-    }
-    return payload;
+    return fieldsToSend(CAPABILITY_FIELD_SPECS[kind], fields, mode === "edit" ? seedFields(kind, initial) : null, id);
   };
 
   const changedInEdit =
     mode === "edit" &&
-    CAPABILITY_FIELD_SPECS[kind].some((spec) => {
+    specs.some((spec) => {
       if (spec.kind === "boolean") return (fields[spec.key] === true) !== (seedFieldValue(kind, spec, initial) === true);
       return fields[spec.key] !== seedFieldValue(kind, spec, initial);
     });
 
-  const canSubmit = Boolean(onSubmit) && !busy && !initialHasForbiddenPluginCode && idError === "" && !missingRequired && !invalidJson && !pluginValidationError && (mode === "create" || changedInEdit);
+  const canSubmit = Boolean(onSubmit) && !busy && !initialHasForbiddenPluginCode && idError === "" && !missingRequired && !invalidJson && !invalidPairs && !pluginValidationError && (mode === "create" || changedInEdit);
 
   const setField = (key: string, value: unknown) => setFields((prev) => ({ ...prev, [key]: value }));
 
@@ -310,21 +275,22 @@ export function XuenessCapabilityDialog({
             value={mode === "edit" ? initial?.id ?? "" : draftId}
             readOnly={mode === "edit"}
             autoFocus={mode === "create"}
-            aria-invalid={idError ? true : undefined}
-            onChange={(event) => setDraftId(event.target.value)}
+            aria-invalid={idError && idTouched ? true : undefined}
+            onChange={(event) => { setIdTouched(true); setDraftId(event.target.value); }}
             disabled={busy}
             placeholder={mode === "create" ? tr("字母、数字、点、下划线、连字符") : undefined}
           />
-          {idError && (
+          {idError && idTouched && (
             <p className="xn-cap-dialog__error" role="alert">
               {tr(idError)}
             </p>
           )}
         </div>
         {invalidJson && <p role="alert">{tr("JSON 配置格式无效")}</p>}
+        {invalidPairs && <p role="alert">{tr("环境变量要一行一个，写成 名字=值。")}</p>}
         {initialHasForbiddenPluginCode && <p className="xn-cap-dialog__error" role="alert" data-testid="xn-plugin-manifest-blocked">{tr("此清单含有被拒绝的可执行字段，不能编辑或启用；请删除后重新导入纯数据清单。")}</p>}
         {pluginValidationError && !invalidJson && <p className="xn-cap-dialog__error" role="alert" data-testid="xn-plugin-manifest-error">{tr(pluginValidationError)}</p>}
-        {CAPABILITY_FIELD_SPECS[kind].map((spec) => {
+        {specs.map((spec) => {
           const fieldId = `xn-cap-field-${spec.key}`;
           const testid = `xn-cap-dialog-field-${spec.key}`;
           if (spec.kind === "boolean") {
@@ -345,13 +311,19 @@ export function XuenessCapabilityDialog({
           const value = String(fields[spec.key] ?? "");
           return (
             <div key={spec.key} className="xn-cap-dialog__field">
-              <label htmlFor={fieldId}>{tr(spec.label)}</label>
-              {(spec.kind === "textarea" || spec.kind === "json") ? (
+              <label htmlFor={fieldId}>{tr(spec.label)}{spec.required && !value.trim() ? <em className="xn-cap-dialog__required">{tr("必填")}</em> : null}</label>
+              {spec.kind === "select" ? (
+                <Select id={fieldId} data-testid={testid} aria-label={tr(spec.label)} value={value} disabled={busy} onChange={(event) => setField(spec.key, event.target.value)}>
+                  {!spec.options?.some(option => option.value === value) && <option value={value}>{value}</option>}
+                  {spec.options?.map(option => <option key={option.value} value={option.value}>{tr(option.label)}</option>)}
+                </Select>
+              ) : (spec.kind === "textarea" || spec.kind === "json" || spec.kind === "lines" || spec.kind === "pairs") ? (
                 <textarea
                   id={fieldId}
-                  className="xn-dialog__input xn-cap-dialog__textarea"
+                  className={`xn-dialog__input xn-cap-dialog__textarea${spec.kind === "textarea" ? "" : " xn-cap-dialog__textarea--short"}`}
                   data-testid={testid}
-                  rows={6}
+                  spellCheck={spec.kind === "textarea" ? undefined : false}
+                  rows={spec.kind === "textarea" ? 6 : 3}
                   value={value}
                   disabled={busy}
                   placeholder={spec.placeholder ? tr(spec.placeholder) : undefined}
@@ -368,6 +340,7 @@ export function XuenessCapabilityDialog({
                   onChange={(event) => setField(spec.key, event.target.value)}
                 />
               )}
+              {spec.hint && <p className="xn-cap-dialog__hint">{tr(spec.hint)}</p>}
             </div>
           );
         })}

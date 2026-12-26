@@ -11,6 +11,7 @@
 import { lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDict, pyJsonDumps, pyJsonLoads } from "@xueness/contracts";
+import { guardedRead, settingsText } from "@xueness/sessions";
 import { normalizeModel, PlanError, type MemberModels, type ModelChoice } from "./plan.ts";
 import { writeAtomic } from "./store.ts";
 
@@ -53,15 +54,19 @@ export function normalizeSwarmSettings(value: unknown, base: Readonly<SwarmSetti
   return out;
 }
 
+/** The stored limits, or the defaults. A field of another version of the app is left out instead of refusing the file. */
 export function readSwarmSettings(stateDir: string): SwarmSettings {
-  try {
-    const stat = lstatSync(path(stateDir));
-    if (!stat.isFile() || stat.size > 16_384) throw new SwarmSettingsError("swarm settings file is not usable");
-    return normalizeSwarmSettings(pyJsonLoads(readFileSync(path(stateDir), "utf8")));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { ...DEFAULT_SWARM_SETTINGS };
-    throw error;
-  }
+  return guardedRead(stateDir, "swarm/settings.json", () => {
+    try {
+      const stat = lstatSync(path(stateDir));
+      if (!stat.isFile() || stat.size > 16_384) throw new SwarmSettingsError("swarm settings file is not usable");
+      const stored = pyJsonLoads(settingsText(readFileSync(path(stateDir))));
+      return normalizeSwarmSettings(isDict(stored) ? Object.fromEntries(Object.entries(stored).filter(([key]) => Object.hasOwn(DEFAULT_SWARM_SETTINGS, key))) : stored);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { ...DEFAULT_SWARM_SETTINGS };
+      throw error;
+    }
+  });
 }
 
 export function writeSwarmSettings(stateDir: string, patch: unknown): SwarmSettings {

@@ -1,6 +1,6 @@
 /** Atomic text-only recovery escrow. Metadata changes retain the queue CAS. */
 import { pyEquals, pyLen, pySubstring, pyTruthy, pyUtcNow, PyValueError } from "@xueness/contracts";
-import { isPyOSError, isPyValueError, pyExceptionName } from "@xueness/sessions";
+import { isPyOSError, isPyValueError, MAX_MESSAGE_CHARS, pyExceptionName } from "@xueness/sessions";
 import type { SessionReply } from "./http-api.ts";
 import { queueFor, validateWorkspace } from "./queue-http.ts";
 import { validateWithdrawals } from "./queue-validation.ts";
@@ -17,7 +17,7 @@ export async function withdrawQueue(o: SessionCommandsOptions, commandId: string
       if (!["queued", "paused"].includes(item.status) || item.id === session.current_queue_item_id || ["reserved", "claimed"].includes(item.promotion?.state)) throw new QueueConflict("queued message is already claimed");
       const text = item.text;
       if (text !== payload.expectedText) throw new QueueConflict("queued message changed; refresh before withdrawing");
-      if (pyLen(text) < 1 || pyLen(text) > 5000 || text.includes("\0")) throw new PyValueError("withdrawal text must be 1..5000 characters");
+      if (pyLen(text) < 1 || pyLen(text) > MAX_MESSAGE_CHARS || text.includes("\0")) throw new PyValueError(`withdrawal text must be 1..${MAX_MESSAGE_CHARS} characters`);
       const now = prune(record);
       if (record.withdrawals.some((row: Row) => row.id === commandId)) throw new QueueConflict("withdrawal recovery identity already exists");
       if (record.withdrawals.length >= 32) return [413, { error: "withdrawal recovery storage full; dismiss a saved withdrawal first" }];

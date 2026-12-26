@@ -1,3 +1,4 @@
+import { MAX_MESSAGE_CHARS } from "@xueness/sessions";
 import { isDict, pyLen, pyStrip, PyValueError } from "@xueness/contracts";
 import { keysAre, onlyKeys, SID, validateExpectedTurn, validateRevision, type Row } from "./queue-types.ts";
 export const COMMAND_TYPES = ["send", "queue", "edit_queue", "cancel_queue", "withdraw_queue", "reorder_queue", "stop", "run", "edit_message", "fork", "approve", "reject", "approval"];
@@ -13,7 +14,7 @@ export function validateCommand(data: unknown, collection: boolean): Row {
     if (!["action", "messageIndex", "revision", "text"].every((k) => k in p) || !onlyKeys(p, ["action", "messageIndex", "revision", "text", "prepared_token"]) || p.action !== "edit") throw new PyValueError("edit_message requires action edit, messageIndex, revision, and text");
     if (typeof p.revision !== "string" || !/^sha256:[0-9a-f]{64}$/.test(p.revision)) throw new PyValueError("invalid message revision");
     if (typeof p.messageIndex !== "number" || !Number.isInteger(p.messageIndex) || p.messageIndex < 0) throw new PyValueError("invalid message target");
-    if (typeof p.text !== "string" || !pyStrip(p.text) || pyLen(p.text) > 50000 || p.text.includes("\0")) throw new PyValueError("invalid edited message");
+    if (typeof p.text !== "string" || !pyStrip(p.text) || pyLen(p.text) > MAX_MESSAGE_CHARS || p.text.includes("\0")) throw new PyValueError("invalid edited message");
     if ("prepared_token" in p && (typeof p.prepared_token !== "string" || !SID.test(p.prepared_token))) throw new PyValueError("invalid prepared attachment replacement");
   } else if (["approve", "reject", "approval"].includes(String(data.type))) {
     if (typeof p.kind !== "string" || !p.kind || typeof p.tool_call_id !== "string" || !p.tool_call_id) throw new PyValueError(`${data.type} requires kind and tool_call_id`);
@@ -31,6 +32,6 @@ export function validateNewCommand(data: Row): void {
   const fields = data.type === "edit_queue" ? ["queueId", "text", "expectedText", "expectedRevision"] : data.type === "reorder_queue" ? ["ids", "expectedIds", "expectedRevision"] : ["queueId", "expectedText", "expectedRevision"];
   if (!keysAre(p, fields)) throw new PyValueError(`${data.type} requires ${fields.sort().join(", ")}`);
   if (data.type !== "reorder_queue" && (typeof p.queueId !== "string" || !SID.test(p.queueId))) throw new PyValueError("invalid queue id");
-  if (data.type === "withdraw_queue" && (typeof p.expectedText !== "string" || pyLen(p.expectedText) < 1 || pyLen(p.expectedText) > 5000 || p.expectedText.includes("\0"))) throw new PyValueError("expectedText must be 1..5000 characters");
+  if (data.type === "withdraw_queue" && (typeof p.expectedText !== "string" || pyLen(p.expectedText) < 1 || pyLen(p.expectedText) > MAX_MESSAGE_CHARS || p.expectedText.includes("\0"))) throw new PyValueError("expectedText must be 1..60000 characters");
   validateRevision(p.expectedRevision);
 }

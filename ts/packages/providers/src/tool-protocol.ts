@@ -9,6 +9,7 @@ import {
   pyJsonLoads, pyStrip, pyTypeName,
 } from "@xueness/contracts";
 import { FINISH_REASONS } from "./metadata.ts";
+import { withUsableCallIds } from "./native-calls.ts";
 import { normalizeModelToolArguments } from "./tool-input-normalization.ts";
 
 type Dict = Record<string, unknown>;
@@ -107,28 +108,25 @@ export function failure(response: Dict, code: string, instruction: string, error
   return { ...response, _protocol_error: instruction, _protocol_diagnostic: diagnostic };
 }
 
-const ENVELOPE = "Return complete native function calls with IDs, names and arguments.";
+const ENVELOPE = "Return complete native function calls with names and arguments.";
 
-/** Normalize final native calls without inventing IDs or repairing malformed arguments. */
+/**
+ * Normalize final native calls without guessing names or repairing malformed arguments. An id only ties a result to
+ * its call, so a missing or reused one is replaced (native-calls.ts).
+ */
 export function normalizeNative(response: unknown, usedIds: Iterable<string> = []): unknown {
   if (!isDict(response)) return response;
   const rawCalls = Object.hasOwn(response, "tool_calls") ? response["tool_calls"] : null;
   if (rawCalls === null || rawCalls === undefined) return response;
   if (!Array.isArray(rawCalls)) return failure(response, "invalid_native_envelope", "Return a valid native tool_calls list.");
   const calls: Dict[] = [];
-  const seen = new Set<unknown>(usedIds);
-  for (const call of rawCalls) {
+  for (const call of withUsableCallIds(rawCalls, usedIds)) {
     if (!isDict(call) || !isDict(call["function"])) return failure(response, "invalid_native_envelope", ENVELOPE);
-    const cid = call["id"];
     const fn: Dict = { ...(call["function"] as Dict) };
-    if (typeof cid !== "string" || !cid || call["type"] !== "function" || typeof fn["name"] !== "string"
+    if (call["type"] !== "function" || typeof fn["name"] !== "string"
       || (!fn["name"].trim() && call["providerExecuted"] !== true)) {
       return failure(response, "invalid_native_envelope", ENVELOPE);
     }
-    if (seen.has(cid)) {
-      return failure(response, "duplicate_call_id", "Use a fresh unique ID for each native call; do not repeat a completed call.");
-    }
-    seen.add(cid);
     fn["name"] = fn["name"].trim();
     try {
       fn["arguments"] = normalizeModelToolArguments(fn["arguments"]);
@@ -196,76 +194,4 @@ export function publicDiagnostics(raw: unknown): Dict[] {
     rows.push(safe);
   }
   return rows;
-}
-
-export interface AssembledCall {
-  id: string;
-  type: "function";
-  function: { name: string; arguments: string };
-}
-
-/** Assemble SSE fragments only; execution awaits the complete response. */
-export class NativeCallAssembler {
-  readonly calls = new Map<number, AssembledCall>();
-  readonly #ids = new Map<string, number>();
-  readonly #objectArguments = new Set<number>();
-  #closed = false;
-
-  add(fragments: unknown): void {
-    if (!Array.isArray(fragments)) throw new PyValueError("tool call fragments must be a list");
-    for (const call of fragments) {
-      if (!isDict(call)) throw new PyValueError("invalid tool call fragment");
-      const index = Object.hasOwn(call, "index") ? call["index"] : 0;
-      if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= 128) {
-        throw new PyValueError("invalid tool call index");
-      }
-      let target = this.calls.get(index);
-      if (!target) {
-        target = { id: "", type: "function", function: { name: "", arguments: "" } };
-        this.calls.set(index, target);
-      }
-      const hint = Object.hasOwn(call, "id") ? call["id"] : null;
-      // Some compatible gateways emit id: "" on a continuation/final delta.
-      // Only an already-bound identity can make that an omitted hint.
-      const cid = hint === "" && target.id ? null : hint;
-      if (cid !== null && cid !== undefined) {
-        if (typeof cid !== "string" || !cid || (target.id && target.id !== cid)
-          || (this.#ids.has(cid) && this.#ids.get(cid) !== index)) {
-          throw new PyValueError("conflicting tool call identity");
-        }
-        target.id = cid;
-        this.#ids.set(cid, index);
-      }
-      if ((Object.hasOwn(call, "type") ? call["type"] : "function") !== "function") throw new PyValueError("invalid tool call type");
-      const fn = Object.hasOwn(call, "function") ? call["function"] : {};
-      if (!isDict(fn)) throw new PyValueError("invalid tool function fragment");
-      for (const field of ["name", "arguments"] as const) {
-        let value = Object.hasOwn(fn, field) ? fn[field] : null;
-        if (value === null || value === undefined) continue;
-        if (field === "arguments" && isDict(value)) {
-          if (target.function[field]) throw new PyValueError("mixed argument object and fragments");
-          value = finiteJsonText(value);
-          this.#objectArguments.add(index);
-        } else if (field === "arguments" && truthy(value) && this.#objectArguments.has(index)) {
-          throw new PyValueError("mixed argument object and fragments");
-        }
-        if (typeof value !== "string") throw new PyValueError("tool function fragment must be text");
-        target.function[field] += value;
-      }
-    }
-  }
-
-  /** A provider finish event closes the input lifecycle; parseable JSON alone cannot. */
-  close(): void { this.#closed = true; }
-
-  finish(requireClosed = false): AssembledCall[] {
-    if (requireClosed && !this.#closed) return [];
-    return [...this.calls.keys()].sort((a, b) => a - b).map((index) => this.calls.get(index) as AssembledCall);
-  }
-}
-
-function truthy(value: unknown): boolean {
-  if (Array.isArray(value)) return value.length > 0;
-  if (isDict(value)) return Object.keys(value).length > 0;
-  return Boolean(value);
 }

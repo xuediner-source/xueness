@@ -14,7 +14,7 @@ import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { randomUUID } from 'node:crypto';
 import { killTree, trackChild } from '@xueness/engine-tools';
 import { boundText, classifyTransport } from './handshake.ts';
-import { posixOrThrow, sshEnv, type RemoteConnection } from './store.ts';
+import { posixOrThrow, sshEnv, SSH_NO_CONFIG, type RemoteConnection } from './store.ts';
 
 export const PORT_FORWARD_SCHEMA = 'xueness.port-forward.v1';
 export const MAX_FORWARDS = 8;
@@ -22,7 +22,6 @@ export const ESTABLISH_GRACE_MS = 500;
 const LOOPBACK_BINDS = new Set(['127.0.0.1', 'localhost', '::1']);
 const HOST = /^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$/;
 const FORWARD_ID = /^[A-Za-z0-9_-]{1,64}$/;
-const SSH_DEVNULL = process.platform === 'win32' ? 'nul' : '/dev/null';
 const STDERR_CAPTURE = 8192;
 
 export interface ForwardSpec {
@@ -53,7 +52,7 @@ export interface ForwardHost {
 export function forwardArgv(row: RemoteConnection, spec: ForwardSpec): string[] {
   const bind = spec.bind.includes(':') ? `[${spec.bind}]` : spec.bind;
   return [
-    'ssh', '-F', SSH_DEVNULL, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+    'ssh', ...SSH_NO_CONFIG, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
     '-o', 'ExitOnForwardFailure=yes', '-o', 'ConnectTimeout=10',
     '-p', String(row.port), '-N',
     '-L', `${bind}:${spec.localPort}:${spec.remoteHost}:${spec.remotePort}`,

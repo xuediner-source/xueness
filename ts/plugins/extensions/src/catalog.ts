@@ -14,14 +14,14 @@ import { BUNDLED_PLUGIN_IDS, PyValueError } from "@xueness/contracts";
 import { isPyOSError, isPyValueError, type FileLockProvider } from "@xueness/sessions";
 import { componentOwners, componentSummaryFromOwners } from "./components.ts";
 import { isOptionalId } from "@xueness/kernel";
-import { brokenState, readState, resolveRows, writeState, type SwitchState } from "./runtime.ts";
+import { readState, resolveRows, switchesInForce, writeState } from "./runtime.ts";
 
 type Dict = Record<string, unknown>;
 type Reply = [number, unknown];
 const PLUGIN_IDS = BUNDLED_PLUGIN_IDS as readonly string[];
 export const UI_FIELDS = ["panels", "frontendModules", "desktopModules"] as const;
 export type UiDeclarations = Partial<Record<(typeof UI_FIELDS)[number], readonly string[]>>;
-const BROKEN = "invalid plugin configuration; repair plugin-state.json";
+const UNREADABLE = "plugin-state.json cannot be read right now; the last good switches apply and none can be changed";
 
 export interface PluginCatalogOptions {
   stateDir: string;
@@ -84,15 +84,7 @@ export function activationPlan(rows: readonly Dict[]): { order: string[]; blocke
 
 /** `catalog`: every bundled plugin with its switch, install, dependency and activation state. */
 export function catalogItems(options: PluginCatalogOptions): Dict[] {
-  let state: SwitchState;
-  let error = "";
-  try {
-    state = readState(options.stateDir);
-  } catch (caught) {
-    if (!isPyValueError(caught) && !isPyOSError(caught)) throw caught;
-    state = brokenState();
-    error = BROKEN;
-  }
+  const { state, problem } = switchesInForce(options.stateDir);
   const manifests = options.manifests();
   const owners = componentOwners(options.stateDir);
   const rows = resolveRows(options.stateDir, state.enabled, state.profile.overlay)
@@ -106,7 +98,7 @@ export function catalogItems(options: PluginCatalogOptions): Dict[] {
     // Official plugins come in two kinds: shipped inside the app, or downloaded on demand from the plugin center.
     // Imported third-party packages are not catalog rows; the import page lists them.
     item.category = isOptionalId(row.id) ? "center" : "bundled";
-    Object.assign(item, { enabled: row.enabled, effective: row.effective, installed: row.installed, blockedBy: row.blockedBy }, error ? { configurationError: error } : {});
+    Object.assign(item, { enabled: row.enabled, effective: row.effective, installed: row.installed, blockedBy: row.blockedBy }, problem ? { configurationError: UNREADABLE } : {});
     return item;
   });
   const { order, blocked } = activationPlan(items);
@@ -131,7 +123,7 @@ export async function setPluginEnabled(options: PluginCatalogOptions, pluginId: 
       if (row.blockedBy.length) throw new PyValueError("enable dependencies first: " + row.blockedBy.join(", "));
     }
     state.enabled[pluginId] = enabled;
-    writeState(options.stateDir, state.enabled, state.profile);
+    writeState(options.stateDir, state);
     return catalogItems(options);
   } finally {
     handle?.release();

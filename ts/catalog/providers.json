@@ -117,6 +117,7 @@
     "plugins/providers/index.tsx",
     "plugins/providers/providerApi.ts",
     "plugins/providers/providerDraft.ts",
+    "plugins/providers/modelProblem.ts",
     "plugins/providers/ProviderPanels.tsx",
     "plugins/providers/ModelField.tsx",
     "plugins/providers/ModelSource.tsx",

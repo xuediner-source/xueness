@@ -2,7 +2,7 @@
 import { lstatSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { isDict, isPyIntValue, pyDecodeUtf8, pyDeepCopy, pyEquals, pyJsonLoads, pyLen, pyStrip, PyValueError, uuid4Hex } from "@xueness/contracts";
-import { isLink, isPyOSError, isPyValueError, pyExceptionName, readRegularBytes, type Session, type SessionStore } from "@xueness/sessions";
+import { isLink, isPyOSError, isPyValueError, keepDelivery, MAX_MESSAGE_CHARS, MESSAGE_LENGTH_ERROR, pyExceptionName, readRegularBytes, type Session, type SessionStore } from "@xueness/sessions";
 import { messageRevision } from "./journal-http.ts";
 import { LineageSidecar, recordLineageRow, type LineageRow } from "./lineage.ts";
 import { MessageQueue } from "./queue.ts";
@@ -29,7 +29,7 @@ export function validateMessageAction(data: unknown): asserts data is Row {
     if (data.action === "edit_reply" ? typeof data.text !== "string" || !pyStrip(data.text) || pyLen(data.text) > 50000 || data.text.includes("\0") : Object.hasOwn(data, "text")) fail("invalid edited message");
     if (data.action === "select_version" && (!isPyIntValue(data.version) || Number(data.version) < 0 || Number(data.version) >= MAX_REPLY_VERSIONS)) fail("invalid reply version");
   } else if (data.action === "edit") {
-    if (Object.hasOwn(data, "feedback") || typeof data.text !== "string" || !pyStrip(data.text) || pyLen(data.text) > 50000 || data.text.includes("\0")) fail("invalid edited message");
+    if (Object.hasOwn(data, "feedback") || typeof data.text !== "string" || !pyStrip(data.text) || pyLen(data.text) > MAX_MESSAGE_CHARS || data.text.includes("\0")) fail("invalid edited message");
     if (Object.hasOwn(data, "prepared_token") && (typeof data.prepared_token !== "string" || !/^[0-9a-f]{32}$/.test(data.prepared_token))) fail("invalid prepared attachment replacement");
   } else if (Object.hasOwn(data, "prepared_token") || Object.hasOwn(data, "text") || !Object.hasOwn(data, "feedback") || ![null, "like", "dislike"].includes(data.feedback as string | null)) fail("invalid message feedback");
 }
@@ -51,7 +51,7 @@ function readSnapshot(store: SessionStore, sid: string): Session {
   if (!stat.isFile()) fail("session file is not regular"); if (stat.size > 16 * 1024 * 1024) fail("session journal exceeds fork size limit", 413);
   let s: unknown; try { s = pyJsonLoads(pyDecodeUtf8(readRegularBytes(path)), { lossless: true }); } catch (e) { if (isPyValueError(e)) fail("session journal is invalid JSON"); throw e; }
   if (!isDict(s) || s.id !== sid) fail("session journal is invalid");
-  if (typeof s.task !== "string" || !pyStrip(s.task) || pyLen(s.task) > 5000 || typeof s.root !== "string" || !pyStrip(s.root) || pyLen(s.root) > 4096 || /[\x00-\x1f\x7f]/.test(s.root)) fail("session task or workspace is invalid");
+  if (typeof s.task !== "string" || !pyStrip(s.task) || pyLen(s.task) > MAX_MESSAGE_CHARS || typeof s.root !== "string" || !pyStrip(s.root) || pyLen(s.root) > 4096 || /[\x00-\x1f\x7f]/.test(s.root)) fail("session task or workspace is invalid");
   if (!Array.isArray(s.messages) || s.messages.length > 5000) fail("session message count exceeds fork limit", 413);
   if (s.results != null && !isDict(s.results)) fail("session results are invalid"); return s;
 }
@@ -92,7 +92,7 @@ async function update(options: SessionsApiOptions, preparedOptions: PreparedInpu
         const hidden = new Set<string>((s.history_hidden_message_ids ?? []) as string[]); if ([...hidden].some((v) => typeof v !== "string" || !v)) fail("saved conversation metadata is invalid", 409);
         const prefix = messages.slice(0, index); if (prefix.some((m) => !isDict(m) || !Array.isArray(m.tool_calls ?? []))) fail("earlier history is malformed", 409);
         if (pendingDenials({ messages: prefix, results: s.results ?? {} }).length) fail("earlier history has unresolved tool approvals", 409);
-        const turn = 1 + prefix.filter((m) => m.role === "user").length, text = data.text as string; if (turn === 1 && pyLen(text) > 5000) fail("initial task exceeds 5000 characters");
+        const turn = 1 + prefix.filter((m) => m.role === "user").length, text = data.text as string; if (turn === 1 && pyLen(text) > MAX_MESSAGE_CHARS) fail(MESSAGE_LENGTH_ERROR);
         const id = message._message_id, number = typeof message._turn_id === "string" && /^turn-[1-9][0-9]*$/.test(message._turn_id) ? BigInt(message._turn_id.slice(5)) : BigInt(turn);
         for (const m of [...messages.slice(index + 1), ...(s.archived_messages ?? []) as Row[]]) if (isDict(m) && typeof m._message_id === "string" && m._message_id && m._message_id !== id && (messages.slice(index + 1).includes(m) || typeof m._turn_id === "string" && /^turn-[1-9][0-9]*$/.test(m._turn_id) && BigInt(m._turn_id.slice(5)) >= number)) hidden.add(m._message_id);
         if (typeof id === "string") hidden.delete(id); s.history_hidden_message_ids = [...hidden].sort(); const edited = pyDeepCopy(message);
@@ -111,7 +111,7 @@ async function update(options: SessionsApiOptions, preparedOptions: PreparedInpu
         }
         if (prepared) { for (const key of ["input_context", "input_attachments"]) s[key] = (Array.isArray(s[key]) ? s[key] : []).filter((r) => isDict(r) && isPyIntValue(r.user_turn) && Number(r.user_turn) < turn); target = bindMediaMessage(s, prepared); await reservePreparedMedia(preparedOptions, prepared, target, command); safeInputContext(s, prepared); }
         if (typeof edited._message_id === "string" && /^[A-Za-z0-9_.:-]{1,160}$/.test(edited._message_id)) s.message_edit_history = [...Array.isArray(s.message_edit_history) ? s.message_edit_history : [], { message_id: edited._message_id, revision: data.revision }].slice(-100);
-        if (turn === 1) s.task = text; const calls = new Set(prefix.flatMap((m) => (m.tool_calls ?? []).filter(isDict).map((c: Row) => c.id)));
+        keepDelivery(s, prefix); if (turn === 1) s.task = text; const calls = new Set(prefix.flatMap((m) => (m.tool_calls ?? []).filter(isDict).map((c: Row) => c.id)));
         s.results = Object.fromEntries(Object.entries(isDict(s.results) ? s.results : {}).filter(([id]) => calls.has(id)));
         for (const key of ["reasoning_history", "reasoning_timing"]) s[key] = ((s[key] ?? []) as Row[]).filter((r) => isDict(r) && isPyIntValue(r.message_index) && Number(r.message_index) < index);
         s.message_annotations = Object.fromEntries(Object.entries(isDict(s.message_annotations) ? s.message_annotations : {}).filter(([key]) => /^\d+$/u.test(key) && Number(key) < index));

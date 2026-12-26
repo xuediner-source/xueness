@@ -5,6 +5,7 @@ import { isImeComposingEvent, isModKeyPressed } from '../../xuenessShortcutDispl
 import type { AttachmentPreviewTransport } from './composerAttachmentPreviewModel';
 import type { MessageEditAttachmentTransport } from './messageEditAttachments';
 import { SessionIdContext } from './conversationDisclosure';
+import { LongText } from './LongText';
 import type { Assistant, User, ZCodeConversationProps } from './conversationTypes';
 
 export function evaluateUserMessageEditKey(
@@ -66,7 +67,7 @@ export function UserMessage({ row, onEdit, enabled, isSessionsEffective, attachm
   return <div className="xn-zc-user" data-history-user-seq={row.seq} data-role="user" data-testid={`timeline-item-user-${row.seq}`}>
     {editing && enabled ? <React.Suspense fallback={null}><UserMessageEditor previewTransport={previewTransport} attachmentTransport={attachmentTransport} row={row} sessionId={editSessionId ?? sessionId} enabled={enabled} isSessionsEffective={isSessionsEffective}
       onEdit={onEdit} onClose={() => setEditing(false)} evaluateKey={evaluateUserMessageEditKey} fileRewindAvailable={fileRewindAvailable} /></React.Suspense>
-      : <>{label}{(row.displayText ?? row.text).trim() ? <div className="xn-zc-user-bubble" data-long={isLongMessage(row.displayText ?? row.text) || undefined}>{row.displayText ?? row.text}</div> : null}<div className="xn-zc-actions"><CopyAction text={(row.displayText ?? row.text).trim() ? (row.displayText ?? row.text) : row.text} />
+      : <>{label}{(row.displayText ?? row.text).trim() ? <LongText className="xn-zc-user-bubble" long={isLongMessage(row.displayText ?? row.text)} text={row.displayText ?? row.text} /> : null}<div className="xn-zc-actions"><CopyAction text={(row.displayText ?? row.text).trim() ? (row.displayText ?? row.text) : row.text} />
       {enabled && onEdit && row.messageRevision && row.messageIndex !== undefined && <button type="button" className="xn-zc-action"
         aria-label={tr('编辑消息')} title={tr('编辑消息')} onClick={() => { if (isSessionsEffective?.() !== false) setEditing(true); }}><Pencil size={14} /></button>}
       {enabled && extraActions}

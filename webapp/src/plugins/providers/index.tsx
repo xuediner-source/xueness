@@ -3,6 +3,7 @@ import { Check, Cpu, Plus, RefreshCw } from 'lucide-react';
 import { adoptProviderCompatibility, deleteProvider, discoverProviderModels, getDefaultModelSelection, listProviders, saveDefaultModelSelection, saveProvider, testProviderCompatibility, testProviderConnection } from '../../xuenessApi';
 import type { ProviderCompatibilityTest, ProviderCompatibilityTestMode, ProviderConnectionTest, ProviderDiscoveredModel, ProviderSummary } from '../../xuenessApi';
 import { t as tr, tf } from '../../i18n';
+import { modelFailureText } from '../sessions/runFailure';
 import { OperationHeader } from '../shared';
 import { EnvironmentProviderDetail, ExternalProviderDetail, ProviderEmptyState, ModelProviderNavigation } from './ProviderPanels';
 import { ProviderEditor } from './ProviderEditor';
@@ -194,8 +195,8 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
       setConnectionTest({ id, result });
     } catch (reason) {
       if (!mountedRef.current) return;
-      const message = errorText(reason);
-      setConnectionTest({ id, error: message.includes('details suppressed')
+      const message = errorText(reason), told = modelFailureText((reason as { payload?: unknown } | null)?.payload);
+      setConnectionTest({ id, error: told ? told : message.includes('details suppressed')
         ? tr('请检查 API 地址、密钥和模型名称。')
         : message.includes('real model requests are disabled') ? tr('服务端已关闭模型请求。')
         : message });
@@ -274,8 +275,8 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
       const result = await discoverProviderModels(id);
       if (mountedRef.current && discoveryRequest.current === requestId) setDiscovery({ id, models: result.models });
     } catch (reason) {
-      const message = errorText(reason);
-      if (mountedRef.current && discoveryRequest.current === requestId) setDiscovery({ id, models: [], error: message.includes('real model requests are disabled')
+      const message = errorText(reason), told = modelFailureText((reason as { payload?: unknown } | null)?.payload);
+      if (mountedRef.current && discoveryRequest.current === requestId) setDiscovery({ id, models: [], error: told ? told : message.includes('real model requests are disabled')
         ? tr('服务端已关闭模型请求。')
         : message.includes('not supported for Anthropic')
           ? tr('模型发现暂不支持 Anthropic 配置。')

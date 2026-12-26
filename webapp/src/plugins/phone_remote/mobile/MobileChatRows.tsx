@@ -3,12 +3,16 @@
  */
 import React from "react";
 import { t as tr, tf } from "../../../i18n";
+import { LongText } from "../../sessions/LongText";
 import type { TimelineRow } from "../../../xuenessWorkbench";
 import type { PendingApproval } from "../../sessions/approvalTypes";
 import { completionPresentation, isDuplicateCompletionAnswer, shouldHideCompletionCard } from "../../sessions/completionPresentation";
 import { cachedMarkdownElements } from "../../sessions/markdownRenderer";
 import { ContinuationLine } from "../../sessions/ContinuationLine";
 import { formatSubject } from "../../sessions/diffPreview";
+import { CommandText } from "../../sessions/CommandText";
+import { commandSummary } from "../../sessions/commandLines";
+import { guardedReason } from "../../sessions/guardedReasons";
 import { toolKindLabel, toolTarget } from "../../sessions/toolLabels";
 
 const TOOL_STATUS: Record<string, string> = {
@@ -23,7 +27,7 @@ export function MobileChatRow({
   row: TimelineRow; pendingToolIds: ReadonlySet<string>; pending?: readonly PendingApproval[]; turnAnswer: string;
 }): React.JSX.Element | null {
   if (row.kind === "user" && row.continuation) return <ContinuationLine value={row.continuation} />;
-  if (row.kind === "user") return <div className="xn-m-msg xn-m-msg--user">{row.displayText ?? row.text}</div>;
+  if (row.kind === "user") return <LongText className="xn-m-msg xn-m-msg--user" text={row.displayText ?? row.text} />;
   if (row.kind === "assistant") {
     const content = row.displayText ?? row.text;
     if (!content.trim() && !row.reasoning) return null;
@@ -37,9 +41,9 @@ export function MobileChatRow({
     const waitingApproval = pendingToolIds.has(row.toolCallId), waiting = waitingApproval ? pending.find(item => item.tool_call_id === row.toolCallId) : undefined;
     // A call that waits has not reported its own target yet; the approval request already has it.
     const target = toolTarget(row).text || (waiting ? formatSubject(waiting.kind ?? waiting.name, waiting.subject ?? "") : "");
-    const displayStatus = waitingApproval ? "pending" : row.status;
+    const displayStatus = waitingApproval ? "pending" : row.status, { first, more } = commandSummary(target);
     return <div className="xn-m-tool" data-status={displayStatus}>
-      <span>{TOOL_STATUS[displayStatus] ?? "·"}</span><strong>{toolKindLabel(row.name)}</strong><span className="xn-m-tool__subject">{target}</span>
+      <span>{TOOL_STATUS[displayStatus] ?? "·"}</span><strong>{toolKindLabel(row.name)}</strong><span className="xn-m-tool__subject">{first}{more > 0 && <small> {tf("+{0} 行", [more])}</small>}</span>
       {waitingApproval ? <span className="xn-m-tool__waiting">{tr("等待批准")}</span> : row.error && <em>{row.error}</em>}
     </div>;
   }
@@ -65,10 +69,12 @@ export function MobileApprovalCard({
   item: PendingApproval; busy: boolean; onAnswer(decision: "approve" | "reject", scope?: "session"): void;
 }): React.JSX.Element {
   const canAllowSession = Boolean(item.waiting && !item.oneShot);
+  const reason = guardedReason(item.guardedRule);
   const label = APPROVAL_LABELS[item.name] ? tr(APPROVAL_LABELS[item.name]) : toolKindLabel(item.name);
   return <section className="xn-m-card xn-m-card--approval" aria-label={tr("需要你批准")}>
     <strong>{tf("需要批准：{0}", [label])}</strong>
-    <pre>{item.preview || item.subject}</pre>
+    {item.preview ? <pre>{item.preview}</pre> : <CommandText text={formatSubject(item.kind ?? item.name, item.subject)} />}
+    {reason && <p className="xn-m-note">{tf("守护执行要你确认：{0}", [tr(reason)])}</p>}
     <div className="xn-m-card__actions">
       <button type="button" className="xn-m-primary" disabled={busy} onClick={() => onAnswer("approve")}>{tr("允许这一次")}</button>
       {canAllowSession && <button type="button" disabled={busy} onClick={() => onAnswer("approve", "session")}>{tr("本会话都允许")}</button>}

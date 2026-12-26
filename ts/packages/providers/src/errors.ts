@@ -92,6 +92,7 @@ export interface ProviderRequestErrorInit {
   /** Unclamped server-directed delay in milliseconds (ZCode `parseRetryAfterMs`). */
   retryAfterMs?: unknown;
   transport?: TransportHint | null;
+  networkCode?: unknown;
   reasoningSignatureRejected?: boolean;
   noRetry?: boolean;
 }
@@ -119,6 +120,7 @@ export class ProviderRequestError extends Error {
   readonly providerCode: string | null;
   readonly retryAfterMs: number | null;
   readonly transport: TransportHint | null;
+  readonly networkCode: string | null;
   readonly reasoningSignatureRejected: boolean;
   readonly noRetry: boolean;
 
@@ -139,6 +141,7 @@ export class ProviderRequestError extends Error {
     this.providerCode = sanitizeProviderCode(init.providerCode);
     this.retryAfterMs = boundedRetryAfterMs(init.retryAfterMs);
     this.transport = init.transport === "tls" || init.transport === "proxy" ? init.transport : null;
+    this.networkCode = sanitizeProviderCode(init.networkCode || null);
     this.reasoningSignatureRejected = init.reasoningSignatureRejected === true;
   }
 
@@ -221,12 +224,15 @@ export class ProviderTransportError extends Error {
   readonly exceptionType: string;
   /** TLS validation and proxy failures keep Python's `URLError` name; the hint feeds ZCode classification. */
   readonly hint: TransportHint | null;
-  constructor(category: TransportCategory, exceptionType: string, message = "provider transport failed", hint: TransportHint | null = null) {
+  /** The system's error code, such as ECONNREFUSED. */
+  readonly code: string | null;
+  constructor(category: TransportCategory, exceptionType: string, message = "provider transport failed", hint: TransportHint | null = null, code: unknown = null) {
     super(message);
     this.name = exceptionType;
     this.category = category;
     this.exceptionType = exceptionType;
     this.hint = hint;
+    this.code = sanitizeProviderCode(code || null);
   }
 }
 
@@ -307,6 +313,7 @@ export function toProviderRequestError(error: unknown, options: ToRequestErrorOp
     quotaResetAt: options.quotaResetAt ?? null,
     providerCode: options.providerCode ?? null, retryAfterMs: options.retryAfterMs ?? null,
     transport: error instanceof ProviderTransportError ? error.hint : null,
+    networkCode: error instanceof ProviderTransportError ? error.code : null,
     reasoningSignatureRejected: typeof error === "object" && error !== null && "reasoningSignatureRejected" in error && error.reasoningSignatureRejected === true,
     noRetry: options.noRetry === true || (typeof error === "object" && error !== null && "noRetry" in error && error.noRetry === true),
   }));

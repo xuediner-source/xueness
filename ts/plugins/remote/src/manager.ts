@@ -6,7 +6,7 @@ import { pyLen } from "@xueness/contracts";
 import { isPyOSError, isPyValueError } from "@xueness/sessions";
 import { RemoteError, SessionClient, TransportError } from "./client.ts";
 import { forget_dir, observe, pluginEnabled, reset } from "./connection-state.ts";
-import { acceptHello, acceptIndex, performRequest, requirePosix, validatedLimits, type LiveClient, type LiveItem, type RequestHost } from "./manager-ops.ts";
+import { acceptHello, acceptIndex, establishFailure, indexPage, performRequest, requirePosix, validatedLimits, type LiveClient, type LiveItem, type RequestHost } from "./manager-ops.ts";
 import { DEFAULT_REPLAY_DEADLINE_SECONDS, replayCommand } from "./command-replay.ts";
 import { ProjectionSubscriber, type ProjectionCursor, type ProjectionFrame, type ProjectionKind, type SubscriptionState } from "./projection-subscriber.ts";
 import { digest, loadConnections, type RemoteConnection } from "./store.ts";
@@ -26,6 +26,7 @@ export interface RemoteManager {
   active(): unknown;
   operation(id: string): unknown;
   cancel(id: string): unknown;
+  indexPage(cid: string, offset: number, limit: number): Record<string, number>;
   request(cid: string, method: string, params: Record<string, unknown>, opts: { expectedGeneration: string; expectedDigest: string; requestId?: unknown }): unknown;
   connect(cid: string, expectedDigest: string, requestId: unknown, opts: { reconnect: boolean; expectedGeneration?: unknown }): unknown;
   disconnect(cid: string, expectedDigest: string): unknown;
@@ -49,7 +50,7 @@ class CancelFlag {
 
 interface Signature { connectionId: string; digest: string; reconnect: boolean; generation: unknown }
 interface Operation {
-  requestId: string; connectionId: string; generation: string; status: string; error?: string;
+  requestId: string; connectionId: string; generation: string; status: string; error?: string; reason?: string;
   retryable?: boolean; _done?: Promise<void>; _cancel: CancelFlag; _signature: Signature;
 }
 
@@ -228,6 +229,8 @@ export class ConnectionManager implements RemoteManager, RequestHost {
     return performRequest(this, connectionId, method, params, opts);
   }
 
+  indexPage(connectionId: string, offset: number, limit: number): Record<string, number> { return indexPage(this.connections.get(connectionId), offset, limit); }
+
   /** v2 projection states; a v1 connection reports an empty set, never an error state. */
   projection(connectionId: string, expectedGeneration: string): Record<string, unknown>[] {
     const item = this.connections.get(connectionId);
@@ -357,7 +360,7 @@ export class ConnectionManager implements RemoteManager, RequestHost {
         hello = await this.call(client, "initialize", { protocolVersion: 1 }, { timeout: 20, cancel: op._cancel });
       }
       if (!acceptHello(hello)) throw new TransportError("remote protocol capabilities unavailable");
-      const index = await this.call(client, "sessions/index", { workspaceIdentity: hello.workspaceIdentity }, { timeout: 20, cancel: op._cancel });
+      const index = await this.call(client, "sessions/index", { workspaceIdentity: hello.workspaceIdentity, ...indexPage(hello, 0, 100) }, { timeout: 20, cancel: op._cancel });
       if (!acceptIndex(index, hello.workspaceIdentity)) throw new TransportError("invalid authoritative session index");
       this.row(cid, item.digest);
       if (this.closed || this.connections.get(cid) !== item || op._cancel.isSet() || !client.alive) throw new TransportError("connection superseded");
@@ -383,7 +386,9 @@ export class ConnectionManager implements RemoteManager, RequestHost {
       op.status = op._cancel.isSet() ? "cancelled" : "failed";
       op.retryable = !(op._cancel.isSet() || this.closed || error instanceof RemoteValueError || error instanceof RemoteError
         || (error instanceof TransportError && /capabilities unavailable|authoritative session index|plugin unavailable/.test(error.message)));
-      op.error = "connection unavailable; check saved configuration, trusted host key and remote app-server";
+      const why = establishFailure(error, client);
+      op.error = why.message; op.reason = why.code;
+      op.retryable &&= why.retryable;
     }
   }
 
@@ -399,6 +404,7 @@ export class ConnectionManager implements RemoteManager, RequestHost {
   private publishOp(op: Operation): Record<string, unknown> {
     const view: Record<string, unknown> = { requestId: op.requestId, connectionId: op.connectionId, generation: op.generation, status: op.status };
     if (op.error != null) view.error = op.error;
+    if (op.reason != null) view.reason = op.reason;
     return view;
   }
 

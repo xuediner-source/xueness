@@ -1,14 +1,22 @@
 import { closeSync, existsSync, fsyncSync, mkdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { isDict, pyJsonDumps, pyJsonLoads, pyLen, pyStrip, PyValueError } from "@xueness/contracts";
-import { isLink, mkstemp, readRegularBytes, replaceFile, writeAll } from "@xueness/sessions";
+import { guardedRead, isLink, mkstemp, readRegularBytes, replaceFile, settingsText, writeAll } from "@xueness/sessions";
 import { ProfileStore, REASONING_LEVELS, validId, type Dict, type Reply } from "./profile-store.ts";
 import { validateEffort } from "./provider-config.ts";
 
 export function loadSettings(stateDir: string): Dict {
   const path = join(stateDir, "settings.json");
   if (isLink(path)) return {};
-  try { const v = pyJsonLoads(readRegularBytes(path).toString("utf8")); return isDict(v) ? v : {}; } catch { return {}; }
+  try {
+    return guardedRead(stateDir, "settings.json", () => {
+      let raw: Buffer;
+      try { raw = readRegularBytes(path); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return {}; throw error; }
+      const value = pyJsonLoads(settingsText(raw));
+      if (!isDict(value)) throw new PyValueError("settings must be an object");
+      return value;
+    });
+  } catch { return {}; }
 }
 function updateSettings(stateDir: string, mutate: (settings: Dict) => void): void {
   const settings = loadSettings(stateDir); mutate(settings);

@@ -2,7 +2,9 @@
  * Read-only conversation shares. Only the lazy sharing views use these calls,
  * so they load with those views instead of with the workbench.
  */
+import { t as tr } from '../../i18n';
 import { requestGet, requestMutation, requestPost, sessionPath, toErrorMessage } from './sessionHttp';
+import { SessionRequestError } from './sessionRequestErrors';
 import type { Result } from './workbenchTypes';
 
 export type ConversationShareRow = {
@@ -95,7 +97,7 @@ export async function loadConversationShare(id: string, signal?: AbortSignal): P
     });
     return { ok: true, value: { schema: 'xueness.conversation-share.v1', id, title: record.title,
       createdAt: record.createdAt, rows } };
-  } catch (error) { return { ok: false, error: toErrorMessage(error) }; }
+  } catch (error) { return { ok: false, error: error instanceof SessionRequestError && error.status === 404 ? tr('此分享不存在或已撤销。') : toErrorMessage(error) }; }
 }
 
 export async function revokeConversationShare(id: string): Promise<Result<void>> {

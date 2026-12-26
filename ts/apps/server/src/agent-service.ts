@@ -11,7 +11,9 @@ import { OS_CUA_TOOL_NAMES } from "@xueness/plugin-os_cua";
 import { guardedPermission } from "@xueness/plugin-planning";
 import { auxiliaryModelAdmission, loadSettings, ProfileStore, requestConversationTitle, resolveSavedProvider, titleProviderSupported } from "@xueness/plugin-providers";
 import { remoteLocalTools } from "@xueness/plugin-remote";
-import { describeUnseenPictures, unseenAttachments, visionAllowRules, visionReady, type VisionResolver } from "./vision-host.ts";
+import { attachmentKinds, describeUnseen, unseenAttachments } from "./unseen-attachments.ts";
+import { documentReader } from "./document-reader.ts";
+import { visionAllowRules, visionPlanTools, visionReady, type VisionResolver } from "./vision-host.ts";
 import { bindMediaPrompt, captureShutdownApprovals, createAutoTitleWorker, loadProjectPermissionRules, recordApproval, restoreShutdownApprovals, switchableProvider, type ApprovalBuckets, type MediaArtifactStore, type PermissionControl, type RunPolicy, type RuntimeSelection, type SwitchableAgentProvider } from "@xueness/plugin-sessions";
 import type { RuntimeConfigPatch } from "@xueness/plugin-settings";
 import { TaskCoordinator, type TaskRegistry } from "@xueness/plugin-subagents";
@@ -200,7 +202,7 @@ export function createAgentService(options: AgentServiceOptions) {
           if (environment.root !== value.root) throw new Error("session workspace changed; restart the agent service");
           await reconcile(environment);
           if (active.has(sid)) throw Object.assign(new Error("session is already running"), { name: "BlockingIOError" });
-          environment.current.session = value;
+          environment.current.session = value; environment.current.request = policy.request as Row;
           environment.env.currentSession = () => environment.current.session;
           const draftDirectory = join(options.stateDir, "plan-drafts");
           if (isLink(options.stateDir) || isLink(draftDirectory)) throw new Error("plan draft directory must not be a link or reparse point");
@@ -219,7 +221,7 @@ export function createAgentService(options: AgentServiceOptions) {
             allow: [...enabled("sessions") ? loadProjectPermissionRules(options.stateDir, String(value.root)) : [], ...enabled("vision") ? visionAllowRules(options.stateDir) : []],
             // A swarm plan is approved once and explicitly; it can never become a remembered rule.
             alwaysAsk: [...options.desktopComputerUse ? OS_CUA_TOOL_NAMES : [], "swarm_start"],
-            disallow: [...policy.disallowed, ...remoteBound ? remoteLocalTools(environment.kernel.tools.list().map((tool) => tool.name)) : []], ...executionShell,
+            disallow: [...policy.disallowed, ...remoteBound ? remoteLocalTools(environment.kernel.tools.list().map((tool) => tool.name)) : []], ...executionShell, planTools: enabled("vision") ? visionPlanTools : [],
             planDraft: policy.mode !== "plan" ? {
               path: draft, matches: (subject) => isAbsolute(subject) && foldHostPath(normalize(subject)) === foldHostPath(normalize(draft)),
               denial: (kind) => `${kind} denied：当前是计划模式（Plan mode），只允许读取与搜索；请先写出计划并保存到本会话的计划草稿文件 ${draft}（此模式下唯一可写路径）。需要改动工作区或执行命令时，请让操作员切换到 build/edit/yolo 权限模式。 / Plan mode is read-only: write the plan to this session's draft file ${draft} — the only writable path in this mode — and ask the operator to switch to build, edit or full access before changing workspace files or running commands.`,
@@ -280,9 +282,9 @@ export function createAgentService(options: AgentServiceOptions) {
             propagateCancellation: () => { const general = settings().general; return isDict(general) && general.sessionsCancelPropagateEnabled === true; } });
           const runner = new AgentRunner({ root: String(value.root), store: options.store, stateDir: options.stateDir, provider: runtimeProvider, toolBridge: bridge, hooks, hostSignal: shutdown.signal,
             bindPrompt: options.mediaStore ? async (context, messages) => {
-              const describe = !modelInputOf(context.provider).image && environment.env.imageReader;
-              const bound = await bindMediaPrompt(options.mediaStore!, context.session, messages, enabled, describe ? (attachments) => unseenAttachments(options.stateDir, sid, attachments) : undefined);
-              if (describe) await describeUnseenPictures(options.stateDir, sid, bound.messages);
+              const kinds = attachmentKinds(context.provider), reach = { stateDir: options.stateDir, sid, reader: environment.env.imageReader === true, documentText: documentReader(enabled) };
+              const bound = await bindMediaPrompt(options.mediaStore!, context.session, messages, enabled, kinds.has("image") ? undefined : (attachments) => unseenAttachments(reach, attachments));
+              await describeUnseen(bound.messages, kinds, reach);
               return bound;
             } : undefined,
             onEvent: (event) => options.onEvent?.(sid, event) });
@@ -315,7 +317,7 @@ export function createAgentService(options: AgentServiceOptions) {
               // Children outlive no turn: the coordinator's stop predicate is
               // already true here, and closing it releases every worker slot.
               if (coordinator) await coordinator.close().catch(() => {});
-              active.delete(sid); permissionControls.delete(sid); liveSessions.delete(sid); pendingSessions.delete(sid); switchers.delete(sid); environment.current.session = null; environment.current.planMode = null;
+              active.delete(sid); permissionControls.delete(sid); liveSessions.delete(sid); pendingSessions.delete(sid); switchers.delete(sid); environment.current.session = null; environment.current.request = null; environment.current.planMode = null;
               environment.subagents.run = null; environment.subagents.background = null; environment.subagents.coordinator = null;
               if (completed && Number(value.steps ?? 0) > beforeSteps) { titles.schedule(value, runtimeProvider.boundProvider()); try { options.afterRun?.(value, runtimeProvider.boundProvider()); } catch { /* background work never fails a run */ } }
             } }

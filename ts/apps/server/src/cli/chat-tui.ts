@@ -3,6 +3,7 @@ import { createTuiSessionPort, rememberProjectPermission, type TuiChoice } from 
 import { chat as dynamicRunsChat } from "@xueness/plugin-workflows";
 import { WorkflowStore } from "@xueness/plugin-workflows";
 import { declaredReasoningLevels, ProfileStore } from "@xueness/plugin-providers";
+import { documentReader } from "../document-reader.ts";
 import type { ApplicationApi } from "../application-api.ts";
 import type { Session } from "@xueness/sessions";
 import type { Cli } from "./host.ts";
@@ -23,7 +24,7 @@ export function connectChatTui(cli: Cli, host: ApplicationApi, terminal: CliTerm
     for (const item of scope.commands()) rows.push({ id: item.id, label: "/" + item.id, description: item.description ?? "", value: "/" + item.id });
     return rows.filter((row, index) => rows.findIndex((other) => other.id === row.id) === index && (!owners.has(row.id) || cli.enabled(owners.get(row.id)!)));
   };
-  const adapter = createTuiSessionPort({ store: host.store, stateDir: cli.state, root: scope.root, sessionId: () => scope.session()?.id as string | null,
+  const adapter = createTuiSessionPort({ store: host.store, stateDir: cli.state, root: scope.root, sessionId: () => scope.session()?.id as string | null, documentText: () => documentReader((id) => cli.enabled(id)),
     enabled: (id) => cli.enabled(id), commands: choices,
     selection: () => ({ providerId: cli.args.provider_id, model: cli.args.model ?? (scope.session()?.model_selection as Record<string, any>)?.model, effort: cli.args.reasoning_effort }),
     reasoningLevels: () => declaredReasoningLevels(new ProfileStore(cli.state), cli.args.provider_id, cli.args.model),

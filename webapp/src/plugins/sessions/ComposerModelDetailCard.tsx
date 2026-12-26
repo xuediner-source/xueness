@@ -1,5 +1,6 @@
 import React from "react";
 import { t as tr, tf } from "../../i18n";
+import { modelProblemText } from "../providers/modelProblem";
 import { IconPencil } from "../../ui/icons";
 import type { ComposerModel } from "../../xuenessComposer";
 import {
@@ -57,7 +58,7 @@ export function ComposerModelDetailCard({
       onKeyDown={onKeyDown}
     >
       <div className="xn-composer-toolbar__model-detail-name" title={model.name}>{model.name}</div>
-      {!model.configured && <div className="xn-composer-toolbar__model-detail-unconfigured">{tr("未配置")}</div>}
+      {!model.configured && <div className="xn-composer-toolbar__model-detail-unconfigured">{model.problem ? modelProblemText(model.problem) : tr("未配置")}</div>}
       <dl className="xn-composer-toolbar__model-detail-facts">
         <div><dt>{tr("上下文")}</dt><dd>{context ?? "—"}</dd></div>
         <div><dt>{tr("推理")}</dt><dd>{thinking ?? "—"}</dd></div>

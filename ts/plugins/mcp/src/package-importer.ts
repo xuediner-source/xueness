@@ -17,6 +17,7 @@
 import { isDict } from "@xueness/contracts";
 import { resourceDispatch } from "@xueness/sessions";
 import { validateRuntimeMcpServers } from "./config.ts";
+import { shownUrl } from "./http.ts";
 import { validName, type Row } from "./names.ts";
 
 const TYPE = "mcp-servers";
@@ -60,7 +61,7 @@ function parse(body: Row): Parsed | Row {
 /** What starting or calling this server would do, shown before anything is saved; environment values are never shown. */
 function row(server: Row): Row {
   const env = isDict(server.env) ? Object.keys(server.env) : [];
-  const line = server.transport === "stdio" ? [server.command, ...(Array.isArray(server.args) ? server.args : [])].join(" ") : String(server.url ?? "");
+  const line = server.transport === "stdio" ? [server.command, ...(Array.isArray(server.args) ? server.args : [])].join(" ") : shownUrl(String(server.url ?? ""));
   return { name: String(server.id), body: line.slice(0, 600), chips: [{ text: String(server.transport) }, ...(server.enabled === true ? [{ text: "已启用" }] : []), ...(env.length ? [{ text: `env: ${env.join(", ")}`.slice(0, 120) }] : [])] };
 }
 

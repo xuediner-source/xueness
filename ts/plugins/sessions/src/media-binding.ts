@@ -1,4 +1,4 @@
-import { isDict, pyDeepCopy, pyEquals, PyValueError } from "@xueness/contracts";
+import { appendUserText, isDict, journalMessage, pyDeepCopy, pyEquals, PyValueError } from "@xueness/contracts";
 import { markBoundMediaMessage, transferToolMedia, validMediaSignature, type MediaBinding, type MediaProvider, type RequestMedia } from "@xueness/providers";
 import type { Session } from "@xueness/sessions";
 import { IMAGE_MIMES, MAX_IMAGE_BYTES, MAX_SELECTION, MAX_SELECTION_BYTES, type MediaRef } from "./media-db.ts";
@@ -6,7 +6,7 @@ import { Owner } from "./media-owner.ts";
 import { MediaArtifactStore } from "./media-store.ts";
 type Dict = Record<string, unknown>;
 
-/** Prepare exact journal objects; a cloned message never conveys attachment authority. */
+/** Prepare journal messages, or the request view's own copies of them; any other clone never conveys attachment authority. */
 export async function bindMediaPrompt(store: MediaArtifactStore, session: Session, selected: readonly Dict[], enabled: (id: string) => boolean,
   /** Set when the model takes no images: turns a message's pictures into a line of text, or null to send them as usual. */
   unseen?: (attachments: readonly Dict[]) => Promise<string | null>): Promise<{ messages: Dict[]; media: MediaBinding; release(): Promise<void> }> {
@@ -21,7 +21,8 @@ export async function bindMediaPrompt(store: MediaArtifactStore, session: Sessio
       const item = Object.fromEntries(Object.entries(source).filter(([key]) => !key.startsWith("_")));
       messages.push(item); transferToolMedia(source, item);
       if (!source._media_refs || Array.isArray(source._media_refs) && source._media_refs.length === 0) continue;
-      if (source.role !== "user" || !accepted.has(source)) throw new PyValueError("media message is not an accepted journal member");
+      const member = journalMessage(source);
+      if (source.role !== "user" || !accepted.has(member) || !pyEquals(member._media_refs, source._media_refs) || member._message_id !== source._message_id) throw new PyValueError("media message is not an accepted journal member");
       if (typeof source._message_id !== "string" || !source._message_id) throw new PyValueError("media message identity is missing");
       for (const id of ["providers", "sessions"]) if (!enabled(id)) throw new PyValueError("plugin disabled: " + id);
       const refs = pyDeepCopy(source._media_refs) as MediaRef[];
@@ -40,7 +41,7 @@ export async function bindMediaPrompt(store: MediaArtifactStore, session: Sessio
         attachments.push({ mimeType: actual.mimeType, data: raw.toString("base64") });
       }
       const note = await unseen?.(attachments);
-      if (note) { item.content = [item.content, note].filter((part) => typeof part === "string" && part).join("\n\n"); continue; }
+      if (note) { item.content = typeof item.content === "string" && item.content ? appendUserText(item.content, "\n\n" + note) : note; continue; }
       markBoundMediaMessage(item);
       bindings.set(item, { refs, attachments });
     }

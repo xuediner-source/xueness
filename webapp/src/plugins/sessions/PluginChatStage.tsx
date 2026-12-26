@@ -12,6 +12,7 @@ import type { SettingsMap } from "../../xuenessSettings";
 import { Approvals } from "./Approvals";
 import { ConversationTimelineViewport } from "./ConversationTimelineViewport";
 import { ZCodeConversation } from "./ZCodeConversation";
+import { runFailureText } from "./runFailure";
 import { SessionRecoveryNotice, showInterruptedRecovery } from "./SessionRecoveryNotice";
 import type { ConversationPresentation } from "./conversationTypes";
 import type { SessionActivity } from "./workbenchSessionState";
@@ -109,7 +110,7 @@ export function PluginChatStage({ session, presentation, settingsValues, effecti
     {session.pending && session.pending.length > 0 && <Approvals pending={session.pending} onApprove={handleApprove} onApproveAll={handleApproveAll} onReject={handleReject}
       onAllowProject={handleAllowProject} onAllowSession={handleAllowSession} busy={busy || runRequestSessions.has(session.id)} />}
     {(failed || unfinished) && <SessionRecoveryNotice kind={failed ? "failed" : "interrupted"}
-      reason={runError || tr(session.status === "provider_error" ? "模型连接失败，可以重试。" : "这一轮还没有完成，可以继续。")}
+      reason={runFailureText(session, runError) || tr("这一轮还没有完成，可以继续。")}
       actionLabel={tr("重试")} onAction={!busy && !runRequestSessions.has(session.id) ? () => { void handleRetryRun(); } : undefined} />}
   </> : null;
 

@@ -80,7 +80,10 @@ async function lifecycle(manager: () => RemoteManager, method: string, tail: rea
       else pagination[key] = pyInt(raw);
     }
     if (pagination.offset! < 0 || !(pagination.limit! >= 1 && pagination.limit! <= 100)) throw new RemoteValueError("invalid pagination");
-    return [200, await live.request(tail[0]!, "sessions/index", pagination, { expectedGeneration: one(query, "expectedGeneration") as string, expectedDigest: one(query, "expectedDigest") as string })];
+    const page = live.indexPage(tail[0]!, pagination.offset!, pagination.limit!);
+    const index = await live.request(tail[0]!, "sessions/index", page, { expectedGeneration: one(query, "expectedGeneration") as string, expectedDigest: one(query, "expectedDigest") as string });
+    // An older host sent the whole list, so there is no page after it; an offset can only come from someone who counts on pages.
+    return [200, Object.hasOwn(page, "limit") || !isDict(index) || !Array.isArray(index.sessions) ? index : { ...index, sessions: index.sessions.slice(pagination.offset!), nextOffset: null }];
   }
   return [405, { error: "method not allowed" }];
 }

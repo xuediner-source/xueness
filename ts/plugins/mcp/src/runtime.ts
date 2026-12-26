@@ -5,9 +5,10 @@ import { cancelServerElicitations, responseFor } from "./elicitation-protocol.ts
 import { appsDisconnect, appsResponseFor } from "./apps-protocol.ts";
 import { McpClient, type McpClientActivity } from "./client.ts";
 import type { Row } from "./names.ts";
+import type { McpProblem } from "./problems.ts";
 
 export type McpActivityPhase = "connected" | "disconnected" | "tools_changed" | "resources_changed" | "resource_updated" | "cancelled" | "failed" | "progress";
-export interface McpActivityEvent { type: "mcp_activity"; phase: McpActivityPhase; serverId: string; connectionId?: string; toolCount?: number; generation?: number }
+export interface McpActivityEvent { type: "mcp_activity"; phase: McpActivityPhase; serverId: string; connectionId?: string; toolCount?: number; generation?: number; problem?: McpProblem }
 export type McpRuntimeServerStatus = "connecting" | "connected" | "disconnected" | "failed";
 export interface McpRuntimeServerSnapshot {
   serverId: string;
@@ -21,6 +22,8 @@ export interface McpRuntimeServerSnapshot {
   progressCount: number;
   /** Declared capability group names only (tools/resources/prompts/...), never their contents. */
   capabilities: readonly string[];
+  /** Why a failed connection failed: a kind, never the server's words. */
+  problem?: McpProblem;
 }
 export interface McpRuntimeSnapshot { servers: McpRuntimeServerSnapshot[] }
 export interface McpRuntimePort {
@@ -36,6 +39,7 @@ export interface McpConnectionLease {
   readonly connectionId: string;
   readonly generation: number;
   readonly tools: readonly Row[];
+  readonly problem: McpProblem | null;
   markConnected(tools: readonly Row[]): void;
   markFailed(): void;
   release(): Promise<void>;
@@ -158,19 +162,9 @@ export class McpConnectionPool implements McpRuntimePort {
       entry.removeClientActivity = client.onActivity((activity) => this.#clientActivity(entry!, activity));
       const current = entry;
       entry.ready = (async () => {
-        if (!await client.start() || client.error) {
-          current.status = "failed";
-          this.#publish(current);
-          this.#activity({ type: "mcp_activity", phase: "failed", serverId, connectionId, generation });
-          return false;
-        }
+        if (!await client.start() || client.error) { this.#markFailed(current); return false; }
         current.tools = await client.listTools();
-        if (!client.active || client.error) {
-          current.status = "failed";
-          this.#publish(current);
-          this.#activity({ type: "mcp_activity", phase: "failed", serverId, connectionId, generation });
-          return false;
-        }
+        if (!client.active || client.error) { this.#markFailed(current); return false; }
         this.#markConnected(current, current.tools);
         return true;
       })();
@@ -184,6 +178,7 @@ export class McpConnectionPool implements McpRuntimePort {
       connectionId: current.connectionId,
       generation: current.generation,
       get tools() { return current.tools; },
+      get problem() { return current.client.problem; },
       markConnected: (tools) => this.#markConnected(current, tools),
       markFailed: () => this.#markFailed(current),
       release: async () => { if (released) return; released = true; await this.#release(current); },
@@ -198,6 +193,7 @@ export class McpConnectionPool implements McpRuntimePort {
       resourceUpdatedCount: entry.client.resourceUpdatedCount,
       progressCount: entry.client.progressCount,
       capabilities: Object.keys(entry.client.capabilities).sort(),
+      ...(entry.status === "failed" ? { problem: entry.client.problem ?? "other" } : {}),
     };
   }
 
@@ -245,7 +241,7 @@ export class McpConnectionPool implements McpRuntimePort {
     entry.status = "failed";
     entry.toolCount = 0;
     this.#publish(entry);
-    this.#activity({ type: "mcp_activity", phase: "failed", serverId: entry.serverId, connectionId: entry.connectionId, generation: entry.generation });
+    this.#activity({ type: "mcp_activity", phase: "failed", serverId: entry.serverId, connectionId: entry.connectionId, generation: entry.generation, problem: entry.client.problem ?? "other" });
   }
 
   async #release(entry: Entry): Promise<void> {

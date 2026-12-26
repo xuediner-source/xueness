@@ -1,5 +1,5 @@
 import { isDict, pyLen, pyStrip, pyTruthy } from "@xueness/contracts";
-import { isPyOSError, isPyValueError, pyExceptionName } from "@xueness/sessions";
+import { isPyOSError, isPyValueError, MAX_MESSAGE_CHARS, MESSAGE_LENGTH_ERROR, pyExceptionName } from "@xueness/sessions";
 import type { SessionReply } from "./http-api.ts";
 import { consumePrepared, externalRun, queueFor, sessionBusy, validateWorkspace } from "./queue-http.ts";
 import { MessageQueue } from "./queue.ts";
@@ -74,7 +74,7 @@ export async function dispatchSteering(o: SessionCommandsOptions, method: string
       if (pyTruthy(session.pending_question) || session.status === "awaiting_user") throw new QueueConflict("answer the pending question before submitting input");
       if (!guide) { const [receipt, replayed] = await reservePromotion(inbox, sid, p[4]!, body.request_id, fp, turn, body.expectedRevision); o.requestStop?.(sid, turn); return [202, { ...receipt, replayed }]; }
       const text = body.text, token = body.prepared_token;
-      if (typeof text !== "string" || pyLen(pyStrip(text)) < 1 || pyLen(pyStrip(text)) > 5000 || text.includes("\0")) return [400, { error: "message must be 1..5000 characters" }];
+      if (typeof text !== "string" || pyLen(pyStrip(text)) < 1 || pyLen(pyStrip(text)) > MAX_MESSAGE_CHARS || text.includes("\0")) return [400, { error: MESSAGE_LENGTH_ERROR }];
       if (token != null && (typeof token !== "string" || !token || pyLen(token) > 128)) return [400, { error: "prepared input invalid or expired" }];
       const prepared = await consumePrepared(o, session, token, true);
       const [receipt, replayed] = await (inbox as SteeringInbox).admitLocked(sid, text, turn, body.request_id, fp, prepared);

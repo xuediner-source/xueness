@@ -12,6 +12,7 @@
  */
 import { constants as osConstants } from "node:os";
 import { statSync } from "node:fs";
+import { resolve } from "node:path";
 import { isDict, pyJsonDumps, pyStrRepr } from "@xueness/contracts";
 import { resolveExecutionCommand } from "@xueness/engine-tools";
 import type { Context } from "@xueness/kernel";
@@ -35,6 +36,10 @@ export interface HookResult {
   timeout: boolean;
   duration_ms: number;
   output: string;
+  /** Why the hook did not do its work: it could not start, ran too long, or failed. A veto is no problem. */
+  problem?: "folder" | "program" | "start" | "timeout" | "failed";
+  /** The program that is missing, the seconds, or the exit code and the first line the hook wrote. */
+  detail?: string;
   stdout_raw?: string;
   stdout_truncated?: boolean;
 }
@@ -136,6 +141,36 @@ function pyFloat(value: unknown): number | null {
 }
 const pyTruthy = (value: unknown): boolean => !(value === undefined || value === null || value === false || value === 0 || value === "" || Array.isArray(value) && !value.length || isDict(value) && !Object.keys(value).length);
 
+const isProgramFile = (path: string, root: string): boolean => { try { return /[\\/]/.test(path) && statSync(resolve(root, path)).isFile(); } catch { return false; } };
+/** Quotes group words. A backslash is an ordinary character: people paste Windows paths. This is no shell. */
+export function splitCommandLine(line: string): string[] {
+  const words: string[] = [];
+  let word = "", open = "", quoted = false;
+  for (const char of line) {
+    if (open) { if (char === open) open = ""; else word += char; }
+    else if (char === '"' || char === "'" && !word) { open = char; quoted = true; }
+    else if (/\s/u.test(char)) { if (word || quoted) words.push(word); word = ""; quoted = false; }
+    else word += char;
+  }
+  if (word || quoted) words.push(word);
+  return words;
+}
+/**
+ * The program and its arguments. `command` may be a whole line, as people type it and as packages bring it. A program
+ * whose path has spaces is found first, with or without quotes; otherwise the line is split into words.
+ */
+export function hookArgv(command: string, extra: readonly string[], root: string): string[] {
+  const line = strip(command);
+  if (!/[\s"]/u.test(line) || isProgramFile(line, root)) return [line, ...extra];
+  if (!/^["']/.test(line)) for (const cut of [...line.matchAll(/\s+/gu)].reverse()) {
+    const head = line.slice(0, cut.index);
+    if (/\s/u.test(head) && isProgramFile(head, root)) return [head, ...splitCommandLine(line.slice(cut.index)), ...extra];
+  }
+  const words = splitCommandLine(line);
+  return [...words.length && words[0] ? words : [line], ...extra];
+}
+const firstLine = (text: string): string => clip(strip(text).split(/\r?\n/u, 1)[0] ?? "", 240);
+
 function spawnFailure(error: unknown, command: string): string {
   const code = (error as NodeJS.ErrnoException | null)?.code;
   if (code === "ENOENT") return `FileNotFoundError: [Errno 2] No such file or directory: ${pyStrRepr(command)}`;
@@ -146,7 +181,8 @@ function spawnFailure(error: unknown, command: string): string {
 
 export interface FireOptions {
   pipeline?: boolean;
-  alias?: string | null;
+  /** Other names of the tool that a matcher may use. */
+  alias?: string | readonly string[] | null;
   signal?: AbortSignal;
   shouldRun?: () => boolean;
   admitWorkspaceHook?: (origin: WorkspaceHookOrigin) => boolean;
@@ -196,25 +232,30 @@ export class HookRunner {
     const root = this.root;
     let isDir = false;
     try { isDir = root !== null && statSync(root).isDirectory(); } catch { isDir = false; }
-    if (!isDir) { result.output = "invalid working directory; hook not executed"; result.duration_ms = elapsed(); return result; }
+    if (!isDir) { result.output = "invalid working directory; hook not executed"; result.problem = "folder"; result.duration_ms = elapsed(); return result; }
     const bad = [command, ...extra].find((part) => typeof part !== "string");
     if (bad !== undefined) { result.output = clip(`TypeError: expected str, bytes or os.PathLike object, not ${typeName(bad)}`, this.outputCap); result.duration_ms = elapsed(); return result; }
+    const argv = hookArgv(command as string, extra as string[], root!);
     try {
-      const completed = await this.#execute([command as string, ...extra as string[]], { cwd: root!, input: pyJsonDumps(payload, { ensureAscii: true }), timeoutMs: this.timeoutFor(hook) * 1000, signal });
+      const completed = await this.#execute(argv, { cwd: root!, input: pyJsonDumps(payload, { ensureAscii: true }), timeoutMs: this.timeoutFor(hook) * 1000, signal });
       const decode = completed.timedOut ? decodeTimeout : decodeText;
       const stdoutText = decode(completed.stdout);
       const stderrText = completed.stderr?.length ? decode(completed.stderr) : "";
       const combined = stderrText ? (stdoutText ? `${stdoutText}\n${stderrText}` : stderrText) : stdoutText;
       result.stdout_raw = stdoutText;
       if (completed.stdoutTruncated) result.stdout_truncated = true;
-      if (completed.timedOut) { result.timeout = true; result.exit_code = -1; result.output = clip(combined, this.outputCap); }
+      if (completed.timedOut) { result.timeout = true; result.exit_code = -1; result.output = clip(combined, this.outputCap); result.problem = "timeout"; result.detail = String(this.timeoutFor(hook)); }
       else { result.exit_code = completed.code; result.output = clip(combined, this.outputCap); }
     } catch (error) {
       result.exit_code = -1;
-      result.output = clip(spawnFailure(error, command as string), this.outputCap);
+      result.output = clip(spawnFailure(error, argv[0]!), this.outputCap);
+      const missing = ["ENOENT", "EACCES", "ENOTDIR"].includes(String((error as NodeJS.ErrnoException | null)?.code));
+      result.problem = missing ? "program" : "start"; result.detail = clip(missing ? argv[0]! : result.output, 240);
     }
     result.duration_ms = elapsed();
     result.blocked = result.exit_code === EXIT_BLOCK && !result.timeout;
+    if (!result.problem && result.exit_code !== 0 && !result.blocked) { result.problem = "failed"; result.detail = `${result.exit_code}: ${firstLine(result.output)}`; }
+    if (signal?.aborted) { delete result.problem; delete result.detail; } // stopped by the person
     return result;
   }
 
@@ -233,7 +274,7 @@ export class HookRunner {
       else if (isDict(payload) && TOOL_EVENTS.includes(event)) {
         const name = payload.tool_name || payload.tool;
         subjects.push(typeof name === "string" ? name : "");
-        if (options.alias && options.alias !== subjects[0]) subjects.push(options.alias);
+        for (const alias of typeof options.alias === "string" ? [options.alias] : options.alias ?? []) if (alias && !subjects.includes(alias)) subjects.push(alias);
       }
       matches = this.matches(event, subjects);
     }

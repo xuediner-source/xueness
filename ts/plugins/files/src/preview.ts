@@ -9,7 +9,8 @@
  */
 import { closeSync, fstatSync, lstatSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
 import { extname, isAbsolute, relative, resolve, sep } from "node:path";
-import { pyDecodeUtf8, pyLen, pySlice, pyStrip, PyUnicodeDecodeError, PyValueError } from "@xueness/contracts";
+import { pyLen, pySlice, pyStrip, PyUnicodeDecodeError, PyValueError } from "@xueness/contracts";
+import { BinaryFileError, decodeText, detectEncoding, type DecodedText } from "@xueness/engine-tools";
 import { isFile, realish } from "@xueness/sessions";
 import { compareCodePoints, isWithin } from "./directory-level.ts";
 
@@ -85,7 +86,7 @@ export function pathIn(root: string, name: string): string {
   return target;
 }
 
-export interface TextPreview { path: string; size: number; truncated: boolean; text: string }
+export interface TextPreview { path: string; size: number; truncated: boolean; text: string; /** Only when it is not UTF-8. */ encoding?: string }
 
 function readBoundedPrefix(target: string, maxBytes: number): { size: number; raw: Buffer } {
   const fd = openSync(target, "r");
@@ -107,16 +108,34 @@ function readBoundedPrefix(target: string, maxBytes: number): { size: number; ra
   }
 }
 
-function decodePreviewUtf8(raw: Buffer, truncated: boolean): string {
-  if (!truncated) return pyDecodeUtf8(raw);
-  try {
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw, { stream: true });
-  } catch {
-    throw new PyUnicodeDecodeError("'utf-8' codec can't decode preview bytes");
+/**
+ * Mostly plain letters and here and there an accented one: a Windows-1252 file. Its bytes can pass for GBK ("été" would
+ * read as one Chinese sign), but in Chinese text the bytes above 0x7F come in pairs, not alone between plain letters.
+ */
+function westernText(raw: Buffer): boolean {
+  if (raw.length > 1 && (raw[0] === 0xff && raw[1] === 0xfe || raw[0] === 0xfe && raw[1] === 0xff) || raw.subarray(0, 8192).includes(0)) return false;
+  let marks = 0, alone = 0, pairs = 0;
+  for (let at = 0; at < raw.length; at += 1) {
+    if (raw[at]! < 0x80) continue;
+    marks += 1;
+    if ((raw[at - 1] ?? 0) < 0x80 && (raw[at + 1] ?? 0) < 0x80) alone += 1; else pairs += 1;
   }
+  return marks > 0 && alone > pairs * 3 && marks < raw.length / 2;
 }
 
-/** `workspace_preview`: a small UTF-8 text file. No writes. */
+/** Text as the read and edit tools see it: UTF-8, UTF-16 with its mark, GBK and GB18030. A cut may go through a character, so its last bytes may be missing. */
+function decodePreview(raw: Buffer, truncated: boolean): { text: string; encoding: DecodedText["encoding"] | "windows-1252" } {
+  if (westernText(raw)) return { text: new TextDecoder("windows-1252").decode(raw), encoding: "windows-1252" };
+  let last: unknown;
+  for (let missing = 0; missing <= (truncated ? 3 : 0); missing += 1) {
+    const part = raw.subarray(0, raw.length - missing);
+    try { const { text, encoding } = decodeText(part, detectEncoding(part)); return { text: truncated ? text.replace(/\uFFFD$/u, "") : text, encoding }; } catch (error) { last = error; if (error instanceof BinaryFileError) break; }
+  }
+  if (last instanceof BinaryFileError) throw new PyValueError("binary file");
+  throw new PyUnicodeDecodeError("can't decode preview bytes");
+}
+
+/** `workspace_preview`: a small text file. No writes. */
 export function workspacePreview(root: string, relative: string, maxFilePreview = MAX_FILE_PREVIEW): TextPreview {
   if (typeof relative !== "string" || pyStrip(relative) === "" || pyLen(relative) > 1024) {
     throw new PyValueError("path must be a relative workspace path");
@@ -125,9 +144,8 @@ export function workspacePreview(root: string, relative: string, maxFilePreview 
   const target = pathIn(root, stripped);
   if (!isFile(target)) throw new PyValueError("not a file");
   const { size, raw } = readBoundedPrefix(target, maxFilePreview + 1);
-  if (raw.subarray(0, 4096).includes(0)) throw new PyValueError("binary file");
-  const truncated = size > maxFilePreview;
-  return { path: stripped, size, truncated, text: pySlice(decodePreviewUtf8(raw, truncated), maxFilePreview) };
+  const truncated = size > maxFilePreview, { text, encoding } = decodePreview(raw, truncated);
+  return { path: stripped, size, truncated, text: pySlice(text, maxFilePreview), ...encoding === "utf-8" || encoding === "utf-8-bom" ? {} : { encoding } };
 }
 
 export interface BinarySpec { mime: string; cap: number }

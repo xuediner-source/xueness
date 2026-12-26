@@ -10,7 +10,7 @@ import { ProviderTransportError, notifyStreamCallback } from "./errors.ts";
 import type { HttpResponse } from "./http.ts";
 import { finishReason, reportedModel, reportedUsage, type Usage } from "./metadata.ts";
 import { readSse } from "./sse.ts";
-import { NativeCallAssembler, type AssembledCall } from "./tool-protocol.ts";
+import { NativeCallAssembler, type AssembledCall } from "./native-calls.ts";
 import { raiseStreamError } from "./transport.ts";
 
 type Dict = Record<string, unknown>;
@@ -41,6 +41,18 @@ export interface StreamResult {
 
 function get(record: Dict, key: string, fallback: unknown = null): unknown {
   return Object.hasOwn(record, key) ? record[key] : fallback;
+}
+
+/** Content as text, or in the parts some services send: `[{type: "thinking", thinking: […]}, {type: "text", text}]`. */
+export function contentText(content: unknown): { text: string; thinking: string } {
+  if (typeof content === "string") return { text: content, thinking: "" };
+  let text = "", thinking = "";
+  for (const part of Array.isArray(content) ? content : []) {
+    if (typeof part === "string") text += part;
+    else if (isDict(part) && part.type === "thinking") thinking += contentText(part.thinking).text;
+    else if (isDict(part) && typeof part.text === "string") text += part.text;
+  }
+  return { text, thinking };
 }
 
 function sliceValue(value: unknown, count: number): unknown {
@@ -144,13 +156,15 @@ export interface OpenAiStreamOptions extends StreamObservers {
   finishMetadata?: Dict | null;
   idleTimeoutMs?: number;
   signal?: AbortSignal | null;
+  /** Ids of earlier calls of the conversation; a server that starts again at `call_0` gets new ones. */
+  usedCallIds?: Iterable<string>;
 }
 
 /** `_read_openai_stream`: text, assembled native calls and usage. */
 export async function readOpenAiStream(response: HttpResponse, options: OpenAiStreamOptions): Promise<StreamResult> {
   const { markDelivered, finishMetadata = null } = options;
   const textParts: string[] = [];
-  const calls = new NativeCallAssembler();
+  const calls = new NativeCallAssembler(options.usedCallIds);
   const trackers = new Map<number, { tracker: ToolSnapshotTracker; seenLen: number }>();
   let finished = false;
   let doneMarker = false;
@@ -159,6 +173,7 @@ export async function readOpenAiStream(response: HttpResponse, options: OpenAiSt
     if (payload === "[DONE]") {
       finished = true;
       doneMarker = true;
+      calls.close();
       break;
     }
     const item = pyJsonLoads(payload);
@@ -192,22 +207,22 @@ export async function readOpenAiStream(response: HttpResponse, options: OpenAiSt
         notifyStreamCallback(options.onReasoningDelta, reasoning);
       }
     }
-    const content = get(delta, "content");
-    if (typeof content === "string" && content) {
+    const { text: content, thinking } = contentText(get(delta, "content"));
+    if (thinking && options.onReasoningDelta) {
+      markDelivered();
+      notifyStreamCallback(options.onReasoningDelta, thinking);
+    }
+    if (content) {
       textParts.push(content);
       markDelivered();
       if (options.onDelta) notifyStreamCallback(options.onDelta, content);
     }
     const fragments = get(delta, "tool_calls");
     if (fragments !== null) {
-      calls.add(fragments);
-      if (options.onToolInput) for (const fragment of fragments as Dict[]) {
-        const piece = isDict(fragment["function"]) ? get(fragment["function"], "arguments") : null;
-        if (typeof piece === "string" && piece) notifyStreamCallback(options.onToolInput, { key: String(get(fragment, "index", 0)), delta: piece });
-      }
+      const pieces = calls.add(fragments);
+      if (options.onToolInput) for (const { key, piece } of pieces) if (piece) notifyStreamCallback(options.onToolInput, { key: String(key), delta: piece });
       if (options.onToolDelta) {
-        const indexes = [...new Set((fragments as Dict[]).map((fragment) => get(fragment, "index", 0) as number))];
-        for (const index of indexes) {
+        for (const index of new Set(pieces.map(({ key }) => key))) {
           const call = calls.calls.get(index) as AssembledCall;
           let state = trackers.get(index);
           if (!state) {

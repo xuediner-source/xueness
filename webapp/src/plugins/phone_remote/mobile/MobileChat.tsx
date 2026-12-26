@@ -6,6 +6,8 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft } from "lucide-react";
 import { t as tr, tf, useLocale } from "../../../i18n";
+import { pauseReasonText } from "../../sessions/plainWords";
+import { runFailureText } from "../../sessions/runFailure";
 import {
   loadOlderConversationPage, mergeTimelineRowsByIdentity, withAssistantStream,
   type TimelineRow,
@@ -25,6 +27,8 @@ import {
   createMobileQuestionTransport, detectPhoneAuthBlock, localizeMobileError, preparePhotos, runChoices,
   type ComposerCatalog, type MobileChoices, type PhoneAuthBlock,
 } from "./mobileApi";
+import { isConnectionLost } from "../../sessions/sessionRequestErrors";
+import { untilAccepted, type RunOutcome } from "./mobileRun";
 import { MobileApprovalCard } from "./MobileChatRows";
 import { MobileTurns } from "./MobileTurns";
 import { projectOf } from "./mobileOverview";
@@ -132,6 +136,16 @@ export function MobileChat({
     }
   }, [onAuthBlock]);
 
+  /** The end of a run nobody waits for: only a refusal is worth a word, a failed run says so in the conversation itself. */
+  const runEnded = useCallback((result: RunOutcome) => {
+    if (!mountedRef.current || result.ok || isConnectionLost(result.error)) return;
+    const block = detectPhoneAuthBlock(result.error);
+    if (block) onAuthBlock(block); else setError(localizeMobileError(result.error ?? tr("操作没有完成")));
+  }, [onAuthBlock]);
+  const follow = useCallback((sid: string, opts: ReturnType<typeof runChoices>) => {
+    void runSession(sid, opts).then(runEnded, (cause: unknown) => runEnded({ ok: false, error: cause instanceof Error ? cause.message : String(cause) }));
+  }, [runEnded]);
+
   const activePermission: PermissionMode = choices?.permission
     ?? (isPermissionMode(session?.permission_mode) ? session.permission_mode : "build");
   const effectiveChoicesForRun = useMemo(() => (choices ? { ...choices, permission: activePermission } : null), [choices, activePermission]);
@@ -153,10 +167,11 @@ export function MobileChat({
         const prepared = await preparePhotos(text, photos, { root, ...(sessionId ? { sessionId } : {}) }, effectiveChoicesForRun, controller.signal);
         controller.signal.throwIfAborted();
         const opts = isTavern && tavernRunChoices ? tavernRunChoices : runChoices(effectiveChoicesForRun, yoloConfirmed);
-        const result = sessionId
-          ? await sendTurn(sessionId, prepared.text, opts, prepared.token)
-          : await createSession(prepared.text, opts, { root, ...(prepared.token ? { prepared_token: prepared.token } : {}) }, onCreated);
+        const result = await untilAccepted(accepted => sessionId
+          ? sendTurn(sessionId, prepared.text, opts, prepared.token, accepted)
+          : createSession(prepared.text, opts, { root, ...(prepared.token ? { prepared_token: prepared.token } : {}) }, id => { accepted(); onCreated(id); }), runEnded);
         cleared = Boolean(result.ok || result.accepted);
+        if (cleared && sessionId) await fetchSnapshot(sessionId);
         return result;
       } finally {
         if (uploadAbortRef.current === controller) uploadAbortRef.current = null;
@@ -168,7 +183,7 @@ export function MobileChat({
   const retryRun = async (): Promise<boolean> => {
     if (!sessionId || !effectiveChoicesForRun) return false;
     const opts = isTavernView && tavernRunChoices ? tavernRunChoices : runChoices(effectiveChoicesForRun, yoloConfirmed);
-    const res = await act(() => runSession(sessionId, opts));
+    const res = await act(async () => { follow(sessionId, opts); await fetchSnapshot(sessionId); return { ok: true }; });
     return Boolean(res?.ok);
   };
   const handleContinue = async (): Promise<boolean> => {
@@ -236,11 +251,11 @@ export function MobileChat({
       const updated = await updateReplyVersion(sessionId, row, { action: "regenerate" });
       if (!updated.ok) return updated;
       await fetchSnapshot(sessionId);
-      if (!tavernRunChoices) return updated;
-      return runSession(sessionId, tavernRunChoices);
+      if (tavernRunChoices) follow(sessionId, tavernRunChoices);
+      return updated;
     });
     return Boolean(res?.ok);
-  }, [sessionId, act, fetchSnapshot, tavernRunChoices]);
+  }, [sessionId, act, fetchSnapshot, tavernRunChoices, follow]);
 
   const handleEditMessage = useCallback(async (row: Extract<TimelineRow, { kind: "user" }>, text: string, onAccepted: () => void): Promise<boolean> => {
     if (!sessionId) return false;
@@ -250,11 +265,11 @@ export function MobileChat({
       if (!updated.ok) return updated;
       accepted = true; onAccepted();
       await fetchSnapshot(sessionId);
-      if (!tavernRunChoices) return updated;
-      return runSession(sessionId, tavernRunChoices);
+      if (tavernRunChoices) follow(sessionId, tavernRunChoices);
+      return updated;
     });
     return Boolean(res?.ok || accepted);
-  }, [sessionId, act, fetchSnapshot, tavernRunChoices]);
+  }, [sessionId, act, fetchSnapshot, tavernRunChoices, follow]);
 
   const handleRewindMessage = useCallback(async (row: Extract<TimelineRow, { kind: "user" }>): Promise<boolean> => {
     if (!sessionId) return false;
@@ -280,24 +295,21 @@ export function MobileChat({
       onAnswer={(decision, scope) => void act(async () => {
         const result = await approvePending(sessionId!, item, undefined, decision, scope ? { scope } : {});
         if (!result.ok) return result;
-        if (!result.resumed && effectiveChoicesForRun) return runSession(sessionId!, runChoices(effectiveChoicesForRun, yoloConfirmed));
+        if (!result.resumed && effectiveChoicesForRun) follow(sessionId!, runChoices(effectiveChoicesForRun, yoloConfirmed));
         return result;
       })} />)}
     {sessionId && session?.pending_question && <PendingQuestion sessionId={sessionId} pendingQuestion={session.pending_question}
       enabled={Boolean(sessionId && session.pending_question)} disabled={busy} transport={questionTransport}
       onSubmitted={async (sid, continueRun, questionCurrent) => {
         if (!questionCurrent()) return;
-        if (continueRun && effectiveChoicesForRun) {
-          const rerun = await act(() => runSession(sid, runChoices(effectiveChoicesForRun, yoloConfirmed)));
-          if (rerun && !rerun.ok) throw new Error(localizeMobileError(rerun.error));
-        }
+        if (continueRun && effectiveChoicesForRun) follow(sid, runChoices(effectiveChoicesForRun, yoloConfirmed));
         await fetchSnapshot(sid);
       }} />}
     {sessionId && session && <QuestionResume enabled resumeBudgetEnabled pauseCode={session.pause_code}
       status={session.status} pendingQuestion={session.pending_question} disabled={busy || running} onResume={retryRun} />}
     {showFailureBanner && <section className="xn-m-card xn-m-card--danger" role="alert">
       <strong>{session?.status === "provider_error" ? tr("模型连接失败") : session?.status === "failed" ? tr("运行失败") : tr("运行已暂停")}</strong>
-      <p>{session?.pause_reason ? localizeMobileError(session.pause_reason) : tr(session?.status === "provider_error" ? "模型连接失败，可以重试。" : "这一轮运行没有完成，可以重试。")}</p>
+      <p>{session?.status === "provider_error" ? runFailureText(session) : session?.pause_reason ? localizeMobileError(pauseReasonText(session.pause_reason, session.pause_code)) : tr("这一轮运行没有完成，可以重试。")}</p>
       {effectiveChoicesForRun && <div className="xn-m-card__actions"><button type="button" className="xn-m-primary" disabled={busy} onClick={() => void retryRun()}>{tr("重试运行")}</button></div>}
     </section>}
   </>;

@@ -34,6 +34,7 @@ function createInAppBrowser({
   getWindow = () => null,
   getOrigin = () => undefined,
   dataDir = '',
+  settingsDir = dataDir, // where the service saves browser-settings.json
   maxTabs = MAX_TABS_DEFAULT,
   partition = IAB_PARTITION,
   lookupImpl = lookup,
@@ -43,7 +44,7 @@ function createInAppBrowser({
   const tabs = new Map();
   const wcToTabId = new WeakMap();
   const trackedWindows = new WeakSet();
-  const policyCache = createPolicyCache(dataDir);
+  const policyCache = createPolicyCache(settingsDir);
   const dnsCache = createDnsLookupCache(lookupImpl);
   const cachedLookup = dnsCache.lookup;
   const downloadDir = dataDir ? join(dataDir, 'browser-profile', 'downloads') : '';

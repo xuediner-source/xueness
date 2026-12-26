@@ -13,7 +13,7 @@ import { joinDisplay, mapLimit } from "./glob.ts";
 import { toLf } from "./line-endings.ts";
 import { hasUnrestrictedWorkspaceAccess, isWithinPath, resolveRealRoots, resolveWorkspacePath } from "./paths.ts";
 import { compileSearchRegex } from "./search-regex.ts";
-import { decodeText, detectEncoding, looksBinary } from "./text-codec.ts";
+import { BinaryFileError, decodeText, detectEncoding } from "./text-codec.ts";
 import { failure, READS_WORKSPACE, statOrNull, type ToolDefinition } from "./tool.ts";
 import type { JsonSchema } from "@xueness/contracts";
 import { walkFiles } from "./walk.ts";
@@ -197,15 +197,12 @@ export const grepTool: ToolDefinition<GrepInput, GrepData> = {
         }
         const bytes = await readFile(targetPath).catch(() => null);
         if (!bytes) return null;
-        if (looksBinary(bytes)) {
-          skipped.binary += 1;
-          return null;
-        }
         let text: string;
         try {
           text = toLf(decodeText(bytes, detectEncoding(bytes)).text);
-        } catch {
-          skipped.undecodable += 1;
+        } catch (error) {
+          // UTF-16 text is full of zero bytes, so the encoding is asked first and only what has none is binary.
+          if (error instanceof BinaryFileError) skipped.binary += 1; else skipped.undecodable += 1;
           return null;
         }
         const lines = text.split("\n");

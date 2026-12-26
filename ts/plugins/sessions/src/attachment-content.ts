@@ -1,12 +1,13 @@
 /** Typed, bounded attachment reads. Content never grants execution authority. */
 import { execFile } from "node:child_process";
 import { extname } from "node:path";
-import { pyCasefold, pyDecodeUtf8, pyLen, pySlice } from "@xueness/contracts";
+import { pyCasefold, pyLen, pySlice } from "@xueness/contracts";
 import { b64decodeStrict, validMediaSignature } from "@xueness/providers";
-import { readRegularBeneath, realish } from "@xueness/sessions";
+import { MAX_DOCUMENT_BYTES, MAX_TEXT_BYTES, readRegularBeneath, realish } from "@xueness/sessions";
 import { MediaArtifactStore } from "./media-store.ts";
 import type { AttachmentFiles } from "./attachment-fs.ts";
-import { AttachmentError, byteLimit, digest, IMAGE_BYTES, MEDIA_BYTES, MEDIA_TYPES, textMime, type AttachmentRow } from "./attachment-types.ts";
+import { attachmentText, boundedAttachmentText, textDigest, workspaceText, type DocumentReader } from "./attachment-text.ts";
+import { AttachmentError, byteLimit, digest, DOCUMENT_TYPES, IMAGE_BYTES, isDocument, MEDIA_BYTES, MEDIA_TYPES, textMime, type AttachmentRow } from "./attachment-types.ts";
 const HIDDEN = new Set([".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".state", ".web-runs"]);
 export function boundedAttachmentPath(path: unknown): string {
   if (typeof path !== "string" || !path || pyLen(path) > 1024 || /[\\\0]/.test(path) || /^[A-Za-z]:/.test(path) || path.split("/").some((p) => !p || p === "." || p === "..")) throw new AttachmentError("workspace file unavailable");
@@ -26,7 +27,7 @@ function probeVideoFrames(raw: Buffer): Promise<Buffer> {
       (error, stdout) => {
         if (error) {
           const code = (error as NodeJS.ErrnoException).code;
-          reject(new AttachmentError(code === "ENOENT" ? "video attachments require ffmpeg; extract up to 6 frames and attach those images" : code ? "video could not be decoded within the local preview limit" : "video could not be decoded"));
+          reject(new AttachmentError(code === "ENOENT" ? "video attachments require ffmpeg; extract up to 6 frames and attach those images" : code ? "video could not be decoded within the local preview limit" : "video could not be decoded", 400, code === "ENOENT" ? "ffmpeg" : "video"));
           return;
         }
         resolve(Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout));
@@ -36,16 +37,14 @@ function probeVideoFrames(raw: Buffer): Promise<Buffer> {
     child.stdin?.end(raw);
   });
 }
-export async function validateContent(raw: Buffer, mime: string, name: string, durable = false): Promise<string> {
+export async function validateContent(raw: Buffer, mime: string, name: string, durable = false, read?: DocumentReader | null): Promise<string> {
   const expected = MEDIA_TYPES[extname(name).toLowerCase()];
-  if (textMime(mime)) {
-    if (expected || raw.length > 65536) throw new AttachmentError("text attachment exceeds its size limit");
-    let text: string; try { text = pyDecodeUtf8(raw); } catch { throw new AttachmentError("text attachments must be UTF-8"); }
-    if (text.includes("\0") || pyLen(text) > 8000) throw new AttachmentError("text attachment exceeds its size limit");
-    return text;
+  if (textMime(mime) || isDocument(name, mime)) {
+    if (expected || raw.length > byteLimit(name, mime)) throw new AttachmentError("text attachment exceeds its size limit", 400, "size", { limit: byteLimit(name, mime) });
+    return boundedAttachmentText(raw, name, mime, read);
   }
-  if (expected !== mime || !validMediaSignature(raw, mime)) throw new AttachmentError("attachment type does not match its contents");
-  if (raw.length > (durable && mime.startsWith("image/") ? IMAGE_BYTES : MEDIA_BYTES)) throw new AttachmentError("attachment exceeds its size limit");
+  if (expected !== mime || !validMediaSignature(raw, mime)) throw new AttachmentError("attachment type does not match its contents", 400, "type");
+  if (raw.length > (durable && mime.startsWith("image/") ? IMAGE_BYTES : MEDIA_BYTES)) throw new AttachmentError("attachment exceeds its size limit", 400, "size", { limit: durable && mime.startsWith("image/") ? IMAGE_BYTES : MEDIA_BYTES });
   if (mime.startsWith("video/")) {
     const frames = await probeVideoFrames(raw);
     const start = frames.indexOf(Buffer.from([0xff, 0xd8, 0xff]));
@@ -58,22 +57,29 @@ export async function workspaceBytes(files: AttachmentFiles, root: string, path:
   if ([realish(files.options.webRuns), realish("/tmp")].includes(root)) throw new AttachmentError("isolated workspaces cannot reference shared files or sessions");
   const name = boundedAttachmentPath(path);
   if (name.split("/").some((p) => HIDDEN.has(pyCasefold(p)))) throw new AttachmentError("workspace file unavailable");
-  const mime = MEDIA_TYPES[extname(name).toLowerCase()] ?? "text/plain", max = byteLimit(name, mime);
-  const result = readRegularBeneath(root, name, Math.min(max, MEDIA_BYTES) + 1);
-  if (!result || result.size > Math.min(max, MEDIA_BYTES) || expectedMime && mime !== expectedMime) throw new AttachmentError("workspace file unavailable");
-  try { return { raw: result.raw, mime, text: await validateContent(result.raw, mime, name), path: name }; }
-  catch { throw new AttachmentError("workspace file unavailable"); }
+  const suffix = extname(name).toLowerCase(), mime = MEDIA_TYPES[suffix] ?? DOCUMENT_TYPES[suffix] ?? "text/plain", readable = !MEDIA_TYPES[suffix], max = readable ? Math.max(MAX_DOCUMENT_BYTES, MAX_TEXT_BYTES) : Math.min(byteLimit(name, mime), MEDIA_BYTES);
+  const result = readRegularBeneath(root, name, max + 1);
+  if (!result || expectedMime && mime !== expectedMime) throw new AttachmentError("workspace file unavailable");
+  if (result.size > max) throw new AttachmentError("attachment exceeds its size limit", 400, "size", { limit: max });
+  const read = files.options.documentText?.() ?? null;
+  return { raw: result.raw, mime, text: readable ? workspaceText(result.raw, name, mime, read) : await validateContent(result.raw, mime, name), path: name };
 }
 export async function authorizedAttachment(files: AttachmentFiles, root: string, directory: string, record: AttachmentRow): Promise<Buffer> {
   if (record.artifact) return new MediaArtifactStore(files.options.stateDir, files.options.store.locks).resolve(files.draftOwner(record), record.artifact.id);
-  const raw = record.source === "workspace" ? (await workspaceBytes(files, root, record.path, record.mimeType || "")).raw : files.readBytes(files.path(directory, record.id, ".bin"));
-  if ((record.source !== "workspace" || record.restored) && (raw.length !== record.size || digest(raw) !== record.sha256)) throw new AttachmentError(record.source === "workspace" ? "workspace file unavailable" : "invalid attachment");
+  if (record.source === "workspace") {
+    // A restored text was kept as UTF-8 (attachment-text.ts), so it is compared as text.
+    const { raw, text } = await workspaceBytes(files, root, record.path, record.mimeType || ""), same = MEDIA_TYPES[extname(record.path).toLowerCase()] ? digest(raw) === record.sha256 : textDigest(text) === record.sha256;
+    if (record.restored && !same) throw new AttachmentError("workspace file unavailable");
+    return raw;
+  }
+  const raw = files.readBytes(files.path(directory, record.id, ".bin"));
+  if (raw.length !== record.size || digest(raw) !== record.sha256) throw new AttachmentError();
   return raw;
 }
-export function attachmentPreview(record: AttachmentRow, raw: Buffer, index?: unknown): AttachmentRow {
+export function attachmentPreview(record: AttachmentRow, raw: Buffer, index?: unknown, read?: DocumentReader | null): AttachmentRow {
   const mime = record.mimeType;
   if (typeof mime !== "string") throw new AttachmentError();
-  const kind = mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : mime === "application/pdf" ? "pdf" : textMime(mime) ? "text" : "file";
+  const kind = mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : mime === "application/pdf" ? "pdf" : textMime(mime) || isDocument(record.name, mime) ? "text" : "file";
   const result: AttachmentRow = { id: record.id, name: record.name, mimeType: mime, size: raw.length, kind, truncated: false };
   if (kind === "image" && (raw.length > MEDIA_BYTES || index !== undefined)) {
     if (raw.length <= 0 || raw.length > IMAGE_BYTES || !validMediaSignature(raw, mime)) throw new AttachmentError("invalid image preview");
@@ -87,8 +93,7 @@ export function attachmentPreview(record: AttachmentRow, raw: Buffer, index?: un
     if (!validMediaSignature(raw, mime)) throw new AttachmentError(); return { ...result, data: raw.toString("base64") };
   }
   if (kind === "text") {
-    let text: string; try { text = pyDecodeUtf8(raw); } catch { throw new AttachmentError(); }
-    if (text.includes("\0") || record.source === "workspace" && pyLen(text) > 8000) throw new AttachmentError();
+    const text = attachmentText(raw, record.name, mime, read);
     return { ...result, text: pySlice(text, 2000), truncated: pyLen(text) > 2000 };
   }
   return result;

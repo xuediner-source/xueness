@@ -45,7 +45,9 @@ async function* readSsePayloads(response: HttpResponse): AsyncGenerator<string, 
     }
     total += line.length;
     if (total > MAX_STREAM) throw new PyValueError("provider stream too large");
-    const text = decodeUtf8(line).replace(/[\r\n]+$/u, "");
+    // Some proxies put a byte order mark in front; with it the first `data:` would not be one.
+    const mark = total === line.length && line[0] === 0xef && line[1] === 0xbb && line[2] === 0xbf ? 1 : 0;
+    const text = decodeUtf8(line).slice(mark).replace(/[\r\n]+$/u, "");
     if (text === "") {
       if (data.length) {
         yield data.join("\n");

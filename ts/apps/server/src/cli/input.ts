@@ -3,6 +3,7 @@
  * `capture_clipboard_image`): bounded multi-line entry and an explicit
  * clipboard PNG snapshot taken through the platform's own tool.
  */
+import { MAX_MESSAGE_CHARS } from "@xueness/sessions";
 import { spawn } from "node:child_process";
 import { closeSync, mkdtempSync, openSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -11,11 +12,11 @@ import { pyLen } from "@xueness/contracts";
 import { snapshot } from "@xueness/plugin-sessions";
 import type { Attachment } from "@xueness/sessions";
 
-const MAX_PROMPT_CHARS = 5000, MAX_MEDIA_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_PROMPT_CHARS = MAX_MESSAGE_CHARS, MAX_MEDIA_FILE_BYTES = 2 * 1024 * 1024;
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MACOS_SCRIPT = "on run argv\n    set outputFile to POSIX file (item 1 of argv)\n    set clipboardData to the clipboard as «class PNGf»\n    set fileRef to open for access outputFile with write permission\n    try\n        set eof fileRef to 0\n        write clipboardData to fileRef\n        close access fileRef\n    on error\n        try\n            close access fileRef\n        end try\n        error number -128\n    end try\nend run";
 
-/** `multiline(prompt)`: lines until `/end`; null when cancelled; over 5000 characters is refused whole. */
+/** `multiline(prompt)`: lines until `/end`; null when cancelled; an overlong one is refused whole. */
 export async function multiline(prompt: (label: string) => Promise<string | null>): Promise<string | null | undefined> {
   const lines: string[] = [];
   let size = 0, overflow = false;
@@ -23,7 +24,7 @@ export async function multiline(prompt: (label: string) => Promise<string | null
     let line = await prompt("… ");
     if (line === null) return undefined;
     if (line === "/cancel") return null;
-    if (line === "/end") { if (overflow) throw new Error("多行输入超过 5000 字符，整段未提交"); return lines.join("\n"); }
+    if (line === "/end") { if (overflow) throw new Error(`多行输入超过 ${MAX_PROMPT_CHARS} 字符，整段未提交`); return lines.join("\n"); }
     if (line === "\\/end" || line === "\\/cancel") line = line.slice(1);
     size += pyLen(line) + (lines.length ? 1 : 0);
     if (size > MAX_PROMPT_CHARS) overflow = true;

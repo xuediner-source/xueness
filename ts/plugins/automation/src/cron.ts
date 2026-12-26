@@ -1,19 +1,17 @@
 /**
- * Timezone-aware five-field cron (Python `automation/scheduler.py`: `_field`,
- * `cron`, `next_run`).
+ * Timezone-aware five-field cron, with month and weekday names, `7` for Sunday
+ * and the `@daily` family.
  *
- * Python reads the local wall clock through `zoneinfo.ZoneInfo`. Node has no
- * zone database API, so the offset comes from a cached `Intl.DateTimeFormat`
- * bound to the same IANA key, and the local wall clock is `utc + offset` — the
- * same arithmetic `datetime.astimezone()` performs, including for a UTC instant
- * inside a repeated or skipped local hour (one UTC instant maps to exactly one
- * wall clock, so there is no `fold` ambiguity to resolve).
+ * Node has no zone database API, so the offset comes from a cached
+ * `Intl.DateTimeFormat` bound to the IANA key, and the local wall clock is
+ * `utc + offset`. `nextRun` goes minute by minute. To avoid one formatter call
+ * per minute it keeps the offset and re-reads it only once the zone's next
+ * transition is reached, found by geometric probing plus a second-granularity
+ * bisection (`Zone.nextChange`).
  *
- * `nextRun` visits exactly the candidate instants Python's minute loop visits.
- * To avoid one formatter call per minute it keeps the offset and re-reads it
- * only once the zone's next transition is reached, found by geometric probing
- * plus a second-granularity bisection (`Zone.nextChange`). Which instants are
- * visited, and which of them match, is unchanged.
+ * When the clocks change, a schedule with a fixed hour still runs once: not again
+ * in the hour that comes twice, and right after the hour that is left out. One
+ * that runs every hour follows the hours as they pass.
  */
 import { PyValueError, pyInt, pyIsSpace, pyLen } from "@xueness/contracts";
 
@@ -25,8 +23,13 @@ const SEARCH_MINUTES = 366 * 24 * 60;
 /** Longest gap between two offset probes (see `Zone.nextChange`). */
 const MAX_PROBE_MS = 24 * HOUR_MS;
 
-/** Field bounds in schedule order: minute, hour, day-of-month, month, day-of-week. */
-const BOUNDS: readonly (readonly [number, number])[] = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 6]];
+/** Field bounds in schedule order: minute, hour, day-of-month, month, day-of-week (0 and 7 are Sunday). */
+const BOUNDS: readonly (readonly [number, number])[] = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]];
+const MACROS: Readonly<Record<string, string>> = {
+  "@yearly": "0 0 1 1 *", "@annually": "0 0 1 1 *", "@monthly": "0 0 1 * *", "@weekly": "0 0 * * 0", "@daily": "0 0 * * *", "@midnight": "0 0 * * *", "@hourly": "0 * * * *",
+};
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
 /** `str.split()`: split on runs of Python whitespace, dropping the empty edges. */
 function pyWhitespaceSplit(text: string): string[] {
@@ -78,12 +81,23 @@ export function cronField(text: string, lo: number, hi: number): Set<number> {
   return values;
 }
 
+/** The five fields in figures: `@daily` is spelled out, `MON-FRI` becomes `1-5`, and a range that ends on Sunday ends on 7. */
+function cronWords(schedule: unknown): string[] {
+  if (typeof schedule !== "string" || pyLen(schedule) > 200) throw new PyValueError("schedule must have five cron fields");
+  const words = pyWhitespaceSplit(MACROS[schedule.trim().toLowerCase()] ?? schedule);
+  if (words.length !== 5) throw new PyValueError("schedule must have five cron fields");
+  const named = (word: string, names: readonly string[], first: number): string => word.replace(/[a-z]+/giu, (name) => {
+    const at = names.indexOf(name.toLowerCase());
+    return at < 0 ? name : String(at + first);
+  });
+  return words.map((word, index) => index === 3 ? named(word, MONTHS, 1) : index === 4 ? named(word.replace(/-sun\b/giu, "-7"), WEEKDAYS, 0) : word);
+}
+
 /** `cron(schedule)`: exactly five whitespace-separated fields, at most 200 characters. */
 export function cron(schedule: unknown): Set<number>[] {
-  if (typeof schedule !== "string" || pyLen(schedule) > 200) throw new PyValueError("schedule must have five cron fields");
-  const words = pyWhitespaceSplit(schedule);
-  if (words.length !== 5) throw new PyValueError("schedule must have five cron fields");
-  return words.map((word, index) => cronField(word, BOUNDS[index]![0], BOUNDS[index]![1]));
+  const fields = cronWords(schedule).map((word, index) => cronField(word, BOUNDS[index]![0], BOUNDS[index]![1]));
+  if (fields[4]!.delete(7)) fields[4]!.add(0);
+  return fields;
 }
 
 /** Days since 1970-01-01 for a proleptic Gregorian date (Howard Hinnant's `days_from_civil`). */
@@ -225,10 +239,13 @@ export function validZone(tz: unknown): string {
  * nearest microsecond, as CPython does, and only then truncated to the minute.
  * The two differ only within half a microsecond of a minute boundary.
  */
+const FAR_ENOUGH_BACK_MS = 6 * HOUR_MS;
 export function nextRun(schedule: string, tz: string, after: number): number {
   const fields = cron(schedule);
   const zone = zoneFor(tz);
-  const words = pyWhitespaceSplit(schedule);
+  const words = cronWords(schedule);
+  // `*`, `*/2` and `0-23`: the schedule means the hours that pass, not one time of day.
+  const everyHour = words[1]!.startsWith("*") || fields[1]!.size === 24;
   const domAny = words[2] === "*";
   const dowAny = words[4] === "*";
   const minutes = fields[0] as Set<number>;
@@ -241,22 +258,29 @@ export function nextRun(schedule: string, tz: string, after: number): number {
   let cursor = start;
   let offset = zone.offsetAt(cursor);
   let until = zone.nextChange(cursor, offset, limit);
-  while (cursor < limit) {
-    if (cursor >= until) {
-      offset = zone.offsetAt(cursor);
-      until = zone.nextChange(cursor, offset, limit);
-    }
-    const local = cursor + offset;
+  const matches = (local: number): boolean => {
     const days = Math.floor(local / DAY_MS);
     const millisOfDay = local - days * DAY_MS;
+    if (!minutes.has(Math.floor(millisOfDay / MINUTE_MS) % 60) || !hours.has(Math.floor(millisOfDay / HOUR_MS))) return false;
     const [month, dayOfMonth] = civilFromDays(days);
     const dom = daysOfMonth.has(dayOfMonth);
     const dow = daysOfWeek.has((((days + 4) % 7) + 7) % 7);
-    const day = domAny || dowAny ? dom && dow : dom || dow;
-    if (day && minutes.has(Math.floor(millisOfDay / MINUTE_MS) % 60)
-      && hours.has(Math.floor(millisOfDay / HOUR_MS)) && months.has(month)) {
-      return cursor / 1000;
+    return months.has(month) && (domAny || dowAny ? dom && dow : dom || dow);
+  };
+  /** This wall clock was already shown before the clocks went back. */
+  const secondTime = (utc: number): boolean => {
+    const earlier = zone.offsetAt(utc - FAR_ENOUGH_BACK_MS), first = utc + offset - earlier;
+    return earlier > offset && zone.offsetAt(first) === earlier;
+  };
+  while (cursor < limit) {
+    if (cursor >= until) {
+      const before = offset;
+      offset = zone.offsetAt(cursor);
+      until = zone.nextChange(cursor, offset, limit);
+      // The clocks went forward: what was due in the hour that never came is due now.
+      if (offset > before && !everyHour) for (let skipped = cursor + before; skipped < cursor + offset; skipped += MINUTE_MS) if (matches(skipped)) return cursor / 1000;
     }
+    if (matches(cursor + offset) && (everyHour || !secondTime(cursor))) return cursor / 1000;
     cursor += MINUTE_MS;
   }
   throw new PyValueError("schedule has no occurrence in the next year");

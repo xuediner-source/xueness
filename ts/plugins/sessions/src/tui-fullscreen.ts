@@ -202,7 +202,9 @@ export class FullscreenChatTerminal implements TuiKeyboardHost {
     const ui = this.ui, mode = resolveTheme(ui.context.theme ?? "auto", ui.detectedTheme), layout = sidebarLayout(this.columns, ui.sidebar);
     const width = Math.max(1, this.columns - (layout.visible && !layout.overlay ? layout.width : 0));
     this.#lines = documentLines(ui.child ?? ui.document, width, mode, this.language);
-    if (this.#appended && ui.scroll > 0 && !ui.child) ui.scroll += Math.max(0, this.#lines.length - this.#renderedRows);
+    // The view is measured from the bottom, so what a card adds or takes away below its title has to be made up for.
+    if (ui.toggled) { ui.toggled = false; ui.scroll = Math.max(0, ui.scroll + this.#lines.length - this.#renderedRows); }
+    else if (this.#appended && ui.scroll > 0 && !ui.child) ui.scroll += Math.max(0, this.#lines.length - this.#renderedRows);
     this.#appended = false; this.#renderedRows = this.#lines.length;
     const editor = activeEditor(ui), usage = ui.document.contextUsed !== undefined ? `${ui.document.contextUsed}${ui.document.contextWindow ? "/" + ui.document.contextWindow : ""} tokens` : "";
     const status = this.stopRequested ? this.#zh("暂停中", "Pausing") : this.running ? `${["◐", "◓", "◑", "◒"][Math.floor(Date.now() / 150) % 4]} ${Math.floor((Date.now() - this.#started) / 1000)}s` : this.#zh("就绪", "Ready");

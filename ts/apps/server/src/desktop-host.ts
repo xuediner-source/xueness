@@ -21,6 +21,7 @@ import type { Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { isDict } from "@xueness/contracts";
 import { updatePolicy } from "@xueness/plugin-updates";
+import { isEntry } from "./entry.ts";
 import { createFrontDoor, type FrontDoor } from "./front-door.ts";
 import { routeFamilies } from "./manifests.ts";
 import { createApplicationApi, type ApplicationApi, type DesktopBridgeLike } from "./application-api.ts";
@@ -207,7 +208,7 @@ export async function runDesktopHost(options: DesktopHostOptions): Promise<numbe
   return 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntry(import.meta.url)) {
   // Source checkouts may run this host on Electron's own Node. Children must
   // not inherit that switch, or Electron apps launched by tools start as Node;
   // workers that need it set it explicitly.

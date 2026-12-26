@@ -4,7 +4,10 @@
  * leading slash, and `**` in leading, trailing and middle positions.
  * Rules from deeper directories win over shallower ones; within a file the
  * last matching rule wins. A path inside an ignored directory stays ignored.
+ * On Windows and macOS `Build/` also covers `build`: git sets `core.ignorecase`
+ * there, because the file systems do not tell the two apart.
  */
+const CASE = process.platform === "win32" || process.platform === "darwin" ? "iu" : "u";
 
 export interface IgnoreRule {
   pattern: string;
@@ -105,7 +108,10 @@ export function parseIgnoreRule(line: string): IgnoreRule | null {
   const anchored = text.includes("/");
   if (text.startsWith("/")) text = text.slice(1);
   const body = globBody(text);
-  const regex = new RegExp(anchored ? `^${body}$` : `^(?:.*/)?${body}$`);
+  const source = anchored ? `^${body}$` : `^(?:.*/)?${body}$`;
+  let regex: RegExp;
+  // A pattern only the looser syntax accepts keeps it.
+  try { regex = new RegExp(source, CASE); } catch { regex = new RegExp(source, CASE.replace("u", "")); }
   return { pattern: line, negate, directoryOnly, regex };
 }
 

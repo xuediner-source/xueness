@@ -5,6 +5,7 @@
  */
 import React, { lazy, Suspense, useMemo } from "react";
 import { t as tr, tf } from "../../i18n";
+import { unusableModelReason } from "../providers/modelProblem";
 import { switchComposerBranch } from "../../xuenessComposer";
 import type { WorkbenchSession } from "../../xuenessWorkbench";
 import type { WorkbenchPanel } from "../../xuenessPluginRegistry";
@@ -56,7 +57,7 @@ export function useWorkbenchComposerProps({ composer, isPluginEffective, activeI
   const composerSendDisabledReason = composerCatalogLoading ? tr('正在加载模型…')
     : composerCatalogError ? tr('模型列表加载失败，请重试。')
     : !composerCatalog.allowReal && composerCatalog.models.some(model => model.configured) ? tr('服务端已关闭模型请求。')
-    : tr('选择或配置模型后即可发送。');
+    : unusableModelReason(composerCatalog.models, choices.provider_id ?? '') ?? tr('选择或配置模型后即可发送。');
   const composerModelRecovery = composerModelRecoveryFor({
     loading: composerCatalogLoading,
     error: composerCatalogError,

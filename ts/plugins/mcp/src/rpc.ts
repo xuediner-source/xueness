@@ -13,10 +13,19 @@
  */
 import { isDict } from "@xueness/contracts";
 import type { Row } from "./names.ts";
+import type { McpProblem } from "./problems.ts";
 
 /** The connection is unusable (timeout, EOF, bad write): close it. */
 export class McpTransportError extends Error {
   override name = "McpTransportError";
+  readonly problem: McpProblem;
+  constructor(message: string, problem: McpProblem = "other") { super(message); this.problem = problem; }
+}
+/** The server no longer knows our session, so the request was not looked at: a new session may send it again. */
+export class McpSessionEndedError extends McpTransportError {
+  override name = "McpSessionEndedError";
+  readonly sessionId: string;
+  constructor(sessionId: string) { super("the MCP session has ended", "not_found"); this.sessionId = sessionId; }
 }
 /** The server answered with a JSON-RPC error. */
 export class McpServerError extends Error {
@@ -134,7 +143,7 @@ export class RpcChannel {
             return;
           }
           this.#waiters.delete(id);
-          reject(new McpTransportError(`timeout after ${(timeoutMs / 1000).toFixed(1)}s`));
+          reject(new McpTransportError(`timeout after ${(timeoutMs / 1000).toFixed(1)}s`, "timeout"));
         }, delay);
       };
       arm(timeoutMs);
@@ -171,7 +180,7 @@ export class RpcChannel {
   }
 
   /** Fail every waiter; later requests fail at once. */
-  close(reason: Error = new McpTransportError("server closed stdout before replying")): void {
+  close(reason: Error = new McpTransportError("server closed stdout before replying", "exited")): void {
     if (this.#closed) return;
     this.#closed = reason;
     for (const waiter of this.#waiters.values()) waiter.reject(reason);
@@ -201,6 +210,10 @@ export function timeoutMs(server: Row, fallbackSeconds = 10, capSeconds = 30): n
   const own = positive(server.timeout);
   return Math.min(own ?? fallbackSeconds, capSeconds) * 1000;
 }
+/** The first start of a local program may download it (`npx -y …`), so connecting may take longer than one answer over the network. */
+export const connectTimeoutMs = (server: Row, local: boolean): number => timeoutMs(server, local ? 60 : 10, 120);
+/** A tool may search, draw or build for minutes; the person can stop it at any time. */
+export const callTimeoutMs = (server: Row): number => timeoutMs(server, 300, 3600);
 
 function positive(value: unknown): number | null {
   let number: number;

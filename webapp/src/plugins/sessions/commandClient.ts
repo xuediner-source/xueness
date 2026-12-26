@@ -1,7 +1,8 @@
 import { CommandReceiptLedger, validFollowupProof, type FollowupAdmission, type PendingCommandReference } from './commandLedger';
 import { couldHaveBeenAccepted } from './submissionTransport';
+import { commandInFlight, trackCommandInFlight } from './commandsInFlight';
 import {
-  CommandDeliveryUnconfirmedError, createSessionCommandId, validateCreateCommandResult, validateEditCommandResult,
+  CommandDeliveryUnconfirmedError, commandInterrupted, createSessionCommandId, validateCreateCommandResult, validateEditCommandResult,
   validateSendCommandResult,
 } from './commandReceipt';
 import {
@@ -70,7 +71,7 @@ export class SessionCommandClient {
 
   /** This page still awaits the original write (or its exact query); it is not a lost receipt. */
   isInFlight(sessionId: string | null, commandId: string): boolean {
-    return this.remembered.get(`${commandPath(sessionId)}:${commandId}`)?.pending === true;
+    return commandInFlight(commandId) || this.remembered.get(`${commandPath(sessionId)}:${commandId}`)?.pending === true;
   }
 
   /** Disabling cancels deadlines and reads; it never falls back after a sent command. */
@@ -160,7 +161,7 @@ export class SessionCommandClient {
       existing.editPromise = this.query(sessionId, existing.commandId).then(ack => {
         if (ack === 'unknown') throw new CommandDeliveryUnconfirmedError(existing.commandId);
         const status = ack.status === 'duplicate' ? ack.originalStatus : ack.status;
-        if (status === 'failed') throw new CommandDeliveryUnconfirmedError(existing.commandId);
+        if (status === 'failed' && !commandInterrupted(ack)) throw new CommandDeliveryUnconfirmedError(existing.commandId);
         if (status !== 'accepted' && status !== 'noop') throw new CommandRefusedError(ack);
         validateEditCommandResult(sessionId, existing.editPayload!.messageIndex, ack.result, existing.commandId);
         existing.editState = 'confirmed';
@@ -261,7 +262,7 @@ export class SessionCommandClient {
         if (result === 'unknown') throw new CommandDeliveryUnconfirmedError(entry.commandId);
         const ack = result as SessionCommandAck;
         const status = ack.status === 'duplicate' ? ack.originalStatus : ack.status;
-        if (status === 'failed') throw new CommandDeliveryUnconfirmedError(entry.commandId);
+        if (status === 'failed' && !commandInterrupted(ack)) throw new CommandDeliveryUnconfirmedError(entry.commandId);
         if (status !== 'accepted' && status !== 'noop') throw new CommandRefusedError(ack);
         result = ack.result;
       }
@@ -334,6 +335,7 @@ export class SessionCommandClient {
     const entry: RememberedCommand = { fingerprint, promise: Promise.resolve<unknown>(undefined), pending: true, commandId };
     let ledgerAdmitted = false;
     let dispatched = false;
+    const settled = trackCommandInFlight(commandId);
     entry.promise = this.bounded(async signal => {
       if (!useCommands) {
         if (this.ledger?.pending().some(entry => entry.sessionId === sessionId)) throw Object.assign(
@@ -393,8 +395,9 @@ export class SessionCommandClient {
       // The backend writes a `failed` receipt after a run handler has returned
       // a terminal provider/session error. Retire only that completed run and
       // surface its original message; other failed commands may have partial
-      // effects and must remain fenced until their outcome is known.
-      const terminalRunFailure = type === 'run' && status === 'failed';
+      // effects and must remain fenced until their outcome is known. A command that
+      // ended with its program is over as well.
+      const terminalRunFailure = status === 'failed' && (type === 'run' || commandInterrupted(ack));
       if (status === 'failed' && !terminalRunFailure) throw new CommandDeliveryUnconfirmedError(commandId);
       if (ledgerAdmitted && this.ledger && !await this.ledger.settle(sessionId, commandId, ack, () => !signal.aborted && commandEffective())) throw new CommandDeliveryUnconfirmedError(commandId);
       if (terminalRunFailure) throw new CommandRefusedError(ack);
@@ -419,6 +422,7 @@ export class SessionCommandClient {
       throw error;
     }).finally(() => {
       entry.pending = false;
+      settled();
       this.trimRemembered();
     });
     this.remembered.set(key, entry);

@@ -58,8 +58,12 @@ export type ProviderSummary = {
   capabilities?: string[];
   reasoningLevels?: string[];
   runtimeProfile?: "standard" | "lightweight";
-  /** Explicitly permits this saved profile to use plaintext HTTP on loopback IP literals only. */
+  /** Explicitly permits this saved profile to use plaintext HTTP to this computer only. */
   allowLoopbackHttp?: boolean;
+  /** Permits plaintext HTTP to another machine in the person's own network. */
+  allowLanHttp?: boolean;
+  /** Why the profile can not be used as it is (modelProblem.ts); absent when it can. */
+  problem?: string;
   contextWindow?: number;
   maxOutputTokens?: number;
   toolCalling?: "native" | "json";

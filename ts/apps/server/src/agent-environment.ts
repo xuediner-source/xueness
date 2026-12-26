@@ -31,11 +31,13 @@ import { createTools } from "@xueness/plugin-tools";
 import { createVision, vision } from "@xueness/plugin-vision";
 import { createWorkflows, workflows, WorkflowStore, type DynamicWorkflowService, type WorkerLauncher } from "@xueness/plugin-workflows";
 import type { ToolSearchProviderView } from "@xueness/providers";
+import { modelInputOf, type AgentProvider } from "@xueness/agent";
 import type { Session, SessionStore } from "@xueness/sessions";
 import { initialPluginEnabledMap } from "./agent-pipeline.ts";
 import { colab, createColabTools } from "./colab-tools.ts";
 import { comfyui, createComfyuiTools } from "./comfyui-tools.ts";
 import { commandRuleIssue } from "./swarm-members.ts";
+import { switchedOffTools } from "./switched-off.ts";
 import { visionPorts, visionReady, type VisionBinding, type VisionResolver } from "./vision-host.ts";
 import { answerWorkflowActor } from "./workflow-actors.ts";
 
@@ -48,7 +50,7 @@ export interface AgentEnvironment {
   configs: string;
   reconcileInFlight: Promise<void> | null;
   reconcileDirty: boolean;
-  current: { session: Session | null; planMode: PlanModePort | null; mcp: McpRun | null; provider: ToolSearchProviderView | null };
+  current: { session: Session | null; planMode: PlanModePort | null; mcp: McpRun | null; provider: ToolSearchProviderView | null; request: Record<string, unknown> | null };
   hooks: HooksBinding;
   subagents: SubagentsBinding;
   shell: ShellRuntimeBinding;
@@ -93,7 +95,7 @@ export async function createAgentEnvironment(input: AgentEnvironmentInput): Prom
   const runtimeConfig = input.configurationFor(root).config;
   const configs = runtimeConfig.plugins ?? {};
   const nativeOpsBinding = createNativeOpsBinding();
-  const current = { session: session as Session | null, planMode: null as PlanModePort | null, mcp: null as McpRun | null, provider: null as ToolSearchProviderView | null };
+  const current = { session: session as Session | null, planMode: null as PlanModePort | null, mcp: null as McpRun | null, provider: null as ToolSearchProviderView | null, request: null as Record<string, unknown> | null };
   const hookBinding = hooksBinding();
   const subagentBinding = subagentsBinding();
   const shellBinding: ShellRuntimeBinding = {};
@@ -115,6 +117,7 @@ export async function createAgentEnvironment(input: AgentEnvironmentInput): Prom
       // resolves the local/native ToolSearch mode.
       catalog: () => kernel.tools.list<ToolDefinition>().map(({ name, description, alwaysLoad, shouldDefer }) => ({ name, description, alwaysLoad, shouldDefer })),
       provider: () => current.provider,
+      switchedOff: () => switchedOffTools(enabled, current.request, { modelSees: !current.provider || modelInputOf(current.provider as AgentProvider).image, readerReady: visionReady(stateDir) }),
     }),
     createSessions({ store, stateDir }),
     contextLens,

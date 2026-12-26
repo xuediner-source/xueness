@@ -4,6 +4,7 @@
  *   GET  /api/settings            -> {settings}
  *   GET  /api/settings/<section>  -> {section, values}
  *   POST /api/settings/<section>  {values} -> {section, values}
+ *   (`/api/settings/repairs` is answered by `http-api.ts`.)
  *
  * One `<state>/settings.json`, written atomically (mkstemp, fsync, replace)
  * with Python's `json.dump(..., ensure_ascii=False, indent=2)` bytes. Unknown
@@ -14,8 +15,8 @@
  */
 import { closeSync, existsSync, fsyncSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { isDict, pyDecodeUtf8, pyEncodeUtf8, pyJsonDumps, pyJsonLoads, PyValueError } from "@xueness/contracts";
-import { isLink, mkstemp, replaceFile, writeAll } from "@xueness/sessions";
+import { isDict, pyEncodeUtf8, pyJsonDumps, pyJsonLoads, PyValueError } from "@xueness/contracts";
+import { guardedRead, isLink, mkstemp, replaceFile, settingsText, writeAll } from "@xueness/sessions";
 import { validate } from "./preferences.ts";
 
 export const SECTION_IDS: readonly string[] = Object.freeze(["general", "appearance", "shortcuts", "browser", "agent"]);
@@ -24,15 +25,18 @@ export type Settings = Record<string, unknown>;
 export type Reply = [number, unknown];
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
-/** `load_settings`: missing, unreadable, symlinked, corrupt or non-object files read as `{}`. */
+/** Missing, symlinked or unreadable settings read as `{}`; a damaged file gives way to its last good copy, so that the next save does not write over everything. */
 export function loadSettings(stateDir: string): Settings {
   const path = join(stateDir, SETTINGS_FILENAME);
   if (isLink(stateDir) || isLink(path)) return {};
   try {
-    const raw = readFileSync(path);
-    const text = pyDecodeUtf8(raw);
-    const parsed = pyJsonLoads(text, { lossless: true });
-    return isDict(parsed) ? parsed : {};
+    return guardedRead(stateDir, SETTINGS_FILENAME, () => {
+      let raw: Buffer;
+      try { raw = readFileSync(path); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return {}; throw error; }
+      const parsed = pyJsonLoads(settingsText(raw), { lossless: true });
+      if (!isDict(parsed)) throw new PyValueError("settings must be an object");
+      return parsed;
+    });
   } catch {
     return {};
   }

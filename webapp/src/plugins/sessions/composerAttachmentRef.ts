@@ -1,3 +1,4 @@
+import { tf } from "../../i18n";
 
 /** One attachment identity for file selection, paste, drop, and workspace paths. */
 export type AttachmentOrigin = "file" | "paste" | "drop" | "workspace";
@@ -42,9 +43,28 @@ const TEXT_TYPES: Record<string, string> = {
   ".csv": "text/csv", ".json": "application/json", ".xml": "application/xml",
   ".js": "application/javascript", ".mjs": "application/javascript",
 };
+/** Read as text by the Office plugin. */
+const DOCUMENT_TYPES: Record<string, string> = {
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+};
+export const isDocumentMime = (mime: string): boolean => Object.values(DOCUMENT_TYPES).includes(mime);
+/** Files that hold neither text nor anything a model can look at. Everything else unknown is tried as text. */
+const NEVER_TEXT = new Set("zip 7z rar gz bz2 xz tar iso img dmg msi exe dll so dylib bin dat apk ipa jar class pyc o a lib obj wasm node mp3 wav flac aac ogg m4a wma avi mkv wmv flv mpg mpeg m4v ttf otf woff woff2 eot psd ai sketch fig heic heif avif bmp tif tiff ico cur raw cr2 nef db sqlite sqlite3 mdb accdb pst doc xls ppt dot xlt pot rtf odt ods odp pages numbers key epub mobi azw3 pkl npy npz pt pth onnx gguf safetensors parquet blend fbx glb stl step dwg".split(" ").map(ext => "." + ext));
+const OLD_OFFICE: Record<string, string> = { ".doc": ".docx", ".xls": ".xlsx", ".ppt": ".pptx", ".rtf": ".docx", ".odt": ".docx", ".ods": ".xlsx", ".odp": ".pptx" };
+const OTHER_PICTURE = new Set([".heic", ".heif", ".avif", ".bmp", ".tif", ".tiff", ".ico"]);
+/** Why a file of this name can not be attached, or null when it can be tried. */
+export function unsupportedReason(name: string, type: string): string | null {
+  if (attachmentMime(name, type)) return null;
+  const ext = attachmentExtension(name), newer = OLD_OFFICE[ext];
+  if (newer) return tf("「{0}」是 {1} 格式，读不了。请另存为 {2} 再添加。", [attachmentBaseName(name), ext, newer]);
+  if (OTHER_PICTURE.has(ext)) return tf("「{0}」是 {1} 图片，模型看不了。请转成 PNG 或 JPG 再添加。", [attachmentBaseName(name), ext]);
+  return tf("「{0}」不能作为附件：支持图片、PDF、视频、Word、Excel、PowerPoint 和文字文件。", [attachmentBaseName(name)]);
+}
 export const COMPOSER_REF_LIMITS = {
   count: 8, nonImageCount: 4, imageBytes: 20 * 1024 * 1024,
-  mediaBytes: 2 * 1024 * 1024, textBytes: 65536,
+  mediaBytes: 2 * 1024 * 1024, textBytes: 1024 * 1024, documentBytes: 8_000_000,
   totalBytes: 64 * 1024 * 1024, nonImageMediaBytes: 4 * 1024 * 1024,
 };
 export function isDurableImageMime(mime: string): boolean {
@@ -70,12 +90,14 @@ export function attachmentMime(name: string, type: string): string | null {
   const declared = type.trim().toLowerCase();
   if (MEDIA_TYPES[ext]) return declared === "" || declared === MEDIA_TYPES[ext] ? MEDIA_TYPES[ext] : null;
   if (TEXT_TYPES[ext]) {
-    if (declared === "" || declared === TEXT_TYPES[ext] || declared === "text/plain") return TEXT_TYPES[ext];
-    return null;
+    // Browsers and systems disagree about these types; Windows calls a .csv an Excel file.
+    return TEXT_TYPES[ext];
   }
+  if (DOCUMENT_TYPES[ext]) return DOCUMENT_TYPES[ext];
   if (declared.startsWith("text/") || declared === "application/json" || declared === "application/xml"
       || declared === "application/javascript") return declared;
-  return null;
+  // Source files, logs and settings come without a type, or with a wrong one (.ts as a video). The server looks inside.
+  return NEVER_TEXT.has(ext) || /^(?:image|audio|font)\//u.test(declared) ? null : "text/plain";
 }
 
 /** Relative workspace path that cannot climb out of the root. */
@@ -97,7 +119,7 @@ export function parseAttachmentRef(value: unknown): AttachmentRef | null {
       || record.name.includes("/") || record.name.includes("\\")) return null;
   if (typeof record.mimeType !== "string" || !record.mimeType || record.mimeType.length > 127) return null;
   if (typeof record.size !== "number" || !Number.isInteger(record.size) || record.size < 0
-      || record.size > (isDurableImageMime(record.mimeType) ? COMPOSER_REF_LIMITS.imageBytes : COMPOSER_REF_LIMITS.mediaBytes)) return null;
+      || record.size > (isDurableImageMime(record.mimeType) ? COMPOSER_REF_LIMITS.imageBytes : isDocumentMime(record.mimeType) ? COMPOSER_REF_LIMITS.documentBytes : COMPOSER_REF_LIMITS.mediaBytes)) return null;
   if (record.remoteOwner !== undefined) {
     const r = record.remoteOwner;
     if (!parseRemoteAttachmentEndpoint(r) || typeof r.root !== "string" || typeof r.draftKey !== "string" || !r.draftKey ||

@@ -10,6 +10,7 @@ import { createIabClient, type IabClient, type IabConfig } from "./iab-client.ts
 import { focusedSensitiveScript, resolveTargetScript } from "./iab-scripts.ts";
 import { inspectScript, snapshotScript, somOverlayScript } from "./iab-snapshot-script.ts";
 import { findInTree, runIabPageAction, type IabActionHost } from "./iab-actions.ts";
+import { loadProblem } from "./format.ts";
 import type { BrowserDriver } from "./worker.ts";
 
 type Row = Record<string, unknown>;
@@ -49,7 +50,7 @@ export class IabBrowserWorker implements BrowserDriver {
       if (this.#closed) return { ok: false, error: "browser worker stopped" };
       try { return await this.#dispatch(command); }
       catch (error) {
-        const msg = error instanceof Error ? error.message : "browser action failed";
+        const said = error instanceof Error ? error.message : "browser action failed", msg = loadProblem(said) ?? said;
         const filledVal = error instanceof Error ? (error as Error & { filled?: unknown }).filled : undefined;
         return { ok: false, error: msg, ...(typeof filledVal === "number" && Number.isInteger(filledVal) ? { filled: filledVal } : {}) };
       }

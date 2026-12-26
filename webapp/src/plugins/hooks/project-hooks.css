@@ -1,0 +1,20 @@
+@layer components {
+.xn-project-hooks { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--border); font-size: 12px; line-height: 1.6; }
+.xn-project-hooks > header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 10px; align-items: start; }
+.xn-project-hooks > header > svg { margin-top: 2px; color: var(--fg-muted); }
+.xn-project-hooks h3 { margin: 0; font-size: 14px; }
+.xn-project-hooks p { margin: 2px 0 0; color: var(--fg-muted); }
+.xn-project-hooks .xn-project-hooks__error { margin-top: 10px; color: var(--error-fg); overflow-wrap: anywhere; }
+.xn-project-hooks .xn-project-hooks__empty { margin-top: 12px; overflow-wrap: anywhere; }
+.xn-project-hooks > ul { display: grid; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.xn-project-hooks > ul > li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 14px; padding: 9px 11px; border: 1px solid var(--border); border-inline-start: 2px solid var(--warn-fg); border-radius: var(--radius-sm); background: var(--bg-card); }
+.xn-project-hooks > ul > li[data-state=trusted] { border-inline-start-color: var(--ok-fg, var(--primary)); }
+.xn-project-hooks > ul > li[data-state=off] { border-inline-start-color: var(--border-strong); opacity: .72; }
+.xn-project-hooks li > div:first-child { display: grid; flex: 1 1 260px; gap: 2px; min-width: 0; }
+.xn-project-hooks li > div:last-child:not(:first-child) { display: flex; align-items: center; gap: 10px; color: var(--fg-muted); }
+.xn-project-hooks code { font-family: var(--font-mono); font-size: 11.5px; overflow-wrap: anywhere; }
+.xn-project-hooks small, .xn-project-hooks details { color: var(--fg-muted); overflow-wrap: anywhere; }
+.xn-project-hooks details { margin-top: 10px; }
+.xn-project-hooks li button { padding: 4px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-card); color: var(--fg); font: inherit; cursor: pointer; }
+.xn-project-hooks li button:hover:not(:disabled) { background: var(--bg-hover); }
+}

@@ -5,7 +5,7 @@
  */
 import { pyDictGet, pyGetItem, pyJsonDumps, pyTruthy } from "@xueness/contracts";
 import { completeAttempts, postSpec, streamAttempts, type AttemptContext } from "./attempts.ts";
-import { ProviderConfigError, isLoopbackLiteral, loopbackHttpEnabled, pyUrlSplit, type SplitUrl } from "./endpoint.ts";
+import { ProviderConfigError, checkTransport, isThisComputer, pyUrlSplit, type SplitUrl } from "./endpoint.ts";
 import { ProviderCancelled, ProviderRequestError, ProviderTransportError, isStreamStop, toProviderRequestError } from "./errors.ts";
 import { anthropicMessage, anthropicMessages, type MediaBinding } from "./media.ts";
 import { withRequestAttempts } from "./metadata.ts";
@@ -30,6 +30,8 @@ export interface AnthropicInit {
   model?: string | null;
   key?: string | null;
   allowLoopbackHttp?: boolean | null;
+  /** Plain HTTP to another machine in the person's own network. */
+  allowLanHttp?: boolean | null;
   maxTokens?: number;
   capabilities?: Iterable<string> | null;
   /** Assigned by the profile resolver after construction (not validated here, as in Python). */
@@ -63,6 +65,7 @@ export class AnthropicMessages implements ChatProvider {
   readonly toolCalling: string;
   readonly compatibility: Dict;
   readonly lightweightOptions: unknown;
+  readonly allowLanHttp: boolean;
   requestDeadline: number | null = null;
   readonly clock: ProviderClock;
   readonly #url: SplitUrl;
@@ -76,16 +79,11 @@ export class AnthropicMessages implements ChatProvider {
     this.maxTokens = init.maxTokens ?? 4096;
     const url = pyUrlSplit(this.base);
     if (url.username || url.password || url.query || url.fragment || !url.hostname) {
-      throw new ProviderConfigError("Anthropic base URL must be an HTTPS origin/path without credentials or query");
+      throw new ProviderConfigError("Anthropic base URL must be an HTTPS origin/path without credentials or query", "address");
     }
-    if (url.scheme === "http") {
-      if (!loopbackHttpEnabled(init.allowLoopbackHttp, env) || !isLoopbackLiteral(url.hostname)) {
-        throw new ProviderConfigError("Anthropic HTTP requires explicit loopback IP opt-in");
-      }
-    } else if (url.scheme !== "https") {
-      throw new ProviderConfigError("Anthropic base URL must use HTTPS");
-    }
-    if (!this.model || !this.key) throw new ProviderConfigError("ANTHROPIC_API_KEY and XUENESS_MODEL must be set");
+    this.allowLanHttp = init.allowLanHttp === true;
+    const plain = checkTransport(url, { allowLoopbackHttp: init.allowLoopbackHttp, allowLanHttp: this.allowLanHttp, env }, "Anthropic base URL must use HTTPS");
+    if (!this.model || !this.key && !plain) throw new ProviderConfigError("ANTHROPIC_API_KEY and XUENESS_MODEL must be set", this.model ? "key" : "model");
     const configured = init.capabilities === null || init.capabilities === undefined ? null : new Set(init.capabilities);
     this.capabilities = new Set(ALLOWED.filter((item) => configured === null || configured.has(item)));
     this.runtimeProfile = init.runtimeProfile ?? "standard";
@@ -132,7 +130,7 @@ export class AnthropicMessages implements ChatProvider {
     const headers = { "x-api-key": this.key, "anthropic-version": "2023-06-01", "Content-Type": "application/json" };
     return postSpec({
       url: this.#url, headers, body, timeout, deadline, clock: this.clock, signal, streaming,
-      ...(isLoopbackLiteral(this.#url.hostname) ? { proxy: null } : {}),
+      ...(isThisComputer(this.#url.hostname) ? { proxy: null } : {}),
     });
   }
 

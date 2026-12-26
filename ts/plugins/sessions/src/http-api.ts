@@ -2,7 +2,7 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { isDict, pyInt, pyLen, pyStrip, PyValueError } from "@xueness/contracts";
-import { historyPage, isPyOSError, isPyValueError, pyExceptionName, realish, type Session, type SessionStore } from "@xueness/sessions";
+import { historyPage, isPyOSError, isPyValueError, MAX_MESSAGE_CHARS, MESSAGE_LENGTH_ERROR, pyExceptionName, realish, type Session, type SessionStore } from "@xueness/sessions";
 import { eventsPage, journalPage, oneQuery, sseBody, StaleJournalCursor } from "./journal-http.ts";
 import { importPortable, portablePayload } from "./portable.ts";
 import { listArchived, listSummaries, pinSession, renameSession, validateTitle } from "./session-management.ts";
@@ -161,7 +161,7 @@ export function createSessionsApi(options: SessionsApiOptions) {
       if (method === "POST" && parts.length === 2) {
         if (!isDict(data)) return [400, { error: "body must be a JSON object" }];
         const task = data.task ?? "";
-        if (typeof task !== "string" || !pyStrip(task) || pyLen(task) > 5000) return [400, { error: "task must be 1..5000 characters" }];
+        if (typeof task !== "string" || !pyStrip(task) || pyLen(task) > MAX_MESSAGE_CHARS) return [400, { error: MESSAGE_LENGTH_ERROR }];
         if (Object.hasOwn(data, "prepared_token") && typeof data.prepared_token !== "string") return [400, { error: "prepared input invalid or expired" }];
         if (Object.hasOwn(data, "prepared_token") && !options.consumePrepared && !options.create) return null;
         if (data.root !== undefined && data.root !== null && (typeof data.root !== "string" || !pyStrip(data.root))) return [400, { error: "root must be a path string" }];

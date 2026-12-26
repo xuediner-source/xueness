@@ -7,7 +7,7 @@
  * smaller window truncates the prompt without telling the client. The probe
  * compares the two and suggests values; it never changes a profile.
  *
- * Only loopback endpoints are probed. Requests are GET/POST of fixed
+ * Only endpoints on this computer or, over plain HTTP, in the own network are probed. Requests are GET/POST of fixed
  * management paths with short deadlines and bounded bodies; nothing is
  * generated. Only numbers, booleans and fixed codes leave this module:
  * server-provided text is never returned or stored. Field names follow each
@@ -16,7 +16,7 @@
  */
 import { performance } from "node:perf_hooks";
 import { isDict, pyJsonDumps, pyJsonLoadsBytes } from "@xueness/contracts";
-import { isLoopbackLiteral, MAX_CONTEXT_WINDOW, MIN_CONTEXT_WINDOW, modelsDiscoveryUrl, openChecked, ProviderTransportError, pyUrlSplit, readBody, type OpenAICompatible } from "@xueness/providers";
+import { httpReach, MAX_CONTEXT_WINDOW, MIN_CONTEXT_WINDOW, modelsDiscoveryUrl, openChecked, ProviderTransportError, pyUrlSplit, readBody, type OpenAICompatible } from "@xueness/providers";
 import type { Dict } from "./profile-store.ts";
 
 export type LocalRuntime = "ollama" | "llama.cpp" | "lmstudio";
@@ -120,9 +120,10 @@ export function runtimeFindings(facts: Facts, provider: Pick<OpenAICompatible, "
 
 export async function probeLocalRuntime(provider: OpenAICompatible, timeout = 3): Promise<Dict> {
   const configured = { contextWindow: provider.contextWindow, toolCalling: provider.toolCalling };
-  let host: string;
-  try { host = pyUrlSplit(provider.base).hostname ?? ""; } catch { host = ""; }
-  if (!isLoopbackLiteral(host)) return { local: false, runtime: null, configured, findings: [], suggestion: {} };
+  let near = false;
+  // A server in the own network that the person allowed plain HTTP for answers the same questions.
+  try { const url = pyUrlSplit(provider.base), reach = httpReach(url.hostname); near = reach === "computer" || reach === "network" && url.scheme === "http"; } catch { /* Not an address. */ }
+  if (!near) return { local: false, runtime: null, configured, findings: [], suggestion: {} };
   const root = provider.base.replace(/\/+$/, "").replace(/\/(?:chat\/completions|responses)$/iu, "").replace(/\/v1$/iu, "");
   const state: ProbeState = { refused: false };
   const facts = await ollama(provider, root, timeout, state) ?? await llamaCpp(provider, root, timeout, state) ?? await lmStudio(provider, root, timeout, state);

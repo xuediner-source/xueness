@@ -2,7 +2,8 @@
 import { existsSync } from "node:fs";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { isDict, isPyIntValue, pyEquals, pyLen, pyStr, pyStrip, pyTruthy, PyValueError } from "@xueness/contracts";
-import { readRegularBeneath } from "@xueness/sessions";
+import { currentTurnToolIds } from "@xueness/agent";
+import { currentRequestId, deliveryLapsed, markDelivered, markDelivery, readRegularBeneath, releaseDelivery, SEEDED_LABEL, type Session } from "@xueness/sessions";
 import { findMarker, isDescription, missingHeadings } from "./delivery-content.ts";
 import { explicitOutputPaths } from "./delivery-intent.ts";
 export { explicitOutputPaths, requestsFileOutput } from "./delivery-intent.ts";
@@ -55,14 +56,15 @@ export function seedDelivery(session: Row): void {
   if (!Object.hasOwn(session, "delivery_requirements")) session.delivery_requirements = [];
   const current = session.delivery_requirements;
   if (!Array.isArray(current)) return;
-  const ids = new Set(current.filter(isDict).map((item) => item.id).filter((id) => typeof id === "string")); let next = 1;
+  const ids = new Set(current.filter(isDict).map((item) => item.id).filter((id) => typeof id === "string")), seeded: string[] = []; let next = 1;
   for (const path of paths) {
     if (current.length >= MAX_DELIVERY_ITEMS) break;
     if (current.some((item) => isDict(item) && item.path === path)) continue;
     while (ids.has(`output_${next}`)) next++;
-    const id = `output_${next++}`; ids.add(id);
-    current.push({ id, label: "目标文件：" + path, path, contains: [], min_links: 0 });
+    const id = `output_${next++}`; ids.add(id); seeded.push(id);
+    current.push({ id, label: SEEDED_LABEL + path, path, contains: [], min_links: 0 });
   }
+  if (seeded.length) markDelivery(session, seeded, "task");
 }
 /** A description the model put into `contains` moves to `unchecked`; an item left with nothing to check is refused by the rules above. */
 function withoutDescriptions(items: unknown): unknown {
@@ -78,7 +80,8 @@ export function planDelivery(session: Row | null, items: unknown): DeliveryRequi
   const incoming = normalizeDelivery(withoutDescriptions(items)), current = new Map((pyTruthy(session.delivery_requirements) ? normalizeDelivery(session.delivery_requirements) : []).map((item) => [item.id, item]));
   for (const item of incoming) { const old = current.get(item.id); if (old && !pyEquals(old, item)) throw new PyValueError("existing delivery requirement cannot be rewritten by the model"); current.set(item.id, item); }
   if (current.size > MAX_DELIVERY_ITEMS) throw new PyValueError("too many delivery requirements");
-  session.delivery_requirements = [...current.values()]; return session.delivery_requirements as DeliveryRequirement[];
+  session.delivery_requirements = [...current.values()]; markDelivery(session, incoming.map((item) => item.id), currentRequestId(session));
+  return session.delivery_requirements as DeliveryRequirement[];
 }
 function hasHostname(candidate: string): boolean {
   const authority = candidate.replace(/^https?:\/\//, "").split(/[/?#]/, 1)[0]!;
@@ -108,14 +111,15 @@ const activeDeliveryOptions = new WeakMap<Row, () => DeliveryCheckOptions>();
 export function bindSessionDeliveryOptions(session: Row, provider: () => DeliveryCheckOptions): void { activeDeliveryOptions.set(session, provider); }
 export function unbindSessionDeliveryOptions(session: Row): void { activeDeliveryOptions.delete(session); }
 export function sessionDeliveryOptions(session: Row): DeliveryCheckOptions | null { return activeDeliveryOptions.get(session)?.() ?? null; }
-export async function checkDelivery(root: string, session: Row, summary: string, options: DeliveryCheckOptions): Promise<Row> {
+/** `lapsed` collects requirements that no longer count: undone, or met before and removed since (see delivery-marks.ts). */
+export async function checkDelivery(root: string, session: Row, summary: string, options: DeliveryCheckOptions, lapsed: string[] = []): Promise<Row> {
   const raw = session.delivery_requirements;
   if (!pyTruthy(raw)) return { status: "not_assessed", items: [], reason: "未登记交付清单，尚未检查任务内容是否齐全。" };
   let requirements: DeliveryRequirement[];
   try { requirements = normalizeDelivery(raw); } catch { return { status: "failed", items: [], reason: "交付清单无效，请由用户修正。" }; }
-  const checked: Row[] = [];
+  const checked: Row[] = [], worked = currentTurnToolIds(session as Session).length > 0;
   for (const item of requirements) {
-    let text = summary || ""; const missing: string[] = [], unchecked = [...item.unchecked ?? []], suffix = item.path === null ? "" : extname(item.path).toLowerCase();
+    let text = summary || "", gone = false; const missing: string[] = [], unchecked = [...item.unchecked ?? []], suffix = item.path === null ? "" : extname(item.path).toLowerCase();
     if (item.path !== null) {
       // One reason, the one that applies: a model told five possible causes tries the wrong ones.
       let why = "所需插件未启用，没有检查";
@@ -129,7 +133,7 @@ export async function checkDelivery(root: string, session: Row, summary: string,
           const candidate = resolve(base, item.path), path = relative(resolve(base), candidate);
           if (!path || isAbsolute(path) || path === ".." || path.startsWith("../") || path.startsWith("..\\")) continue;
           if (!await options.canRead(base === root ? item.path : candidate)) { why = "没有读取这个文件的权限"; continue; }
-          if (existsSync(candidate)) why = "文件不可读取";
+          gone = !existsSync(candidate); if (!gone) why = "文件不可读取";
           read = readRegularBeneath(base, process.platform === "win32" ? path.replace(/\\/g, "/") : path, MAX_DELIVERY_BYTES + 1);
           if (read) break;
         }
@@ -152,7 +156,16 @@ export async function checkDelivery(root: string, session: Row, summary: string,
     }
     for (const title of missingHeadings(text, item.headings ?? [], suffix)) missing.push("缺少章节：" + title);
     const count = deliveryLinkCount(text); if (count < item.min_links) missing.push(`来源链接不足：${count}/${item.min_links}`);
+    if (missing.length && deliveryLapsed(session, item, gone, worked)) { lapsed.push(item.id); continue; }
     checked.push({ ...item, passed: !missing.length, missing, link_count: count, ...unchecked.length ? { unchecked } : {} });
   }
+  if (!checked.length) return { status: "not_assessed", items: [], reason: "之前交付的文件后来被撤销、删除或移走了，不再检查。" };
   return { status: checked.every((item) => item.passed) ? "passed" : "failed", items: checked, scope: "文件存在、JSON语法、文本必需条目和链接数量；不证明完整程序行为、来源真实性或链接可达。" };
+}
+/** The check at the end of a turn: what was met is remembered, and what lapsed leaves the list for good. */
+export async function finishDelivery(root: string, session: Row, summary: string, options: DeliveryCheckOptions): Promise<Row> {
+  const lapsed: string[] = [], check = await checkDelivery(root, session, summary, options, lapsed);
+  releaseDelivery(session, lapsed);
+  markDelivered(session, (check.items as Row[]).filter((item) => item.passed === true).map((item) => item.id));
+  return check;
 }

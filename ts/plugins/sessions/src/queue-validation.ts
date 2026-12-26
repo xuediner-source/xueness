@@ -1,3 +1,4 @@
+import { MAX_MESSAGE_CHARS } from "@xueness/sessions";
 import { isDict, pyEquals, pyJsonDumps, pyLen, PyValueError } from "@xueness/contracts";
 import { ACTIVE, FINAL, HASH, HISTORY_LIMIT, issuedMs, MAX_ITEM_BYTES, MAX_PENDING, RETENTION_MS, SID, size, validateRevision, type Row } from "./queue-types.ts";
 export function validateWithdrawals(record: Row, sid: string): void {
@@ -8,7 +9,7 @@ export function validateWithdrawals(record: Row, sid: string): void {
   for (const row of rows) {
     if (!isDict(row) || Object.keys(row).sort().join(",") !== fields || typeof row.id !== "string" || ids.has(row.id) || row.sessionId !== sid
       || typeof row.queueId !== "string" || !SID.test(row.queueId) || typeof row.root !== "string" || !row.root || row.root.includes("\0")
-      || typeof row.text !== "string" || pyLen(row.text) < 1 || pyLen(row.text) > 5000 || row.text.includes("\0") || typeof row.hasContext !== "boolean"
+      || typeof row.text !== "string" || pyLen(row.text) < 1 || pyLen(row.text) > MAX_MESSAGE_CHARS || row.text.includes("\0") || typeof row.hasContext !== "boolean"
       || typeof row.createdAt !== "number" || !Number.isInteger(row.createdAt) || row.createdAt < 0 || row.expiresAt !== row.createdAt + RETENTION_MS || row.createdAt > clock) throw new PyValueError("invalid withdrawal recovery record");
     issuedMs(row.id); validateRevision(row.expectedRevision); ids.add(row.id);
     if (size(pyJsonDumps(row, { separators: [",", ":"] })) > 65536) throw new PyValueError("withdrawal recovery record too large");

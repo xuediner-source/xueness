@@ -14,13 +14,13 @@ export function cloneHandoffProvider(provider: AgentProvider, cap: number): Agen
     const compatibility = { ...provider.compatibility }; delete compatibility.toolChoice; delete compatibility.parallelToolCalls;
     return new OpenAICompatible({ base: provider.base, model: provider.model, key: provider.key, capabilities: provider.capabilities,
       runtimeProfile: provider.runtimeProfile, contextWindow: provider.contextWindow, maxOutputTokens: safeCap, toolCalling: "native", compatibility,
-      lightweightOptions: provider.lightweightOptions, reasoningEffort: provider.reasoningEffort, allowLoopbackHttp: true, allowEmptyKey: true, clock: provider.clock });
+      lightweightOptions: provider.lightweightOptions, reasoningEffort: provider.reasoningEffort, allowLoopbackHttp: true, allowLanHttp: provider.allowLanHttp, allowEmptyKey: true, clock: provider.clock });
   }
   if (provider instanceof AnthropicMessages) {
     const compatibility = { ...provider.compatibility }; delete compatibility.toolChoice; delete compatibility.parallelToolCalls;
     return new AnthropicMessages({ base: provider.base, model: provider.model, key: provider.key, capabilities: provider.capabilities,
       runtimeProfile: provider.runtimeProfile, contextWindow: provider.contextWindow, maxOutputTokens: safeCap, maxTokens: safeCap, toolCalling: "native", compatibility,
-      lightweightOptions: provider.lightweightOptions, allowLoopbackHttp: true, clock: provider.clock });
+      lightweightOptions: provider.lightweightOptions, allowLoopbackHttp: true, allowLanHttp: provider.allowLanHttp, clock: provider.clock });
   }
   // Host-owned adapters (subscriptions) are copied like Python's `copy.copy`.
   if ((provider as { hostAdapter?: unknown }).hostAdapter === true) return Object.assign(Object.create(Object.getPrototypeOf(provider) as object) as AgentProvider, provider, { maxOutputTokens: safeCap });

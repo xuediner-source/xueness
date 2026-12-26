@@ -8,6 +8,8 @@ import { formatSubject } from './diffPreview';
 import { ApprovalChoiceMenu } from './ApprovalChoiceMenu';
 import { ApprovalRequestPreview } from './ApprovalRequestPreview';
 import { approvalEscalation } from './approvalEscalation';
+import { CommandText } from './CommandText';
+import { isPlainCommand, visibleText } from './commandLines';
 import type { PermissionMode } from './permissionModes';
 
 export type ApprovalsProps = {
@@ -151,7 +153,8 @@ export function Approvals({ pending, onApprove, onApproveAll, onReject, onAllowS
             {ungranted.map(item => {
               const kind = approvalImpactKind(item.kind, item.name);
               return <li key={item.tool_call_id}>
-                <span>{approvalOperationLabel(kind, item.name)} · {approvalTarget(item)}</span>
+                <span>{approvalOperationLabel(kind, item.name)}{isPlainCommand(approvalTarget(item)) && <> · {visibleText(approvalTarget(item))}</>}</span>
+                {!isPlainCommand(approvalTarget(item)) && <CommandText text={approvalTarget(item)} />}
                 {kind === 'external' && item.name !== (item.kind ?? item.name) && <small> · {tf('工具：{0}', [item.name])}</small>}
                 <small style={{ display: 'block', color: 'var(--fg-muted)' }}>{approvalImpactDescription(kind, item.name)}</small>
               </li>;
@@ -163,7 +166,6 @@ export function Approvals({ pending, onApprove, onApproveAll, onReject, onAllowS
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {pending.map((p, index) => {
           const impactKind = approvalImpactKind(p.kind, p.name);
-          const readableSubject = approvalTarget(p);
           const escalation = onSwitchMode ? approvalEscalation(impactKind, permissionMode, guardedAvailable) : null;
           const isFocused = index === activeIndex;
           return (
@@ -180,7 +182,7 @@ export function Approvals({ pending, onApprove, onApproveAll, onReject, onAllowS
               {failed.has(p.tool_call_id) && <p role="alert" className="xn-approval-error" style={{ margin: 0, color: "var(--danger-fg, var(--warn-fg))" }}>{tr("审批未完成，请重试。")}</p>}
               {onApprove && (p.granted ? <div className="xn-approval-replay"><span role="status">{tr("已批准，等待执行")}</span><Button disabled={blocked(p)} onClick={() => approveOne(p)}>{tr(busy ? "正在继续…" : "继续执行")}</Button></div> : <>
                 {p.waiting && <span className="xn-approval-waiting" role="status" data-testid={`approval-waiting-${p.tool_call_id}`}>{tr("等待确认")}</span>}
-                <ApprovalChoiceMenu disabled={blocked(p)} canRemember={!!p.projectRules?.length} oneShot={p.oneShot}
+                <ApprovalChoiceMenu disabled={blocked(p)} canRemember={!!p.projectRules?.length} oneShot={p.oneShot} keys={isFocused}
                   onAllow={() => approveOne(p)} onProject={onAllowProject ? () => { void respond([p], () => onAllowProject(p)); } : undefined}
                   escalation={escalation && onSwitchMode ? { label: escalation.label, detail: escalation.detail, action: () => { void respond([p], () => onSwitchMode(p, escalation.mode)); } } : undefined}
                   onReject={onReject ? note => rejectOne(p, note) : undefined} onSession={onAllowSession && p.waiting && !p.oneShot ? () => allowSessionOne(p) : undefined} />

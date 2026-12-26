@@ -4,14 +4,14 @@ import { AcceptedCallLedger, settleStreamToolCalls } from "./accepted-call-ledge
 import { compact } from "./compaction.ts";
 import { currentTurnToolIds, recordCompletionHistory, toolExecutionStatus, turnId } from "./completion.ts";
 import { assessFinal, effectiveExtensions, finalize } from "./finalize.ts";
-import { isOutputTokenLimit, lastUserMessageId, MAX_OUTPUT_TOKEN_CONTINUATIONS, repeatedToolCallReminders, repeatedToolResultReminders, stuckOnCall, withContinuationPrompts, type RepeatedCallState, type RepeatedResultState } from "./loop-guards.ts";
+import { EMPTY_ANSWER_PROMPT, isOutputTokenLimit, lastUserMessageId, MAX_OUTPUT_TOKEN_CONTINUATIONS, repeatedToolCallReminders, repeatedToolResultReminders, stuckOnCall, withContinuationPrompts, type RepeatedCallState, type RepeatedResultState } from "./loop-guards.ts";
 import { validateMessage } from "./messages.ts";
 import { performModelRequest } from "./model-request.ts";
 import { applyExecutionSelectionFallback, failedStreamSnapshotOf } from "./execution-selection.ts";
 import { RequestStream } from "./stream.ts";
 import { retainReasoningMetadata } from "@xueness/providers";
 import { runTools } from "./tools.ts";
-import { internalToolName } from "./tool-contract/names.ts";
+import { offeredToolName } from "./tool-contract/wire-names.ts";
 import type { AgentContext, AgentRunnerOptions, ModelRequest, Row } from "./types.ts";
 
 /** Shared mechanics only; product behavior enters through effective plugin hooks. */
@@ -72,7 +72,7 @@ export async function driveRun(context: AgentContext, runner: AgentRunnerOptions
   // citation never adds a repair round, blocks tools or pauses the session.
   // Older sessions may still carry a pending repair from before this change.
   delete session.completion_reference_repair; delete session.completion_reference_repairs;
-  let repair: string | null = null;
+  let repair: string | null = null, askedForWords = false;
   for (let step = 0; step < maxSteps; step += 1) {
     if (stopped()) { await settle("stopped"); return; }
     if (expired()) { await wallLimit(); return; }
@@ -116,8 +116,8 @@ export async function driveRun(context: AgentContext, runner: AgentRunnerOptions
         for (const extension of effectiveExtensions(context, extensions)) if (extension.prepareRequest) built = await extension.prepareRequest(context, built);
         // Re-filter after plugin prompt preparation: no adapter can resurrect a disabled tool.
         built.tools = built.tools.filter((schema) => {
-          // A model-visible ZCode name stands for its Xueness tool (tool-contract/names.ts).
-          const owner = isDict(schema.function) && typeof schema.function.name === "string" ? runner.hooks.toolOwner(internalToolName(schema.function.name)) : null;
+          // A model-visible ZCode name stands for its Xueness tool (tool-contract/names.ts), a plain wire name for a connector's (wire-names.ts).
+          const owner = isDict(schema.function) && typeof schema.function.name === "string" ? runner.hooks.toolOwner(offeredToolName(session as Row, schema.function.name)) : null;
           return owner !== null && context.enabled(owner);
         });
         return built;
@@ -249,6 +249,7 @@ export async function driveRun(context: AgentContext, runner: AgentRunnerOptions
     if (!calls.length) {
       let guidance: string | null = null;
       for (const extension of effectiveExtensions(context, extensions)) guidance ||= await extension.completionGuidance?.(context) ?? null;
+      if (!guidance && !askedForWords && !String(response.content ?? "").trim() && step + 1 < maxSteps) { askedForWords = true; guidance = EMPTY_ANSWER_PROMPT; }
       if (guidance) { repair = guidance; session.steps = Number(session.steps ?? 0) + 1; if (stream) await stream.finish(null, true); await context.save(); continue; }
     }
     const assessment = !calls.length ? assessFinal(context, message.content as string) : null;

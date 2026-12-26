@@ -9,12 +9,12 @@
  * that turns a request body into a task row.
  */
 import { closeSync, existsSync, fsyncSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import {
   isDict, pyEncodeUtf8, pyJsonDumps, pyJsonLoadsBytes, pyStr, pyTruthy, PyValueError, uuid4Hex,
 } from "@xueness/contracts";
 import {
-  fsyncDirectory, isLink, isPyKeyError, isPyOSError, isPyValueError, mkstemp, protectPrivateFile, replaceFile,
+  fsyncDirectory, guardedRead, isLink, isPyKeyError, isPyOSError, isPyValueError, mkstemp, protectPrivateFile, replaceFile,
   withFileLockSync, writeAll,
 } from "@xueness/sessions";
 import {
@@ -42,12 +42,12 @@ export function checkAllowedRoot(target: string, allowedRoots?: readonly string[
 
 /** Cancel any currently running off-peak tasks when the automation plugin is disabled. */
 export function cancelActiveTasks(state: string, path: string, now: number, bridge: WorkflowBridge | null): number {
-  const snapshot = readStateFile(path, MAX_QUEUE_BYTES, "队列");
+  const snapshot = readStateFile(path, MAX_QUEUE_BYTES, "队列", taskRows);
   if (!Array.isArray(snapshot) || !snapshot.some((item) => isDict(item) && pick(item, "status") === RUNNING)) return 0;
   const toStop: unknown[] = [];
   const at = timestamp(now);
   withQueueLock(state, () => {
-    const stored = readStateFile(path, MAX_QUEUE_BYTES, "队列");
+    const stored = readStateFile(path, MAX_QUEUE_BYTES, "队列", taskRows);
     if (!Array.isArray(stored)) return;
     let changed = false;
     for (const row of stored) {
@@ -77,14 +77,27 @@ export function withQueueLock<T>(state: string, body: () => T): T {
   return withFileLockSync(path, {}, body);
 }
 
+/** The queue's shape: anything but a list of tasks counts as a damaged file. */
+export function taskRows(value: unknown): void {
+  if (!Array.isArray(value) || !value.every(isDict)) throw new PyValueError("闲时队列必须是 JSON 数组");
+}
+
 /**
  * `_read(path, maximum, kind)`. `undefined` stands in for Python's `None`, so a
  * missing file and a document that is literally `null` read alike, which is what
  * every caller does with the result. Lossless decoding keeps `1.0` a float and
  * `1` an int, so a rewritten file matches the bytes Python would produce.
+ * Content that does not decode, or that `check` refuses, gives way to its last good copy.
  */
-export function readStateFile(path: string, maximum: number, kind: string): unknown {
+export function readStateFile(path: string, maximum: number, kind: string, check: (value: unknown) => unknown): unknown {
   if (isLink(path)) throw new PyValueError(`闲时${kind}不能是符号链接`);
+  return guardedRead(dirname(path), basename(path), () => {
+    const value = parseStateFile(path, maximum, kind);
+    if (value !== undefined) check(value);
+    return value;
+  });
+}
+function parseStateFile(path: string, maximum: number, kind: string): unknown {
   let raw: Buffer;
   try {
     raw = readFileSync(path);

@@ -7,6 +7,8 @@ export interface BashShellProvider {
   dialect: "posix";
   executable: string;
   envOverlay: NodeJS.ProcessEnv;
+  /** Windows folders with Bash's own programs (`ls`, `grep`, `sed`); a Bash that is started directly does not know them. */
+  programs: string[];
 }
 
 export function resolveBashShell(
@@ -19,17 +21,24 @@ export function resolveBashShell(
   if (override) {
     const executable = resolveExecutable(override, env, platform, exists);
     if (!executable || (platform === "win32" && isWindowsAppsPath(executable))) return undefined;
-    return makeProvider(executable);
+    return makeProvider(executable, platform, exists);
   }
 
   const executable = platform === "win32"
     ? resolveWindowsGitBash(env, exists)
     : resolvePosixBash(env, exists);
-  return executable ? makeProvider(executable) : undefined;
+  return executable ? makeProvider(executable, platform, exists) : undefined;
 }
 
-function makeProvider(executable: string): BashShellProvider {
-  return { dialect: "posix", executable, envOverlay: { GIT_EDITOR: "true", SHELL: executable } };
+function makeProvider(executable: string, platform: NodeJS.Platform, exists: (path: string) => boolean): BashShellProvider {
+  return { dialect: "posix", executable, envOverlay: { GIT_EDITOR: "true", SHELL: executable }, programs: platform === "win32" ? bashPrograms(executable, exists) : [] };
+}
+
+/** `<root>\bin\bash.exe` or `<root>\usr\bin\bash.exe`: Git for Windows, its portable editions and MSYS2 share this layout. */
+function bashPrograms(executable: string, exists: (path: string) => boolean): string[] {
+  const root = win32.resolve(win32.dirname(executable), /\\usr\\bin\\[^\\]+$/i.test(executable) ? "..\\.." : "..");
+  return ([["mingw64\\bin", "git.exe"], ["clangarm64\\bin", "git.exe"], ["mingw32\\bin", "git.exe"], ["usr\\bin", "sh.exe"]] as const)
+    .filter(([folder, program]) => exists(win32.join(root, folder, program))).map(([folder]) => win32.join(root, folder));
 }
 
 function resolvePosixBash(env: NodeJS.ProcessEnv, exists: (path: string) => boolean): string | undefined {

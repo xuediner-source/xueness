@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { isDict, pyDecodeUtf8, pyGet, pyJsonLoads, PyKeyError, pyLen, pyStrip, pyUtcIsoformat, pyUtcNow, PyValueError } from "@xueness/contracts";
-import { isLink, isPyKeyError, isPyOSError, isPyValueError, readRegularBytes, type Session, type SessionStore } from "@xueness/sessions";
+import { isDict, pyDecodeUtf8, pyGet, pyJsonLoads, PyKeyError, pyLen, pySlice, pyStrip, pyUtcIsoformat, pyUtcNow, PyValueError } from "@xueness/contracts";
+import { isLink, isPyKeyError, isPyOSError, isPyValueError, LISTED_TASK_CHARS, readRegularBytes, type Session, type SessionStore } from "@xueness/sessions";
 import { pauses, RowCache, sessionFiles, type SessionFile } from "./session-rows.ts";
 import { subSessionLink } from "./sub-sessions.ts";
 type Dict = Record<string, unknown>;
@@ -36,6 +36,8 @@ export async function pinSession(store: SessionStore, sid: string, pinned: boole
     return true;
   });
 }
+/** A list shows the beginning; the whole first message is in the conversation. */
+const listedTask = (task: unknown): unknown => typeof task === "string" ? pySlice(task, LISTED_TASK_CHARS) : task;
 const SUMMARIES = new RowCache("summaries");
 /** The list row of one conversation, read only when its file is new; `null` when it cannot be listed. */
 export async function sessionSummary(store: SessionStore, file: SessionFile, pause: () => Promise<void>): Promise<Dict | null> {
@@ -49,8 +51,8 @@ export async function sessionSummary(store: SessionStore, file: SessionFile, pau
       // `plugin`: the plugin that started this chat (its `plugin_refs` key), so its own interface can list it apart.
       const refs = isDict(session.plugin_refs) ? Object.keys(session.plugin_refs).filter((key) => /^[a-z][a-z0-9_]{0,40}$/.test(key)) : [];
       return {
-        id: session.id, task: session.task, status: session.status,
-        title: session.title || session.task, pinned: session.pinned === true, root: session.root ?? "",
+        id: session.id, task: listedTask(session.task), status: session.status,
+        title: session.title || listedTask(session.task), pinned: session.pinned === true, root: session.root ?? "",
         updatedAt, plugin: refs[0] ?? null, parentSessionId: subSessionLink(session)?.parentId ?? null,
       };
     });
@@ -81,7 +83,7 @@ export function listArchived(store: SessionStore): Dict[] {
       let archivedAt: unknown = null;
       for (const item of (session.management_history || []) as unknown[]) if (isDict(item) && item.action === "deleted" && typeof item.at === "string") archivedAt = item.at;
       archivedAt ??= fileTimestamp(path);
-      result.push({ id: session.id, task: session.task ?? "", title: session.title || session.task || "", archivedAt, revision: createHash("sha256").update(raw).digest("hex") });
+      result.push({ id: session.id, task: listedTask(session.task) ?? "", title: session.title || listedTask(session.task) || "", archivedAt, revision: createHash("sha256").update(raw).digest("hex") });
     } catch { /* Untrusted archive entries are omitted. */ }
   }
   return result.sort((a, b) => String(b.archivedAt).localeCompare(String(a.archivedAt))).slice(0, 200);

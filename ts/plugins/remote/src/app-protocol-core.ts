@@ -60,12 +60,15 @@ export function createAppProtocolCore(port: AppProtocolPort): AppProtocolCore {
   const transfers = createAppProtocolTransfers(port);
   const methods: ProtocolMethods = {
     'sessions/index': async (input) => {
-      const params = row(input); await scoped(port, params, [], true, true); requireEnabled(port, 'sessions');
+      const params = row(input); await scoped(port, params, ['offset', 'limit'], true, true); requireEnabled(port, 'sessions');
+      const offset = params.offset === undefined ? 0 : integer(params.offset, 'offset', 0), limit = params.limit === undefined ? null : integer(params.limit, 'limit', 1, 100);
       const index = await port.ask('GET', '/api/sessions/index');
       if (!isDict(index) || !Array.isArray(index.sessions)) throw new AppProtocolError('invalid sessions index response');
       const sessions = index.sessions.filter((item: unknown) => isDict(item) && item.root === port.workspaceIdentity)
         .map((item: ProtocolRow) => ({ ...item, workspaceIdentity: port.workspaceIdentity }));
-      return { ...index, workspaceIdentity: port.workspaceIdentity, sessions };
+      if (limit === null) return { ...index, workspaceIdentity: port.workspaceIdentity, sessions: offset ? sessions.slice(offset) : sessions };
+      const end = offset + limit;
+      return { ...index, workspaceIdentity: port.workspaceIdentity, sessions: sessions.slice(offset, end), nextOffset: end < sessions.length ? end : null };
     },
     'workspace/index': async (input) => {
       const params = row(input); await scoped(port, params, [], true, true);

@@ -26,7 +26,7 @@ import {
 import { commandSubjects, evaluateBashRules, ruleNeedle } from "./bash-rules.ts";
 import { classifyShellCommand, classifySimpleCommand, redirectReadOnly } from "./readonly.ts";
 import { gitAndDirectoryChange } from "./readonly-argv-bridge.ts";
-import { commandsForDeny, parseRule, RuleSyntaxError, ruleCoversTool, subjectMatches, type PermissionRule } from "./rules.ts";
+import { commandsForDeny, parseRule, powerShellCommandsForDeny, RuleSyntaxError, ruleCoversTool, sameInPowerShell, subjectMatches, type PermissionRule } from "./rules.ts";
 import { parseShell } from "./shell-parse.ts";
 import { suggestRules } from "./suggest.ts";
 
@@ -54,7 +54,9 @@ export class PermissionSession {
   readonly #alwaysAsk: readonly PermissionRule[];
   readonly #disallow: ReadonlySet<string>;
   readonly #classify: boolean;
+  readonly #powershell: boolean;
   readonly #planDraft: PlanDraftPolicy | null;
+  readonly #planTools: ReadonlySet<string>;
   readonly #hostWritable: readonly string[];
   readonly #guarded: PermissionSettings["guarded"] | null;
   readonly #remembered: PermissionRule[] = [];
@@ -78,7 +80,9 @@ export class PermissionSession {
     this.#alwaysAsk = (settings.alwaysAsk ?? []).map((text) => parseRule(text));
     this.#disallow = new Set(settings.disallow ?? []);
     this.#classify = (settings.readOnlyCommands ?? true) && (settings.shell ?? "posix") === "posix";
+    this.#powershell = settings.shell === "powershell";
     this.#planDraft = settings.planDraft ?? null;
+    this.#planTools = new Set(settings.planTools ?? []);
     this.#hostWritable = (settings.hostWritable ?? []).filter((dir) => typeof dir === "string" && isAbsolute(dir)).map((dir) => resolve(dir));
     this.#guarded = settings.guarded ?? null;
   }
@@ -190,6 +194,7 @@ export class PermissionSession {
     if (!KNOWN_KINDS.has(kind)) return deny("no_policy", `${kind} is not a known tool`);
     if (this.#disallow.has(kind) || this.#disallow.has(tool)) return deny("disallowed", `${this.#disallow.has(kind) ? kind : tool} is disallowed for this run`);
     const commands = subjectKind === "command" ? commandsForDeny(subject) : null;
+    if (commands && this.#powershell) commands.push(...powerShellCommandsForDeny(subject));
     const denied = this.#match(this.#deny, request, commands);
     if (denied) return deny("denied_by_rule", `${tool} is denied by the rule ${denied.text}`, denied.text);
     if (subjectKind === "path" && this.hostWritableTarget(kind, subject)) return allow("host_writable", "a host-owned directory of this session");
@@ -199,7 +204,7 @@ export class PermissionSession {
       return this.#spend(request, consume) ?? ask("plan_exit", `${tool} needs the user to approve the plan`, null);
     }
     const needsApproval = APPROVAL_KINDS.includes(kind);
-    if (needsApproval && this.#mode === "plan") {
+    if (needsApproval && this.#mode === "plan" && !this.#planTools.has(tool)) {
       if (this.planDraftTarget(kind, subject)) return allow("plan_draft", "the session's plan draft");
       if (!this.#readOnlyCommand(request)) {
         const message = this.#planDraft?.denial(kind) ?? `${kind} denied in plan mode`;
@@ -267,10 +272,10 @@ export class PermissionSession {
         if (subjectMatches(rule, request.subjectKind, request.subject)) return rule;
         continue;
       }
-      const groups = commands.map((words) => commandSubjects(words));
+      const groups = commands.map((words) => commandSubjects(words)), needle = ruleNeedle(rule.specifier);
       if (evaluateBashRules({
         behavior: "deny",
-        rules: [{ content: ruleNeedle(rule.specifier) }],
+        rules: [{ content: needle }, ...this.#powershell ? [{ content: needle.toLowerCase() }] : []],
         exactCommands: [request.subject, request.subject.trim()],
         allSubjectGroups: groups,
         requiredSubjectGroups: groups,
@@ -307,6 +312,7 @@ export class PermissionSession {
   #parts(request: PermissionRequest): Part[] | null {
     const parsed = parseShell(request.subject);
     if (parsed.unsafe.length || !parsed.commands.length) return null;
+    if (this.#powershell && !sameInPowerShell(request.subject, parsed.commands)) return null;
     const gitDirChange = this.#classify && gitAndDirectoryChange(parsed.commands);
     return parsed.commands.map((command): Part => {
       const coverable = command.words.length > 0 && !command.assignments.length && command.redirects.every(redirectReadOnly);

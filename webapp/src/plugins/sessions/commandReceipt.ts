@@ -9,6 +9,11 @@ export class CommandDeliveryUnconfirmedError extends DeliveryUnconfirmedError {
   constructor(readonly commandId: string) { super(); }
 }
 
+/** The program ended while it was handling the command. Nothing of it can still happen; the session shows what it did. */
+export function commandInterrupted(ack: { status?: unknown; originalStatus?: unknown; reasonCode?: unknown }): boolean {
+  return ack.reasonCode === 'command_interrupted' && (ack.status === 'failed' || ack.originalStatus === 'failed');
+}
+
 /** Refuse to start execution from an admission response for another session. */
 export function validateSendCommandResult(sessionId: string, result: unknown, commandId?: string): void {
   const unconfirmed = () => commandId ? new CommandDeliveryUnconfirmedError(commandId) : new DeliveryUnconfirmedError();

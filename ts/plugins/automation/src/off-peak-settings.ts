@@ -14,11 +14,13 @@ import { readStateFile, withQueueLock, writeStateJson } from "./off-peak-state.t
 /** `_read(self.settings_path, MAX_SETTINGS_BYTES, '设置')` plus the default. */
 export function readSettings(state: string): Row {
   const path = `${state}/${SETTINGS_FILE}`;
-  const document = readStateFile(path, MAX_SETTINGS_BYTES, "设置");
-  if (document === undefined) return { window: { ...DEFAULT_WINDOW }, timezone: null };
-  if (!isDict(document) || Object.keys(document).some((key) => !SETTINGS_FIELDS.has(key))) {
-    throw new PyValueError("闲时设置包含未知字段");
-  }
+  const document = readStateFile(path, MAX_SETTINGS_BYTES, "设置", storedSettings);
+  return document === undefined ? { window: { ...DEFAULT_WINDOW }, timezone: null } : storedSettings(document);
+}
+
+/** The document's two settings. A field of another version of the app is left out instead of refusing the file. */
+function storedSettings(document: unknown): Row {
+  if (!isDict(document)) throw new PyValueError("闲时设置必须是对象");
   const window = isDict(document.window) ? document.window : { ...DEFAULT_WINDOW };
   windowBounds(window);
   const timezoneName = pick(document, "timezone");

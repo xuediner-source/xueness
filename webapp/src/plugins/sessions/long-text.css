@@ -1,0 +1,6 @@
+.xn-long-text { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.xn-long-text__body { width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.xn-long-text:not([data-open]) .xn-long-text__body { max-height: 15em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.xn-long-text__toggle { padding: 2px 0; border: 0; background: none; color: inherit; font: 500 13px/1.5 var(--font-sans, inherit); text-decoration: underline; text-underline-offset: 3px; opacity: .72; cursor: pointer; }
+.xn-long-text__toggle:hover { opacity: 1; }
+.xn-long-text__toggle:focus-visible { outline: 2px solid var(--border-focus, currentcolor); outline-offset: 2px; border-radius: 4px; opacity: 1; }

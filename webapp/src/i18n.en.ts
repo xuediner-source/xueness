@@ -3,10 +3,10 @@
  * "1 file", not "1 files". Chinese has no plural, so a text and its English carry one form only; where a counted value
  * is one, the noun behind it, and the verb behind that, take the singular. Only the nouns listed here change.
  */
-const NOUNS = new Set(("accounts attachments asks attempts branches bytes calls cards changes characters commits comparisons conflicts constellations conversations "
+const NOUNS = new Set(("tools accounts attachments asks attempts branches bytes calls cards changes characters commits comparisons conflicts constellations conversations "
   + "days definitions drafts entries events extensions fields files folders hooks hours images items keys layers lines matches members memories mentions "
   + "messages minutes models nodes notices outputs packages personas phones photos playthroughs plugins posts presets projects providers recalls replies reports requests responses results rounds runtimes "
-  + "seconds servers sessions shards skills steps stories switches tasks templates terminals threads times tokens turns versions worktrees worldbooks books").split(" "));
+  + "seconds servers sessions shards skills spaces steps stories switches tasks templates terminals threads times tokens turns versions worktrees worldbooks books").split(" "));
 const VERBS: Readonly<Record<string, string>> = { are: "is", "aren't": "isn't", were: "was", "weren't": "wasn't", have: "has", carry: "carries", need: "needs", wait: "waits" };
 
 const singular = (noun: string): string => noun.endsWith("ies") ? `${noun.slice(0, -3)}y` : /(?:ch|sh|x|ss)es$/u.test(noun) ? noun.slice(0, -2) : noun.slice(0, -1);
@@ -266,7 +266,7 @@ Object.assign(messages, {
   "本机画图与视频：ComfyUI 的安装、启动、模型和文本模型。": "Pictures and videos on this computer: installing and starting ComfyUI, its models and the text model.",
   "在自己的电脑上画图、做视频：用一句话说想要什么，由文本模型写提示词、选工作流、连节点，再交给本机的 ComfyUI 生成。带节点图、官方模板和教程。": "Make pictures and videos on your own computer: say what you want, a text model writes the prompt, picks the workflow and connects the nodes, and your local ComfyUI draws it. With a node graph, the official templates and lessons.",
   "可选安装。在自己的电脑上画图、做视频：用一句话说想要什么，由文本模型写提示词、选工作流、连节点，再交给本机的 ComfyUI 生成。可以接已经装好的 ComfyUI，也可以在引导下安装官方版本；模型文件另外下载，常用的一套约 12 GB 起，建议有独立显卡。安装后还需在插件管理中启用。": "Optional. Make pictures and videos on your own computer: say what you want, a text model writes the prompt, picks the workflow and connects the nodes, and your local ComfyUI draws it. Use a ComfyUI you already have, or install the official one with guidance; model files are downloaded separately, from about 12 GB for a common set, and a dedicated graphics card is recommended. Enable it in plugin management after installing.",
-  "在自己的电脑上画图、做视频：用一句话说想要什么，Xueness 里的文本模型写提示词、选工作流、连节点，再交给本机的 ComfyUI 生成。支持文生图、改图、局部重画、放大、文生视频和图生视频，带节点图、队列、历史、官方模板和教程。ComfyUI 是独立程序，可以接已经装好的，也可以在引导下安装官方版本。": "Make pictures and videos on your own computer: say what you want in a sentence, one of Xueness's text models writes the prompt, picks the workflow and connects the nodes, and the local ComfyUI draws it. Text to picture, edits, repainting a part, upscaling, text to video and picture to video, with a node graph, a queue, history, the official templates and lessons. ComfyUI is a separate program: use one you already have, or install the official version with guidance.",
+  "在自己的电脑上画图、做视频：用一句话说想要什么，Xueness 里的文本模型写提示词、选工作流、连节点，再交给本机的 ComfyUI 生成。支持文生图、改图、局部重画、放大、文生视频和图生视频，带节点图、队列、历史、官方模板和教程。带 LoRA 市场，也能用自己的图片练 LoRA。ComfyUI 是独立程序，可以接已经装好的，也可以在引导下安装官方版本。": "Make pictures and videos on your own computer: say what you want in a sentence, one of Xueness's text models writes the prompt, picks the workflow and connects the nodes, and the local ComfyUI draws it. Text to picture, edits, repainting a part, upscaling, text to video and picture to video, with a node graph, a queue, history, the official templates and lessons. It has a LoRA market and can train LoRAs from your own pictures. ComfyUI is a separate program: use one you already have, or install the official version with guidance.",
   "返回模型监测": "Response Model Monitor",
   "管理 API 密钥、订阅登录账号与路由组，查看额度与用量。": "Manage API keys, subscription sign-ins and routing groups; see quotas and usage.",
   "用 Colab 远程 GPU/TPU 部署开源模型，经本机 SSH 隧道接入会话。": "Deploy open models on Colab GPU/TPU and use them in conversations through a local SSH tunnel.",
@@ -5283,5 +5283,425 @@ Object.assign(messages, {
   "模型服务拒绝时，直接显示它给的理由，例如回答长度超限或图片太小。": "When a model service refuses a request, its own reason is shown, such as an answer length over its limit or a picture that is too small.",
   "文件名带空格和中文也认得准": "File names with spaces are understood",
   "交付检查能认出「报告 输出/最终 结果.md」这样的路径，也不会把「不要修改」的文件当成要交付的。": "The delivery check recognises paths with spaces and Chinese names, and no longer expects files you asked to leave alone.",
+});
+
+// Fixes after the full scan of 0.2.9: approvals.
+Object.assign(messages, {
+  "看不见的字符，可能让命令看起来跟实际不同": "An invisible character; it can make a command look different from what it is",
+  "{0} 个空格": "{0} spaces",
+  "{0} 个空行": "{0} blank lines",
+  "中间还有 {0} 个字": "{0} more characters in between",
+  "中间还有 {0} 行": "{0} more lines in between",
+  "显示完整命令": "Show the whole command",
+  "+{0} 行": "+{0} lines",
+  "守护执行要你确认：{0}": "Guarded mode asks because this {0}",
+  "会删除整个文件夹或一批文件": "deletes a whole folder or many files",
+  "这段代码会删除整个文件夹或一批文件": "code deletes a whole folder or many files",
+  "同步时会删除目标里多出来的文件": "sync deletes extra files at the destination",
+  "会清空文件内容": "empties files",
+  "会清空回收站": "empties the recycle bin",
+  "会丢掉还没提交的改动": "throws away uncommitted changes",
+  "会删除没有纳入 Git 的文件": "deletes files that Git does not track",
+  "会覆盖远端的提交记录": "overwrites commits on the remote",
+  "会删除或重置分支、标签": "deletes or resets a branch or tag",
+  "会丢掉暂存起来的改动": "throws away stashed changes",
+  "会清掉可以找回旧提交的记录": "clears the records that old commits can be recovered from",
+  "会改写提交历史": "rewrites the commit history",
+  "会连同没提交的改动一起删除工作树": "removes a worktree together with its uncommitted changes",
+  "会删除数据库、容器或虚拟机里的数据": "deletes data in a database, container or virtual machine",
+  "会删除远端的东西": "deletes something on a remote service",
+  "会公开发布，发布后很难收回": "publishes to the public, which is hard to take back",
+  "会改动磁盘或分区": "changes a disk or partition",
+  "会改动大范围的文件权限": "changes file permissions over a wide area",
+  "会改动系统设置、服务或计划任务": "changes system settings, services or scheduled tasks",
+  "会按名称结束程序，可能连别的程序一起结束": "ends programs by name, which may include others",
+  "会关机或重启": "shuts down or restarts the computer",
+  "会用管理员权限运行": "runs with administrator rights",
+  "会直接运行从网上下载的内容": "runs something straight from the web",
+  "要到运行时才知道会执行什么": "only decides at run time what it executes",
+  "被识别为危险的命令": "was recognised as dangerous",
+});
+
+// Fixes after the full scan of 0.2.9: panes.
+Object.assign(messages, {
+  "上一个操作还没有结果，请稍等再试。": "The previous action has no result yet. Try again in a moment.",
+});
+
+// Fixes after the full scan of 0.2.9: workspaces over SSH.
+Object.assign(messages, {
+  "这台电脑上没有 ssh 程序": "There is no ssh program on this computer",
+  "Windows 可以在「设置 → 系统 → 可选功能」里添加 OpenSSH 客户端，装好后重开 Xueness。": "On Windows, add the OpenSSH client under Settings → System → Optional features, then restart Xueness.",
+  "这台电脑还不认得这台主机": "This computer does not know this host yet",
+  "先在终端连一次，核对并确认主机指纹，再回来连接。": "Connect once in a terminal, check and accept the host fingerprint, then come back.",
+  "主机的指纹跟上次不一样": "The host fingerprint is not the one from last time",
+  "主机可能重装过，也可能有人在中间冒充。弄清楚原因之前，先不要连接。": "The host may have been reinstalled, or someone may be impersonating it. Do not connect until you know why.",
+  "主机不接受这台电脑的 SSH 密钥": "The host does not accept this computer's SSH key",
+  "这里不会问密码。先设好密钥登录，让下面这条命令不输密码也能连上。": "Passwords are never asked for here. Set up a key so that this command connects without one.",
+  "主机拒绝了 {0} 端口的连接": "The host refuses connections on port {0}",
+  "检查端口有没有填对，主机上的 SSH 服务有没有开。": "Check the port, and that the SSH service is running on the host.",
+  "找不到主机「{0}」": "Host “{0}” was not found",
+  "检查主机地址有没有写错。": "Check the spelling of the host address.",
+  "主机没有回应": "The host does not answer",
+  "检查网络、VPN 和防火墙，再试一次。": "Check the network, VPN and firewall, then try again.",
+  "主机上没有这个文件夹：{0}": "This folder does not exist on the host: {0}",
+  "在「管理连接」里改成主机上已有的项目文件夹。": "Under Manage connections, enter a project folder that exists on the host.",
+  "这个文件夹太大了": "This folder is too broad",
+  "不能用整个磁盘。请在「管理连接」里改成一个项目文件夹。": "A whole disk cannot be used. Under Manage connections, enter a project folder.",
+  "主机上找不到 xueness 命令": "The xueness command was not found on the host",
+  "先在主机上安装 Xueness，并确认登录后能运行下面这条命令。": "Install Xueness on the host first and check that this command works after logging in.",
+  "主机上的 Xueness 没有打开「远程」插件": "The Remote plugin is switched off in Xueness on the host",
+  "在主机上运行下面这条命令，再回来连接。": "Run this command on the host, then connect again.",
+  "两边的 Xueness 版本不兼容": "The two versions of Xueness do not fit together",
+  "把这台电脑和主机上的 Xueness 都更新到最新版。": "Update Xueness on this computer and on the host to the latest version.",
+  "连接在主机回应之前就断了": "The connection ended before the host answered",
+  "再试一次。还是不行，就在主机的项目文件夹里运行下面这条命令，看它说什么。": "Try again. If it still fails, run this command in the project folder on the host and see what it says.",
+  "没有连上": "Not connected",
+  "在主机上：": "On the host:",
+  "在这台电脑的终端：": "In a terminal on this computer:",
+  "连接名称只能用英文字母、数字、- 和 _，最多 64 个字。": "The connection name can use letters, digits, - and _ only, up to 64 characters.",
+  "主机地址只填主机名或 IP，不要带 ssh://、用户名或端口。": "Enter only a host name or IP address, without ssh://, a user name or a port.",
+  "SSH 用户只能用英文字母、数字、- 和 _，而且不能以数字开头。": "The SSH user can use letters, digits, - and _ only and cannot start with a digit.",
+  "端口要在 1 到 65535 之间。": "The port must be between 1 and 65535.",
+  "请填写主机上的项目文件夹。": "Enter the project folder on the host.",
+  "已删除连接「{0}」": "Deleted connection “{0}”",
+  "删除连接 {0}": "Delete connection {0}",
+  "只删除这条连接记录，主机上的文件和会话都不动。": "Only this saved connection is deleted. Files and conversations on the host stay as they are.",
+  "确定删除": "Delete it",
+});
+
+// Fixes after the full scan of 0.2.9: a message right after an answer.
+Object.assign(messages, {
+  "上一轮还在收尾，请稍等再发送。": "The last turn is still finishing. Send again in a moment.",
+  "这一轮刚刚结束，消息还没有发出，请再发送一次。": "This turn has just ended and the message was not sent. Please send it again.",
+});
+
+// Fixes after the full scan of 0.2.9: a line that was cut.
+Object.assign(messages, {
+  "这条连接已经被删除，请在「SSH 工作区」里重新添加。": "This connection was deleted. Add it again under SSH workspaces.",
+  "跟主机「{0}」的连接断了。对话和文件都还在主机上；断开时正在写的回答会停在那里。": "The connection to host “{0}” was lost. The conversation and files are still on the host; an answer that was being written stops there.",
+});
+
+// Fixes after the full scan of 0.2.9: commands that ended with the program.
+Object.assign(messages, {
+  "这个操作没有得到结果就结束了，以会话里看到的为准。": "This action ended without a result. What the chat shows is what happened.",
+});
+
+// Delivery checks
+Object.assign(messages, {
+  "之前交付的文件后来被撤销、删除或移走了，不再检查。": "The files delivered earlier were undone, deleted or moved since, so they are no longer checked.",
+  "未登记交付清单，尚未检查任务内容是否齐全。": "No delivery list was registered, so nothing was checked for completeness.",
+  "交付清单无效，请由用户修正。": "The delivery list is invalid; please correct it.",
+  "文件存在、JSON语法、文本必需条目和链接数量；不证明完整程序行为、来源真实性或链接可达。": "Checks that files exist, that JSON is valid, and that required text and links are there. It does not prove that a program works, that sources are genuine or that links can be reached.",
+  "所需插件未启用，没有检查": "Not checked: a plugin it needs is off",
+  "文件还没有创建": "The file has not been created",
+  "没有读取这个文件的权限": "No permission to read this file",
+  "文件不可读取": "The file cannot be read",
+  "文件超过 2 MB，没有检查内容": "The file is over 2 MB, so its content was not checked",
+  "无法读出文档里的文字": "The text of the document could not be read",
+  "不是 UTF-8 文本，无法检查内容": "Not UTF-8 text, so its content could not be checked",
+  "JSON 文件语法无效或内容为空": "The JSON file is invalid or empty",
+  "报告文件为空": "The report file is empty",
+  "目标文件：{0}": "Requested file: {0}",
+  "缺少内容：{0}": "Missing text: {0}",
+  "缺少章节：{0}": "Missing section: {0}",
+  "只在注释里出现，不算完成：{0}": "Only in a comment, which does not count: {0}",
+  "来源链接不足：{0}": "Too few source links: {0}",
+});
+
+// Model addresses and why a model can not be used
+Object.assign(messages, {
+  "接口地址不完整，或带了多余的参数。": "The address is incomplete or carries extra parameters.",
+  "地址用的是 HTTP，还没有允许这个配置连接本机。": "The address uses HTTP, and this profile has not been allowed to connect to this computer.",
+  "地址用的是未加密 HTTP，还没有允许这个配置连接局域网里的机器。": "The address uses unencrypted HTTP, and this profile has not been allowed to connect to a machine in your network.",
+  "公网地址必须用 https，否则密钥和对话会明文传输。": "An address on the internet must use https; otherwise the key and the conversation travel in plain text.",
+  "还没有填写 API 密钥。": "No API key has been entered.",
+  "还没有填写模型名称。": "No model name has been entered.",
+  "有一项设置不可用，请打开这个配置检查。": "One of its settings can not be used; please open the profile and check.",
+  "「{0}」还不能用：{1}": "“{0}” can not be used yet: {1}",
+  "这个配置还不能用：{0}": "This profile can not be used yet: {0}",
+  "本机 HTTP 授权只适用于 http 开头的本机地址：127.0.0.1、::1 或 localhost。": "The local HTTP permission applies only to http addresses of this computer: 127.0.0.1, ::1 or localhost.",
+  "要用 HTTP 连接本机，请先勾选「本机 HTTP 安全授权」。": "To connect to this computer over HTTP, tick “Local HTTP security permission” first.",
+  "这个地址用的是未加密 HTTP。如果这台机器在你自己的网络里，请勾选「局域网 HTTP 授权」；否则请改用 https。": "This address uses unencrypted HTTP. If the machine is in your own network, tick “HTTP in my network”; otherwise use https.",
+  "只对这台电脑有效：127.0.0.1、::1 或 localhost。此授权只作用于当前配置。": "Only for this computer: 127.0.0.1, ::1 or localhost. The permission applies to this profile only.",
+  "局域网 HTTP 授权": "HTTP in my network",
+  "这台机器在我自己的网络里，允许此配置用未加密 HTTP 连接它": "This machine is in my own network; allow this profile to connect to it over unencrypted HTTP",
+  "密钥和对话会以明文经过你的网络。地址如果通向公网，会拒绝连接；公网服务请用 https。": "The key and the conversation cross your network in plain text. An address that leads to the internet is refused; use https for online services.",
+  "本机和局域网里的服务通常不需要密钥，可以留空；留空仍会保留已保存的密钥。": "Servers on this computer or in your network usually need no key, so it may be empty. Leaving it empty still keeps a saved key.",
+});
+
+// Failed runs
+Object.assign(messages, {
+  "模型服务不对你所在的地区开放。": "The model service is not available in your region.",
+  "对话超过了模型的上下文上限，请压缩上下文或新建会话。": "The conversation is longer than the model can take. Compact it or start a new one.",
+  "模型服务拒绝了请求，请检查模型和请求设置。": "The model service rejected the request. Check the model and request settings.",
+  "模型服务找不到这个地址或模型，请检查接口地址和模型名称。": "The model service does not know this address or model. Check the address and the model name.",
+  "模型请求超时，请检查连接后重试。": "The model request timed out. Check the connection and try again.",
+  "模型服务请求过于频繁，请稍后重试。": "The model service is receiving requests too quickly. Try again shortly.",
+  "模型服务还没有准备好，请确认它已经启动。": "The model service is not ready. Check that it is started.",
+  "模型服务发生错误，请稍后重试。": "The model service encountered an error. Try again shortly.",
+  "无法连接模型服务，请检查网络后重试。": "Could not connect to the model service. Check the network and try again.",
+  "模型服务的回答不符合接口格式，无法读取。": "The answer of the model service does not follow the interface and can not be read.",
+  "模型服务返回了错误，请稍后重试。": "The model service returned an error. Try again shortly.",
+  "模型请求失败，请检查模型配置后重试。": "The model request failed. Check the model configuration and try again.",
+  "处理模型回答时出了错，请重试。": "Something went wrong while handling the model's answer. Try again.",
+  "会话没能保存到本机，请检查磁盘空间和文件夹权限。": "The chat could not be saved on this computer. Check the disk space and the folder permissions.",
+  "读写本机文件时出了错，请检查磁盘空间和文件夹权限。": "Reading or writing a file on this computer failed. Check the disk space and the folder permissions.",
+  "这次运行出了错，没有完成。": "This run hit an error and did not finish.",
+  "（HTTP {0}）": " (HTTP {0})",
+  "（编号 {0}）": " (reference {0})",
+});
+
+// Long messages and attachments
+Object.assign(messages, {
+  "消息太长：一条最多 {0} 个字。可以缩短，或把长内容存成文件作为附件。": "The message is too long: at most {0} characters. Shorten it, or save the long part as a file and attach it.",
+  "消息太长：现在有 {0} 个字，一条最多 {1} 个字。可以缩短，或把长内容存成文件作为附件。": "The message is too long: it has {0} characters, at most {1} fit into one. Shorten it, or save the long part as a file and attach it.",
+  "内容太长，这个模型装不下：大约 {0} 个 token，而它的上下文只有 {1}。请缩短、去掉一些附件，或换一个上下文更大的模型。": "This does not fit into the model: about {0} tokens, and its context holds {1}. Shorten it, remove attachments, or use a model with a larger context.",
+  "文字太长：有 {0} 个字，一个附件最多 {1} 个字。可以把文件放进工作区，让模型自己分段读。": "The text is too long: {0} characters, at most {1} for one attachment. Put the file into the workspace and let the model read it in parts.",
+  "这些附件的文字加起来太长，一共最多 {0} 个字。": "The texts of these attachments are too long together; at most {0} characters.",
+  "文件太大，这类附件最大 {0}。": "The file is too large; attachments of this kind may have at most {0}.",
+  "附件加起来太大：PDF 和视频合计最多 4 MB，图片合计最多 64 MB。": "The attachments are too large together: PDFs and videos at most 4 MB, pictures at most 64 MB.",
+  "附件太多：最多 8 个，其中图片以外的文件最多 4 个。": "Too many attachments: at most 8, and at most 4 of them other than pictures.",
+  "看不出这个文件的文字编码，请另存为 UTF-8 再添加。": "The text encoding of this file was not recognised. Save it as UTF-8 and add it again.",
+  "这个文件不是文字，也不是支持的图片、PDF、视频或 Office 文档。": "This file is neither text nor a supported picture, PDF, video or Office document.",
+  "文件内容和它的扩展名对不上，可能改过名或已损坏。": "The content does not match the file extension; the file may have been renamed or damaged.",
+  "要读 Word、Excel、PowerPoint 或 PDF 里的文字，请先在插件管理里启用「Office 文档」。": "To read the text of Word, Excel, PowerPoint or PDF files, turn on the Office documents plugin first.",
+  "打不开这个文档，可能已损坏或设了密码。": "The document can not be opened; it may be damaged or protected by a password.",
+  "这个文档里没有文字。": "There is no text in this document.",
+  "这个 PDF 里没有文字（可能是扫描件），而当前模型不能直接看 PDF。请换一个能看 PDF 的模型，或把页面截成图片。": "This PDF holds no text (it may be a scan), and the current model takes no PDF files. Use a model that does, or add the pages as pictures.",
+  "读取视频需要电脑上装有 ffmpeg。也可以截几张画面作为图片添加。": "Reading a video needs ffmpeg on this computer. You can also add a few frames as pictures.",
+  "读不出这个视频的画面。可以截几张画面作为图片添加。": "The frames of this video could not be read. You can add a few frames as pictures.",
+  "「{0}」不能看图片。请换一个能看图的模型，或在「辅助模型与搜索」里指定一个图片模型。": "“{0}” can not look at pictures. Use a model that can, or choose a picture model under auxiliary models and search.",
+  "「{0}」不能看 PDF。": "“{0}” takes no PDF files.",
+  "「{0}」不能看视频。请换一个能看视频的模型，或截几张画面作为图片添加。": "“{0}” takes no videos. Use a model that does, or add a few frames as pictures.",
+  "展开全文（{0} 字）": "Show all ({0} characters)",
+  "「{0}」是 {1} 格式，读不了。请另存为 {2} 再添加。": "“{0}” is in the {1} format, which can not be read. Save it as {2} and add it again.",
+  "「{0}」是 {1} 图片，模型看不了。请转成 PNG 或 JPG 再添加。": "“{0}” is a {1} picture, which models can not read. Convert it to PNG or JPG and add it again.",
+  "「{0}」不能作为附件：支持图片、PDF、视频、Word、Excel、PowerPoint 和文字文件。": "“{0}” can not be attached. Pictures, PDFs, videos, Word, Excel, PowerPoint and text files are supported.",
+  "上传停下了，请重试。": "The upload was paused. Try again.",
+  "现在不能添加附件。": "Attachments can not be added right now.",
+  "请重新添加这个文件。": "Please add this file again.",
+  "「{0}」没有添加：最多 8 个附件，其中图片以外的文件最多 4 个。": "“{0}” was not added: at most 8 attachments, and at most 4 of them other than pictures.",
+  "「{0}」太大（{1} MB），这类附件最大 {2} MB。": "“{0}” is too large ({1} MB); attachments of this kind may have at most {2} MB.",
+  "「{0}」没有添加：PDF 和视频合计最多 4 MB，全部附件合计最多 64 MB。": "“{0}” was not added: PDFs and videos may have 4 MB together, all attachments 64 MB.",
+});
+
+// Attachments while the page loads
+Object.assign(messages, {
+  "工作区还在载入，请稍后再添加附件。": "The workspace is still loading. Add the attachment in a moment.",
+});
+
+// Refusals without their numbers
+Object.assign(messages, {
+  "内容太长，这个模型装不下。请缩短、去掉一些附件，或换一个上下文更大的模型。": "This is too long for the model. Shorten it, remove some attachments, or choose a model with a larger context.",
+  "文字太长。可以把文件放进工作区，让模型自己分段读。": "The text is too long. Put the file into the workspace and let the model read it in parts.",
+  "这些附件的文字加起来太长。": "The text of these attachments is too long in total.",
+  "文件太大。": "The file is too large.",
+  "当前模型": "The current model",
+});
+
+// Connectors: reasons, checks and the form
+Object.assign(messages, {
+  "地址不对：要以 https:// 开头，不能带用户名、密码或 #。": "The address is not valid: it has to start with https:// and may not hold a user name, a password or #.",
+  "这是用 HTTP 连本机的地址。要用的话，请勾选「允许本机 HTTP」。": "This address uses HTTP to this computer. To use it, tick “Allow loopback HTTP”.",
+  "这是局域网里的 HTTP 地址，内容不加密。要用的话，请勾选「允许局域网 HTTP」。": "This is an HTTP address inside your network, which is not encrypted. To use it, tick “Allow HTTP inside the local network (not encrypted)”.",
+  "这个地址会不加密地连到外网，不能用。请改成 https，或直接填局域网里的 IP 地址。": "This address would go to the internet without encryption, so it can not be used. Use https, or enter an IP address of your own network.",
+  "没有找到放密钥的环境变量，或者它是空的。": "The environment variable with the key is missing or empty.",
+  "对方不接受密钥，或需要先登录授权。": "It does not accept the key, or it needs you to sign in first.",
+  "这个地址上没有 MCP 服务，请检查网址里的路径。": "There is no MCP server at this address. Check the path in the address.",
+  "服务搬到了别的地址，请到它的网站查新的网址。": "The service has moved. Look up its new address on its website.",
+  "对方的安全证书不受信任。": "Its security certificate is not trusted.",
+  "没有人应答：服务可能没开，或者网络不通。": "Nobody answers: the service may be off, or the network is down.",
+  "没有在时限内应答。": "It did not answer in time.",
+  "对方服务内部出错，可以晚点再试。": "The service has an error of its own. You can try again later.",
+  "那里有应答，但不是 MCP 服务。请检查网址和传输方式。": "Something answers there, but it is not an MCP server. Check the address and the transport.",
+  "对方拒绝了请求。": "It refused the request.",
+  "对方用的协议版本，这里还不支持。": "It uses a protocol version that is not supported yet.",
+  "程序启动不了：找不到它，或没有权限。请检查程序路径。": "The program could not be started: it was not found, or it may not be run. Check its path.",
+  "程序刚启动就结束了。可以在终端里用同样的命令运行，看看它说什么。": "The program ended right after it started. Run the same command in a terminal to see what it says.",
+  "对方的回复太大。": "Its answer was too large.",
+  "连接失败。": "The connection failed.",
+  "没连上的连接器": "Connectors that could not be reached",
+  "连接器「{0}」没连上": "Connector “{0}” could not be reached",
+  "检查连接器": "Check connectors",
+  "检查连接": "Check connection",
+  "连接正常，有 {0} 个工具。": "It works and has {0} tools.",
+  "点「检查连接」会连一次服务器，列出它的工具；读取资源或提示前会再问你。": "“Check connection” connects once and lists the tools. You are asked again before resources or prompts are read.",
+  "必填": "Required",
+  "环境变量要一行一个，写成 名字=值。": "Write one environment variable per line, as NAME=value.",
+  "本机程序（stdio）": "Program on this computer (stdio)",
+  "网址（HTTP）": "Web address (HTTP)",
+  "网址，旧版（SSE）": "Web address, older kind (SSE)",
+  "程序": "Program",
+  "环境变量": "Environment variables",
+  "一行一个参数，不用加引号。": "One argument per line, without quotes.",
+  "一行一个，写成 名字=值。值保存在本机的设置文件里。": "One per line, as NAME=value. The values are kept in the settings files of this computer.",
+  "照服务给的整个地址填，包括后面的 ?key=…。": "Enter the whole address that the service gives you, including ?key=… at its end.",
+  "密钥要放在请求头里时才填：左边是请求头，右边是放密钥的环境变量名。": "Only for a key that goes into a request header: the header on the left, the name of the environment variable with the key on the right.",
+  "允许局域网 HTTP（内容不加密）": "Allow HTTP inside the local network (not encrypted)",
+  "什么时候运行": "When it runs",
+  "工具运行之前，可以拦下（PreToolUse）": "Before a tool runs; may block it (PreToolUse)",
+  "工具成功之后（PostToolUse）": "After a tool succeeded (PostToolUse)",
+  "工具失败之后（PostToolUseFailure）": "After a tool failed (PostToolUseFailure)",
+  "开始等你批准时（PermissionRequest）": "When it starts waiting for your approval (PermissionRequest)",
+  "你发出消息时（UserPromptSubmit）": "When you send a message (UserPromptSubmit)",
+  "每次开始运行时（SessionStart）": "Whenever a run starts (SessionStart)",
+  "回答结束时（Stop）": "When the answer ends (Stop)",
+  "只对这些工具": "Only for these tools",
+  "多个名字用 | 隔开，留空就是全部工具。连接器的工具写 mcp__名字__.*": "Separate names with |; leave it empty for all tools. For the tools of a connector write mcp__name__.*",
+  "要运行的程序。整行命令也可以写在这里，路径里有空格时请加双引号。": "The program to run. A whole command line works too; put a path with spaces into double quotes.",
+});
+
+// Hooks: problems, review of project hooks
+Object.assign(messages, {
+  "没有名字": "without a name",
+  "钩子「{0}」没有运行：找不到程序「{1}」，或没有权限运行它。": "Hook “{0}” did not run: the program “{1}” was not found or may not be run.",
+  "钩子「{0}」运行超过 {1} 秒，已经停掉。": "Hook “{0}” ran for more than {1} seconds and was stopped.",
+  "钩子「{0}」没有运行：工作区的文件夹不在了。": "Hook “{0}” did not run: the workspace folder is gone.",
+  "钩子「{0}」出错了（退出码 {1}）：{2}": "Hook “{0}” failed (exit code {1}): {2}",
+  "钩子「{0}」出错了（退出码 {1}）。": "Hook “{0}” failed (exit code {1}).",
+  "钩子「{0}」启动不了：{1}": "Hook “{0}” could not be started: {1}",
+  "请选择什么时候运行。": "Choose when it runs.",
+  "请填写要运行的程序。": "Enter the program to run.",
+  "「只对这些工具」写得不对。它是一个模式，例如 Bash|Write。": "“Only for these tools” is not valid. It is a pattern, for example Bash|Write.",
+  "参数写得不对，请一行写一个。": "The arguments are not valid. Write one per line.",
+  "没有正常运行的钩子": "Hooks that did not work",
+  "检查钩子": "Check hooks",
+  "这个钩子刚刚被改过，请看一下现在的内容再决定。": "This hook was changed a moment ago. Look at what it says now before you decide.",
+  "已信任": "Trusted",
+  "还没看过，不会运行": "Not reviewed; it does not run",
+  "设置变过，要重新看一次": "The settings have changed; review it again",
+  "项目自带的钩子": "Hooks of the project",
+  "项目文件夹里的 .xueness/hooks.json 可以带钩子。它们是别人写的程序，所以要先打开这个开关，再逐个看过、信任，才会运行。内容改了就要重新看。": "A project can bring hooks in .xueness/hooks.json. They are programs that somebody else wrote, so they run only after you turn this on, look at each one and trust it. A changed one has to be reviewed again.",
+  "读取项目自带的钩子": "Read the hooks of the project",
+  "信任记录的文件坏了，所以一个都不会运行。请修好或删掉它：{0}": "The file with the trust records is damaged, so none of them runs. Repair or delete it: {0}",
+  "「{0}」没有带钩子。": "“{0}” brings no hooks.",
+  "只对 {0}": "Only for {0}",
+  "在项目里关着": "Turned off in the project",
+  "不再信任": "Stop trusting",
+  "信任": "Trust",
+  "有 {0} 处读不懂，没有列出": "{0} entries could not be read and are not listed",
+  "信任这个钩子？": "Trust this hook?",
+  "以后在这个项目里，「{0}」就会在你的电脑上运行：{1}": "From now on, in this project, this runs on your computer at “{0}”: {1}",
+});
+
+// Form labels
+Object.assign(messages, {
+  "程序参数": "Program arguments",
+});
+
+// damaged settings files
+Object.assign(messages, {
+  "插件开关": "Plugin switches",
+  "通用设置": "General settings",
+  "命令执行设置": "Command settings",
+  "网络搜索设置": "Web search settings",
+  "蜂群设置": "Swarm settings",
+  "工具调用判定设置": "Tool-call judge settings",
+  "图片模型设置": "Image model settings",
+  "自动化任务": "Automations",
+  "闲时时段": "Off-peak hours",
+  "网络搜索的密钥": "The web search key",
+  "模型“{0}”": "Model “{0}”",
+  "连接器“{0}”": "Connector “{0}”",
+  "钩子“{0}”": "Hook “{0}”",
+  "子代理“{0}”": "Subagent “{0}”",
+  "命令“{0}”": "Command “{0}”",
+  "一个对话里排队的消息": "Messages waiting in one conversation",
+  "{0}的文件坏了，读不出来，所以列表里没有它。请重新添加一次。": "{0}: its file is damaged and cannot be read, so it is missing from the list. Please add it again.",
+  "{0}的文件坏了，已经换回上一份能用的（{1}）。": "{0}: the file was damaged. The last good copy is back ({1}).",
+  "时间不明": "time unknown",
+  "{0}坏了，已经清空；没发出去的内容还在原来的文件里。": "{0}: the file was damaged and the queue starts empty; what was not sent is still in the old file.",
+  "{0}的文件坏了，也没有能换回的一份，现在用的是默认值。": "{0}: the file was damaged and there was no good copy, so the defaults apply now.",
+  "坏掉的设置文件": "Damaged settings files",
+  "坏掉的那份还在：{0}": "The damaged one is kept: {0}",
+});
+
+// plain words for internal texts
+Object.assign(messages, {
+  "模型功能已关闭，本轮没有继续。": "The models feature is switched off, so this turn did not go on.",
+  "子代理被中断了，需要你手动继续。": "The subagent was interrupted; continue it yourself.",
+  "那一轮已经结束。请先撤回这条，再重新发送。": "That turn has ended. Withdraw this message, then send it again.",
+  "那一轮在送到之前就结束了。请先撤回这条，再重新发送。": "That turn ended before this arrived. Withdraw this message, then send it again.",
+  "这个模型的上下文太小，放不下输入和回答。请换一个模型，或在模型设置里改大上下文。": "This model's context is too small for the input and an answer. Choose another model, or raise the context in its settings.",
+  "对话太长，没法自动压缩。请新开一个会话，或去掉一些附件后再压缩。": "The conversation is too long to compact automatically. Start a new one, or remove some attachments and compact again.",
+  "压缩对话时没有得到摘要。可以重试，或换一个模型。": "Compacting the conversation gave no summary. Try again, or choose another model.",
+  "一个钩子要求先暂停。": "A hook asked for a pause.",
+  "刚压缩完，上下文很快又满了，已经连续发生好几次，所以先停下。可能是某个文件或工具的输出太大：请让它分段读取，或新开一个会话。": "The context filled up again right after compacting, several times in a row, so the run stopped. A file or a tool's output is probably too large: have it read in parts, or start a new conversation.",
+  "本轮达到 {0} 步上限，任务尚未完成；继续当前任务可接着处理。": "This turn reached its limit of {0} steps before the task was done; continue the task to go on.",
+  "本轮达到 {0} 秒时限，任务尚未完成；继续当前任务可接着处理。": "This turn reached its time limit of {0} seconds before the task was done; continue the task to go on.",
+  "本轮达到运行时限，任务尚未完成；继续当前任务可接着处理。": "This turn reached its time limit before the task was done; continue the task to go on.",
+  "模型用同样的参数连续调用了 {0} 次 {1}，已先停下。可以换个说法，或换一个模型再继续。": "The model called {1} {0} times in a row with the same arguments, so the run stopped. Put it differently, or choose another model, and go on.",
+  "计划未获批准，本轮已结束；可以继续讨论或修改计划。": "The plan was not approved and this turn has ended; you can go on discussing or changing the plan.",
+  "等待你批准工具调用；批准后继续。": "Waiting for you to approve a tool call; the run goes on after that.",
+  "当前权限策略禁止此工具；请调整权限或任务要求。": "The current permissions forbid this tool; change them or the task.",
+  "工具调用未能完成，本轮已停止；请检查后继续当前任务。": "A tool call could not finish and this turn stopped; check it, then continue the task.",
+  "上次运行已中断，可以继续任务。": "The last run was interrupted; you can continue the task.",
+  "运行已中断，待审批操作已保留；确认后继续。": "The run was interrupted; what waited for approval is kept, and it goes on after you confirm.",
+  "应用已关闭，待审批操作已保留；批准后继续，不会自动执行。": "The app was closed; what waited for approval is kept and goes on after you approve it, never by itself.",
+  "子代理已按请求暂停，进展已保留；可以继续。": "The subagent paused as asked and kept its progress; it can go on.",
+  "用户任务、补充要求和当前工具记录超过输入预算。请缩短输入或新建会话；宿主不会静默丢弃用户要求，也不会挤占预留输出空间。": "The task, later requests and tool records exceed the input budget. Shorten the input or start a new conversation; nothing you asked for is dropped silently.",
+  "内容不是有效的 JSON（第 {0} 行第 {1} 个字符附近有问题）": "This is not valid JSON (look near line {0}, character {1})",
+});
+
+// why an answer stopped early
+Object.assign(messages, {
+  "上下文容量已耗尽，回答尚未完成。再次续写前将重新整理请求历史；若用户输入本身过长，请缩短输入或新建会话。": "The context is full and the answer is not finished. The history is tidied before it goes on; if your input itself is too long, shorten it or start a new conversation.",
+  "本次生成达到输出上限，回答尚未完成。已有正文已保留，可发送“继续”补写；输出预算包含模型思考。": "The answer reached the output limit and is not finished. What was written is kept; send “continue” for the rest. The limit includes the model's thinking.",
+  "模型因生成限制停止，回答尚未完成。服务未提供足够信息区分输出上限与上下文限制；已有正文已保留。": "The model stopped at a limit and the answer is not finished. The service did not say whether it was the output or the context limit; what was written is kept.",
+  "模型服务过滤了本次响应，回答尚未完成。": "The model service filtered this answer, so it is not finished.",
+  "模型服务暂停了本次响应，回答尚未完成。": "The model service paused this answer, so it is not finished.",
+  "模型返回了无法识别的结束原因，尚不能确认回答完整。": "The model ended with a reason nobody knows, so the answer may be incomplete.",
+});
+
+// why a page did not load
+Object.assign(messages, {
+  "这个地址没有回应（拒绝连接）。请检查网址和端口，本机网页要先启动它的服务。": "Nothing answers at this address (connection refused). Check the address and port; a page on this computer needs its server running.",
+  "找不到这个网址，请检查有没有写错。": "This address doesn't exist. Check the spelling.",
+  "这个网站一直来回跳转，打不开。可能需要先登录，或换一个网址。": "This site keeps redirecting in a circle. It may need a sign-in; or try another address.",
+  "这个网站的安全证书无效，浏览器没有打开它。": "This site's certificate isn't valid, so the browser didn't open it.",
+  "网站中断了连接，请稍后再试。": "The site closed the connection. Try again later.",
+  "代理没有放行这个网页，请检查代理设置。": "The proxy didn't let this page through. Check the proxy settings.",
+  "这台电脑现在连不到这个网页，请检查网络。": "This computer can't reach the page right now. Check the network.",
+  "这个网页打不开。": "This page can't be opened.",
+});
+
+// texts that reach the page through a list
+Object.assign(messages, {
+  "角色卡、世界书、预设与人设；在酒馆面板中开始角色扮演对话。": "Character cards, world books, presets and personas; start a roleplay chat in the Tavern panel.",
+  "沿用调用方": "As the caller sets it",
+  "允许范围 1–300；默认 300 秒，涵盖响应头、响应体和全部传输重试，本地冷启动也计入。超时或连接失败后，本步最多再整体重试 2 次，每次重新计时。": "From 1 to 300; 300 seconds by default. It covers the response headers, the body and every transfer retry, a local cold start included. After a timeout or a failed connection the step is tried at most twice more, each time with a fresh clock.",
+});
+
+// a damaged conversation
+Object.assign(messages, {
+  "有一个对话的文件坏了，读不出来，所以列表里没有它。文件还留在原来的位置。": "One conversation's file is damaged and can't be read, so it is missing from the list. The file is still where it was.",
+  "一个对话": "A conversation",
+});
+
+// The SSH page of the settings.
+Object.assign(messages, {
+  "还没有保存的连接。填好表单，保存第一个。": "No saved connections yet. Fill in the form to save the first one.",
+  "可以用 ~，例如 ~/projects/app。只写一个点，就是登录后所在的文件夹。": "You may use ~, for example ~/projects/app. A single dot is the folder you are in after signing in.",
+  "保存要连接的主机。用这台电脑上已有的 SSH 密钥登录，不会问密码。": "Hosts to connect to. The SSH keys of this computer are used; no password is asked for.",
+});
+
+// What's new in 0.2.10.
+Object.assign(messages, {
+  "图片又能正常发了": "Pictures can be sent again",
+  "0.2.9 在页面上发图片一定失败，已经修好。模型看不了图时，附图会交给识图模型。": "In 0.2.9 every picture sent from the page failed; that is fixed. When the model cannot see pictures, the picture model looks at them.",
+  "设置文件坏了会自己恢复": "Damaged settings repair themselves",
+  "断电或磁盘满弄坏的设置会换回上一份能用的，坏掉的那份留着，并告诉你发生了什么。": "Settings damaged by a power cut or a full disk go back to the last good copy; the damaged file is kept, and you are told what happened.",
+  "守护执行在 Windows 上真的会拦": "Guarded mode works on Windows",
+  "会丢工作的 git 命令、删整个文件夹、直接运行网上下载的内容都会先问你，并说明为什么。": "Git commands that lose work, deleting whole folders and running what was just downloaded are asked about first, with the reason.",
+  "通过 SSH 使用另一台电脑": "Use another computer over SSH",
+  "以前一直连不上。现在能连，连不上时会说是哪一步、该做什么。": "It could never connect before. Now it does, and when it cannot, it says which step failed and what to do.",
+  "连接器和钩子能用了": "Connectors and hooks work",
+  "带 ?key= 的网址、中文工具名、带参数的钩子都可以。连不上或没运行时，对话里会说明原因。": "Addresses with ?key=, tools with Chinese names and hooks with arguments all work. When one does not connect or run, the conversation says why.",
+  "本机和局域网里的模型": "Models on this computer and in your network",
+  "localhost 和局域网地址能直接用。各家服务不同的写法都读得懂，失败时显示服务自己给的原因。": "localhost and addresses in your network work directly. The different ways services answer are understood, and a failure shows the service’s own reason.",
+  "一条消息能放更多": "More fits into one message",
+  "文字最多 60000 个字；Word、Excel、PowerPoint 和 GBK 文件都能附加。": "Up to 60,000 characters; Word, Excel, PowerPoint and GBK files can be attached.",
+  "手机上能停止和批准": "Stop and approve on the phone",
+  "在手机上开始的任务，运行中就能停止，也能批准它要做的事。": "A task started on the phone can be stopped while it runs, and what it asks for can be approved there.",
 });
 }

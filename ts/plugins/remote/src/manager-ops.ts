@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { isDict, pyDecodeUtf8, pyJsonLoads, pyLen } from "@xueness/contracts";
 import { isPyOSError, isPyValueError } from "@xueness/sessions";
 import { RemoteValueError } from "./manager.ts";
-import { TransportError } from "./client.ts";
+import { NO_DEADLINE_SECONDS, RemoteError, TransportError } from "./client.ts";
+import { FAILURES, type ConnectFailure } from "./connect-failure.ts";
 
 export const REQUIRED_METHODS = Object.freeze(["sessions/index", "command/execute", "command/query", "conversation/snapshot", "conversation/resume", "session/read", "response/read"]);
 export const ALLOWED_METHODS = Object.freeze([
@@ -27,6 +28,8 @@ const WINDOWS_REMOTE_ERROR = "remote Windows hosts are not supported (system=win
 
 export interface LiveClient {
   alive: boolean;
+  /** Why the host never answered, once the connection has ended. */
+  failure?: ConnectFailure;
   close(): void;
   request(method: string, params: Record<string, unknown>, opts?: { requestId?: unknown; timeout?: number; cancel?: { isSet(): boolean } | null }): unknown;
 }
@@ -115,6 +118,18 @@ export function acceptIndex(index: unknown, identity: string): boolean {
   return isDict(index) && index.workspaceIdentity === identity && Array.isArray(index.sessions) && index.sessions.length <= 10000;
 }
 
+/** A host that answered and was not understood runs another version; one that never answered says why through ssh. */
+export function establishFailure(error: unknown, client: LiveClient | null): ConnectFailure {
+  if (error instanceof RemoteError || (error instanceof TransportError && /capabilities unavailable|authoritative session index/.test(error.message))) return FAILURES.version;
+  if (error instanceof TransportError && /timed out/.test(error.message)) return FAILURES.timeout;
+  return client?.failure ?? FAILURES.closed;
+}
+
+/** Parameters for one page of the list. A host that does not announce `indexPaging` refuses them and answers with everything at once. */
+export function indexPage(item: Pick<LiveItem, "capabilities"> | undefined, offset: number, limit: number): Record<string, number> {
+  return item?.capabilities.indexPaging === true ? { offset, limit } : {};
+}
+
 function valueOrOs(error: unknown): boolean {
   if (error instanceof RemoteValueError || isPyValueError(error) || isPyOSError(error)) return true;
   const name = error instanceof Error ? error.name : "";
@@ -143,9 +158,10 @@ export async function performRequest(host: RequestHost, connectionId: string, me
   if (Object.hasOwn(payload, "workspaceIdentity") && payload.workspaceIdentity !== identity) throw new RemoteValueError("workspace identity mismatch");
   payload.workspaceIdentity = identity;
   const client = item.client;
-  const timeout = opts.timeout ?? 30;
+  // A command answers when it is done: a run after minutes, and after the user has answered its questions.
+  const patient = method === "command/execute" && opts.timeout === undefined, timeout = opts.timeout ?? (patient ? NO_DEADLINE_SECONDS : 30);
   if (typeof timeout !== "number" || !Number.isFinite(timeout) || timeout <= 0) throw new RemoteValueError("invalid request timeout");
-  const deadline = now() + Math.min(timeout, 120);
+  const deadline = now() + Math.min(timeout, patient ? NO_DEADLINE_SECONDS : 120);
   let dispatched = false;
   const check = (): number => {
     if (opts.cancel?.isSet()) throw new TransportError("request cancelled; outcome may be unknown");

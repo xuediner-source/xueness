@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, Search } from "lucide-react";
 import { t as tr, tf, useLocale } from "../../i18n";
+import { modelProblemText } from "../providers/modelProblem";
 import { IconCheck, IconRefresh } from "../../ui/icons";
 import { canUseRuntimeProfile, type ComposerModel, type RuntimeProfile } from "../../xuenessComposer";
 import type { WorkbenchSession } from "../../xuenessWorkbench";
@@ -270,7 +271,7 @@ export function ComposerModelMenu({
                   if (next && event.currentTarget.parentElement?.contains(next)) return;
                   scheduleDetailClose();
                 }}
-                title={!model.configured ? tr("该模型尚未配置") : `${model.name} · ${model.model}`}
+                title={!model.configured ? model.problem ? modelProblemText(model.problem) : tr("该模型尚未配置") : `${model.name} · ${model.model}`}
               >
                 <span className="xn-composer-toolbar__model-name">{supplier && model.supplierName && model.name.startsWith(model.supplierName + ' · ')
                   ? model.name.slice(model.supplierName.length + 3) : model.name}

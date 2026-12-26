@@ -1,12 +1,13 @@
 import { performance } from "node:perf_hooks";
 import { isDict, PyValueError, uuid4Hex } from "@xueness/contracts";
-import { AnthropicMessages, OpenAICompatible, validateCompatibility } from "@xueness/providers";
+import { AnthropicMessages, classifyModelFailure, OpenAICompatible, rejectionReason, validateCompatibility } from "@xueness/providers";
 import { announceExecutionCapabilities, capabilityRows, type CapabilityFlags } from "./execution-capabilities.ts";
 import { defaultSelection, loadDefault } from "./default-selection.ts";
 import { providerExecutionSnapshot } from "./model-execution.ts";
 import { compatibilityTest, discoverModels, testConnection } from "./diagnostic-wire.ts";
 import { probeLocalRuntime } from "./local-runtime-probe.ts";
-import { configurationError, resolveSavedProvider, type ResolvedProvider, type Selection } from "./provider-config.ts";
+import { configurationError, profileProblem, resolveSavedProvider, type ResolvedProvider, type Selection } from "./provider-config.ts";
+import { publicModelFailure } from "./model-status.ts";
 import { ProfileStore, publicProfile, validId, type Dict, type Reply } from "./profile-store.ts";
 import { hasProof, optionsHash, publicCheck, requiredModes, safeError, storedCheck, TEST_MODES } from "./verification.ts";
 import { createModelFitApi, MODEL_FIT_ROUTES, ownsModelFitRoute, type ModelFitOptions } from "./model-fit/http.ts";
@@ -32,6 +33,9 @@ export function createProvidersApi(options: ProvidersApiOptions) {
   const modelFit = createModelFitApi({ ...options.modelFit, stateDir: options.stateDir });
   const now = options.now ?? (() => new Date().toISOString().replace(/\.(\d{3})Z$/, ".$1000+00:00"));
   const allProfiles = (): Dict[] => store.listAll();
+  /** With the reason a profile can not be used yet, so the page can say it where the profile is listed or saved. */
+  const checked = (profile: Dict): Dict => { const record = profile.source === "subscription" ? null : store.read(String(profile.id)), problem = record && profileProblem(record); return problem ? { ...profile, problem } : profile; };
+  const save = (data: unknown): Reply => { const [status, body] = store.save(data); return [status, status === 200 && isDict(body.provider) ? { ...body, provider: checked(body.provider) } : body]; };
   const resolveProvider = (id: string) => options.resolveProvider?.(id) ?? resolveSavedProvider(store, { providerId: id });
   const summary = (profile: Dict): Dict => ({ id: profile.id, name: profile.name, model: profile.model, protocol: profile.protocol ?? "openai" });
   const networkCheck = async (action: string, data: unknown): Promise<Reply> => {
@@ -65,7 +69,12 @@ export function createProvidersApi(options: ProvidersApiOptions) {
       }
       await testConnection(provider as OpenAICompatible | AnthropicMessages);
       return [200, { ok: true, provider: summary(profile), latencyMs: Math.max(0, Math.floor(performance.now() - started)) }];
-    } catch { return [502, { error: action === "discover" ? "provider model discovery failed (details suppressed)" : "provider connection failed (details suppressed)" }]; }
+    } catch (error) {
+      // The same words as for a failed run; the short `error` stays for callers that match it.
+      const failure = classifyModelFailure(error), facts = { ...failure, errorCode: failure.code, providerErrorCode: failure.providerCode, serviceReason: rejectionReason(error), terminal: true };
+      const told = publicModelFailure(facts);
+      return [502, { error: action === "discover" ? "provider model discovery failed (details suppressed)" : "provider connection failed (details suppressed)", code: "model_request_failed", ...told ? { messageZh: told.messageZh, message: told.message } : {} }];
+    }
   };
   const checkCompatibility = async (data: unknown): Promise<Reply> => {
     if (!isDict(data) || Object.keys(data).some((k) => !["id", "mode", "compatibility"].includes(k))) return [400, { error: "expected provider id, test mode and optional compatibility object" }];
@@ -144,7 +153,7 @@ export function createProvidersApi(options: ProvidersApiOptions) {
       if (!options.enabled("providers")) return [403, { error: "plugin disabled or dependency unavailable: providers", plugin: "providers", code: "plugin_disabled" }];
       try {
         if (ownsModelFitRoute(method, parts)) return (await modelFit.dispatch(method, parts, query, data)) as Reply | null;
-        if (parts.length === 2) return method === "GET" ? [200, { providers: allProfiles() }] : store.save(data);
+        if (parts.length === 2) return method === "GET" ? [200, { providers: allProfiles().map(checked) }] : save(data);
         const action = parts[2]!;
         if (method === "GET" && action === "execution") return [200, providerExecutionSnapshot(options.stateDir)];
         if (method === "GET" && action === "capabilities") {

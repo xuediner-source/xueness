@@ -34,6 +34,7 @@ export type ProviderDraft = {
   reasoningLevels: string[];
   runtimeProfile?: 'standard' | 'lightweight';
   allowLoopbackHttp: boolean;
+  allowLanHttp: boolean;
   contextWindow?: number;
   maxOutputTokens?: number;
   toolCalling?: 'native' | 'json';
@@ -47,7 +48,7 @@ export type NumericLightweightOptionKey = {
 
 export const emptyProviderDraft = (): ProviderDraft => ({
   id: '', name: '', baseUrl: '', model: '', apiKey: '', protocol: 'openai',
-  capabilities: [], reasoningLevels: [], allowLoopbackHttp: false,
+  capabilities: [], reasoningLevels: [], allowLoopbackHttp: false, allowLanHttp: false,
 });
 
 /** Create a legal, collision-free provider ID once when the user starts a new draft. */
@@ -84,6 +85,7 @@ export function providerDraftFromSummary(provider: ProviderSummary): ProviderDra
     reasoningLevels: [...(provider.reasoningLevels ?? [])],
     ...(provider.runtimeProfile ? { runtimeProfile: provider.runtimeProfile } : {}),
     allowLoopbackHttp: provider.allowLoopbackHttp === true,
+    allowLanHttp: provider.allowLanHttp === true,
     ...(provider.contextWindow !== undefined ? { contextWindow: provider.contextWindow } : {}),
     ...(provider.maxOutputTokens !== undefined ? { maxOutputTokens: provider.maxOutputTokens } : {}),
     ...(provider.toolCalling ? { toolCalling: provider.toolCalling } : {}),
@@ -103,9 +105,11 @@ export function validateProviderDraft(draft: ProviderDraft): string | null {
     return '请输入有效的 API 地址。';
   }
   if (typeof draft.allowLoopbackHttp !== 'boolean') return '本机 HTTP 授权必须是布尔值。';
-  if (draft.allowLoopbackHttp && !isLoopbackHttpEndpoint(draft.baseUrl)) {
-    return '本机 HTTP 授权只适用于 HTTP 回环 IP 字面地址。';
-  }
+  const reach = plainHttpReach(draft.baseUrl);
+  if (draft.allowLoopbackHttp && reach !== 'computer') return '本机 HTTP 授权只适用于 http 开头的本机地址：127.0.0.1、::1 或 localhost。';
+  if (reach === 'computer' && !draft.allowLoopbackHttp) return '要用 HTTP 连接本机，请先勾选「本机 HTTP 安全授权」。';
+  if (reach === 'network' && !draft.allowLanHttp) return '这个地址用的是未加密 HTTP。如果这台机器在你自己的网络里，请勾选「局域网 HTTP 授权」；否则请改用 https。';
+  if (reach === 'internet') return '公网地址必须用 https，否则密钥和对话会明文传输。';
   const profile = draft.runtimeProfile ?? 'standard';
   if (draft.runtimeProfile !== undefined && !['standard', 'lightweight'].includes(draft.runtimeProfile)) return '运行配置无效。';
   if (draft.contextWindow !== undefined && (!Number.isInteger(draft.contextWindow) || draft.contextWindow < MIN_CONTEXT_WINDOW || draft.contextWindow > MAX_CONTEXT_WINDOW)) {
@@ -192,6 +196,7 @@ export function providerSavePayload(draft: ProviderDraft): Record<string, unknow
     protocol: draft.protocol,
     capabilities: [...draft.capabilities],
     allowLoopbackHttp: draft.allowLoopbackHttp === true,
+    allowLanHttp: draft.allowLanHttp === true,
     ...(draft.protocol === 'openai' ? { reasoningLevels: [...draft.reasoningLevels] } : {}),
     ...(draft.apiKey ? { apiKey: draft.apiKey } : {}),
   };
@@ -257,6 +262,7 @@ export function draftsEqual(left: ProviderDraft, right: ProviderDraft): boolean 
   return left.id === right.id && left.name === right.name && left.baseUrl === right.baseUrl
     && left.model === right.model && left.apiKey === right.apiKey && left.protocol === right.protocol
     && left.allowLoopbackHttp === right.allowLoopbackHttp
+    && left.allowLanHttp === right.allowLanHttp
     && sameValues(left.capabilities, right.capabilities)
     && sameValues(left.reasoningLevels, right.reasoningLevels)
     && left.runtimeProfile === right.runtimeProfile
@@ -290,14 +296,28 @@ export function canAdoptProviderCompatibility(draft: ProviderDraft, original: Pr
     group.checks.some(check => check.mode === mode && check.ok)));
 }
 
-export function isLoopbackHttpEndpoint(baseUrl: string): boolean {
+/**
+ * How far plain HTTP to this address goes, by the server's rules (packages/providers/src/endpoint.ts); null for HTTPS
+ * and for what is not an address. A name counts for the own network: the server refuses it when it leads outside.
+ */
+export function plainHttpReach(baseUrl: string): 'computer' | 'network' | 'internet' | null {
+  let host: string;
   try {
-    if (new URL(baseUrl.trim()).protocol !== 'http:') return false;
-    return isLoopbackIpLiteral(baseUrl);
-  } catch {
-    return false;
+    const url = new URL(baseUrl.trim());
+    if (url.protocol !== 'http:' || !url.hostname) return null;
+    host = url.hostname.toLowerCase().replace(/^\[|\]$/gu, '');
+  } catch { return null; }
+  if (isLoopbackIpLiteral(baseUrl) || /^(?:[a-z0-9-]+\.)*localhost\.?$/u.test(host)) return 'computer';
+  const v4 = /^(\d+)\.(\d+)\.\d+\.\d+$/u.exec(host);
+  if (v4) {
+    const a = Number(v4[1]), b = Number(v4[2]);
+    // 127.1 and the like are not literals for the server either: it treats them as names.
+    return a === 127 || a === 10 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168 || a === 169 && b === 254 || a === 100 && b >= 64 && b <= 127 ? 'network' : 'internet';
   }
+  return !host.includes(':') || /^(?:f[cd]|fe[89ab])/u.test(host) ? 'network' : 'internet';
 }
+
+export function isLoopbackHttpEndpoint(baseUrl: string): boolean { return plainHttpReach(baseUrl) === 'computer'; }
 
 export function isLoopbackIpLiteral(baseUrl: string): boolean {
   try {
@@ -329,9 +349,12 @@ export function isLoopbackIpLiteral(baseUrl: string): boolean {
 }
 
 export function providerDraftWithEndpoint(draft: ProviderDraft, baseUrl: string): ProviderDraft {
+  const before = plainHttpReach(draft.baseUrl), reach = plainHttpReach(baseUrl);
   return {
     ...draft,
     baseUrl,
-    ...(!isLoopbackHttpEndpoint(baseUrl) ? { allowLoopbackHttp: false } : {}),
+    // Typing an address of this computer is the wish to connect to it; the box shows it and can be cleared.
+    allowLoopbackHttp: reach === 'computer' && (before === 'computer' ? draft.allowLoopbackHttp : true),
+    allowLanHttp: reach === 'network' && draft.allowLanHttp,
   };
 }

@@ -94,8 +94,8 @@ export class ToolRegistry {
   }
 
   register(tool: ToolDescriptor, owner: string, scope: Scope): () => Promise<void> {
-    // MCP tools keep their server's spelling (`mcp__<server>__<tool>`, as in the Python plugin).
-    if (!/^[a-z][a-z0-9_]*$/.test(tool.name) && !/^mcp__[A-Za-z0-9._-]{1,64}__[A-Za-z0-9._-]{1,64}$/.test(tool.name)) throw new TypeError(`invalid tool name ${JSON.stringify(tool.name)}`);
+    // MCP tools keep their server's spelling (`mcp__<server>__<tool>`), in any language.
+    if (!/^[a-z][a-z0-9_]*$/.test(tool.name) && !/^mcp__[A-Za-z0-9._-]{1,64}__[\p{L}\p{M}\p{N}._-]{1,64}$/u.test(tool.name)) throw new TypeError(`invalid tool name ${JSON.stringify(tool.name)}`);
     const existing = this.#entries.get(tool.name);
     if (existing) throw new ToolConflictError(`tool ${tool.name} is already registered by ${existing.owner}`);
     const entry: Entry = { tool, owner, scope };

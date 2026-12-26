@@ -60,6 +60,9 @@
   ],
   "frontendModules": [
     "plugins/remote/index.tsx",
+    "plugins/remote/remoteFailure.ts",
+    "plugins/remote/RemoteFailureNotice.tsx",
+    "plugins/remote/RemoteReconnect.tsx",
     "plugins/remote/remoteConnectionStore.ts",
     "plugins/remote/remoteSessionAdapter.ts",
     "plugins/remote/remoteMediaTransport.ts",

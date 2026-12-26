@@ -2,9 +2,11 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { pyEquals, pyLen } from "@xueness/contracts";
+import { MAX_TOTAL_CHARS } from "@xueness/sessions";
 import { AttachmentFiles } from "./attachment-fs.ts";
 import { authorizedAttachment, decodeAttachment, validateContent, workspaceBytes } from "./attachment-content.ts";
-import { AttachmentError, attachmentKeys, attachmentToken, byteLimit, CHUNK_BYTES, digest, MEDIA_BYTES, ORIGINS, ownershipId, publicAttachment, reservedMedia, sessionSelection, STAGED_BYTES, textMime, uploadProgress, validName, type AttachmentRow } from "./attachment-types.ts";
+import { attachmentText } from "./attachment-text.ts";
+import { AttachmentError, attachmentKeys, attachmentToken, byteLimit, CHUNK_BYTES, digest, isDocument, MEDIA_BYTES, ORIGINS, ownershipId, publicAttachment, reservedMedia, sessionSelection, STAGED_BYTES, textMime, uploadProgress, validName, type AttachmentRow } from "./attachment-types.ts";
 import { MediaArtifactStore } from "./media-store.ts";
 export async function beginAttachment(files: AttachmentFiles, data: unknown): Promise<AttachmentRow> {
   attachmentKeys(data, ["root", "session_id", "name", "mimeType", "size", "origin", "path", "version", "uploadId", "totalChunks", "checksum", "chunkBytes", "draftId"]);
@@ -19,8 +21,8 @@ export async function beginAttachment(files: AttachmentFiles, data: unknown): Pr
     if (Object.hasOwn(data, "path") || !validName(data.name) || typeof data.mimeType !== "string" || pyLen(data.mimeType) > 127) throw new AttachmentError();
     name = data.name; mime = data.mimeType; size = data.size;
     const limit = data.version === 1 ? byteLimit(name, mime) : Math.min(byteLimit(name, mime), MEDIA_BYTES);
-    if (limit < 0) throw new AttachmentError();
-    if (!Number.isInteger(size) || size < 0 || size > limit) throw new AttachmentError("attachment exceeds its size limit");
+    if (limit < 0) throw new AttachmentError("unsupported attachment type", 400, "type");
+    if (!Number.isInteger(size) || size < 0 || size > limit) throw new AttachmentError("attachment exceeds its size limit", 400, "size", { limit });
   }
   const record: AttachmentRow = { id: randomBytes(16).toString("hex"), name, mimeType: mime, size, origin, source: origin === "workspace" ? "workspace" : "upload", path, sha256, status: "pending", root, session_id: sid || "", created: Math.floor(Date.now() / 1000) };
   const transaction = ["version", "uploadId", "totalChunks", "checksum", "chunkBytes"].some((key) => Object.hasOwn(data, key));
@@ -38,7 +40,7 @@ export async function beginAttachment(files: AttachmentFiles, data: unknown): Pr
     }
     const owned = records.filter(([folder, r]) => folder === directory && (r.draftId ?? "") === (record.draftId ?? "")).map(([, r]) => r);
     const durable = (r: AttachmentRow): boolean => !!(r.version === 1 || r.artifact) && r.mimeType.startsWith("image/");
-    if (owned.length >= 8 || !durable(record) && owned.filter((r) => !durable(r)).length >= 4) throw new AttachmentError(durable(record) ? "at most eight attachments are supported" : "at most four attachments are supported");
+    if (owned.length >= 8 || !durable(record) && owned.filter((r) => !durable(r)).length >= 4) throw new AttachmentError(durable(record) ? "at most eight attachments are supported" : "at most four attachments are supported", 400, "count");
     if (records.length >= 256 || records.filter(([, r]) => r.status === "pending").length >= 64 || records.reduce((sum, [, r]) => sum + (r.size ?? 0), 0) + size > STAGED_BYTES) throw new AttachmentError("attachment staging capacity reached; release unused selections", 429);
     reservedMedia([...owned, record]); files.writeJson(files.path(directory, record.id), record); return uploadProgress(record);
   });
@@ -71,10 +73,10 @@ async function commitBudget(files: AttachmentFiles, root: string, directory: str
     const other = files.readJson(join(directory, name));
     if (other.id === record.id || (other.draftId ?? "") !== (record.draftId ?? "")) continue;
     owned.push(other);
-    if (other.status !== "committed" || !textMime(other.mimeType ?? "")) continue;
-    const raw = await authorizedAttachment(files, root, directory, other); chars += pyLen(new TextDecoder("utf-8", { fatal: true }).decode(raw));
+    if (other.status !== "committed" || !textMime(other.mimeType ?? "") && !isDocument(String(other.name), other.mimeType)) continue;
+    chars += pyLen(attachmentText(await authorizedAttachment(files, root, directory, other), other.name, other.mimeType, files.options.documentText?.() ?? null));
   }
-  reservedMedia(owned); if (chars > 16000) throw new AttachmentError("attachments exceed their combined text limit");
+  reservedMedia(owned); if (chars > MAX_TOTAL_CHARS) throw new AttachmentError("attachments exceed their combined text limit", 400, "text_total", { chars, limit: MAX_TOTAL_CHARS });
 }
 export async function commitAttachment(files: AttachmentFiles, data: unknown): Promise<AttachmentRow> {
   attachmentKeys(data, ["root", "session_id", "id", "data"]);
@@ -98,7 +100,7 @@ export async function commitAttachment(files: AttachmentFiles, data: unknown): P
       if (raw.length !== r.size || "sha256:" + digest(raw) !== r.checksum) throw new AttachmentError("upload checksum or size mismatch", 409);
     } else { raw = decodeAttachment(data.data); if (raw.length !== r.size) throw new AttachmentError(); }
     const durable = !!(r.version === 1 || r.artifact) && r.mimeType.startsWith("image/");
-    const content = await validateContent(raw, r.mimeType, r.name, durable); await commitBudget(files, root, directory, r, content);
+    const content = await validateContent(raw, r.mimeType, r.name, durable, files.options.documentText?.() ?? null); await commitBudget(files, root, directory, r, content);
     if (durable) {
       const media = new MediaArtifactStore(files.options.stateDir, files.options.store.locks), owner = files.draftOwner(r), previous = await media.listOwned(owner);
       const expected = { name: r.name, mimeType: r.mimeType, size: r.size, sha256: digest(raw) };

@@ -91,13 +91,13 @@ export class StdioTransport implements Transport {
       });
     } catch (error) {
       await this.close();
-      throw new McpTransportError(`${error instanceof Error ? error.name : "Error"}: spawn failed`);
+      throw new McpTransportError(`${error instanceof Error ? error.name : "Error"}: spawn failed`, "program");
     }
     this.#child = child;
     const channel = this.channel;
     const spawned = new Promise<void>((resolve, reject) => {
       child.once("spawn", () => resolve());
-      child.once("error", (error: NodeJS.ErrnoException) => reject(new McpTransportError(`${error.code ?? error.name}: ${this.#argv[0]}`)));
+      child.once("error", (error: NodeJS.ErrnoException) => reject(new McpTransportError(`${error.code ?? error.name}: ${this.#argv[0]}`, "program")));
     });
     child.stderr?.resume();
     child.stdin?.on("error", () => {});
@@ -106,7 +106,7 @@ export class StdioTransport implements Transport {
     const failLongLine = (): void => {
       pendingChunks.length = 0;
       pendingBytes = 0;
-      channel.close(new McpTransportError("server output line too long"));
+      channel.close(new McpTransportError("server output line too long", "too_large"));
       void this.close();
     };
     child.stdout?.on("data", (chunk: Buffer) => {

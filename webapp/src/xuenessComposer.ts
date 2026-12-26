@@ -1,6 +1,7 @@
 import { post, readJsonResponse } from "./xuenessApi";
 import { reach } from "./xuenessBridge";
 import { getLocale } from "./i18n";
+import { refusalText } from "./plugins/sessions/messageLimits";
 
 export type ComposerInput = {
   attachments: { name: string; mimeType: string; data: string }[];
@@ -19,6 +20,8 @@ export type ComposerModel = {
   name: string;
   model: string;
   configured: boolean;
+  /** Why a saved profile is not usable yet (plugins/providers/modelProblem.ts). */
+  problem?: string;
   protocol: "openai" | "anthropic";
   capabilities: string[];
   reasoningLevels: string[];
@@ -121,7 +124,9 @@ export async function prepareComposer(text: string, input: ComposerInput | undef
 }): Promise<{ text: string; token: string; root: string; metadata: Record<string, unknown>; goal: boolean }> {
   if (input?.attachmentRefs?.some(ref => ref.remoteOwner)) throw new Error("Remote attachments require their remote connection");
   // 界面语言只是展示数据：服务端用它渲染内建提示命令，不改变任何权限判断。
-  return post("/api/composer/prepare", { text, language: getLocale(), ...selection, ...(input ? { input } : {}) });
+  try { return await post("/api/composer/prepare", { text, language: getLocale(), ...selection, ...(input ? { input } : {}) }); }
+  // The reason in the reader's language, wherever it is shown afterwards.
+  catch (error) { throw error instanceof Error ? Object.assign(error, { message: refusalText(error) }) : error; }
 }
 export async function switchComposerBranch(root: string, branch: string): Promise<void> {
   await post("/api/composer/branch", { root, branch });

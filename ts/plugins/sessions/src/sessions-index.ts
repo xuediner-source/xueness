@@ -1,7 +1,7 @@
 /** Read-only sidebar rows: bounded handles, no Store.load/recovery or read marks. */
 import { createHash } from "node:crypto";
 import { isDict, pyEncodeUtf8, pyJsonDumps } from "@xueness/contracts";
-import { isPyOSError } from "@xueness/sessions";
+import { MAX_SESSION_FILE_BYTES, isPyOSError, noteUnreadable } from "@xueness/sessions";
 import { readPublished } from "./published-read.ts";
 import { newestFirst, pauses, RowCache, sessionFiles } from "./session-rows.ts";
 import { indexRow, unreadMarker } from "./index-rows.ts";
@@ -9,10 +9,20 @@ import type { SessionReply, SessionsApiOptions } from "./http-api.ts";
 type Row = Record<string, any>;
 export const SESSIONS_INDEX_ROUTES = ["GET /api/sessions/index"];
 const DEFAULT_TOOLS: Record<string, string[]> = { files: ["read", "list", "glob", "grep", "write", "edit"], shell: ["exec", "exec_start", "exec_poll"], planning: ["goal_read", "todo_read", "todo_write", "ask_user"], sessions: ["read_session_context", "read_state", "start_sub_session"], subagents: ["task", "task_resume", "task_status", "task_result", "task_cancel"], mcp: ["mcp"] };
-const MAX_INDEX_FILE_BYTES = 32 * 1024 * 1024;
+const MAX_INDEX_FILE_BYTES = MAX_SESSION_FILE_BYTES;
 const MAX_INDEX_ROWS = 200;
 /** `{row, hasRemote, remoteSession}` per conversation; the row also depends on the tools in use. */
 const INDEX_ROWS = new RowCache("index");
+
+const told = new Set<string>();
+/** A conversation whose file is no record any more would just be missing from the list. Told once for each content. */
+function tellDamaged(directory: string, entry: { name: string; size: bigint; mtimeNs: bigint }): void {
+  const key = `${directory}\0${entry.name}\0${entry.size}\0${entry.mtimeNs}`;
+  if (told.has(key)) return;
+  if (told.size >= 4096) told.clear();
+  told.add(key);
+  noteUnreadable(directory, entry.name);
+}
 
 export async function sessionsIndex(o: SessionsApiOptions): Promise<Row | null> {
   const toolList = (o.indexTools?.() ?? Object.entries(DEFAULT_TOOLS).flatMap(([owner, names]) => names.map((name) => ({ owner, name }))))
@@ -29,7 +39,7 @@ export async function sessionsIndex(o: SessionsApiOptions): Promise<Row | null> 
         await pause();
         o.store.pathFor(entry.sid);
         const r = readPublished(o.store.directory, entry.name, MAX_INDEX_FILE_BYTES);
-        if (!r || !isDict(r.value) || r.value.id !== entry.sid) return null;
+        if (!r || !isDict(r.value) || r.value.id !== entry.sid) { if (r && !isDict(r.value)) tellDamaged(o.store.directory, entry); return null; }
         const row = indexRow(o.store, r.value, r.mtime, r.mtimeNs, o.enabled, tools), hasRemote = Boolean(r.value.remote_connection);
         return row && { row, hasRemote, checking: isDict(r.value.goal_check), remoteSession: hasRemote ? { id: entry.sid, remote_connection: r.value.remote_connection } : null };
       });

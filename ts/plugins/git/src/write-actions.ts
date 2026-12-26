@@ -6,7 +6,7 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { isDict, pyLen, pyStrip, PyValueError } from "@xueness/contracts";
 import { isPyOSError, isPyValueError, pyExceptionName, realish, type SessionStore } from "@xueness/sessions";
-import { GIT_NULL_PATH, GitError, gitCommand, isBlockedUncOrDevicePath, type Row } from "./actions.ts";
+import { GitError, gitCommand, isBlockedUncOrDevicePath, type Row } from "./actions.ts";
 import { branchName, branchNames, git, GitPanelError } from "./repo.ts";
 import { commitFailure } from "./worktrees.ts";
 
@@ -39,16 +39,14 @@ function switchFailure(error: unknown): unknown {
   return error instanceof GitPanelError && error.code === "failed" ? new GitError(409, message) : error;
 }
 
-const NO_HOOKS = ["-c", `core.hooksPath=${GIT_NULL_PATH}`];
-
 export async function gitWrite(root: string, verb: string, data: Row): Promise<Row> {
   if (data.confirmed !== true) throw new PyValueError("review and confirm this Git operation");
-  if (verb === "init") await gitCommand(root, [...NO_HOOKS, "init"]);
-  else if (verb === "stage") await gitCommand(root, [...NO_HOOKS, "add", "--", ...paths(root, data.paths)]);
+  if (verb === "init") await gitCommand(root, ["init"]);
+  else if (verb === "stage") await gitCommand(root, ["add", "--", ...paths(root, data.paths)]);
   else if (verb === "unstage") {
     // Before the first commit there is nothing to restore the index from.
     const hasHead = (await git(root, ["rev-parse", "--verify", "--quiet", "HEAD"], { allowed: [0, 1] })).code === 0;
-    await gitCommand(root, [...NO_HOOKS, ...hasHead ? ["restore", "--staged"] : ["rm", "--cached", "-r", "--quiet"], "--", ...paths(root, data.paths)]);
+    await gitCommand(root, [...hasHead ? ["restore", "--staged"] : ["rm", "--cached", "-r", "--quiet"], "--", ...paths(root, data.paths)]);
   }
   else if (verb === "commit") {
     const text = data.message ?? "";
@@ -62,7 +60,7 @@ export async function gitWrite(root: string, verb: string, data: Row): Promise<R
     else if (typeof name !== "string" || !(await branchNames(root)).local.includes(name)) throw new GitPanelError(409, "unknown_branch", "branch is not available");
     // `-c` takes the next word as the name, so there is no room for `--`; the check above keeps options out.
     try { await git(root, ["switch", ...create ? ["-c"] : ["--no-guess", "--"], String(name)]); } catch (error) { throw switchFailure(error); }
-  } else if (verb === "stash") await gitCommand(root, [...NO_HOOKS, "stash", "push", "-m", "Xueness local stash"]);
+  } else if (verb === "stash") await gitCommand(root, ["stash", "push", "-m", "Xueness local stash"]);
   else throw new PyValueError("unknown Git operation");
   return { ok: true };
 }

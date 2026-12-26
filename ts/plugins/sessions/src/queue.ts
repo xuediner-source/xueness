@@ -1,4 +1,5 @@
 /** Durable queue storage and CAS mutations; compatible with Python schema 1. */
+import { guardedRead, MAX_MESSAGE_CHARS, MESSAGE_LENGTH_ERROR } from "@xueness/sessions";
 import { isDict, pyDeepCopy, pyEquals, pyJsonDumps, pyLen, pyStrip, pySubstring, pyUtcNow, PyValueError } from "@xueness/contracts";
 import type { SessionStore } from "@xueness/sessions";
 import { Sidecar } from "./queue-fs.ts";
@@ -8,16 +9,18 @@ import { ACTIVE, checkRevision, FINAL, HISTORY_LIMIT, itemSize, MAX_ITEM_BYTES, 
 const MAX_FILE_BYTES = 16 * 1024 * 1024;
 export class MessageQueue {
   readonly store: SessionStore;
+  readonly folder: string;
   readonly files: Sidecar;
   readonly media: QueueMedia;
   constructor(store: SessionStore, media?: QueueMediaContext, folder = "session-message-queues", kind = "queue") {
-    this.store = store; this.files = new Sidecar(store.directory, folder, false, store.locks); this.media = new QueueMedia(store, kind, media);
+    this.store = store; this.folder = folder; this.files = new Sidecar(store.directory, folder, false, store.locks); this.media = new QueueMedia(store, kind, media);
   }
   path(sid: string): string { if (!SID.test(sid)) throw new PyValueError("invalid session id"); return this.files.path(sid); }
   locked<T>(sid: string, body: () => T | Promise<T>): Promise<T> { this.path(sid); return this.files.locked(sid, body); }
+  /** A damaged queue is moved aside and starts empty: one bad file must not end queueing in this conversation for good. */
   read(sid: string): Row {
     this.path(sid);
-    return validateQueue(this.files.read(sid, MAX_FILE_BYTES) ?? { schema: 1, revision: 0, accepting: false, items: [] }, sid);
+    return guardedRead(this.store.directory, `${this.folder}/${sid}.json`, () => validateQueue(this.files.read(sid, MAX_FILE_BYTES) ?? { schema: 1, revision: 0, accepting: false, items: [] }, sid), { copy: false });
   }
   async atomicSave(sid: string, record: Row): Promise<void> {
     const current = this.read(sid);
@@ -38,7 +41,7 @@ export class MessageQueue {
     const p = item.prepared;
     if (!isDict(p)) return null;
     const prefix = p.edit_prefix ?? (p.text === item.text ? item.text : null);
-    return typeof prefix === "string" && !!prefix && pyLen(prefix) <= 5000 && prefix === item.text && typeof p.text === "string" && p.text.startsWith(prefix) ? prefix : null;
+    return typeof prefix === "string" && !!prefix && pyLen(prefix) <= MAX_MESSAGE_CHARS && prefix === item.text && typeof p.text === "string" && p.text.startsWith(prefix) ? prefix : null;
   }
   publicItem(item: Row, position?: number): Row {
     const out: Row = Object.fromEntries(["id", "text", "status", "created_at", "updated_at"].filter((k) => k in item).map((k) => [k, item[k]]));
@@ -104,7 +107,7 @@ export class MessageQueue {
   }); }
   async editLocked(sid: string, id: string, text: unknown, expected: unknown, current?: unknown, revision?: unknown): Promise<Row> {
     if (!SID.test(id)) throw new PyValueError("invalid queue id");
-    if (typeof text !== "string" || pyLen(pyStrip(text)) < 1 || pyLen(pyStrip(text)) > 5000 || text.includes("\0") || typeof expected !== "string" || pyLen(expected) > 5000) throw new PyValueError("message must be 1..5000 characters");
+    if (typeof text !== "string" || pyLen(pyStrip(text)) < 1 || pyLen(pyStrip(text)) > MAX_MESSAGE_CHARS || text.includes("\0") || typeof expected !== "string" || pyLen(expected) > MAX_MESSAGE_CHARS) throw new PyValueError(MESSAGE_LENGTH_ERROR);
     text = pyStrip(text); const r = this.read(sid); checkRevision(r, revision);
     const item = r.items.find((row: Row) => row.id === id); if (!item) throw new QueueNotFound("queued message not found");
     if (!["queued", "paused"].includes(item.status) || id === current || ["reserved", "claimed"].includes(item.promotion?.state)) throw new QueueConflict("queued message is already claimed");

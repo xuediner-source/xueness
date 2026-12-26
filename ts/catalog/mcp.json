@@ -59,13 +59,18 @@
     {"id": "mcp.apps_ui_host", "name": "MCP Apps UI 宿主与连接代次复核", "nameEn": "MCP Apps UI host with connection generation rechecks"},
     {"id": "mcp.oauth", "name": "OAuth PKCE、凭据刷新与隔离", "nameEn": "OAuth PKCE, refresh and credential isolation"},
     {"id": "mcp.command", "name": "「/mcp」连接管理命令", "nameEn": "In-chat /mcp connection command"},
-    {"id": "mcp.elicitation", "name": "结构化询问", "nameEn": "Structured elicitation"}
+    {"id": "mcp.elicitation", "name": "结构化询问", "nameEn": "Structured elicitation"},
+    {"id": "mcp.failure_notice", "name": "没连上的连接器：在对话里说明原因，也告诉模型", "nameEn": "Connectors that could not be reached: named with the reason, also to the model"},
+    {"id": "mcp.connection_check", "name": "在设置页检查连接并列出工具", "nameEn": "Connection check in the settings, with the tools it finds"},
+    {"id": "mcp.tool_names", "name": "各国文字、带点或过长的工具名", "nameEn": "Tool names in any language, with dots or too long for a model service"}
   ],
   "frontendModules": [
     "plugins/mcp/index.tsx",
     "plugins/mcp/ElicitationForm.tsx",
     "plugins/mcp/elicitationSchema.ts",
     "plugins/mcp/elicitationSubscription.ts",
-    "plugins/mcp/AppsUiHost.tsx"
+    "plugins/mcp/AppsUiHost.tsx",
+    "plugins/mcp/ConnectorNotice.tsx",
+    "plugins/mcp/connectorProblems.ts"
   ]
 }

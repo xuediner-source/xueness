@@ -5,6 +5,7 @@ import { appendUserTurn, turnId, withoutEvidenceLines } from "@xueness/agent";
 import { isDict } from "@xueness/contracts";
 import { pendingDenials, snapshot } from "@xueness/plugin-sessions";
 import { enqueueAttachment, pyExceptionName, realish, type Attachment, type Session, type SessionStore } from "@xueness/sessions";
+import { documentReader } from "../document-reader.ts";
 import type { Args, Parser } from "./argparse.ts";
 import { applyTarget, addAgentFlags, agentHost, persistPermissionMode, prepareAgent, runAgent, type Prepared } from "./run.ts";
 import { dumps, err, errorText, type Cli } from "./host.ts";
@@ -69,14 +70,14 @@ export function register(sub: ReturnType<Parser["subparsers"]>): void {
   addAgentFlags(p).add("--stream", { action: "store_true", help: "print human-readable runtime events to stderr" });
 }
 
-async function attachmentsFor(root: string, names: readonly string[]): Promise<Attachment[]> {
+async function attachmentsFor(cli: Cli, root: string, names: readonly string[]): Promise<Attachment[]> {
   const attachments: Attachment[] = [];
-  for (const name of names) enqueueAttachment(attachments, await snapshot(root, name));
+  for (const name of names) enqueueAttachment(attachments, await snapshot(root, name, documentReader((id) => cli.enabled(id))));
   return attachments;
 }
 
 async function checkedAttachments(cli: Cli, root: string, names: readonly string[]): Promise<Attachment[]> {
-  try { return await attachmentsFor(root, names); } catch (error) { cli.error(`无法添加附件: ${errorText(error)}`); }
+  try { return await attachmentsFor(cli, root, names); } catch (error) { cli.error(`无法添加附件: ${errorText(error)}`); }
 }
 
 function pathKey(path: string): string { const value = realish(path); return process.platform === "win32" ? value.toLowerCase() : value; }

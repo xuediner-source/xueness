@@ -106,9 +106,10 @@ export function workerLauncher(options: { projectRoot: string; env: NodeJS.Proce
     const env = { ...options.env, ...extra, ...(desktop ? { XUENESS_DESKTOP_OWNER_PID: String(process.pid) } : {}) };
     const child = spawn(process.execPath, [WORKER_SCRIPT, store.state, wid], { cwd: options.projectRoot, env, stdio: "ignore", windowsHide: true, detached: !desktop });
     child.once("error", () => { try { store.update(wid, (record) => { record.status = "failed"; }); } catch { /* the record is gone */ } });
+    // A worker that ended without settling its run was killed; a settled run refuses this.
+    child.once("exit", () => { workers.delete(child); try { store.control(wid, "recover"); } catch { /* settled, or another worker has it */ } });
     if (!desktop) { child.unref(); return; }
     workers.set(child, { store, wid });
-    child.once("exit", () => workers.delete(child));
   };
   return {
     launch,
@@ -155,6 +156,8 @@ export function createWorkflowsAutomation(o: WorkflowsAutomationOptions) {
   const bridge = { ...workflowBridge(stateDir, { launcher: workers.launch }), validatePlan: (value: unknown, root: string) => validatePlan(value, root, { allowedRoots: roots() }) };
   const automationHttp = createAutomationHttp({ stateDir, allowRealHost: o.allowReal, enabled: () => enabled("automation"), bridge, allowedRoots: roots });
   const scheduler = o.scheduler === false ? null : new Scheduler(stateDir, { allowReal: o.allowReal, bridge, subscribe: o.subscribe });
+  // Only the serving process looks after what an earlier one left behind.
+  if (o.scheduler !== false && enabled("workflows")) setImmediate(() => { try { store().recoverLost(); } catch { /* the page still offers it by hand */ } });
   const owns = (method: string, parts: readonly string[]): boolean => workflowsHttp.owns(method, parts) || automationHttp.owns(method, parts);
   return {
     schedulerStatus: () => scheduler?.status(),

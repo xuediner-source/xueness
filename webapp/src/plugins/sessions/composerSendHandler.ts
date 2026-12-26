@@ -1,4 +1,5 @@
 import { t as tr } from '../../i18n';
+import { messageTooLong, refusalText } from './messageLimits';
 import type { AttachmentRef, RemoteAttachmentEndpoint } from "./composerAttachmentRef";
 import { editorAttachmentRefs } from "./composerAttachmentRef";
 import { attachmentOwnerMatches, composerDraftIdentityIsOwned } from './composerAttachmentDraft';
@@ -51,6 +52,8 @@ export function createComposerSendHandler(context: ComposerSendHandlerContext) {
     const submittedDraft = draftsRef.current.get(scopedDraftKey) ?? emptyComposerDraft(defaultValue);
     if (uploadStore.hasUnready() || legacyAttachmentBusyRef.current || submittedDraft.hadAttachments || unavailableAttachments ||
       (submittedDraft.attachments.length > 0 && !attachmentOwnerMatches(submittedDraft.attachmentOwner, attachmentRoot, attachmentSessionId, attachmentRemoteOwner))) return;
+    const tooLong = messageTooLong(submittedDraft.text);
+    if (tooLong) { setSubmissionError(tooLong); return; }
     const submittedRevision = submittedDraft.revision;
     const draft = composerInputForDraft(submittedDraft, richComposer);
     const ticket = crypto.randomUUID();
@@ -100,7 +103,7 @@ export function createComposerSendHandler(context: ComposerSendHandlerContext) {
 
       }
     } catch (error) {
-      restore(error instanceof Error ? error.message : tr("发送失败，草稿已保留。"), error instanceof DeliveryUnconfirmedError);
+      restore(error instanceof Error ? refusalText(error) : tr("发送失败，草稿已保留。"), error instanceof DeliveryUnconfirmedError);
     } finally {
       release();
       if (accepted) {

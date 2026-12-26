@@ -55,6 +55,11 @@
       "nameEn": "Workspace configuration digest trust and revocation"
     },
     {
+      "id": "settings.file_repair",
+      "name": "坏掉的设置文件自动换回上一份能用的，并说明情况",
+      "nameEn": "Damaged settings files give way to their last good copy, with a notice"
+    },
+    {
       "id": "settings.reply_language",
       "name": "回复语言：固定模型回复使用的语言，酒馆故事除外",
       "nameEn": "Reply language: a fixed language for replies, Tavern stories excepted"
@@ -76,6 +81,9 @@
     "xuenessShortcutCommands.ts",
     "xuenessWorkspaces.ts",
     "plugins/settings/themeBoot.ts",
+    "plugins/settings/capabilityFields.ts",
+    "plugins/settings/StateRepairNotice.tsx",
+    "plugins/settings/stateRepairs.ts",
     "plugins/settings/AppearancePicker.tsx",
     "plugins/settings/workbenchShortcutActions.ts",
     "plugins/settings/useWorkbenchSettings.ts",

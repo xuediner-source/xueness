@@ -1,6 +1,6 @@
 import { appendUserTurn, answerSession } from "@xueness/agent";
 import { isDict, pyLen, pyStrip, pyUtcNow, PyValueError, uuid4Hex } from "@xueness/contracts";
-import { isPyOSError, isPyValueError, pyExceptionName, type Session } from "@xueness/sessions";
+import { ANSWER_LENGTH_ERROR, isPyOSError, isPyValueError, MAX_MESSAGE_CHARS, MESSAGE_LENGTH_ERROR, pyExceptionName, type Session } from "@xueness/sessions";
 import { pendingDenials } from "./public-session.ts";
 import { requestedSelection, selectionRecord, validateRun } from "./run-validation.ts";
 import { runErrorResponse } from "./run-errors.ts";
@@ -164,7 +164,7 @@ export function createSessionLifecycleApi(options: LifecycleOptions) {
   };
   const send = async (sid: string, data: Row, answer = false, command?: { id: string; fingerprint: string }): Promise<SessionReply | null> => {
     const text = answer ? data.answer ?? data.text ?? "" : data.text;
-    if (!answer && (typeof text !== "string" || !pyStrip(text) || pyLen(text) > 5000)) return [400, { error: "message must be 1..5000 characters" }];
+    if (!answer && (typeof text !== "string" || !pyStrip(text) || pyLen(text) > MAX_MESSAGE_CHARS)) return [400, { error: MESSAGE_LENGTH_ERROR }];
     if (!answer && Object.hasOwn(data, "prepared_token") && typeof data.prepared_token !== "string") return [400, { error: "prepared input invalid or expired" }];
     if (!answer) { try { requestedSelection(data); } catch (e) { return [400, { error: (e as Error).message }]; } }
     if (!answer && options.running.has(sid)) return [409, { error: "session run already in progress" }];
@@ -187,7 +187,7 @@ export function createSessionLifecycleApi(options: LifecycleOptions) {
       const name = pyExceptionName(e);
       if (name === "BlockingIOError") return [409, { error: "session is in use by another process" }];
       if (name === "LookupError") return [409, { error: answer ? "session is not awaiting a user answer" : "session is not ready for a new turn" }];
-      if (isPyValueError(e)) return [answer ? 400 : String((e as Error).message).includes("retired offline demo") ? 409 : 400, { error: answer ? "answer must be 1..5000 characters" : String((e as Error).message).toLowerCase().includes("prepared") || String((e as Error).message).includes("retired offline demo") ? (e as Error).message : configurationError(e) }];
+      if (isPyValueError(e)) return [answer ? 400 : String((e as Error).message).includes("retired offline demo") ? 409 : 400, { error: answer ? ANSWER_LENGTH_ERROR : String((e as Error).message).toLowerCase().includes("prepared") || String((e as Error).message).includes("retired offline demo") ? (e as Error).message : configurationError(e) }];
       if (isPyOSError(e)) return [500, { error: answer ? "cannot save answer" : "cannot save message" }];
       throw e;
     }

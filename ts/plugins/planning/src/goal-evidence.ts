@@ -7,7 +7,19 @@ export function currentGoalTurn(session: Row): [number, Row][] {
   const messages = session.messages; let last = messages.findLastIndex((row) => isDict(row) && row.role === "user" && row._input_kind !== "background_notice" && row._input_kind !== "guide"); if (last < 0) last = 0;
   return messages.slice(last).flatMap((row, i) => isDict(row) ? [[i + last, row] as [number, Row]] : []);
 }
-export function goalEvidence(session: Row): [string, Row[], Set<string>] {
+/** The supplied evidence, its ids, and the other names a verifier may use for it. */
+export type GoalEvidence = [answer: string, rows: Row[], ids: ReadonlySet<string>, names?: ReadonlyMap<string, string>];
+/**
+ * A result carries the host's short number (`"evidence_id": "E3"`) and the final answer cites it, so a verifier that reads
+ * both names the result by it, or by the bare id of its call. Both mean one supplied row.
+ */
+function evidenceNames(session: Row, ids: ReadonlySet<string>): Map<string, string> {
+  const names = new Map<string, string>(), rowOf = (cid: string): string | undefined => ["result:", "tool:", "call:"].map((kind) => kind + cid).find((id) => ids.has(id));
+  for (const id of ids) { const cid = /^(?:result|tool|call):(.+)$/su.exec(id)?.[1], row = cid ? rowOf(cid) : undefined; if (cid && row) names.set(cid, row); }
+  for (const [number, cid] of Object.entries(isDict(session.evidence_aliases) ? session.evidence_aliases : {})) { const row = typeof cid === "string" ? rowOf(cid) : undefined; if (row) names.set(number.toUpperCase(), row); }
+  return names;
+}
+export function goalEvidence(session: Row): [string, Row[], Set<string>, Map<string, string>] {
   let final = ""; let rows: Row[] = []; const calls: string[] = [];
   for (const [index, message] of currentGoalTurn(session)) {
     if (message.role === "assistant") {
@@ -26,7 +38,7 @@ export function goalEvidence(session: Row): [string, Row[], Set<string>] {
   if (isDict(session.results)) for (const cid of new Set(calls)) if (Object.hasOwn(session.results, cid)) rows.push({ id: "result:" + cid, kind: "stored_tool_result", content: boundedGoalValue(session.results[cid]) });
   const checks = isDict(session.completion) && isDict(session.completion.delivery_checks) ? session.completion.delivery_checks : {};
   for (const [owner, record] of Object.entries(checks)) if (isDict(record)) for (const item of Array.isArray(record.items) ? record.items : []) if (isDict(item) && item.id !== "session_goal") rows.push({ id: `delivery:${owner}:${item.id ?? "unknown"}`, kind: "host_delivery_check", status: record.status ?? null, item });
-  rows = rows.slice(-28); return [final, rows, new Set(rows.map((row) => String(row.id)))];
+  rows = rows.slice(-28); const ids = new Set(rows.map((row) => String(row.id))); return [final, rows, ids, evidenceNames(session, ids)];
 }
 export function goalDeliveryFailures(session: Row): string[] {
   const completion = isDict(session.completion) ? session.completion : {}, failures: string[] = [];

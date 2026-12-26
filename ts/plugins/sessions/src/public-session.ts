@@ -1,7 +1,7 @@
 /** Whitelisted session detail projection, shared by HTTP and snapshot transports. */
 import { isDict, isPyIntValue, numericValue, pyJsonDumps, pyJsonLoads, pyLen, pySlice } from "@xueness/contracts";
 import { FINISH_REASONS, publicDiagnostics } from "@xueness/providers";
-import { publicSegments, type Session } from "@xueness/sessions";
+import { publicSegments, type Session, SHOWN_TASK_CHARS } from "@xueness/sessions";
 import { timelineMarkers } from "./timeline-markers.ts";
 import { publicToolActivity } from "./tool-activity.ts";
 import { publicTurnState, publicBackgroundTasks } from "./public-turn.ts";
@@ -64,7 +64,9 @@ export function pendingDenials(session: Session, options: Pick<PublicSessionOpti
         // Approved and now running: a live view hides it; a dead run offers it for replay.
         ...(isDict(result) && isDict(result.data) && result.data.executing === true && session.status === "running" ? { executing: true } : {}),
         // alwaysAsk / ask rules / remote exec: "allow for this session" does not apply.
-        ...(isDict(result) && isDict(result.data) && ONE_SHOT.has(String(result.data.reason)) ? { oneShot: true } : {}) });
+        ...(ONE_SHOT.has(String(data.reason)) ? { oneShot: true } : {}),
+        // Guarded mode names the danger it saw, so the card can say why it asks.
+        ...(data.reason === "guarded" && typeof data.rule === "string" ? { guardedRule: data.rule } : {}) });
     }
   }
   const succeeded = new Map<string, number>(), rows = [...calls.values()];
@@ -106,7 +108,7 @@ export function publicRuntimeActivity(raw: unknown): Dict | null {
 /** Local allowlist keeps session projection independent from the providers plugin. */
 function publicModelFailure(raw: unknown): Dict | null {
   if (!isDict(raw)) return null;
-  const reasons = ["auth_failed", "rate_limited", "provider_overloaded", "server_error", "timeout", "stream_idle_timeout", "network_error", "proxy_error", "tls_error", "context_exceeded", "invalid_request", "provider_not_configured", "unknown"];
+  const reasons = ["auth_failed", "rate_limited", "provider_overloaded", "server_error", "timeout", "stream_idle_timeout", "network_error", "proxy_error", "tls_error", "context_exceeded", "invalid_request", "provider_not_configured", "repetition_loop", "unknown"];
   if (!reasons.includes(String(raw.reason))) return null;
   const result: Dict = { reason: raw.reason };
   for (const key of ["requestId", "attemptId"]) if (typeof raw[key] === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(raw[key])) result[key] = raw[key];
@@ -123,8 +125,17 @@ function publicModelFailure(raw: unknown): Dict | null {
   if (typeof raw.providerErrorCode === "string" && /^[A-Za-z0-9_.:-]{1,64}$/.test(raw.providerErrorCode)) result.providerErrorCode = raw.providerErrorCode;
   if (typeof raw.finishReason === "string" && FINISH_REASONS.has(raw.finishReason)) result.finishReason = raw.finishReason;
   if (raw.terminal === true) result.terminal = true;
-  for (const key of ["messageZh", "message"]) if (typeof raw[key] === "string" && pyLen(raw[key]) <= 400 && !/[\u0000-\u001f\u007f]/.test(raw[key])) result[key] = raw[key];
+  for (const key of ["messageZh", "message"]) if (typeof raw[key] === "string" && pyLen(raw[key]) <= 600 && !/[\u0000-\u001f\u007f]/.test(raw[key])) result[key] = raw[key];
   return result;
+}
+/** Connectors a run could not reach (mcp `runtime-extension.ts`): an id and the kind of problem, never a server's words. */
+function publicConnectorFailures(raw: unknown): Dict[] {
+  return (Array.isArray(raw) ? raw.slice(0, 32) : []).flatMap((item) => isDict(item) && typeof item.id === "string" && /^[A-Za-z0-9._-]{1,64}$/.test(item.id) && typeof item.problem === "string" && /^[a-z_]{1,32}$/.test(item.problem) ? [{ id: item.id, problem: item.problem }] : []);
+}
+/** Hooks that did not do their work (hooks `noteHookProblem`): the person's own programs, so their first line may be shown. */
+function publicHookProblems(raw: unknown): Dict[] {
+  const text = (value: unknown, max: number): string => typeof value === "string" ? pySlice(value.replace(/[\u0000-\u001f\u007f]/g, " "), max) : "";
+  return (Array.isArray(raw) ? raw.slice(0, 8) : []).flatMap((item) => isDict(item) && typeof item.problem === "string" && /^[a-z_]{1,32}$/.test(item.problem) ? [{ id: text(item.id, 80), event: text(item.event, 40), problem: item.problem, ...(item.detail ? { detail: text(item.detail, 260) } : {}) }] : []);
 }
 const RETRY_REASONS = new Set(["rate_limited", "provider_overloaded", "server_error", "network_error", "timeout", "stream_idle_timeout", "stale_connection", "auth_refresh", "reasoning_signature_repair", "offpeak_queued"]);
 /** ZCode `model_retry_scheduled` facts recorded on the request activity (providers `activity.ts`). */
@@ -172,8 +183,12 @@ export async function publicSessionPayload(s: Session, options: PublicSessionOpt
     .filter((p) => !(runLive && p.executing === true))
     .map((p) => ({ ...p, granted: buckets?.get(String(p.kind || p.name))?.get(String(p.tool_call_id)) === p.subject }));
   const compacting = ['started', 'retrying'].includes(String((Array.isArray(s.compact_timeline) ? s.compact_timeline.filter(isDict) : []).at(-1)?.status));
-  const result: Dict = { id: s.id, task: s.task, title: s.title || s.task, root: s.root, status: s.status ?? null, steps: s.steps ?? 0, active_turn_id: s.active_turn_id ?? null, work_segments: publicSegments(s), tool_activity: [], history_revision: s.history_revision ?? 0, history_hash: s.history_hash ?? null, current_queue_item_id: s.current_queue_item_id ?? null, mode: s.mode ?? "build", mode_history: s.mode_history ?? [], permission_mode: s.permission_mode ?? "build", permission_mode_history: s.permission_mode_history ?? [], model_selection: {}, model_history: s.model_history ?? [], runtime_profile: s.runtime_profile ?? null, runtime_budget: publicRuntimeBudget(s.runtime_budget), runtime_activity: publicRuntimeActivity(s.runtime_activity), runtime_activity_history: Array.isArray(s.runtime_activity_history) ? s.runtime_activity_history.slice(-24).map(publicRuntimeActivity).filter((v) => v !== null) : [], model_failure: publicModelFailure(s.model_failure), protocol_diagnostics: publicDiagnostics(s.protocol_diagnostics), pause_reason: s.pause_reason ?? null, pause_code: s.pause_code ?? null, remote_connection: null, browser_enabled: s.browser_enabled ?? null, persistent_mode: s.persistent_mode === true, compactions: s.compactions ?? [], streaming: s.streaming ?? null, reasoning_history: [], reasoning_timing: [], provider_usage: s.provider_usage ?? [], completion: s.completion ?? null, todos: s.todos ?? [], todo_intro: typeof s.todo_intro === "string" ? s.todo_intro : null, delivery_requirements: s.delivery_requirements ?? [], goal: options.enabled("planning") ? options.goalView?.(s) ?? null : null, tool_timings: Array.isArray(s.tool_timings) ? s.tool_timings.slice(-200) : [], pending_question: s.pending_question ?? null, pending, approved, changed_files: [], forkParent: publicForkParent(s) };
+  const listed = typeof s.task === "string" ? pySlice(s.task, SHOWN_TASK_CHARS) : s.task, result: Dict = { id: s.id, task: listed, title: s.title || listed, root: s.root, status: s.status ?? null, steps: s.steps ?? 0, active_turn_id: s.active_turn_id ?? null, work_segments: publicSegments(s), tool_activity: [], history_revision: s.history_revision ?? 0, history_hash: s.history_hash ?? null, current_queue_item_id: s.current_queue_item_id ?? null, mode: s.mode ?? "build", mode_history: s.mode_history ?? [], permission_mode: s.permission_mode ?? "build", permission_mode_history: s.permission_mode_history ?? [], model_selection: {}, model_history: s.model_history ?? [], runtime_profile: s.runtime_profile ?? null, runtime_budget: publicRuntimeBudget(s.runtime_budget), runtime_activity: publicRuntimeActivity(s.runtime_activity), runtime_activity_history: Array.isArray(s.runtime_activity_history) ? s.runtime_activity_history.slice(-24).map(publicRuntimeActivity).filter((v) => v !== null) : [], model_failure: publicModelFailure(s.model_failure), protocol_diagnostics: publicDiagnostics(s.protocol_diagnostics), pause_reason: s.pause_reason ?? null, pause_code: s.pause_code ?? null, remote_connection: null, browser_enabled: s.browser_enabled ?? null, persistent_mode: s.persistent_mode === true, compactions: s.compactions ?? [], streaming: s.streaming ?? null, reasoning_history: [], reasoning_timing: [], provider_usage: s.provider_usage ?? [], completion: s.completion ?? null, todos: s.todos ?? [], todo_intro: typeof s.todo_intro === "string" ? s.todo_intro : null, delivery_requirements: s.delivery_requirements ?? [], goal: options.enabled("planning") ? options.goalView?.(s) ?? null : null, tool_timings: Array.isArray(s.tool_timings) ? s.tool_timings.slice(-200) : [], pending_question: s.pending_question ?? null, pending, approved, changed_files: [], forkParent: publicForkParent(s) };
   result.compacting = compacting;
+  const connectors = options.enabled("mcp") ? publicConnectorFailures(s.connector_failures) : [];
+  if (connectors.length) result.connector_failures = connectors;
+  const hooks = options.enabled("hooks") ? publicHookProblems(s.hook_problems) : [];
+  if (hooks.length) result.hook_problems = hooks;
   result.sub_session_of = subSessionLink(s);
   if (!runLive && pending.some(p => p.waiting || p.executing)) {
     for (const item of pending) { delete item.waiting; delete item.executing; }

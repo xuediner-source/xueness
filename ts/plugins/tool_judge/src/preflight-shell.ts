@@ -1,13 +1,14 @@
 /**
  * Model-free shell preflight checks (`tool_judge.preflight`).
  *
- * Detects POSIX constructs that fail in Windows PowerShell 5.1 (respecting
- * quotes and here-strings) and checks whether direct `argv` executables or the
- * first simple command exist on `PATH` (using `node:fs`, never spawning a
- * subprocess and never probing host paths outside the workspace).
+ * Detects POSIX constructs that fail in Windows PowerShell 5.1 and checks whether direct `argv` executables or the
+ * first command of a line exist on `PATH` (using `node:fs`, never spawning a subprocess and never probing host paths
+ * outside the workspace). PowerShell lines are read by `parsePowerShell`, so values, blocks and quoted text are not
+ * mistaken for commands. In doubt nothing is refused: the shell itself says what it does not know.
  */
 import { statSync } from "node:fs";
-import { delimiter, extname, isAbsolute, join, relative, resolve, sep, win32, posix } from "node:path";
+import { delimiter, extname, isAbsolute, relative, resolve, sep, win32, posix } from "node:path";
+import { parsePowerShell, type PsWord } from "@xueness/contracts";
 
 type Row = Record<string, unknown>;
 
@@ -20,22 +21,14 @@ export interface ShellPreflightFailure {
 
 const DEFAULT_WIN_EXTS = [".com", ".exe", ".bat", ".cmd", ".ps1"];
 
-const PS_BUILTINS = new Set([
-  "break", "continue", "do", "else", "elseif", "exit", "filter", "for", "foreach", "function", "if",
-  "in", "param", "return", "switch", "throw", "trap", "try", "until", "while",
-  "ac", "asnp", "cat", "cd", "chdir", "clc", "clear", "clhy", "cli", "clp", "cls", "clv", "cnsn",
-  "compare", "copy", "cp", "cpi", "cpp", "cvpa", "dbp", "del", "diff", "dir", "dnsn", "ebp", "echo",
-  "epal", "epcsv", "epsn", "erase", "etsn", "exsn", "fc", "fl", "foreach", "ft", "fw", "gal", "gbp",
-  "gc", "gci", "gcm", "gcs", "gdr", "ghy", "gi", "gjb", "gl", "gm", "gmo", "gp", "gps", "gpv",
-  "group", "gsnp", "gsv", "gu", "gv", "gwmi", "h", "history", "icm", "iex", "ihy", "ii", "ipal",
-  "ipcsv", "ipmo", "ipsn", "irm", "ise", "iwmi", "iwr", "kill", "lp", "ls", "man", "md", "measure",
-  "mi", "mkdir", "mount", "move", "mp", "mv", "nal", "ndr", "ni", "nmo", "npssc", "nsn", "nv", "ogv",
-  "oh", "popd", "ps", "pushd", "pwd", "r", "rbp", "rcjb", "rcsn", "rd", "rdr", "ren", "ri", "rjb",
-  "rm", "rmdir", "rmo", "rni", "rnp", "rp", "rsn", "rsnp", "rujb", "rv", "rvpa", "rwmi", "sajb",
-  "sal", "saps", "sasv", "sbp", "sc", "scb", "select", "set", "shcm", "si", "sl", "sleep", "sls",
-  "sort", "sp", "spjb", "spps", "spsv", "start", "sujb", "sv", "swmi", "tee", "trcm", "type",
-  "where", "wjb", "write",
-]);
+/** Aliases and functions of Windows PowerShell 5.1 that have no hyphen in their name, and its keywords. */
+const PS_BUILTINS = new Set((`break continue do else elseif exit filter for foreach function if in param return switch throw trap try until while
+  % ? ac asnp cat cd cd.. cd\\ cfs chdir clc clear clhy cli clp cls clv cnsn compare copy cp cpi cpp curl cvpa dbp del diff dir dnsn ebp echo epal epcsv epsn erase etsn
+  exsn fc fhx fl ft fw gal gbp gc gcb gci gcm gcs gdr ghy gi gin gjb gl gm gmo gp gps gpv group gsn gsnp gsv gtz gu gv gwmi h help history icm iex ihy ii
+  importsystemmodules ipal ipcsv ipmo ipsn irm ise iwmi iwr kill lp ls man md measure mi mkdir more mount move mp mv nal ndr ni nmo npssc nsn nv ogv oh oss
+  pause popd prompt ps pushd pwd r rbp rcjb rcsn rd rdr ren ri rjb rm rmdir rmo rni rnp rp rsn rsnp rujb rv rvpa rwmi sajb sal saps sasv sbp sc scb select set
+  shcm si sl sleep sls sort sp spjb spps spsv start stz sujb sv swmi tabexpansion2 tee trcm type wget where wjb write
+  describe context it should mock setup in inmodulescope aftereach afterall beforeeach beforeall`).split(/\s+/u));
 
 const POSIX_BUILTINS = new Set([
   ".", ":", "[", "alias", "bg", "break", "builtin", "caller", "case", "cd", "command", "compgen",
@@ -44,98 +37,8 @@ const POSIX_BUILTINS = new Set([
   "jobs", "kill", "let", "local", "logout", "mapfile", "popd", "printf", "pushd", "pwd", "read",
   "readonly", "return", "set", "shift", "shopt", "source", "suspend", "test", "then", "time",
   "times", "trap", "true", "type", "typeset", "ulimit", "umask", "unalias", "unset", "until",
-  "wait", "while",
+  "wait", "while", "coproc", "select", "do", "done", "esac", "fi", "elif", "else", "in", "[[",
 ]);
-
-interface ShellScan {
-  segments: string[];
-  hasUnquotedAnd: boolean;
-  hasUnquotedOr: boolean;
-  devNullMatch: string | null;
-}
-
-/** Quote-aware single-pass scan of a PowerShell command string. */
-function scanPowerShell(command: string): ShellScan {
-  const segments: string[] = [];
-  let buf = "";
-  let hasUnquotedAnd = false;
-  let hasUnquotedOr = false;
-  let devNullMatch: string | null = null;
-  let i = 0;
-
-  const flush = () => {
-    if (buf.trim()) segments.push(buf.trim());
-    buf = "";
-  };
-
-  while (i < command.length) {
-    const ch = command[i]!;
-    // PowerShell here-string: @'...\n'@ or @"...\n"@
-    if (ch === "@" && (command[i + 1] === "'" || command[i + 1] === '"') && (command[i + 2] === "\n" || (command[i + 2] === "\r" && command[i + 3] === "\n"))) {
-      const q = command[i + 1]!;
-      const terminator = `\n${q}@`;
-      const crlfTerminator = `\r\n${q}@`;
-      const endLf = command.indexOf(terminator, i + 2);
-      const endCrlf = command.indexOf(crlfTerminator, i + 2);
-      const end = endCrlf >= 0 && (endLf < 0 || endCrlf < endLf) ? endCrlf + crlfTerminator.length : endLf >= 0 ? endLf + terminator.length : command.length;
-      buf += " __HERESTRING__ ";
-      i = end;
-      continue;
-    }
-    if (ch === "'") {
-      i += 1;
-      while (i < command.length) {
-        if (command[i] === "'" && command[i + 1] === "'") { i += 2; continue; }
-        if (command[i] === "'") { i += 1; break; }
-        i += 1;
-      }
-      buf += " __STR__ ";
-      continue;
-    }
-    if (ch === '"') {
-      i += 1;
-      while (i < command.length) {
-        if (command[i] === "`") { i += 2; continue; }
-        if (command[i] === '"') { i += 1; break; }
-        i += 1;
-      }
-      buf += " __STR__ ";
-      continue;
-    }
-    if (ch === "#" && (i === 0 || /[\s;|]/.test(command[i - 1]!))) {
-      while (i < command.length && command[i] !== "\n") i += 1;
-      continue;
-    }
-    if (ch === "`" && i + 1 < command.length) {
-      i += 2;
-      continue;
-    }
-    if (ch === "&" && command[i + 1] === "&") {
-      hasUnquotedAnd = true;
-      flush();
-      i += 2;
-      continue;
-    }
-    if (ch === "|" && command[i + 1] === "|") {
-      hasUnquotedOr = true;
-      flush();
-      i += 2;
-      continue;
-    }
-    if (ch === ";" || ch === "|" || ch === "\n" || ch === "\r") {
-      flush();
-      i += 1;
-      continue;
-    }
-    if (ch === ">" && /^\/dev\/null(?=$|[\s;|&)])/iu.test(command.slice(i + 1).trimStart())) {
-      devNullMatch = "/dev/null";
-    }
-    buf += ch;
-    i += 1;
-  }
-  flush();
-  return { segments, hasUnquotedAnd, hasUnquotedOr, devNullMatch };
-}
 
 function dialectFail(message: string): ShellPreflightFailure {
   return {
@@ -146,47 +49,43 @@ function dialectFail(message: string): ShellPreflightFailure {
   };
 }
 
+/** Unix short-flag clusters, from each command's own flag letters and in their case: `-LiteralPath`, `-Encoding` or `-NoNewline` must not look like `-la` or `-n`. */
+const UNIX_FLAGS: Record<string, { flags: RegExp; message: string }> = {
+  ls: { flags: /^-[AaFRSdhilrst1]*[al][AaFRSdhilrst1]*$/, message: "PowerShell's 'ls' alias (Get-ChildItem) does not accept Unix flags like '-la' or '-l'. Use 'Get-ChildItem -Force' or the list/glob tools." },
+  rm: { flags: /^-[dfiRrv]*(?:[rR]f|f[rR])[dfiRrv]*$/, message: "PowerShell's 'rm' alias (Remove-Item) does not accept '-rf'. Use 'Remove-Item -Recurse -Force' instead." },
+  cp: { flags: /^-(?:rf|fr|Rf|fR|a|rp|ar)$/, message: "PowerShell's 'cp' alias (Copy-Item) does not accept Unix '-rf' or '-a'. Use 'Copy-Item -Recurse -Force' instead." },
+  cat: { flags: /^-[AbeEstTuv]*n[AbeEstTuv]*$/, message: "PowerShell's 'cat' alias (Get-Content) does not support '-n' line numbering. Use the read tool instead." },
+};
+const plain = (word: PsWord): boolean => !word.quoted && !word.block;
+
 /** Check Windows PowerShell 5.1 compatibility pitfalls (only when `shell === "powershell"`). */
 export function checkShellDialect(command: string, shell: "posix" | "powershell"): ShellPreflightFailure | null {
   if (shell !== "powershell" || typeof command !== "string" || !command.trim()) return null;
-  const scanned = scanPowerShell(command);
-  if (scanned.hasUnquotedAnd) {
+  const parsed = parsePowerShell(command);
+  if (parsed.chains.includes("&&")) {
     return dialectFail("PowerShell 5.1 does not support '&&' as a statement separator. Use ';' between commands or check '$LASTEXITCODE' explicitly.");
   }
-  if (scanned.hasUnquotedOr) {
+  if (parsed.chains.includes("||")) {
     return dialectFail("PowerShell 5.1 does not support '||'. Use 'if ($LASTEXITCODE -ne 0) { ... }' or 'try { ... } catch { ... }' instead.");
   }
-  if (scanned.devNullMatch) {
+  if (parsed.redirects.some((target) => target.toLowerCase() === "/dev/null")) {
     return dialectFail("PowerShell has no '/dev/null'. Use '2>$null', '>$null', or '| Out-Null' instead.");
   }
-  for (const segment of scanned.segments) {
-    const clean = segment.replace(/^[({\s]+/, "");
-    if (!clean) continue;
-    const words = clean.split(/\s+/);
-    const first = words[0] ?? "";
-    const lower = first.toLowerCase();
-    if (lower === "export" && words.length >= 2 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[1]!)) {
+  for (const { name, args } of parsed.commands) {
+    if (name.quoted || name.dynamic && !name.text.includes("=")) continue;
+    const lower = name.text.toLowerCase();
+    if (lower === "export" && args[0] && /^[A-Za-z_][A-Za-z0-9_]*=/.test(args[0].text) && !parsed.functions.has("export")) {
       return dialectFail("PowerShell does not support 'export VAR=value'. Use '$env:VAR = value' instead.");
     }
-    if (/^[A-Za-z_][A-Za-z0-9_]*=\S*$/.test(first) && words.length >= 2 && !/^(?:\$|if\b)/i.test(words[1]!)) {
-      return dialectFail(`PowerShell does not support inline POSIX env prefix '${first} ${words[1]}'. Use '$env:NAME = value; ${words[1]} ...' instead.`);
+    if (args[0] && /^[A-Za-z_][A-Za-z0-9_]*=/.test(name.text)) {
+      return dialectFail(`PowerShell does not support inline POSIX env prefix '${name.text} ${args[0].text}'. Use '$env:NAME = value; ${args[0].text} ...' instead.`);
     }
-    // Unix short-flag clusters only, matched case-sensitively from each command's
-    // own flag letters: PowerShell parameters such as -LiteralPath, -Encoding,
-    // -TotalCount or -NoNewline must not look like `-la` or `-n`.
-    const flags = words.slice(1).filter((word) => word.startsWith("-") && !word.startsWith("--"));
-    if (lower === "ls" && flags.some((flag) => /^-[AaFRSdhilrst1]*[al][AaFRSdhilrst1]*$/.test(flag))) {
-      return dialectFail("PowerShell's 'ls' alias (Get-ChildItem) does not accept Unix flags like '-la' or '-l'. Use 'Get-ChildItem -Force' or the list/glob tools.");
+    // After `--%` everything goes to the program as it is.
+    if (!command.includes("--%")) for (const word of args) if (plain(word) && word.text.startsWith("<")) {
+      return dialectFail(word.text.startsWith("<<") ? "PowerShell has no here-documents ('<<EOF'). Use the write tool for a file, or a here-string: @'...'@ | program." : "PowerShell does not support '<' for input. Use 'Get-Content -Raw file | program' instead.");
     }
-    if (lower === "rm" && flags.some((flag) => /^-[dfiRrv]*(?:[rR]f|f[rR])[dfiRrv]*$/.test(flag))) {
-      return dialectFail("PowerShell's 'rm' alias (Remove-Item) does not accept '-rf'. Use 'Remove-Item -Recurse -Force' instead.");
-    }
-    if (lower === "cp" && flags.some((flag) => /^-(?:rf|fr|Rf|fR|a|rp|ar)$/.test(flag))) {
-      return dialectFail("PowerShell's 'cp' alias (Copy-Item) does not accept Unix '-rf' or '-a'. Use 'Copy-Item -Recurse -Force' instead.");
-    }
-    if (lower === "cat" && flags.some((flag) => /^-[AbeEstTuv]*n[AbeEstTuv]*$/.test(flag))) {
-      return dialectFail("PowerShell's 'cat' alias (Get-Content) does not support '-n' line numbering. Use the read tool instead.");
-    }
+    const unix = Object.hasOwn(UNIX_FLAGS, lower) ? UNIX_FLAGS[lower] : undefined;
+    if (unix && args.some((word) => plain(word) && unix.flags.test(word.text))) return dialectFail(unix.message);
   }
   return null;
 }
@@ -248,23 +147,28 @@ function existsInPath(commandName: string, isWin: boolean, env: NodeJS.ProcessEn
   return found;
 }
 
-function firstSimpleCommandWord(command: string, shell: "posix" | "powershell"): string | null {
-  if (/ \|\| |Get-Command\b|command\s+-v\b|\bwhich\b|\bwhere\.exe\b|\$env:PATH\b|export\s+PATH=|\bPATH=/iu.test(command)) {
-    return null;
-  }
+/** The line looks for programs itself, or changes where they are found. */
+const LOOKS_ITSELF = / \|\| |Get-Command\b|command\s+-v\b|\bwhich\b|\bwhere\.exe\b|\$env:PATH\b|\$\{env:PATH\}|export\s+PATH=|\bPATH=/iu;
+
+/** The first thing a PowerShell line runs, when it is a program: no cmdlet, alias, function, block or value. */
+function firstPowerShellProgram(command: string): string | null {
+  const parsed = parsePowerShell(command), first = parsed.commands.reduce<(typeof parsed.commands)[number] | null>((early, next) => !early || next.at < early.at ? next : early, null);
+  // What cannot be read to its end is PowerShell's to refuse; inside a block, a test or `try` may come first.
+  if (!parsed.closed || !first?.top || first.name.dynamic || first.name.block) return null;
+  const name = first.name.text, lower = name.toLowerCase();
+  if (!name.trim() || PS_BUILTINS.has(lower) || parsed.functions.has(lower) || /^[a-z]:\\?$/u.test(lower) || /[*?<>"|[\]{}()=]/u.test(name)) return null;
+  // `Get-Item`, `Import-PowerShellDataFile`, `Microsoft.PowerShell.Utility\Get-Date`.
+  return /^(?:[\w.]+\\)?[a-z]+-[a-z0-9]+$/iu.test(name) ? null : name;
+}
+
+function firstPosixProgram(command: string): string | null {
   // The first line that runs something: blank lines, comments and a shebang come first in scripts.
   const statement = command.split(/\r?\n/).map((text) => text.trim()).find((text) => text !== "" && !text.startsWith("#")) ?? "";
   const line = statement.split(/[;|&]/)[0]?.trim() ?? "";
-  if (!line) return null;
-  if (/^[$&({@[\"'!]/.test(line) || (line.startsWith(".") && !/^\.[\\/]/.test(line))) return null;
-  const word = line.split(/\s+/)[0] ?? "";
-  if (!word || /^[A-Za-z_][A-Za-z0-9_]*=/.test(word) || /[$`*?{}\[\]()<>]/.test(word)) return null;
-  const lower = word.toLowerCase();
-  if (shell === "powershell") {
-    if (PS_BUILTINS.has(lower) || /^[A-Za-z]+-[A-Za-z0-9]+$/.test(word)) return null;
-  } else {
-    if (POSIX_BUILTINS.has(word)) return null;
-  }
+  if (/^[$&({@["'!]/.test(line) || (line.startsWith(".") && !/^\.[\\/]/.test(line))) return null;
+  // `\ls` is `ls` without its alias; `~/x` is outside the workspace.
+  const word = (line.split(/\s+/)[0] ?? "").replace(/^\\/u, "");
+  if (!word || word.startsWith("~") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(word) || /[$`*?{}[\]()<>"']/.test(word) || POSIX_BUILTINS.has(word)) return null;
   return word;
 }
 
@@ -284,9 +188,10 @@ export function checkProgramOnPath(
   if (Array.isArray(input.argv) && input.argv.length > 0 && typeof input.argv[0] === "string") {
     target = input.argv[0].trim();
   } else if (typeof input.command === "string") {
-    target = firstSimpleCommandWord(input.command, options.shell);
+    target = LOOKS_ITSELF.test(input.command) ? null : options.shell === "powershell" ? firstPowerShellProgram(input.command) : firstPosixProgram(input.command);
   }
-  if (!target) return null;
+  // `~` is the person's own folder, outside the workspace.
+  if (!target || target.startsWith("~")) return null;
 
   if (target.includes("/") || target.includes("\\")) {
     const rawCwd = typeof input.cwd === "string" ? input.cwd.trim() : "";
@@ -304,6 +209,8 @@ export function checkProgramOnPath(
     };
   }
 
+  // Bash on Windows has `ls`, `grep`, `sed` and the rest in folders of its own, which Windows' PATH does not name.
+  if (options.shell === "posix" && process.platform === "win32" && !Array.isArray(input.argv)) return null;
   const found = existsInPath(target, isWin, options.env);
   if (found !== false) return null;
   return {

@@ -2,6 +2,8 @@
 
 # 远程 SSH 握手与能力协商
 
+这里只讲 `remote_exec` 的探测步骤。怎样准备主机、连接和排查，见[通过 SSH 使用另一台电脑](xueness-ssh-workspaces.md)。
+
 实验功能，默认关闭。只接受设置里的布尔值 `true`。remote 插件本身默认关闭；插件停用后 `remote_exec` 与其它远程入口一样不可用。声明为 `system=windows` 的主机仍然在批准之前、SSH 之前拒绝，探测脚本不会发到那台机器上。
 
 开关关闭时，结果仍然只有 `ok`、`exit_code`、`output`。没有探测连接，也没有新的字段。

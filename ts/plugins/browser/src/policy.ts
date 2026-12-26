@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { guardedRead, settingsText } from "@xueness/sessions";
 
 export interface BrowserRuntimePolicy {
   headed: boolean;
@@ -57,8 +58,13 @@ function policyPath(stateDir: string): string {
 export function readBrowserPolicy(stateDir: string): BrowserRuntimePolicy {
   try {
     const file = policyPath(stateDir);
-    const text = readFileSync(file, "utf8");
-    return normalizeBrowserPolicy(JSON.parse(text));
+    return guardedRead(stateDir, POLICY_FILE, () => {
+      let raw: Buffer;
+      try { raw = readFileSync(file); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return { ...DEFAULT_BROWSER_POLICY }; throw error; }
+      const value: unknown = JSON.parse(settingsText(raw));
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError("browser settings must be an object");
+      return normalizeBrowserPolicy(value);
+    });
   } catch {
     return { ...DEFAULT_BROWSER_POLICY };
   }

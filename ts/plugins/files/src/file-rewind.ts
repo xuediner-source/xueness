@@ -2,7 +2,7 @@
 import { chmodSync, unlinkSync } from 'node:fs';
 import { isDict, pyDeepCopy } from '@xueness/contracts';
 import { resolveWorkspacePath, writeFileAtomic } from '@xueness/engine-tools';
-import type { Session, SessionStore } from '@xueness/sessions';
+import { undoDelivery, type Session, type SessionStore } from '@xueness/sessions';
 import { fileHistoryRows, fileImage, loadFileHistoryRecord, saveFileHistoryRecord, type FileImage, type FileChange, type FileHistoryRecord } from './file-history.ts';
 import { pathIn } from './preview.ts';
 
@@ -104,6 +104,7 @@ export async function applyFileRewind(store: SessionStore, stateDir: string, ses
   const previousTrace = pyDeepCopy(session.file_rewind_history);
   const hadRewindLast = Object.hasOwn(session, 'file_rewind_last');
   const previousRewindLast = hadRewindLast ? pyDeepCopy(session.file_rewind_last) : undefined;
+  const previousDelivery = { requirements: session.delivery_requirements, marks: session.delivery_marks };
   const at = new Date().toISOString();
   const outcomes: FileRewindOutcome[] = [];
   const modified: { path: string; image: FileImage }[] = [];
@@ -126,6 +127,7 @@ export async function applyFileRewind(store: SessionStore, stateDir: string, ses
     const trace = Array.isArray(session.file_rewind_history) ? session.file_rewind_history.filter(isDict) : [];
     trace.push({ messageId, operationIds: plan.operationIds, at, results: outcomes });
     session.file_rewind_history = trace.slice(-64);
+    undoDelivery(session, plan.changes.map(change => change.path));
     await store.save(session);
   } catch (error) {
     try {
@@ -137,6 +139,7 @@ export async function applyFileRewind(store: SessionStore, stateDir: string, ses
       session.file_history = previous;
       if (hadRewindLast) session.file_rewind_last = previousRewindLast; else delete session.file_rewind_last;
       if (previousTrace === undefined) delete session.file_rewind_history; else session.file_rewind_history = previousTrace;
+      if (previousDelivery.requirements !== undefined) Object.assign(session, { delivery_requirements: previousDelivery.requirements, delivery_marks: previousDelivery.marks ?? [] });
     }
     throw error;
   }
