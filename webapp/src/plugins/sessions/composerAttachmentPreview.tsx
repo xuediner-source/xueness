@@ -57,7 +57,7 @@ export function ComposerAttachmentChip({
   ) : null;
 
   return (
-    <span className="xn-composer__context-chip" data-testid="composer-attachment-chip" data-attachment-origin={attachment.ref?.origin} data-preview-kind={ref ? attachmentPreviewKind(ref.mimeType) : undefined}>
+    <span className="xn-composer__context-chip" data-menu-mirror=".xn-composer__context-chip" data-testid="composer-attachment-chip" data-attachment-origin={attachment.ref?.origin} data-preview-kind={ref ? attachmentPreviewKind(ref.mimeType) : undefined}>
       {ref ? (
         <button
           ref={openRef}

@@ -20,6 +20,8 @@
     "@xueness/plugin-bots": "0.2.1",
     "@xueness/plugin-colab": "0.2.1",
     "@xueness/plugin-comfyui": "0.2.1",
+    "@xueness/plugin-geodesic": "0.2.1",
+    "@xueness/plugin-ensemble": "0.2.1",
     "@xueness/plugin-browser": "0.2.1",
     "@xueness/plugin-commands": "0.2.1",
     "@xueness/plugin-context_lens": "0.2.1",

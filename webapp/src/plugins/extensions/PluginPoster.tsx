@@ -1,6 +1,6 @@
 /**
  * What a plugin does, as the figure its own page is built on: Magpie's prism, Colab's energy levels, the model
- * monitor's two spectra, the Tavern's clouds, ComfyUI's noise settling into a picture. Any other plugin gets an electron cloud of its own, from its id.
+ * monitor's two spectra, the Tavern's clouds, ComfyUI's noise settling into a picture, Geodesic's light bent by a mass, Ensemble's copies of one system in phase space. Any other plugin gets an electron cloud of its own, from its id.
  */
 import React, { useMemo } from "react";
 import type { MarketplaceItem } from "../../xuenessApi";
@@ -55,6 +55,38 @@ function Settling(): React.JSX.Element {
     {dots.map((dot, index) => <circle key={index} cx={dot.x.toFixed(1)} cy={dot.y.toFixed(1)} r={dot.size.toFixed(2)} fill={dot.light > 0.86 ? "#46c8ff" : "#eef1f7"} opacity={dot.light.toFixed(2)} stroke="none" />)}
   </>;
 }
+/** Light bent by a mass: u'' + u = 3Mu², the straightest way there is in curved space. */
+function Bent(): React.JSX.Element {
+  const rays = useMemo(() => [6.2, 7.4, 8.8, 10.6, 12.8, 15.4].map(b => {
+    const step = 0.012, reach = 40, points: string[] = [];
+    let phi = Math.asin(b / reach), u = 1 / reach, v = Math.cos(phi) / b;
+    for (let i = 0; i < 900 && u > 0.012 && u < 0.45; i += 1) {
+      if (i % 5 === 0) points.push(`${points.length ? 'L' : 'M'}${(200 - Math.cos(phi) / u * 9).toFixed(1)} ${(112 - Math.sin(phi) / u * 9).toFixed(1)}`);
+      v += (3 * u * u - u) * step; u += v * step; phi += step;
+    }
+    return points.join('');
+  }), []);
+  return <>
+    {[2.6, 4.4, 7, 11].map(r => <circle key={r} cx="200" cy="112" r={r * 9} stroke="#eef1f7" opacity={0.4 / r + 0.04} />)}
+    {rays.map((d, index) => <path key={index} d={d} stroke={index === 1 ? "#46c8ff" : "#8fb7ff"} strokeWidth={index === 1 ? 2 : 1.1} opacity={index === 1 ? 1 : 0.34} />)}
+    <circle cx="200" cy="112" r="18" fill="#10131a" stroke="#ffb347" strokeWidth="1.4" /><circle cx="262" cy="55" r="4.5" fill="#eef1f7" stroke="none" />
+  </>;
+}
+/** Many copies of one system in a double well: its energy lines, and where the copies are at one moment. */
+function Copies(): React.JSX.Element {
+  const { lines, dots } = useMemo(() => {
+    const height = (q: number): number => (q * q - 1) ** 2, x = (q: number): number => 200 + q * 88, y = (p: number): number => 60 - p * 25;
+    const lines = [0.35, 0.72, 1, 1.5, 2.3].map(energy => {
+      const upper: [number, number][] = [];
+      for (let q = -1.9; q <= 1.9; q += 0.02) { const rest = energy - height(q); if (rest >= 0) upper.push([x(q), Math.sqrt(2 * rest)]); }
+      return [1, -1].map(side => upper.map(([at, p], index) => `${index && at - upper[index - 1]![0] < 3 ? 'L' : 'M'}${at.toFixed(1)} ${y(side * p).toFixed(1)}`).join('')).join('');
+    });
+    let seed = 7; const random = (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }, dots: [number, number][] = [];
+    while (dots.length < 150) { const q = random() * 3.8 - 1.9, p = random() * 4.4 - 2.2; if (random() < Math.exp(-(p * p / 2 + height(q)) / 0.42)) dots.push([x(q), y(p)]); }
+    return { lines, dots };
+  }, []);
+  return <>{lines.map((d, index) => <path key={index} d={d} stroke="#eef1f7" opacity={index === 2 ? 0.5 : 0.16} />)}{dots.map(([cx, cy], index) => <circle key={index} cx={cx} cy={cy} r="1.7" fill={index % 3 ? "#ffc93c" : "#ff9238"} stroke="none" opacity=".9" />)}</>;
+}
 function OwnCloud({ id }: { id: string }): React.JSX.Element {
   const seed = seedOf(id), path = useMemo(() => cloudPath(orbitalFor(id), id, 96, 620, (seed % 100) / 32), [id, seed]);
   return <path d={path} transform="translate(200 60)" stroke={LINES[seed % LINES.length]} strokeWidth="1.35" opacity=".85" />;
@@ -63,6 +95,6 @@ function OwnCloud({ id }: { id: string }): React.JSX.Element {
 export function PluginPoster({ item }: { item: MarketplaceItem }): React.JSX.Element {
   const kind = typeof item.manifest.builtin === "string" ? item.manifest.builtin : "";
   return <svg className="xn-marketplace__poster" viewBox="0 -32 400 184" preserveAspectRatio="xMidYMid slice" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-    {kind === "magpie" ? <Prism /> : kind === "colab" ? <Levels /> : kind === "model_monitor" ? <Spectra /> : kind === "tavern" ? <Clouds /> : kind === "comfyui" ? <Settling /> : <OwnCloud id={item.id} />}
+    {kind === "magpie" ? <Prism /> : kind === "colab" ? <Levels /> : kind === "model_monitor" ? <Spectra /> : kind === "tavern" ? <Clouds /> : kind === "comfyui" ? <Settling /> : kind === "geodesic" ? <Bent /> : kind === "ensemble" ? <Copies /> : <OwnCloud id={item.id} />}
   </svg>;
 }

@@ -93,7 +93,10 @@
     "plugins/settings/usePanelHistory.ts",
     "plugins/settings/workbenchSettingsViews.ts",
     "ui/codeDisplaySettings.tsx",
-    "ui/ViewLoading.tsx"
+    "ui/ViewLoading.tsx",
+    "ui/contextMenu.tsx",
+    "ui/pictures.ts",
+    "ui/PictureViewer.tsx"
   ],
   "modules": [
     "runtime_config",

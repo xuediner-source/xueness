@@ -4,7 +4,7 @@
 
 技能、钩子、MCP 连接器与协作代理是内置功能，不再作为重复安装条目出现在扩展市场。
 
-Magpie 模型网关、Google Colab 模型部署、返回模型监测、酒馆和 ComfyUI 画室不随 Xueness 安装，也不在安装包或源码仓库里预置。打开扩展市场，选择插件并点击“下载并安装”，Xueness 才从官方插件仓库 [xuediner-source/xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace) 下载它；下载完成后，到插件管理中启用。下载失败或完整性校验失败时，插件不会变为可用。
+Magpie 模型网关、Google Colab 模型部署、返回模型监测、酒馆、ComfyUI 画室、测地线和系综不随 Xueness 安装，也不在安装包或源码仓库里预置。打开扩展市场，选择插件并点击“下载并安装”，Xueness 才从官方插件仓库 [xuediner-source/xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace) 下载它；下载完成后，到插件管理中启用。下载失败或完整性校验失败时，插件不会变为可用。
 
 未下载的插件只出现在扩展市场里：插件管理的功能插件目录、设置导航和模型列表都不显示它们，下载并启用后才出现。
 

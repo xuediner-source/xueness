@@ -3,6 +3,8 @@ const { randomBytes } = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const { readyOrigin } = require('./security.cjs');
 const { isPermissionsRequest } = require('./permissions.cjs');
+const { isControlMessage } = require('./computer-control.cjs');
+const { isHandMessage } = require('./hands.cjs');
 
 const POSIX_GROUP_DRAIN_MS = 3000;
 const TASKKILL_TIMEOUT_MS = 3000;
@@ -115,6 +117,10 @@ class Backend extends EventEmitter {
           this.emit('dialog', message);
         } else if (isPermissionsRequest(message)) {
           this.emit('permissions', message);
+        } else if (isControlMessage(message)) {
+          this.emit('computer-control', message);
+        } else if (isHandMessage(message)) {
+          this.emit('desktop-hand', message);
         } else if (isUpdateRequest(message)) {
           this.emit('update', message);
         } else if (message.type === 'update-policy' && typeof message.enabled === 'boolean'

@@ -78,7 +78,7 @@ function MountedPreview({ sessionId, path, startLine, endLine, loadPreview }: {
   if (state === "loading") return <p className="xn-zc-ref__status" role="status">{tr("正在读取预览…")}</p>;
   if (state === "error" || !body) return <p className="xn-zc-ref__status" role="alert">{tr("无法预览该文件")}</p>;
   return <>
-    {body.image ? <img className="xn-zc-ref__image" alt={path} src={body.image} /> : null}
+    {body.image ? <img className="xn-zc-ref__image" alt={path} src={body.image} data-picture="" tabIndex={0} role="button" /> : null}
     {body.text !== undefined ? <pre>{body.text}</pre> : null}
   </>;
 }

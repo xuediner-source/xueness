@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, session, Menu, dialog, shell, net, ipcMain, Tray, screen, systemPreferences, Notification } = require('electron');
+const { app, BrowserWindow, WebContentsView, session, Menu, clipboard, dialog, shell, net, ipcMain, Tray, screen, systemPreferences, Notification, globalShortcut } = require('electron');
 const { join, resolve } = require('node:path');
 const { existsSync, mkdirSync } = require('node:fs');
 const { Backend } = require('./backend.cjs');
@@ -7,6 +7,7 @@ const {
   isOwnedUrl,
   isAllowedSubframeUrl,
   isExternalUrl,
+  isPdfSubframeUrl,
   shouldAttachDesktopToken,
   applyResponseSecurityHeaders,
   installPermissionPolicy,
@@ -20,12 +21,15 @@ const { createDesktopNotifications } = require('./notifications.cjs');
 const { buildApplicationMenu, getNativeLabels, describeStartupFailure } = require('./native-labels.cjs');
 const { createDesktopStateStore } = require('./desktop-state-store.cjs');
 const { installProjectExplorer } = require('./project-explorer.cjs');
+const { installTextMenu } = require('./text-menu.cjs');
 const { autoUpdater } = require('electron-updater');
 const { configuredDataDirectory } = require('./data-directory.cjs');
 const { createInAppBrowser } = require('./in-app-browser.cjs');
 const { watchRenderer, offerRestart, confirmQuit } = require('./resilience.cjs');
+const { createComputerControlStrip } = require('./computer-control.cjs');
+const { createHands } = require('./hands.cjs');
 
-let window, backend, updater, background, notifications, inAppBrowser, desktopStateStore, quitting = false;
+let attachTextMenu, window, backend, updater, background, notifications, inAppBrowser, desktopStateStore, controlStrip, hands, quitting = false;
 let quitConfirmed = false, askingToQuit = false;
 /** Quit without the question about running tasks: the installer asks for it, or there is nothing left to lose. */
 const quitNow = () => { quitConfirmed = true; app.quit(); };
@@ -63,6 +67,7 @@ else {
     try { desktopStateStore?.flushSync?.(); } catch {}
     background?.dispose();
     notifications?.dispose();
+    controlStrip?.dispose(); hands?.dispose();
     void updater?.dispose();
     if (!quitting && (backend || inAppBrowser)) {
       event.preventDefault(); quitting = true;
@@ -99,7 +104,9 @@ function createMainWindow() {
     ...getWindowChromeOptions(process.platform),
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
       preload: join(__dirname, 'window-theme-preload.cjs'),
-      webSecurity: true, spellcheck: false, webviewTag: false } });
+      // The built-in PDF view is a plugin to Chromium, and the only one there is.
+      webSecurity: true, spellcheck: false, webviewTag: false, plugins: true } });
+  attachTextMenu?.(created);
   installWindowThemeSync({ ipcMain, window: created, getOrigin: () => backend.origin });
   inAppBrowser?.attachWindow(created);
   background = createDesktopBackground({ app, window: created, Tray, Menu, ipcMain, iconPath,
@@ -186,7 +193,7 @@ function attachWindowSecurity(target, origin) {
   });
   target.webContents.on('will-frame-navigate', details => {
     const allowed = details.isMainFrame === false
-      ? isAllowedSubframeUrl(details.url)
+      ? isAllowedSubframeUrl(details.url) || isPdfSubframeUrl(details.url, origin)
       : isOwnedUrl(details.url, origin);
     if (!allowed) details.preventDefault();
   });
@@ -204,6 +211,7 @@ async function start() {
   desktopStateStore = createDesktopStateStore(join(data, 'desktop-state-v1.json'));
   installDesktopStateStorage(desktopStateStore);
   installProjectExplorer({ ipcMain, getWindow: () => window, getBackend: () => backend, shell });
+  attachTextMenu = installTextMenu({ ipcMain, getWindow: () => window, getOrigin: () => backend?.origin, getLocale: () => desktopLocale, Menu, clipboard, isOwnedUrl });
   const assets = app.isPackaged ? join(process.resourcesPath, 'webapp') : join(root, 'webapp/dist');
   const command = frontDoorCommand({ env: process.env, packaged: app.isPackaged, root, resourcesPath: process.resourcesPath, assets,
     electronExecPath: process.execPath, electronNodeVersion: process.versions.node });
@@ -229,6 +237,13 @@ async function start() {
     getOwnerWindow: () => window,
     getBackend: () => backend,
   });
+  controlStrip = createComputerControlStrip({ BrowserWindow, screen, ipcMain, globalShortcut, getLabels: () => getNativeLabels(desktopLocale).computerControl,
+    showMain: showMainWindow, stop: sessionId => backend.reply({ type: 'computer-control-stop', sessionId }),
+    answer: (sessionId, question, yes) => backend.reply({ type: 'computer-control-answer', sessionId, question, yes }) });
+  hands = createHands({ app, shell, mainWindow: () => window, globalShortcut, showMain: showMainWindow });
+  backend.on('desktop-hand', message => { void hands.handle(message).then(ok => backend.reply({ id: message.id, ok }), () => backend.reply({ id: message.id, ok: false })); });
+  // Answered at once: an input waits for the strip to let the pointer through, never for more.
+  backend.on('computer-control', message => { try { controlStrip.update(message); } finally { backend.reply({ id: message.id, ok: true }); } });
   const sendPermissionReply = message => {
     try { if (message) backend.reply(message); } catch { /* The parent pipe may close during shutdown. */ }
   };
@@ -288,6 +303,7 @@ async function start() {
     finally { choosing = false; }
   });
   backend.on('failure', () => {
+    controlStrip.hide();
     if (quitting) return;
     void offerRestart({ dialog, getLocale: () => desktopLocale, quit: quitNow,
       relaunch: async () => { quitting = true; await Promise.allSettled([inAppBrowser?.dispose(), backend?.stop()]); app.relaunch(); app.exit(0); } });

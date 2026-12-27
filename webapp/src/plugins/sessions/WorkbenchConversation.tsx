@@ -32,6 +32,7 @@ import { TaskPlan } from "../planning/TaskPlan";
 import { ZCodeConversation } from "./ZCodeConversation";
 import { ConversationSelectionActions, type ConversationTextSelection } from './ConversationSelectionActions';
 import { FileReferences } from "../files/FilePeek";
+import { BotApprovals, BotPane, isBotChat } from "./BotsSlot";
 import { CommandReceiptRecovery } from './CommandReceiptRecovery';
 import type { useLivePermissionMode } from "./useLivePermissionMode";
 import type { SessionActivity } from "./workbenchSessionState";
@@ -135,17 +136,23 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
   // Delegated children still running in the background, for the bar above the composer.
   const runningSubagents = useMemo(() => displayTimelineRows.flatMap(row => row.kind === 'subagent' && row.status === 'running' ? [{ taskId: row.taskId, label: row.label }] : []), [displayTimelineRows]);
   const filePaths = useMemo(() => workspaceFiles.map(file => file.path), [workspaceFiles]);
+  // With a bot it is a chat: what belongs to the bench of a task (checks, timings, models, modes) is left out.
+  const bot = isBotChat(session, isPluginEffective);
   const { queueWithdrawals, handleWithdrawGuidance, handleCancelQueuedTurn, handleWithdrawQueuedTurn, handleSendNowQueuedTurn, handleEditQueuedMessage, handleReorderQueuedMessages, handleContinueQueuedMessages } = queue;
+  const approvals = <Approvals pending={session.pending} onApprove={handleApprove} onApproveAll={handleApproveAll} onReject={handleReject} onAllowProject={handleAllowProject} onAllowSession={handleAllowSession}
+    permissionMode={isPermissionMode(session.permission_mode) ? session.permission_mode : undefined} guardedAvailable={isPluginEffective('planning')}
+    onSwitchMode={async (p, mode) => { if (await handleApprove(p) === false) return false; return livePermissions.change(mode); }}
+    busy={busy || runRequestSessions.has(session.id)} />;
   return <FileReferences enabled={isPluginEffective('files') && !session.remote_connection} sessionId={session.id} root={session.root} files={filePaths} loadFiles={loadWorkspaceFiles}
       onOpenPanel={path => { void handleSelectFile(path); setPanel('files'); }} onQuote={fillSuggestion}>
-          <div className="xn-conversation">
+          <div className="xn-conversation" data-look={bot ? 'bot' : undefined}>
           {shareDialogOpen && <Suspense fallback={null}><ConversationShareDialog key={session.id} open session={session}
             onClose={() => setShareDialogOpen(false)} /></Suspense>}
           {goalEditorOpen && activeId && session?.id === activeId && isPluginEffective('planning') &&
             <Suspense fallback={null}><GoalEditorDialog key={`goal-editor:${activeId}`} sessionId={activeId} goal={session.goal}
               onClose={() => setGoalEditorOpen(false)} onSaved={() => void loadActive(activeId)} /></Suspense>}
           <div className="xn-conversation__status">
-          {isPluginEffective('model_monitor') && <Suspense fallback={null}><ModelMonitorHome key={session.id} sessionId={session.id}
+          {!bot && isPluginEffective('model_monitor') && <Suspense fallback={null}><ModelMonitorHome key={session.id} sessionId={session.id}
             providerId={choices.provider_id} requestedModel={choices.model ?? selectedComposerModel?.model} providerName={selectedComposerModel?.supplierName ?? selectedComposerModel?.name}
             running={activeSessionRunning} onOpenHistory={() => setPanel('model-monitor')} /></Suspense>}
           {isPluginEffective('planning') && (!lightweightLayout || session.goal?.mode === 'persistent') && <Suspense fallback={null}><SessionGoal sessionId={session.id} goal={session.goal}
@@ -158,10 +165,10 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
           {session.pause_reason && ["paused", "needs_review"].includes(session.status) && <p role="status" className="xn-run-recovery">{tf("暂停原因：{0}", [pauseReasonText(session.pause_reason, session.pause_code)])}</p>}
           {!!session.connector_failures?.length && isPluginEffective('mcp') && <Suspense fallback={null}><ConnectorNotice key={session.id} failures={session.connector_failures} onOpenSettings={() => openSettings('mcp')} /></Suspense>}
           {!!session.hook_problems?.length && isPluginEffective('hooks') && <Suspense fallback={null}><HookNotice key={session.id} problems={session.hook_problems} onOpenSettings={() => openSettings('hooks')} /></Suspense>}
-          {isPluginEffective('planning') && <Suspense fallback={null}><CompletionChecks compact openEditorRequest={deliveryEditorRequest?.id === session.id ? deliveryEditorRequest.version : 0}
+          {!bot && isPluginEffective('planning') && <Suspense fallback={null}><CompletionChecks compact openEditorRequest={deliveryEditorRequest?.id === session.id ? deliveryEditorRequest.version : 0}
             sessionId={session.id} completion={session.completion} items={session.delivery_requirements ?? []} disabled={busy || session.status === 'running'} onSaved={() => void handleRefreshAll()}
             onOpenFile={isPluginEffective('files') ? path => { void handleSelectFile(path); setPanel('files'); } : undefined} /></Suspense>}
-          {isPluginEffective('providers') && !startingTurn && <Suspense fallback={null}><RequestTiming session={session} /></Suspense>}
+          {!bot && isPluginEffective('providers') && !startingTurn && <Suspense fallback={null}><RequestTiming session={session} /></Suspense>}
           {activeRuntimeProfile === "lightweight" && isPluginEffective("providers") && isPluginEffective("diagnostics") &&
             <Suspense fallback={<p role="status">{tr("正在加载界面…")}</p>}><LocalRuntimeMonitor lightweight session={runtimeMonitorSession} onOpenLocalDeploy={() => setPanel('local-deploy')} /></Suspense>}
           </div>
@@ -253,10 +260,7 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
           {/* The approval docks where the user is about to act — above the composer — instead of pushing the conversation down. */}
           {session.pending && session.pending.length > 0 && (
             <div className="xn-conversation__approvals xn-composer-dock" data-docked="true">
-              <Approvals pending={session.pending} onApprove={handleApprove} onApproveAll={handleApproveAll} onReject={handleReject} onAllowProject={handleAllowProject} onAllowSession={handleAllowSession}
-                permissionMode={isPermissionMode(session.permission_mode) ? session.permission_mode : undefined} guardedAvailable={isPluginEffective('planning')}
-                onSwitchMode={async (p, mode) => { if (await handleApprove(p) === false) return false; return livePermissions.change(mode); }}
-                busy={busy || runRequestSessions.has(session.id)} />
+              {bot ? <BotApprovals sessionId={session.id}>{approvals}</BotApprovals> : approvals}
             </div>
           )}
             {runningSubagents.length > 0 && isPluginEffective('subagents') && <div className="xn-composer-dock"><Suspense fallback={null}><BackgroundTasksBar tasks={runningSubagents}
@@ -265,6 +269,7 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
               autoCheck={!activeSessionRunning} onRefresh={handleRefreshAll} onOpenSession={selectSession} />
             <Composer
               {...composer}
+              {...bot ? { controls: undefined, startActions: undefined } : {}}
               draftKey={`session:${session.id}`}
               workspaceKey={commandRoot || "default"}
               attachmentSessionId={session.id}
@@ -277,7 +282,7 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
               queueBusy={queueSubmittingSessions.has(session.id) || queueContinuingSessions.has(session.id)}
               stopping={stoppingSessions.has(session.id)}
               onStop={handleStop}
-              placeholder={tr("继续描述任务（/ 命令，@ 上下文，$ 技能）")}
+              placeholder={bot ? tf("跟 {0} 说…", [session.presentation!.assistant.name]) : tr("继续描述任务（/ 命令，@ 上下文，$ 技能）")}
             />
             {lightweightLayout && <LightweightStatusBar workspaceRoot={workspaceRoot}
               reportedUsage={extractReportedUsage(session.provider_usage)}
@@ -285,7 +290,9 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
               stopping={stoppingSessions.has(session.id)} interrupted={session.streaming?.status === "interrupted"}
               queueCount={(session.queued_messages ?? []).length} />}
           </div>
-          {contextSidepaneOpen && <Suspense fallback={null}><SessionContextPane key={session.id} session={session} rows={displayTimelineRows}
+          {contextSidepaneOpen && bot && <BotPane session={session} onOpen={selectSession} onPage={() => setPanel('ensemble')} onClose={() => setContextSidepaneOpen(false)}
+            {...isPluginEffective('files') ? { onOpenFile: (path: string) => { void handleSelectFile(path); setPanel('files'); }, onBrowseFiles: () => setPanel('files') } : {}} />}
+          {contextSidepaneOpen && !bot && <Suspense fallback={null}><SessionContextPane key={session.id} session={session} rows={displayTimelineRows}
             filesEnabled={isPluginEffective('files')} onOpenFile={path => { void handleSelectFile(path); setPanel('files'); }}
             onBrowseFiles={isPluginEffective('files') ? () => setPanel('files') : undefined} onClose={() => setContextSidepaneOpen(false)}
             subagents={isPluginEffective('subagents') && !lightweightLayout ? <Suspense fallback={null}><SubagentSidePane

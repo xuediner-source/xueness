@@ -122,7 +122,8 @@ function truthy(value: unknown): boolean {
   return ["1", "true", "yes", "on"].includes(pyStrip(String(value)).toLowerCase());
 }
 
-export type DirectoryReply = [number, unknown];
+/** Status, body, and for a body that is no JSON its type and headers. */
+export type DirectoryReply = [number, unknown, string?, Readonly<Record<string, string>>?];
 
 /** Python `directory_api.dispatch`. Returns null for an unsupported verb. */
 export function dispatchDirectory(method: string, parts: readonly string[], query: Record<string, unknown> | null, data: unknown, options: DirectoryHttpOptions = {}): DirectoryReply | null {

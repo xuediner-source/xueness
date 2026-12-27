@@ -19,8 +19,11 @@
     { "id": "desktop.permissions", "name": "系统权限真实状态与受限原生授权入口", "nameEn": "Actual system permission status and fixed native authorization actions" },
     { "id": "desktop.host_capability", "name": "宿主平台与一次性能力票据（实验，默认关闭）", "nameEn": "Host platform probe and one-time capability ticket (experimental, off by default)" },
     { "id": "desktop.notifications", "name": "等待审批、提问与运行结果的系统通知", "nameEn": "System notifications for approvals, questions and run results" },
+    {"id":"desktop.open_file","name":"用默认程序打开项目里的文档和媒体文件，不运行程序","nameEn":"Open documents and media of a project with the default program, never running programs"},
+    {"id":"desktop.text_menu","name":"文字的右键菜单：剪切、复制、粘贴、全选","nameEn":"Menu of the right mouse button for text: cut, copy, paste, select all"},
     { "id": "desktop.project_explorer", "name": "在系统资源管理器中打开已授权项目目录", "nameEn": "Open an authorized project directory in the system file manager" },
     {"id": "desktop.resilience", "name": "界面崩溃自动恢复、后端停止后一键重启、有任务运行时退出先确认", "nameEn": "Restores a crashed window, offers a restart when the backend stops, and asks before quitting with tasks running"},
+    {"id": "desktop.hands", "name": "替会操作电脑的插件打开网页链接、邮件草稿和你自己的文件夹，并让出前台窗口；不打开程序、脚本和文件", "nameEn": "Opens web links, mail drafts and your own folders for a plugin that works the computer, and gives up the front window; never opens programs, scripts or files"},
     {"id": "desktop.reveal_file", "name": "在系统文件管理器里显示工作区文件（不打开它）", "nameEn": "Show a workspace file in the system file manager without opening it"}
   ],
   "frontendModules": [
@@ -53,6 +56,8 @@
     "src/permissions.cjs",
     "src/native-labels.cjs",
     "src/notifications.cjs",
-    "src/project-explorer.cjs", "src/resilience.cjs"
+    "src/project-explorer.cjs",
+    "src/text-menu.cjs", "src/resilience.cjs",
+    "src/computer-control.cjs", "src/computer-control-preload.cjs", "src/computer-control.html", "src/computer-control-glow.html", "src/hands.cjs"
   ]
 }

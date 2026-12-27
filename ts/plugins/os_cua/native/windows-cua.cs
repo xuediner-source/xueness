@@ -30,11 +30,11 @@ public class CuaError : Exception {
 /// One input action as the plugin sends it (refs already resolved to runtime ids and window points).
 public class CuaAction {
   public string Type, WindowId, Button, Key, Text, Rid, Option, ToRid, Strategy;
-  public string Format, Prefix, Suffix, SelectionType, ActionName, Direction;
+  public string Format, Prefix, Suffix, SelectionType, ActionName, Direction, Label;
   public int X, Y, DeltaY, DeltaX, ToX, ToY, Count, Repeat, HoldMs, WaitMs;
   public double Pages;
   public string[] Modifiers;
-  public bool HasPoint, HasExpect; public int ExpectX, ExpectY, ExpectW, ExpectH;
+  public bool HasPoint, HasExpect, Browsers; public int ExpectX, ExpectY, ExpectW, ExpectH;
 }
 
 public static class Cua {
@@ -517,12 +517,12 @@ public static class Cua {
   static void AddState(AutomationElement element, AutomationElement.AutomationElementInformation info, string role, Hashtable node) {
     object pattern;
     if (role == "Edit" || role == "ComboBox" || role == "Spinner" || role == "Document") {
-      if (info.IsPassword) node["password"] = true;
+      if (Secret(info)) node["password"] = true;
       else if (element.TryGetCurrentPattern(ValuePattern.Pattern, out pattern)) {
         string value = Clip(((ValuePattern)pattern).Current.Value, MaxValue);
         if (value.Length > 0) node["value"] = value;
       }
-      if (!info.IsPassword && !node.ContainsKey("value") && (role == "Edit" || role == "Document") && element.TryGetCurrentPattern(TextPattern.Pattern, out pattern)) {
+      if (!Secret(info) && !node.ContainsKey("value") && (role == "Edit" || role == "Document") && element.TryGetCurrentPattern(TextPattern.Pattern, out pattern)) {
         try {
           string textVal = Clip(((TextPattern)pattern).DocumentRange.GetText(MaxValue), MaxValue);
           if (textVal.Length > 0) node["value"] = textVal;
@@ -561,7 +561,7 @@ public static class Cua {
         actions.Add("collapse");
       }
     }
-    if (!info.IsPassword && element.TryGetCurrentPattern(ValuePattern.Pattern, out pattern) && !((ValuePattern)pattern).Current.IsReadOnly) actions.Add("set_value");
+    if (!Secret(info) && element.TryGetCurrentPattern(ValuePattern.Pattern, out pattern) && !((ValuePattern)pattern).Current.IsReadOnly) actions.Add("set_value");
     if (element.TryGetCurrentPattern(RangeValuePattern.Pattern, out pattern) && !((RangeValuePattern)pattern).Current.IsReadOnly) actions.Add("range_value");
     if (element.TryGetCurrentPattern(ScrollItemPattern.Pattern, out pattern)) actions.Add("scroll_into_view");
     if (info.IsKeyboardFocusable && role != "Window") actions.Add("focus");
@@ -578,7 +578,7 @@ public static class Cua {
   // `filter` "interactive" keeps actionable controls and named text; structure in between is skipped and
   // its children rise to the nearest kept ancestor. "all" still skips unnamed layout containers. Every node
   // carries its UIA runtime id, from which the plugin gives it a ref that stays the same across snapshots.
-  public static Hashtable Snapshot(string windowId, string filter) {
+  public static Hashtable Snapshot(string windowId, string filter, bool boxes) {
     Hashtable window; IntPtr hwnd = Resolve(windowId, out window);
     Hashtable bounds = (Hashtable)window["bounds"];
     int originX = (int)bounds["x"], originY = (int)bounds["y"], width = (int)bounds["w"], height = (int)bounds["h"];
@@ -633,6 +633,7 @@ public static class Cua {
           if (!box.IsEmpty && !info.IsOffscreen) {
             int px = (int)(box.X + box.Width / 2) - originX, py = (int)(box.Y + box.Height / 2) - originY;
             if (px >= 0 && py >= 0 && px < width && py < height) { Hashtable point = new Hashtable(); point["x"] = px; point["y"] = py; node["point"] = point; }
+            if (boxes) { Hashtable size = new Hashtable(); size["x"] = (int)box.X - originX; size["y"] = (int)box.Y - originY; size["w"] = (int)box.Width; size["h"] = (int)box.Height; node["box"] = size; }
           }
           try { AddState(element, info, role, node); } catch (Exception) { }
           try {
@@ -718,7 +719,7 @@ public static class Cua {
         AutomationElement.AutomationElementInformation info = f.Current;
         string val = "";
         object p;
-        if (!info.IsPassword && f.TryGetCurrentPattern(ValuePattern.Pattern, out p)) val = ((ValuePattern)p).Current.Value ?? "";
+        if (!Secret(info) && f.TryGetCurrentPattern(ValuePattern.Pattern, out p)) val = ((ValuePattern)p).Current.Value ?? "";
         focusKey = RuntimeIdOf(f) + ":" + Clip(info.Name, 40) + ":" + Clip(val, 40);
       }
     } catch (Exception) { }
@@ -729,7 +730,7 @@ public static class Cua {
         if (target.TryGetCurrentPattern(TogglePattern.Pattern, out tp)) targetKey += "|t=" + ((TogglePattern)tp).Current.ToggleState.ToString();
         if (target.TryGetCurrentPattern(SelectionItemPattern.Pattern, out tp)) targetKey += "|s=" + ((SelectionItemPattern)tp).Current.IsSelected.ToString();
         if (target.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out tp)) targetKey += "|e=" + ((ExpandCollapsePattern)tp).Current.ExpandCollapseState.ToString();
-        if (!target.Current.IsPassword && target.TryGetCurrentPattern(ValuePattern.Pattern, out tp)) targetKey += "|v=" + Clip(((ValuePattern)tp).Current.Value ?? "", 40);
+        if (!Secret(target.Current) && target.TryGetCurrentPattern(ValuePattern.Pattern, out tp)) targetKey += "|v=" + Clip(((ValuePattern)tp).Current.Value ?? "", 40);
       } catch (Exception) { }
     }
     return front.ToInt64().ToString() + "|" + popup.ToInt64().ToString() + "|" + focusKey + targetKey;
@@ -780,8 +781,15 @@ public static class Cua {
     return false;
   }
 
+  // UI Automation without its client-side providers shows a classic Win32 or WinForms password box as an ordinary pane,
+  // so the window style ES_PASSWORD of an edit control counts as well.
+  static bool Secret(AutomationElement.AutomationElementInformation info) {
+    if (info.IsPassword) return true;
+    IntPtr own = new IntPtr(info.NativeWindowHandle);
+    return own != IntPtr.Zero && ClassOf(own).IndexOf("edit", StringComparison.OrdinalIgnoreCase) >= 0 && (GetWindowLong32(own, -16) & 0x20) != 0;
+  }
   static bool FocusIsPassword() {
-    try { AutomationElement focused = AutomationElement.FocusedElement; return focused != null && focused.Current.IsPassword; } catch (Exception) { return false; }
+    try { AutomationElement focused = AutomationElement.FocusedElement; return focused != null && Secret(focused.Current); } catch (Exception) { return false; }
   }
   static CuaError SecureField() { return new CuaError("secure_field", "The focused field is a password field. Ask the person to type it themselves."); }
 
@@ -885,7 +893,7 @@ public static class Cua {
 
   // set_value: a text field's whole value, or a slider's or spinner's number; read back to confirm.
   static Hashtable SetValue(IntPtr hwnd, AutomationElement target, string text) {
-    if (target.Current.IsPassword) throw SecureField();
+    if (Secret(target.Current)) throw SecureField();
     object pattern;
     if (target.TryGetCurrentPattern(ValuePattern.Pattern, out pattern)) {
       ValuePattern value = (ValuePattern)pattern;
@@ -1022,7 +1030,7 @@ public static class Cua {
   // Borrow the system clipboard on an STA thread, paste via Ctrl+V, and restore the user's previous clipboard formats.
   static Hashtable PasteText(IntPtr hwnd, AutomationElement target, CuaAction a) {
     if (String.IsNullOrEmpty(a.Text)) throw new CuaError("invalid_request", "paste requires non-empty text.");
-    if (target != null && target.Current.IsPassword) throw SecureField();
+    if (target != null && Secret(target.Current)) throw SecureField();
     Focus(hwnd);
     if (target != null) {
       try { target.SetFocus(); Thread.Sleep(80); }
@@ -1135,7 +1143,7 @@ public static class Cua {
 
   static Hashtable SelectTextRange(IntPtr hwnd, AutomationElement target, CuaAction a) {
     if (target == null) throw new CuaError("invalid_request", "select_text requires a ref from os_snapshot.");
-    if (target.Current.IsPassword) throw SecureField();
+    if (Secret(target.Current)) throw SecureField();
     string query = a.Text ?? "";
     if (query.Length == 0) throw new CuaError("invalid_request", "select_text requires non-empty text.");
     string prefix = a.Prefix ?? "", suffix = a.Suffix ?? "";
@@ -1357,14 +1365,15 @@ public static class Cua {
     return point;
   }
 
-  static void CheckWindowGuards(IntPtr hwnd, string app, bool pointer) {
+  // `lent`: the request comes from the one plugin the person allowed to work browser windows (platform.ts, AdapterScope).
+  static void CheckWindowGuards(IntPtr hwnd, string app, bool pointer, bool lent) {
     uint pid = 0;
     GetWindowThreadProcessId(hwnd, out pid);
     if (IsTargetElevated(pid)) throw new CuaError("input_blocked", "The target window runs elevated/administrator and cannot be driven.");
     if (String.IsNullOrEmpty(app) && pid > 0) {
       try { using (Process proc = Process.GetProcessById((int)pid)) { app = proc.ProcessName; } } catch (Exception) { }
     }
-    if (Browsers.Contains(app ?? "")) throw new CuaError("app_restricted", "Browser windows are read-only for OS Computer Use. Use the browser tools for web pages.");
+    if (!lent && Browsers.Contains(app ?? "")) throw new CuaError("app_restricted", "Browser windows are read-only for OS Computer Use. Use the browser tools for web pages.");
     if ((Terminals.Contains(app ?? "") || TerminalClasses.Contains(ClassOf(hwnd))) && !pointer) throw new CuaError("app_restricted", "Terminal windows accept clicks and scrolling only. Use the shell tool to run commands.");
     Hashtable dialog = ModalDialog(hwnd);
     if (dialog != null) throw DialogOpen(dialog);
@@ -1388,7 +1397,7 @@ public static class Cua {
       IntPtr hitHwnd = WindowFromPoint(targetPt);
       IntPtr rootHwnd = hitHwnd != IntPtr.Zero ? GetAncestor(hitHwnd, 2) : IntPtr.Zero;
       if (rootHwnd == IntPtr.Zero) rootHwnd = hitHwnd;
-      if (rootHwnd != IntPtr.Zero) CheckWindowGuards(rootHwnd, null, true);
+      if (rootHwnd != IntPtr.Zero) CheckWindowGuards(rootHwnd, null, true, a.Browsers);
       List<ushort> heldDirect = Held(a.Modifiers);
       if (type == "mouse_move") {
         if (a.HasPoint) {
@@ -1416,11 +1425,13 @@ public static class Cua {
     Hashtable bounds = (Hashtable)window["bounds"];
     string app = (string)window["app"] ?? "";
     bool pointer = type == "click" || type == "double_click" || type == "scroll" || type == "drag" || type == "mouse_move" || type == "mouse_down" || type == "mouse_up";
-    CheckWindowGuards(hwnd, app, pointer);
+    CheckWindowGuards(hwnd, app, pointer, a.Browsers);
     // Points taken from a screenshot are stale once the window has moved or changed size.
     if (a.HasExpect && ((int)bounds["x"] != a.ExpectX || (int)bounds["y"] != a.ExpectY || (int)bounds["w"] != a.ExpectW || (int)bounds["h"] != a.ExpectH))
       throw new CuaError("frame_stale", "The window has moved or changed size since that screenshot. Take a new os_screenshot (or use a ref from os_snapshot) and try again.");
     AutomationElement target = String.IsNullOrEmpty(a.Rid) ? null : FindElement(hwnd, a.Rid);
+    // What the caller judged by its name must still go by that name.
+    if (target != null && !String.IsNullOrEmpty(a.Label) && Clip(target.Current.Name, 120).Trim() != a.Label) throw new CuaError("element_changed", "That element changed its name meanwhile. Read the window again.");
     if (type == "set_value" || type == "select" || type == "select_text" || type == "perform_action") {
       if (target == null) throw new CuaError("invalid_request", "A ref from os_snapshot is required for " + type + ".");
       if (type == "set_value") return SetValue(hwnd, target, a.Text);
@@ -1472,8 +1483,8 @@ public static class Cua {
       }
       if ((type != "mouse_down" && type != "mouse_up") || a.HasPoint) from = ScreenPoint(hwnd, bounds, target, a.X, a.Y);
     }
-    if (target != null && type == "text" && target.Current.IsPassword) throw SecureField();
-    if (target != null && type == "key" && target.Current.IsPassword) {
+    if (target != null && type == "text" && Secret(target.Current)) throw SecureField();
+    if (target != null && type == "key" && Secret(target.Current)) {
       string k = a.Key ?? "";
       bool isChar = k.Length == 1 && (held.Count == 0 || (held.Count == 1 && held[0] == 0x10));
       if (isChar || IsPasteKey(k, held)) throw SecureField();

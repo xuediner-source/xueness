@@ -20,6 +20,8 @@ export function heroGreeting(now: Date): string {
 export type WorkbenchHeaderProps = {
   session?: WorkbenchSession | null;
   fallbackTitle?: string;
+  /** Instead of the project and the title: who the conversation is with. */
+  lead?: React.ReactNode;
   /** Beside the title: where this conversation came from (a sub-session's parent). */
   provenance?: React.ReactNode;
   /** The views of the conversation, at the right. */
@@ -46,15 +48,15 @@ export function HeaderMenuItem({ icon, danger, children, onClick, ...button }: O
  * with it on the left, the ways of looking at it on the right. Without a session or a
  * title it renders nothing; the start page has its own.
  */
-export function WorkbenchHeader({ session, fallbackTitle, provenance, navigation, actions, showPermissionMode = false, menuItems, pinned = false, onTogglePin, onRefresh, onRename, onDelete }: WorkbenchHeaderProps) {
+export function WorkbenchHeader({ session, fallbackTitle, lead, provenance, navigation, actions, showPermissionMode = false, menuItems, pinned = false, onTogglePin, onRefresh, onRename, onDelete }: WorkbenchHeaderProps) {
   if (!session && !fallbackTitle) return null;
   const title = session?.title || session?.task || fallbackTitle || tr("未命名任务");
   const project = session?.root?.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || undefined;
   const queued = session?.queued_messages?.length ?? 0, mode = showPermissionMode && session ? permissionChoices.find(choice => choice.value === (session.permission_mode ?? "build")) : undefined;
-  return <header aria-label={title} className="xn-topbar">
+  return <header aria-label={title} className={lead ? "xn-topbar xn-topbar--bot" : "xn-topbar"}>
     <div className="xn-topbar__lead">
-      {project && <span className="xn-topbar__project" title={session?.root}>{project}</span>}
-      <h2 title={title}>{title}</h2>
+      {lead ?? <>{project && <span className="xn-topbar__project" title={session?.root}>{project}</span>}
+      <h2 title={title}>{title}</h2></>}
       {(onRefresh || onTogglePin || onRename || onDelete || menuItems) && <details name={BAR_MENU} className="xn-topbar__menu" {...menuDismissal}>
         <summary aria-label={tr("更多操作")} data-tip={tr("更多操作")}><Ellipsis size={16} aria-hidden="true" /></summary>
         <div className="xn-topbar__popover">

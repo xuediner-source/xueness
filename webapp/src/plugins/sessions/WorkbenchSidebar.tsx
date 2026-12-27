@@ -5,7 +5,7 @@
  * XuenessWorkbenchContainer.
  */
 import React, { lazy, Suspense, useRef } from "react";
-import { Aperture, Beer, Blocks, Bot, CalendarClock, CircleHelp, Folder, GitBranch, House, Library, MessagesSquare, SquarePen } from "lucide-react";
+import { Aperture, Beer, Blocks, Bot, CalendarClock, CircleHelp, Folder, GitBranch, House, Library, MessagesSquare, Spline, SquarePen } from "lucide-react";
 import { t as tr } from "../../i18n";
 import type { ComposerCatalog } from "../../xuenessComposer";
 import type { SessionSummary } from "../../xuenessWorkbench";
@@ -17,6 +17,7 @@ import { IconGear, IconNewTask, IconSearch } from "../../ui/icons";
 import { hasProjectExplorer, openProjectExplorer } from '../desktop/projectExplorer';
 import { normalizeColorPalette } from "../settings/themeBoot";
 import type { WorkbenchSettings } from "../settings/useWorkbenchSettings";
+import { BotsInSidebar, listedElsewhere } from "./BotsSlot";
 import { ClaudexSidebarHeader, ClaudexSidebarRail } from "./ClaudexSidebar";
 import { SidebarResizeHandle, useSessionSidebarWidth } from "./SidebarResizeHandle";
 import { XuenessTaskList, type SidebarPreferences } from "./XuenessTaskList";
@@ -47,6 +48,7 @@ export function buildSidebarActions({ isPluginEffective, claudexAppearance, shor
     // Context Lens stays in the top bar's views.
     ...(isPluginEffective("tavern") && canShowPanel("tavern") ? [{ id: "tavern", icon: <Beer size={16} />, label: tr("酒馆"), onClick: () => setPanel("tavern") }] : []),
     ...(isPluginEffective("comfyui") && canShowPanel("comfyui") ? [{ id: "comfyui", icon: <Aperture size={16} />, label: tr("画室"), onClick: () => setPanel("comfyui") }] : []),
+    ...(isPluginEffective("geodesic") && canShowPanel("geodesic") ? [{ id: "geodesic", icon: <Spline size={16} />, label: tr("测地线"), onClick: () => setPanel("geodesic") }] : []),
     ...(isPluginEffective("automation") ? [{ id: "automations", icon: <CalendarClock size={16} />, label: tr("自动化"), onClick: () => setPanel("automations") }] : []),
     // Memory Ocean and Swarm are tabs in the top bar (WorkbenchViewSwitcher), in both appearances.
     ...(isPluginEffective("extensions") ? [{ id: "marketplace", icon: <Blocks size={16} />, label: tr("插件市场"), onClick: () => setPanel("marketplace") }] : []),
@@ -88,6 +90,8 @@ type WorkbenchSidebarProps = {
   selectSession: (id: string) => void;
   setError: (message: string) => void;
   refreshList: () => Promise<void>;
+  /** The bots of the ensemble plugin, above everything else that was talked about. */
+  bots?: { page: boolean; onOpen: (id: string) => void; onPage: () => void };
 };
 
 /** Where tasks and projects are kept. Folding and sorting are ways of looking and need no undo. */
@@ -96,7 +100,7 @@ const placement = ({ groups, hiddenProjectRoots, pinnedProjectRoots, projectLabe
 
 /** Sidebar body outside settings: actions, the session list and the archive. */
 export function WorkbenchSidebar({ sidebarActions, claudexAppearance, isPluginEffective, pluginEffectiveRef, liveSessions, activeId, busy, composerCatalog,
-  workspace, settings, listActions, selectSession, setError, refreshList }: WorkbenchSidebarProps) {
+  workspace, settings, listActions, selectSession, setError, refreshList, bots }: WorkbenchSidebarProps) {
   const { workspacePickerOpener, setWorkspacePickerMode, setWorkspacePicking, chooseWorkspace } = workspace;
   const { settingsValues, setSettingsValues, handleUpdateSetting } = settings;
   const { archiveProject, requestRename, deleteById, togglePin, archivedOpen, setArchivedOpen, archivedRevision, history } = listActions;
@@ -112,8 +116,9 @@ export function WorkbenchSidebar({ sidebarActions, claudexAppearance, isPluginEf
             actions={claudexAppearance ? sidebarActions.filter(action => action.id === 'new-task') : sidebarActions}
           />
           {isPluginEffective("sessions") && <>
-          {/* Tavern chats live in the Tavern's own space while it is on; with it off they stay reachable here. */}
-          <XuenessTaskList sessions={isPluginEffective('tavern') ? liveSessions.filter(item => item.plugin !== 'tavern') : liveSessions} activeId={activeId} busy={busy} compact={claudexAppearance}
+          {bots && <BotsInSidebar sessions={liveSessions} activeId={activeId} page={bots.page} onOpen={bots.onOpen} onPage={bots.onPage} />}
+          {/* Tavern chats live in the Tavern's own space and bots above while those plugins are on; with them off the chats stay reachable here. */}
+          <XuenessTaskList sessions={liveSessions.filter(item => !listedElsewhere(item, isPluginEffective))} activeId={activeId} busy={busy} compact={claudexAppearance}
             changesEnabled={isPluginEffective('files')}
             remoteEnabled={isPluginEffective('remote')}
             projectRoots={composerCatalog.roots.filter(root => root.path !== composerCatalog.isolatedRoot)}
@@ -166,6 +171,8 @@ type WorkbenchSidebarSlotsInput = {
   workspace: WorkspaceSelection;
   listActions: SessionListActions;
   selectSession: (id: string) => void;
+  /** Opens a conversation a plugin started, also one the list does not have yet. */
+  openPluginSession: (id: string) => void;
   setError: (message: string) => void;
   refreshList: () => Promise<void>;
 };
@@ -173,7 +180,7 @@ type WorkbenchSidebarSlotsInput = {
 /** Sessions-owned Shell sidebar slots: appearance, sizing, rail, header and body. */
 export function useWorkbenchSidebarSlots({
   panel, tavernSpace, activeId, busy, isPluginEffective, pluginEffectiveRef, settings, allowedPanels, canShowPanel, panelLabels,
-  setPanel, startNewTask, openCommandPalette, liveSessions, composerCatalog, workspace, listActions, selectSession, setError, refreshList,
+  setPanel, startNewTask, openCommandPalette, liveSessions, composerCatalog, workspace, listActions, selectSession, openPluginSession, setError, refreshList,
 }: WorkbenchSidebarSlotsInput): {
   claudexAppearance: boolean;
   shellSidebarProps: Pick<ShellProps, "sidebarWidth" | "sidebarResize" | "sidebarRail" | "sidebarHeader" | "sidebar">;
@@ -232,6 +239,7 @@ export function useWorkbenchSidebarSlots({
         selectSession={selectSession}
         setError={setError}
         refreshList={refreshList}
+        bots={isPluginEffective("ensemble") && canShowPanel("ensemble") ? { page: panel === "ensemble", onOpen: openPluginSession, onPage: () => setPanel("ensemble") } : undefined}
       />
     ),
   };

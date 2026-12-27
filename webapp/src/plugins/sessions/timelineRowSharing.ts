@@ -77,7 +77,7 @@ function isEqualTimelineRow(a: TimelineRow, b: TimelineRow): boolean {
       && a.steps === b.steps;
   }
   if (a.kind === "user" && b.kind === "user") {
-    return a.turnId === b.turnId && a.text === b.text && a.displayText === b.displayText && a.messageId === b.messageId && a.messageIndex === b.messageIndex && a.messageRevision === b.messageRevision;
+    return a.turnId === b.turnId && a.text === b.text && a.displayText === b.displayText && a.files?.length === b.files?.length && a.messageId === b.messageId && a.messageIndex === b.messageIndex && a.messageRevision === b.messageRevision;
   }
   if (a.kind === "assistant" && b.kind === "assistant") {
     return a.turnId === b.turnId && a.text === b.text && a.displayText === b.displayText && a.reasoning === b.reasoning && a.messageId === b.messageId && a.messageIndex === b.messageIndex && a.messageRevision === b.messageRevision && a.feedback === b.feedback && a.streaming === b.streaming

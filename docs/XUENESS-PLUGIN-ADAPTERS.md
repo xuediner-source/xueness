@@ -21,6 +21,8 @@
 - **返回模型监测**（`model_monitor`）：被动对比请求型号与上游响应报告的型号，不额外发送探测请求。
 - **酒馆**（`tavern`）：支持 SillyTavern 兼容的角色卡、世界书、预设与人设。
 - **ComfyUI 画室**（`comfyui`）：文本模型写提示词和工作流，本机的 ComfyUI 画图和做视频，并按显卡推荐生成模型。ComfyUI（GPL-3.0）是独立程序，插件只经本机接口使用它，不含其代码。见 [ComfyUI 画室](xueness-comfyui-studio.md)。
+- **测地线**（`geodesic`）：说一句话，它就在眼前的窗口里点、按、输入，或者在画面上教你。以 freefall（MIT）为基础移植，由 Xueness 自己维护。见 [测地线](xueness-geodesic.md)。
+- **系综**（`ensemble`）：自己的一组机器人，各有说明、记忆、技能、定时任务和权限，在普通对话里工作。以 OpenBot（MIT）公开的部分为基础移植，由 Xueness 自己维护。见 [系综](xueness-ensemble.md)。
 
 未下载的可选插件只出现在扩展市场中，不出现在功能插件目录、设置导航或模型列表中；在扩展市场下载校验通过并到“设置 → 插件”启用后才生效。详细下载、签名更新与移除流程见 [插件按需下载与文件夹技能](optional-plugins-and-folder-skills.md)。
 

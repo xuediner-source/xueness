@@ -14,6 +14,7 @@ import type { RecentWorkspaceDirectory } from "../../xuenessWorkspaces";
 import { IconXuenessMark } from "../../ui/icons";
 import { optionalComponent } from "../extensions/optionalFrontend";
 import type { RemoteSessionAdapter } from "../remote/remoteSessionAdapter";
+import { listedElsewhere } from "./BotsSlot";
 import { CommandReceiptRecovery } from "./CommandReceiptRecovery";
 import { ConversationTimelineViewport } from "./ConversationTimelineViewport";
 import { OrbitMap } from "./OrbitMap";
@@ -26,6 +27,7 @@ import type { WorkbenchSessionData } from "./useWorkbenchSessionData";
 const StarterIdeas = lazy(() => import("./StarterIdeas").then(module => ({ default: module.StarterIdeas })));
 /** providers.local_deploy: on the lightweight start page, and anywhere no model is set up yet. */
 const LocalDeployEntry = lazy(() => import("../providers/localDeploy/LocalDeployEntry"));
+const RunningStrip = lazy(() => import("./running/RunningStrip").then(module => ({ default: module.RunningStrip })));
 const StartPageRemoteDialog = lazy(() => import("./StartPageRemoteDialog"));
 const ModelMonitorHome = optionalComponent<{
   sessionId?: string;
@@ -110,7 +112,7 @@ export function WorkbenchStartView({
   appendTextToComposer, notice,
 }: WorkbenchStartViewProps) {
   // The Tavern keeps its own chats while it is on; they stay out of the workbench's start page.
-  const orbitSessions = isPluginEffective("tavern") ? liveSessions.filter(item => item.plugin !== "tavern") : liveSessions;
+  const orbitSessions = liveSessions.filter(item => !listedElsewhere(item, isPluginEffective));
   // Lightweight mode needs a model first, so someone without any must see the way to one here as well.
   const noModelYet = !composerCatalogLoading && !composerCatalogError && !composerCatalog.models.some(model => model.configured);
   return (
@@ -131,6 +133,7 @@ export function WorkbenchStartView({
             </h1>
             <p className="xn-hero__hint">{tr("描述你想完成的事，Xueness 会在你的工作区里执行。")}</p>
             {!lightweightLayout && notice}
+            {isPluginEffective("sessions") && <Suspense fallback={null}><RunningStrip model={selectedComposerModel} sessions={liveSessions} isPluginEffective={isPluginEffective} setPanel={setPanel} selectSession={selectSession} /></Suspense>}
           </div>
           {(lightweightLayout || noModelYet) && isPluginEffective("providers") && (
             <Suspense fallback={null}><LocalDeployEntry variant="home" onOpen={() => setPanel("local-deploy")} /></Suspense>

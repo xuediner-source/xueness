@@ -17,6 +17,10 @@ export interface OptionalToolEnv {
   modelInput?: { image?: boolean; pdf?: boolean };
   /** The user chose full access for this run: the workspace folders are no limit. Set by the host only. */
   unrestricted?: boolean;
+  /** The conversation, and the plugin's own tag on it (`plugin_refs`). Set by the host only. */
+  session?: { id: string; ref: string | null };
+  /** The host's own; a package is given `session` instead. */
+  currentSession?: () => Record<string, unknown> | null;
 }
 
 export interface OptionalToolResult {
@@ -66,6 +70,13 @@ export interface OptionalAgentToolsOptions {
   exportName?: string;
 }
 
+/** A package learns which conversation calls it, and of the tags on that conversation only its own. */
+function sessionFor(plugin: string, session: Record<string, unknown> | null | undefined): Pick<OptionalToolEnv, "session"> {
+  if (typeof session?.id !== "string") return {};
+  const refs = session.plugin_refs, ref = refs !== null && typeof refs === "object" ? (refs as Record<string, unknown>)[plugin] : null;
+  return { session: { id: session.id, ref: typeof ref === "string" ? ref : null } };
+}
+
 const failure = (code: string, message: string): OptionalToolResult => ({ ok: false, output: message, error: { code, message } });
 
 export function optionalAgentTools(options: OptionalAgentToolsOptions): OptionalBridgedTool[] {
@@ -102,6 +113,7 @@ export function optionalAgentTools(options: OptionalAgentToolsOptions): Optional
             ...(toolEnv.signal ? { signal: toolEnv.signal } : {}),
             ...(toolEnv.modelInput ? { modelInput: toolEnv.modelInput } : {}),
             ...(unrestricted?.(toolEnv.roots) ? { unrestricted: true } : {}),
+            ...sessionFor(id, toolEnv.currentSession?.()),
           });
         } catch (error) {
           return failure(toolEnv.signal?.aborted ? "cancelled" : "tool_failed", error instanceof Error ? error.message : String(error));

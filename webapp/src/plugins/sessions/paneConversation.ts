@@ -8,6 +8,7 @@ import {
 import { markArchivedToolRows } from './conversationCompaction';
 import { withPlainAnswers } from './plainWords';
 import { projectReferenceRows } from './referenceRows';
+import { withSentFiles } from './sentFiles';
 import { projectSubagentRows } from './subagentRows';
 
 /** The task list itself shows what a list update changed (planning/TaskPlan.tsx); only one that failed says something more. */
@@ -29,5 +30,5 @@ export function projectSnapshotTimelineRows(snapshot: ConversationSnapshot, file
     snapshot.session.task,
   );
   const rows = hydrateTimelineJournalRows(rowsWithTask, journal, history, timing).filter(row => !isListUpdate(row));
-  return projectSubagentRows(withPlainAnswers(projectReferenceRows(markArchivedToolRows(rows, journal), journal, { filesEffective })), journal);
+  return projectSubagentRows(withPlainAnswers(withSentFiles(projectReferenceRows(markArchivedToolRows(rows, journal), journal, { filesEffective }), journal)), journal);
 }

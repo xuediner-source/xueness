@@ -27,6 +27,7 @@ export * from './dynamic-evaluate.ts';
 export * from './dynamic-store.ts';
 export * from './dynamic-engine.ts';
 export * from './dynamic-service.ts';
+export * from './dynamic-activity.ts';
 export * from './dynamic-blocked-reminder.ts';
 export * from './dynamic-lifecycle.ts';
 export * from './dynamic-http.ts';

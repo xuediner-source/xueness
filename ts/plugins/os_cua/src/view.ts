@@ -128,10 +128,10 @@ export function refusalHint(code: string, input: boolean): { status: DispatchSta
   if (input && ["input_unknown", "typing_interrupted", "action_failed", "execution_failed", "helper_failed", "timeout"].includes(bare)) {
     return { status: "possibly_sent", retry: "reobserve", text: RECEIPT.possibly_sent };
   }
-  if (["window_changed", "window_unresolved", "element_stale", "element_offscreen", "target_moved", "point_covered", "point_outside_window", "frame_stale", "frame_dispatch_identity_mismatch", "dialog_open", "unknown_ref", "option_not_found"].includes(bare)) {
+  if (["window_changed", "window_unresolved", "element_stale", "element_offscreen", "target_moved", "point_covered", "point_outside_window", "frame_stale", "frame_dispatch_identity_mismatch", "dialog_open", "unknown_ref", "option_not_found", "element_changed"].includes(bare)) {
     return { status: "not_sent", retry: "reobserve", text: RECEIPT.not_sent + " Observe the window again (os_snapshot), then act on what it shows." };
   }
-  if (["window_not_focused", "busy", "no_desktop", "cancelled"].includes(bare)) return { status: "not_sent", retry: "retry", text: RECEIPT.not_sent + " It is safe to try again." };
+  if (["window_not_focused", "busy", "no_desktop", "cancelled", "secure_unknown"].includes(bare)) return { status: "not_sent", retry: "retry", text: RECEIPT.not_sent + " It is safe to try again." };
   // A password field, a stop the person pressed and an app they restricted are their decisions, not obstacles: those
   // refusals fall through to the last line, which also says not to get around them with another technology.
   if (["invalid_argument", "invalid_request", "unsupported", "action_unavailable", "value_unsupported", "value_readonly", "select_unsupported", "not_selectable", "element_unfocusable", "element_disabled", "controller_busy"].includes(bare)) {

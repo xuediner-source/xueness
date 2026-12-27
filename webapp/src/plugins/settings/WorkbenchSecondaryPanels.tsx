@@ -16,7 +16,7 @@ import type { WorkbenchSettings } from "./useWorkbenchSettings";
 import type { resolvePaneSidePanelBinding } from "../sessions/paneSidePanelBinding";
 import {
   BrowserPanel, CapabilitiesPanel, ContextLensPanel, DiffView, DirectoryBrowser, FileBrowser,
-  ColabPanel, ComfyuiStudio, LocalDeployPage, MagpiePanel, MemoryOcean, ModelManager, ModelMonitorPanel, RemoteConnections, SubagentSidePane,
+  ColabPanel, ComfyuiStudio, EnsemblePage, GeodesicPage, LocalDeployPage, MagpiePanel, MemoryOcean, ModelManager, ModelMonitorPanel, RemoteConnections, SubagentSidePane,
   SwarmPanel, TavernPanel, TerminalPanel, WorkbenchSettingsPanel, WorkflowPanel,
   XuenessAutomationsPanel, XuenessDiagnosticsPanel, XuenessGitView, XuenessMarketplace, XuenessMcpTools,
   XuenessPluginManager, XuenessUsageSettings,
@@ -114,6 +114,11 @@ function renderSecondaryPanel({
     case "comfyui":
       // The studio is a space of its own, like the Tavern: leaving it goes back to the conversation.
       return <ComfyuiStudio onOpenModels={() => setPanel("providers")} onAskInChat={text => { startNewTask(); appendTextToComposer(null, text); }} onExit={() => setPanel("chat")} />;
+    case "geodesic":
+      return <GeodesicPage onOpenModels={() => setPanel("providers")} onOpenPlugins={() => setPanel("plugins")} />;
+    case "ensemble":
+      // A bot's conversation is an ordinary one; it opens like any other.
+      return <EnsemblePage onOpenSession={id => openTavernSession(id)} onOpenModels={() => setPanel("providers")} />;
     case "model-monitor":
       return <ModelMonitorPanel />;
     case "diagnostics":
@@ -147,7 +152,7 @@ function renderSecondaryPanel({
     case "directory":
       return <DirectoryBrowser currentPath={filesPanel.dirListing?.path ?? null} crumbs={filesPanel.dirListing?.crumbs} entries={filesPanel.dirListing?.entries ?? []}
         error={filesPanel.dirError} truncated={filesPanel.dirListing?.truncated ?? false} loading={filesPanel.dirLoading}
-        onNavigate={filesPanel.browseDirectory} onOpenFile={filesPanel.handleSelectFile} onCreateDir={filesPanel.handleCreateDir} />;
+        onNavigate={filesPanel.browseDirectory} onCreateDir={filesPanel.handleCreateDir} />;
     case "providers":
       return (
         <ModelManager onOpenLocalDeploy={() => setPanel("local-deploy")} focusProviderId={defaultModel.providerFocusId} runtimeMonitorEnabled={isPluginEffective("providers") && isPluginEffective("diagnostics")} onSelect={id => { composer.selectProviderForCurrentRun(id); setPanel("chat"); }}

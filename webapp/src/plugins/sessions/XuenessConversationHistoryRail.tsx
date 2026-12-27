@@ -34,7 +34,7 @@ export function buildConversationHistoryItems(rows: TimelineRow[]): Conversation
       const item: ConversationHistoryItem = {
         turnId: row.turnId,
         seq: row.seq,
-        userText: row.continuation ? [continuationLabel(row.continuation), row.continuation.note].filter(Boolean).join(' · ') : previewText(row.text),
+        userText: row.continuation ? [continuationLabel(row.continuation), row.continuation.note].filter(Boolean).join(' · ') : previewText((row.displayText ?? row.text).trim() || row.files?.map(file => file.name).join('、') || ''),
         isRunning: false,
       };
       itemByGroup.set(groupKey, item);

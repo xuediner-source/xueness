@@ -122,7 +122,7 @@ function Tree({ tree, marks, selectedPath, spot, onSelect }: { tree: FileTreeCon
 function Entry({ entry, mark, changed, selected, tabStop, onOpen }: { entry: TreeEntry; mark: ChangeMark | undefined; changed: boolean; selected: boolean; tabStop: boolean; onOpen: () => void }): React.JSX.Element {
   const folder = entry.kind === "folder";
   return (
-    <button type="button" role="treeitem" className="xn-files__row" data-path={entry.path} data-kind={entry.kind} data-ignored={entry.ignored || undefined} data-testid={`file-item-${entry.path}`}
+    <button type="button" role="treeitem" className="xn-files__row" data-menu={folder ? "folder" : "file"} data-menu-value={entry.path} data-menu-exact="" data-path={entry.path} data-kind={entry.kind} data-ignored={entry.ignored || undefined} data-testid={`file-item-${entry.path}`}
       aria-level={entry.depth} aria-expanded={folder ? entry.open : undefined} aria-selected={selected} tabIndex={tabStop ? 0 : -1} title={entry.ignored ? tf("{0}（查找时会略过）", [entry.name]) : entry.name}
       style={{ "--depth": entry.depth } as React.CSSProperties} onClick={onOpen}>
       {folder ? <><ChevronRight size={13} aria-hidden="true" className="xn-files__chevron" /><span className="xn-files__name">{entry.name}</span></> : <FileChip name={entry.name} />}

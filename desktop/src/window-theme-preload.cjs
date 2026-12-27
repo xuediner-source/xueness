@@ -152,6 +152,11 @@ if (window.top === window) {
   contextBridge.exposeInMainWorld('xuenessDesktopProjects', Object.freeze({
     openDirectory(root) { return ipcRenderer.invoke('xueness:open-project', root); },
     revealFile(root, file) { return ipcRenderer.invoke('xueness:reveal-file', root, file); },
+    openFile(root, file) { return ipcRenderer.invoke('xueness:open-file', root, file); },
+  }));
+  // The words of a menu for text fields: what a click there does is what the keyboard shortcut does.
+  contextBridge.exposeInMainWorld('xuenessDesktopEdit', Object.freeze({
+    run(command) { return ipcRenderer.invoke('xueness:edit', command); },
   }));
   contextBridge.exposeInMainWorld('xuenessDesktopStorage', Object.freeze({
     getItem(key) {
@@ -249,7 +254,8 @@ if (window.top === window) {
     sync();
     const command = (_event, action) => {
       if (!action || typeof action !== 'object') return;
-      if (action.kind === 'new' || (action.kind === 'session' && typeof action.id === 'string' && /^[a-f0-9]{32}$/.test(action.id))) {
+      if (action.kind === 'panel' && action.panel === 'geodesic') window.dispatchEvent(new CustomEvent('xueness:desktop-command', { detail: { kind: 'panel', panel: 'geodesic' } }));
+      else if (action.kind === 'new' || (action.kind === 'session' && typeof action.id === 'string' && /^[a-f0-9]{32}$/.test(action.id))) {
         window.dispatchEvent(new CustomEvent('xueness:desktop-command', { detail: action.kind === 'new' ? { kind: 'new' } : { kind: 'session', id: action.id } }));
       }
     };

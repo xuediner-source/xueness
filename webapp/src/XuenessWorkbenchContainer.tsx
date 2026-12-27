@@ -78,10 +78,16 @@ import { useWorkbenchSidebarSlots } from "./plugins/sessions/WorkbenchSidebar";
 import { WorkbenchNotice } from "./plugins/sessions/WorkbenchNotice";
 import { preloadViews } from "./plugins/settings/preloadViews";
 import { ViewLoading } from "./ui/ViewLoading";
+import { ContextMenuHost } from "./ui/contextMenu";
+import { FileActionsContext, useFileMenus } from "./plugins/files/fileActions";
+import { useFileActions } from "./plugins/files/useFileActions";
+import { useActivityPolling } from "./plugins/sessions/running/activityStore";
 export { evaluateWorkbenchGlobalKey, type WorkbenchGlobalKeyAction } from './plugins/settings/workbenchShortcutActions';
 export { shouldIgnoreSessionResponse, createCleanSessionTransientState } from './plugins/sessions/workbenchSessionState';
 export { composerModelRecoveryFor, shouldPreservePersistedDefaultDraftScope, shouldHydrateEmptyPrimaryDraftScope } from './plugins/sessions/workbenchDrafts';
 
+const RunningNoteStack = lazy(() => import("./plugins/sessions/running/RunningNoteStack").then(module => ({ default: module.RunningNoteStack })));
+const PictureViewer = lazy(() => import("./ui/PictureViewer").then(module => ({ default: module.PictureViewer })));
 const WorkbenchSecondaryPanel = lazy(() => import("./plugins/settings/WorkbenchSecondaryPanels").then(module => ({ default: module.WorkbenchSecondaryPanel })));
 
 export function XuenessWorkbenchContainer() {
@@ -169,7 +175,8 @@ export function XuenessWorkbenchContainer() {
     session={session} activeId={activeId} panel={panel} panelLabel={panelLabels[panel]} viewSwitcher={viewSwitcher}
     lightweightLayout={lightweightLayout} busy={busy} activeSessionRunning={activeSessionRunning} isPluginEffective={isPluginEffective}
     beginFork={fork.beginFork} contextSidepaneOpen={contextSidepaneOpen} setContextSidepaneOpen={setContextSidepaneOpen}
-    setDeliveryEditorRequest={setDeliveryEditorRequest} setShareDialogOpen={setShareDialogOpen} listActions={listActions} sessions={liveSessions} selectSession={selectSession} />;
+    setDeliveryEditorRequest={setDeliveryEditorRequest} setShareDialogOpen={setShareDialogOpen} listActions={listActions} sessions={liveSessions} selectSession={selectSession}
+    running={{ model: sessionCore.selectedComposerModel, setPanel, openSettings: isPluginEffective("settings") ? () => setPanel("settings") : undefined }} />;
 
   // Optional plugins declaring `<id>.stage` own an independent space (their panel, and for the Tavern its stage-rendered chats).
   const stagePlugins = pluginCatalog.filter(plugin =>
@@ -186,7 +193,7 @@ export function XuenessWorkbenchContainer() {
     panel, activeId, session, page: activeStagePanel,
     effective: isPluginEffective("sessions") && activeStagePlugin !== null && activeStagePanel !== null,
   });
-  const openTavernSession = (id: string, modelId?: string | null) => { selectSession(id); if (modelId) { loadedSessionChoices.current = id; composer.selectProviderForCurrentRun(modelId); } setPanel("chat"); };
+  const openTavernSession = (id: string, modelId?: string | null) => { selectSession(id); if (!sessions.some(item => item.id === id)) void refreshList(); if (modelId) { loadedSessionChoices.current = id; composer.selectProviderForCurrentRun(modelId); } setPanel("chat"); };
   const secondaryPanel = (which: Exclude<WorkbenchPanel, "chat">) => <WorkbenchSecondaryPanel which={which}
     panel={panel} setPanel={setPanel} activeId={activeId} activeIdRef={activeIdRef} session={session} busy={busy} locale={locale} isPluginEffective={isPluginEffective} settings={settings}
     capabilityKinds={pluginAvailability.capabilityKinds} capSections={capSections} loadCapSlot={loadCapSlot} pluginCatalog={pluginCatalog} pluginCatalogLoading={pluginCatalogLoading}
@@ -199,20 +206,24 @@ export function XuenessWorkbenchContainer() {
 
   const { claudexAppearance, shellSidebarProps } = useWorkbenchSidebarSlots({
     panel, tavernSpace, activeId, busy, isPluginEffective, pluginEffectiveRef, settings, allowedPanels, canShowPanel, panelLabels,
-    setPanel, startNewTask, openCommandPalette, liveSessions, composerCatalog, workspace, listActions, selectSession, setError, refreshList,
+    setPanel, startNewTask, openCommandPalette, liveSessions, composerCatalog, workspace, listActions, selectSession, openPluginSession: openTavernSession, setError, refreshList,
   });
   useEffect(() => {
     if (activeId) preloadWorkbenchConversation();
   }, [activeId]);
   useEffect(() => pluginCatalogReady ? preloadViews() : undefined, [pluginCatalogReady]);
+  const fileActions = useFileActions({ activeId, session, filesPanel, isPluginEffective, setPanel, appendTextToComposer });
+  useFileMenus(fileActions);
+  useActivityPolling(isPluginEffective("sessions") && pluginCatalogReady, activity.runRequestSessions.size > 0 || liveSessions.some(item => item.status === "running"));
 
   return (
     <CodeDisplayProvider settings={settingsValues.codePreviewSettings} dark={settings.darkTheme}>
+      <FileActionsContext.Provider value={fileActions}>
       {isPluginEffective('onboarding') && isPluginEffective('desktop') && <Suspense fallback={null}>
         <DesktopPermissionOnboarding enabled={isPluginEffective('onboarding')} desktopEnabled={isPluginEffective('desktop')} />
       </Suspense>}
       <DesktopWorkbenchBridges isPluginEffective={isPluginEffective} busy={busy} activeId={activeId} locale={locale}
-        dark={settings.darkTheme} sessions={liveSessions} onNew={startNewTask} onSession={panes.selectTraySession} />
+        dark={settings.darkTheme} sessions={liveSessions} onNew={startNewTask} onSession={panes.selectTraySession} onPanel={setPanel} />
       <Shell
         titlebar={buildDesktopTitlebar({ isPluginEffective, busy, historyPosition, navigateHistory, panel, tavernSpace, setSidebarToggleToken, setPanel,
           viewSwitcher: <WorkbenchViewSwitcher<WorkbenchPanel> layout="list" value={panel} onChange={setPanel} options={panelOptions(lightweightLayout)} /> })}
@@ -297,6 +308,10 @@ export function XuenessWorkbenchContainer() {
           permissionDialog={runPermission.dialog} fork={fork} sessionTitles={sessions.map(item => item.title ?? "")}
         />
       </Shell>
+      <ContextMenuHost />
+      <Suspense fallback={null}><PictureViewer /></Suspense>
+      <Suspense fallback={null}><RunningNoteStack enabled={isPluginEffective("sessions") && settingsValues.runningNoticesEnabled !== false} activeId={activeId} panel={panel} setPanel={setPanel} selectSession={selectSession} canShow={canShowPanel} /></Suspense>
+      </FileActionsContext.Provider>
     </CodeDisplayProvider>
   );
 }

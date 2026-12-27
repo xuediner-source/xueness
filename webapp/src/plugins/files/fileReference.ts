@@ -10,6 +10,10 @@ export type FileReferenceHost = {
   /** The file this reference means in the current workspace, or null when it is not one. */
   resolve: (reference: FileReference) => FileReference | null;
   open: (target: FileReference) => void;
+  /** Shows a file that is no file of the workspace, or no longer the same: what was sent with a message. */
+  show?: (name: string, file: import('./FileView').ShownFile) => void;
+  /** The address of a picture in the workspace, for a reply that shows it. */
+  picture?: (path: string) => string;
 };
 
 /** Null outside a conversation with a workspace: references then stay plain text. */
@@ -19,7 +23,7 @@ const PLACE = /^(.+?)(?::(\d{1,7})(?::\d{1,6})?(?:\s?[-–]\s?(\d{1,7}))?|#L(\d{
 const EXTENSION = /\.([A-Za-z][A-Za-z0-9]{0,9})$/u;
 const BARE_NAMES = /^(?:Dockerfile|Makefile|Procfile|Gemfile|Rakefile|LICENSE|CODEOWNERS|\.[a-z][\w.-]{1,30})$/u;
 /** `example.com` and `Array.map` have a dot too; without a folder or a line only real source names count. */
-const KNOWN = /\.(?:[cm]?[jt]sx?|json[c5]?|py|rs|go|java|kt|kts|swift|c|h|cc|cpp|hpp|cs|rb|php|lua|sh|bash|zsh|ps1|psm1|bat|cmd|sql|vue|svelte|astro|css|scss|less|html?|md|mdx|txt|rst|csv|tsv|ya?ml|toml|ini|cfg|conf|xml|svg|png|jpe?g|gif|webp|pdf|docx|xlsx|pptx|lock|env|gradle|proto|graphql|tf|ipynb|log|diff|patch)$/iu;
+const KNOWN = /\.(?:[cm]?[jt]sx?|json[c5]?|py|rs|go|java|kt|kts|swift|c|h|cc|cpp|hpp|cs|rb|php|lua|sh|bash|zsh|ps1|psm1|bat|cmd|sql|vue|svelte|astro|css|scss|less|html?|md|mdx|txt|rst|csv|tsv|ya?ml|toml|ini|cfg|conf|xml|svg|png|jpe?g|gif|webp|avif|bmp|ico|pdf|docx|xlsx|pptx|doc|xls|ppt|mp3|wav|ogg|m4a|flac|mp4|webm|mov|zip|lock|env|gradle|proto|graphql|tf|ipynb|log|diff|patch)$/iu;
 
 export function parseFileReference(text: string): FileReference | null {
   const value = text.trim();
@@ -35,6 +39,12 @@ export function parseFileReference(text: string): FileReference | null {
   if (/\s/u.test(path) && !(path.includes("/") && KNOWN.test(name))) return null;
   if (!first && !path.includes("/") && !KNOWN.test(name) && !BARE_NAMES.test(name)) return null;
   return { path, ...first ? { line: first, ...last > first ? { endLine: last } : {} } : {} };
+}
+
+/** The path inside the workspace of a full path, or null when it lies elsewhere. */
+export function pathInWorkspace(root: string | null | undefined, full: string): string | null {
+  const base = (root ?? "").replaceAll("\\", "/").replace(/\/+$/u, ""), path = full.replaceAll("\\", "/"), fold = (value: string): string => /^[A-Za-z]:/u.test(base) ? value.toLowerCase() : value;
+  return base && fold(path).startsWith(`${fold(base)}/`) ? path.slice(base.length + 1) : null;
 }
 
 /** The listing by file name, made once per listing: a long conversation asks about every place it mentions. */

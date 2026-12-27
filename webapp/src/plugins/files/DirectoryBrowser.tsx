@@ -1,7 +1,9 @@
-import React, { useState } from "react";
+import React, { useContext, useState } from "react";
 import { ChevronRight, File, Folder } from "lucide-react";
 import { t as tr } from "../../i18n";
 import { Button, EmptyState, Panel, Spinner } from "../../ui/primitives";
+import { FileActionsContext } from "./fileActions";
+import { pathInWorkspace } from "./fileReference";
 import "./directory-browser.css";
 
 function formatSize(bytes: number | undefined): string {
@@ -22,7 +24,6 @@ export type DirectoryBrowserProps = {
   truncated?: boolean;
   loading?: boolean;
   onNavigate?: (path: string) => void;     // 进入子目录 / 上级
-  onOpenFile?: (path: string) => void;     // 选中文件
   onCreateDir?: (name: string) => void;    // 新建文件夹
 };
 
@@ -34,10 +35,12 @@ export function DirectoryBrowser({
   truncated = false,
   loading = false,
   onNavigate,
-  onOpenFile,
   onCreateDir,
 }: DirectoryBrowserProps): React.ReactElement {
-  const [newDirName, setNewDirName] = useState("");
+  const [newDirName, setNewDirName] = useState(""), [elsewhere, setElsewhere] = useState("");
+  const actions = useContext(FileActionsContext), inside = (path: string): string | null => pathInWorkspace(actions?.root, path);
+  /** Only files of the open task can be shown; for the others there is a word instead of nothing. */
+  const openFile = (path: string) => { const place = inside(path); if (actions && place) actions.openPanel(place); else setElsewhere(path); };
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,14 +85,16 @@ export function DirectoryBrowser({
 
         {sortedEntries.length > 0 && <ul aria-label={tr("目录内容")} data-testid="directory-list">
           {sortedEntries.map((item) => {
-            const open = item.isDir ? onNavigate : onOpenFile, size = item.isDir ? "" : formatSize(item.size);
+            const open = item.isDir ? onNavigate : openFile, place = inside(item.path), size = item.isDir ? "" : formatSize(item.size);
             const body = <>
               {item.isDir ? <Folder size={15} aria-label={tr("目录")} /> : <File size={15} aria-label={tr("文件")} />}
               <span>{item.name}</span>
               {size && <small>{size}</small>}
             </>;
-            return <li key={item.path} data-testid={`${item.isDir ? "dir" : "file"}-entry-${item.name}`} data-directory={item.isDir || undefined}>
+            return <li key={item.path} data-testid={`${item.isDir ? "dir" : "file"}-entry-${item.name}`} data-directory={item.isDir || undefined}
+              data-menu={place ? item.isDir ? "folder" : "file" : "place"} data-menu-value={place ?? item.path} data-menu-exact="">
               {open ? <button type="button" data-testid={`${item.isDir ? "dir-navigate" : "file-open"}-${item.name}`} onClick={() => open(item.path)}>{body}</button> : <div>{body}</div>}
+              {elsewhere === item.path && <p role="status">{tr("这个文件不在当前任务的文件夹里。打开它所在的项目后可以预览。")}</p>}
             </li>;
           })}
         </ul>}

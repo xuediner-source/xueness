@@ -25,6 +25,7 @@
   ],
   "modules": [
     "tools",
+    "control",
     "tools_system",
     "schemas",
     "state",
@@ -137,6 +138,11 @@
       "nameEn": "Access diagnostics, display/cursor inspection, controller lease (CONTROLLER_BUSY) and kill switch"
     },
     {
+      "id": "os_cua.control_notice",
+      "name": "控制电脑或查看屏幕时，屏幕上方一直显示提示条，可随时停止",
+      "nameEn": "A strip above all windows while the computer is worked or the screen is read, with a stop button"
+    },
+    {
       "id": "os_cua.clipboard",
       "name": "读写操作系统剪贴板纯文本",
       "nameEn": "Read and write plain text on the OS clipboard"
@@ -145,6 +151,11 @@
       "id": "os_cua.conversation_steps",
       "name": "对话里的桌面控制步骤：动作、目标、回执与变化状态",
       "nameEn": "OS Computer Use steps in the conversation: action, target, receipt and UI changes"
+    },
+    {
+      "id": "os_cua.lent_browser",
+      "name": "只借给测地线的许可：可以在浏览器窗口里点和输入；对话里的电脑控制仍然不碰浏览器，终端、密码框和管理员窗口的限制对谁都一样",
+      "nameEn": "A permission lent to Geodesic alone: clicks and typing in browser windows; conversations still leave browsers alone, and the limits on terminals, password fields and administrator windows hold for everybody"
     }
   ],
   "frontendModules": [
@@ -161,6 +172,8 @@
     "native/windows-cua.cs",
     "native/windows-ax-worker.mjs",
     "native/windows-ax-png.mjs",
+    "native/windows-ax-guard.mjs",
+    "native/windows-ax-guard.ps1",
     "native/ax_native.node"
   ]
 }

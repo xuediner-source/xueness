@@ -62,6 +62,7 @@ export * from "./live-api.ts";
 export * from "./conversation-transport.ts";
 export * from "./search.ts";
 export * from "./sessions-index.ts";
+export * from "./running-activity.ts";
 export * from "./sharing.ts";
 export * from "./structured-questions.ts";
 export * from "./question-api.ts";

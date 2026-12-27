@@ -29,8 +29,10 @@ export * from "./result-tool.ts";
 export * from "./tool-search.ts";
 export * from "./selection-levels.ts";
 export * from "./title-model.ts";
+export * from "./streamed-text.ts";
 export * from "./image-answer.ts";
 export * from "./composer-models.ts";
+export * from "./gateway-use.ts";
 export { probeLocalHardware } from "./model-fit/hardware-probe.ts";
 /**
  * The bundled face: it registers the manifest's three tools with no session

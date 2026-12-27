@@ -80,7 +80,7 @@ export async function loadFiles(id: string, signal?: AbortSignal): Promise<Resul
 }
 
 const FILE_REASONS: Readonly<Record<string, string>> = {
-  file_missing: "文件不存在，可能已经移动或删除。", binary_file: "这是二进制文件，不能按文字显示。", file_too_large: "文件太大，不能在这里预览。",
+  file_missing: "文件不存在，可能已经移动或删除。", binary_file: "这种文件不能在这里显示。", file_too_large: "文件太大，不能在这里预览。",
   outside_workspace: "这个位置不在当前任务的文件夹里。", office_unreadable: "这份文档打不开，可能已经损坏或太大。",
 };
 function fileErrorMessage(error: unknown): string {
@@ -99,10 +99,10 @@ export async function loadFolder(id: string, path: string, signal?: AbortSignal)
   }
 }
 
-/** With `whole`, up to half a megabyte of text; a short beginning is enough elsewhere. */
+/** With `whole`, up to half a megabyte of text, and for pictures, sound and video only what they are; a short beginning is enough elsewhere. */
 export async function loadFilePreview(id: string, path: string, signal?: AbortSignal, whole = false): Promise<Result<FilePreview>> {
   try {
-    const query = new URLSearchParams({ path, ...whole ? { limit: "512000" } : {} });
+    const query = new URLSearchParams({ path, ...whole ? { limit: "512000", media: "1" } : {} });
     const value = await requestGet<FilePreview>(`${sessionPath(id, "/file")}?${query.toString()}`, signal);
     return { ok: true, value };
   } catch (error) {

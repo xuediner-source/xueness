@@ -2,7 +2,7 @@
 import { createOptionalHttpPort, createOptionalSlot, loadOptionalModule, optionalInstalled, type HttpReply, type OptionalAgentTool, type OptionalHttpPort, type PluginSwitchBus } from "@xueness/kernel";
 import type { AgentExtension, AgentProvider, ModelRequest } from "@xueness/agent";
 import type { ChatProvider } from "@xueness/providers";
-import type { ExternalProfiles } from "@xueness/plugin-providers";
+import { gatewayStates, GatewayUse, type ExternalProfiles } from "@xueness/plugin-providers";
 
 // The plugins' code lives in the xueness-marketplace repository and arrives as a downloaded, pinned package.
 // These are the entry points the host calls, written out here because the source is not in this repository.
@@ -85,6 +85,12 @@ export function createOptionalAccounts(o: Context) {
     createOptionalHttpPort("magpie", MAGPIE_ROUTES, () => magpie.get()),
     createOptionalHttpPort("colab", COLAB_ROUTES, () => colab.get()),
   ];
+  // Everything that asks a model through a gateway gets its provider from `resolve` below.
+  const use = new GatewayUse();
+  const probe = (id: "magpie" | "colab", owner: () => AccountPlugin | null) => async (): Promise<Record<string, unknown> | null> => {
+    const [status, body] = await owner()?.http.dispatch("GET", ["api", id, "status"], {}, {}) ?? [404, null];
+    return status === 200 && typeof body === "object" ? body as Record<string, unknown> : null;
+  };
   const owners = (): AccountPlugin[] => [magpie.get(), colab.get()].filter((owner): owner is AccountPlugin => owner !== null);
   const ownerOf = (record: Record<string, unknown>): AccountPlugin | null => record.subscriptionId === "colab" ? colab.get() : magpie.get();
   const profiles: ExternalProfiles = {
@@ -93,7 +99,7 @@ export function createOptionalAccounts(o: Context) {
     resolve: (record, selection) => {
       const owner = ownerOf(record);
       if (!owner) throw new Error("Optional provider plugin is unavailable");
-      return owner.profiles.resolve(record, selection);
+      return use.watch(record.subscriptionId === "colab" ? "colab" : "magpie", owner.profiles.resolve(record, selection));
     },
     supplier: record => ownerOf(record)?.profiles.supplier(record) ?? null,
     async prepare(record) {
@@ -111,6 +117,8 @@ export function createOptionalAccounts(o: Context) {
   watcher?.unref();
   return {
     handlers, profiles, sync,
+    /** Magpie as it is now, and what goes through it; nothing while it is off or not installed. */
+    gateways: gatewayStates(use, { magpie: probe("magpie", () => magpie.get()) }),
     /** magpie and colab identify sessions themselves; nothing to bind. */
     bindSession(_provider: ChatProvider, _sid: string) {},
     async close(): Promise<void> { if (watcher) clearInterval(watcher); await Promise.all([magpie.close(), colab.close()]); },

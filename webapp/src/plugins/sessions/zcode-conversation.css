@@ -62,7 +62,7 @@ html[data-xn-palette="claudex"] .xn-conversation { --xn-reading-width: var(--cla
 .xn-zc-editor__note[role="alert"] { color: var(--error-fg); }
 .xn-zc-action-error { font-size: 12px; color: var(--error-fg); }
 .xn-run-recovery { display: flex; justify-content: flex-start; margin: 0 auto; width: min(100%, 896px); box-sizing: border-box; padding: 8px 24px; }
-.xn-run-recovery .xn-zc-retry, .xn-run-error .xn-zc-retry { padding: 6px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); color: var(--fg-subtle); font: var(--xn-ui-font-size, 14px)/1.5 var(--font-sans); cursor: pointer; }
+.xn-run-recovery .xn-zc-retry, .xn-run-error .xn-zc-retry { flex: none; white-space: nowrap; padding: 6px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); color: var(--fg-subtle); font: var(--xn-ui-font-size, 14px)/1.5 var(--font-sans); cursor: pointer; }
 .xn-run-recovery .xn-zc-retry:hover, .xn-run-error .xn-zc-retry:hover { background: var(--bg-hover); color: var(--fg); }
 .xn-zc-retry:disabled { opacity: .5; cursor: default; }
 .xn-zc-answer { min-width: 0; width: 100%; overflow-wrap: anywhere; }

@@ -1,0 +1,124 @@
+/**
+ * The geodesic plugin's port in the host. Its code (marketplace package) plans and decides; the host lends it this
+ * computer through the computer-use plugin, a model the user configured, and the notice on the screen.
+ *
+ * It is the only caller whose input reaches browser windows (owner decision, 2026-12-27): it asks before every payment,
+ * sending, deletion and sign-in and never types a password. All other limits of the computer-use plugin apply to it too.
+ */
+import { basename } from "node:path";
+import type { AgentProvider } from "@xueness/agent";
+import { Context, createOptionalHttpPort, createOptionalSlot, optionalInstalled, type OptionalHttpPort, type PluginSwitchBus } from "@xueness/kernel";
+import { createDesktopAdapter, type AdapterInputAction, type DesktopControl, type OsAdapterPort, type OsWindow } from "@xueness/plugin-os_cua";
+import { auxiliaryModelAdmission, effectiveDefault, requestStreamedText, type ProfileStore, type StreamedMessage } from "@xueness/plugin-providers";
+import { hostModels } from "./model-catalog.ts";
+
+type Row = Record<string, unknown>;
+type Selection = { providerId: string | null; model: string | null };
+type ModelRow = { providerId: string; model: string | null; name: string; source?: string; image: boolean | null };
+interface AskOptions { signal: AbortSignal; maxOutputTokens: number; onText(text: string): void }
+export interface GeodesicQuestion { id: number; why?: string; what: string }
+export interface GeodesicWork { title: string; question: GeodesicQuestion | null }
+interface GeodesicInstance { http: OptionalHttpPort; working(): GeodesicWork | null; answer(id: number, yes: boolean): void; stop(): void; close(): Promise<void> }
+type GeodesicModule = { createGeodesic(options: Row): GeodesicInstance };
+
+/** The name its work goes by where conversations are named by their id: "geodesic" twice, as hexadecimal. */
+export const GEODESIC_SESSION = "67656f646573696367656f6465736963";
+const ROUTES = [
+  "GET /api/geodesic/status", "GET /api/geodesic/live", "GET /api/geodesic/windows", "GET /api/geodesic/picture", "POST /api/geodesic/settings", "POST /api/geodesic/run", "POST /api/geodesic/stop", "POST /api/geodesic/dictate", "POST /api/geodesic/answer", "DELETE /api/geodesic/past",
+] as const;
+/** Elements of one window: a web page has more than a dialog. */
+const MAX_ELEMENTS = 300;
+const ANSWER_MS = 120_000, HAND_SECONDS = 5, IMAGE_TTL_MS = 30_000;
+
+export interface OptionalGeodesicOptions {
+  stateDir: string;
+  enabled(id: string): boolean;
+  switchBus?: PluginSwitchBus;
+  profiles: ProfileStore;
+  control: DesktopControl;
+  /** Electron, over its private pipe; absent, there is no computer to work. */
+  bridge?: { request(message: Row, timeoutSeconds: number): Promise<Row> };
+  /** Present only where real model calls are allowed. */
+  resolveProvider?(selection: Selection & { reasoningEffort: string | null }, sid: string): unknown;
+  /** Tests bring their own computer. */
+  adapter?: OsAdapterPort;
+}
+
+/** Xueness itself is never what is worked. */
+const OWN = new Set(["xueness", basename(process.execPath).replace(/\.exe$/i, "").toLowerCase()].filter((name) => name !== "node"));
+const own = (win: OsWindow): boolean => { const app = win.app.replace(/\.exe$/i, "").trim().toLowerCase(); return OWN.has(app) || app === "electron" && /xueness/i.test(win.title); };
+
+export function createOptionalGeodesic(o: OptionalGeodesicOptions) {
+  const root = Context.create({ name: "geodesic", onError: () => undefined }), images = new Map<string, { at: number; image: boolean | null }>();
+  const allowed = (): boolean => o.enabled("geodesic") && o.enabled("os_cua");
+  let adapter = o.adapter ?? null;
+  const computer = (): OsAdapterPort => adapter ??= createDesktopAdapter(root, allowed, { browserInput: true, boxes: MAX_ELEMENTS });
+  const hand = async (action: "open" | "aside", target?: string): Promise<boolean> => {
+    try { return (await o.bridge!.request({ type: "desktop-hand", action, ...(target !== undefined ? { target } : {}) }, HAND_SECONDS)).ok === true; } catch { return false; }
+  };
+  // Ctrl+Alt+G brings the page up from any window, while the plugin is on; null when another program has the shortcut.
+  let shortcut: string | null = null, wanted: boolean | null = null;
+  const keepShortcut = async (): Promise<void> => {
+    const on = !!o.bridge && allowed();
+    if (on === wanted || !o.bridge) return;
+    wanted = on;
+    try { const held = (await o.bridge.request({ type: "desktop-hand", action: "shortcut", on }, HAND_SECONDS)).ok === true; if (wanted === on) shortcut = on && held ? "Ctrl+Alt+G" : null; } catch { wanted = null; }
+  };
+  const unsubscribe = o.switchBus?.subscribe(() => { void keepShortcut(); });
+  setImmediate(() => { void keepShortcut(); });
+  const missing = (what: string): never => { throw Object.assign(new Error(`${what} is not available on this system.`), { code: "os_cua_unsupported" }); };
+  const desktop = {
+    get platform(): string { return process.platform; },
+    problem(): { code: string; message: string } | null {
+      if (!o.enabled("os_cua")) return { code: "os_cua_off", message: "The computer-use plugin is off." };
+      const { available, unavailableReason } = computer();
+      return available ? null : { code: "unavailable", message: unavailableReason ?? "OS Computer Use is unavailable here." };
+    },
+    windows: async (signal?: AbortSignal) => (await computer().listWindows(signal)).filter((win) => !own(win)),
+    look: (windowId: string, signal?: AbortSignal) => computer().inspectWindow?.(windowId, signal, { filter: "interactive" }) ?? missing("Reading windows"),
+    picture: (options: { windowId: string; region?: { x: number; y: number; width: number; height: number } }, signal?: AbortSignal) => computer().captureScreen(options, signal),
+    input: (action: AdapterInputAction, signal?: AbortSignal) => computer().performInput(action, signal),
+    open: (app: string, signal?: AbortSignal) => computer().openApp?.(app, signal) ?? missing("Opening apps"),
+    openLink: (target: string) => hand("open", target),
+    // Windows + H writes into the field that has the keyboard: here, the one the person wants to speak into.
+    ...(process.platform === "win32" ? { dictate: async (): Promise<void> => { await computer().performInput({ type: "key", key: "h", modifiers: ["cmd"] }); } } : {}),
+    aside: async (): Promise<void> => { await hand("aside"); },
+    enter: (phase: "look" | "act") => o.control.enter(GEODESIC_SESSION, phase),
+    leave: (phase: "look" | "act") => o.control.leave(GEODESIC_SESSION, phase),
+    end: () => o.control.end(GEODESIC_SESSION),
+    shortcut: () => shortcut,
+  };
+  /** Whether a model takes pictures, as its provider declares it. */
+  const seesPictures = (providerId: string, model: string | null): boolean | null => {
+    if (!o.resolveProvider) return null;
+    const key = `${providerId}\n${model ?? ""}`, known = images.get(key);
+    if (known && Date.now() - known.at < IMAGE_TTL_MS) return known.image;
+    let image: boolean | null = null;
+    try { const provider = o.resolveProvider({ providerId, model, reasoningEffort: null }, GEODESIC_SESSION) as AgentProvider | Promise<AgentProvider>; image = "capabilities" in provider ? provider.capabilities?.has("image") === true : null; } catch { /* a profile that is not complete yet */ }
+    images.set(key, { at: Date.now(), image });
+    return image;
+  };
+  /** The default model first: it is the one used until the user picks another. */
+  const models = (): ModelRow[] => {
+    const rows = hostModels(o.profiles).map(({ providerId, model, name, source }): ModelRow => ({ providerId, model, name: name ?? providerId, ...(source ? { source } : {}), image: seesPictures(providerId, model) }));
+    // Nothing saved: a model given through the environment is as good.
+    if (!rows.length && o.resolveProvider) try { const provider = o.resolveProvider({ providerId: "", model: null, reasoningEffort: null }, GEODESIC_SESSION) as AgentProvider; if (provider.model) rows.push({ providerId: "", model: null, name: provider.model, image: provider.capabilities?.has("image") === true }); } catch { /* no model at all */ }
+    const chosen = effectiveDefault(o.profiles), at = rows.findIndex((row) => row.providerId === chosen.providerId && (chosen.model == null || row.model === chosen.model));
+    return at > 0 ? [rows[at]!, ...rows.slice(0, at), ...rows.slice(at + 1)] : rows;
+  };
+  const slot = createOptionalSlot<GeodesicModule, GeodesicInstance>(o, "geodesic", (mod) => mod.createGeodesic({
+    stateDir: o.stateDir, enabled: () => o.enabled("geodesic"), installed: () => optionalInstalled(o.stateDir, "geodesic"), desktop: () => o.bridge || o.adapter ? desktop : null, models,
+    ...(o.resolveProvider ? { ask: async (model: Selection | null, messages: readonly StreamedMessage[], { signal, maxOutputTokens, onText }: AskOptions) => {
+      const provider = await o.resolveProvider!({ providerId: model?.providerId ?? null, model: model?.model ?? null, reasoningEffort: null }, GEODESIC_SESSION) as AgentProvider;
+      return requestStreamedText(provider, messages, signal, { admission: auxiliaryModelAdmission(o.stateDir), maxOutputTokens, timeoutMs: ANSWER_MS, maxChars: 40_000, onText });
+    } } : {}),
+  }), { ...(o.switchBus ? { switchBus: o.switchBus } : {}), onError: () => undefined });
+  const live = (): GeodesicInstance | null => { try { return slot.sha256 ? slot.get() : null; } catch { return null; } };
+  return {
+    http: createOptionalHttpPort("geodesic", ROUTES, () => slot.get(), { close: async () => { unsubscribe?.(); await slot.close(); adapter?.stop?.(); await root.dispose(); } }),
+    /** For the notice on the screen. */
+    working: (): GeodesicWork | null => live()?.working() ?? null,
+    answer(id: number, yes: boolean): void { live()?.answer(id, yes); },
+    stop(): void { live()?.stop(); },
+  };
+}

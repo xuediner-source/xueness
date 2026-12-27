@@ -1442,5 +1442,319 @@
         "executable": false
       }
     ]
+  },
+  "geodesic": {
+    "id": "geodesic",
+    "packageId": "xueness-geodesic",
+    "version": "1.0.0",
+    "sha256": "0f43947a7c3fbd538e53b653862752f394fb4dd4a4af3cae440def88ceb8669b",
+    "bytes": 413862,
+    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-geodesic-1.0.0-0f43947a7c3fbd53.json.gz",
+    "files": [
+      {
+        "path": "backend/assets/NOTICE.md",
+        "bytes": 1596,
+        "sha256": "55ebcb12eef09577e4ccd904e24e81b40183722741d753e2d8b2484e3fc18f8a",
+        "executable": false
+      },
+      {
+        "path": "backend/manifest.json",
+        "bytes": 3255,
+        "sha256": "c3a2bcb8c3ab96c447504cf668e3b5584c607f6f81e3cf9b4675286b85ca2481",
+        "executable": false
+      },
+      {
+        "path": "backend/package.json",
+        "bytes": 246,
+        "sha256": "614b568cbba4fa8c85c2edd2963964c9f4afe02f14084abb1a79e34b83f44d56",
+        "executable": false
+      },
+      {
+        "path": "backend/src/act.ts",
+        "bytes": 7411,
+        "sha256": "cd8338690e9ebbf234e89a571e51add3b7038a206547da4069051b48f51a3d8e",
+        "executable": false
+      },
+      {
+        "path": "backend/src/asks.ts",
+        "bytes": 14918,
+        "sha256": "b638080dc5f287d980af57ce74b4cf1a81270b70692e79dd55fb44355eca4782",
+        "executable": false
+      },
+      {
+        "path": "backend/src/draw.ts",
+        "bytes": 17477,
+        "sha256": "3d211d2b683241bf74b931c045a0ecef8411b745d66ea38420b83fb845f9de55",
+        "executable": false
+      },
+      {
+        "path": "backend/src/gate.ts",
+        "bytes": 18284,
+        "sha256": "b7ea340625c89c236563ddda5896f5487349e8daa69ce912bc2699aaf2c9b700",
+        "executable": false
+      },
+      {
+        "path": "backend/src/http.ts",
+        "bytes": 2813,
+        "sha256": "58c90f471fc2115c2cc42ee263db567d49b62844e0ab5d6601e103764d0ffd2f",
+        "executable": false
+      },
+      {
+        "path": "backend/src/index.ts",
+        "bytes": 1630,
+        "sha256": "1f1e443ef182b7b314dec7057be432146e17253efa54ad9f3baeda6f6fa98262",
+        "executable": false
+      },
+      {
+        "path": "backend/src/instant-zh.ts",
+        "bytes": 7619,
+        "sha256": "1b0ad9d233bdec38d0de5c950729faaa1c3712d0239a20ba67d5682bf7eca6e5",
+        "executable": false
+      },
+      {
+        "path": "backend/src/instant.ts",
+        "bytes": 12695,
+        "sha256": "7aa6bdb5601fadb701fa8abd2259fc8c53f9344ee6484928684dc9e2a4dcdcfd",
+        "executable": false
+      },
+      {
+        "path": "backend/src/keys.ts",
+        "bytes": 2507,
+        "sha256": "b89a9ddd73fb8a7ddf49f2a5cce9c773f573deda7ed3d4be9e23e15ae577a239",
+        "executable": false
+      },
+      {
+        "path": "backend/src/lines.ts",
+        "bytes": 20713,
+        "sha256": "57834ba8d9ab9132f5e310a0ff94bc8e4f9041b5694e41dbdb0d04f6040b4ffb",
+        "executable": false
+      },
+      {
+        "path": "backend/src/links.ts",
+        "bytes": 6259,
+        "sha256": "78c993dd70b96d141809ead6fb0ecded132d639ace0c51432f049377dd88e05c",
+        "executable": false
+      },
+      {
+        "path": "backend/src/power.ts",
+        "bytes": 4776,
+        "sha256": "d5ae9d8b672c566bd2d09fd1ed116ad08cdb08f0c8870b2a5a5d0da7e8f738f6",
+        "executable": false
+      },
+      {
+        "path": "backend/src/prompt.ts",
+        "bytes": 10916,
+        "sha256": "a57e20d778c82a138cc9ffeae8a773eb5b2e5e2e14c12355d1b426b289e95526",
+        "executable": false
+      },
+      {
+        "path": "backend/src/pyregex.ts",
+        "bytes": 6825,
+        "sha256": "2cb5483f86a16664700bf9c5833d8867ad1b213a719fde919a173213fd3b960e",
+        "executable": false
+      },
+      {
+        "path": "backend/src/pytext.ts",
+        "bytes": 4063,
+        "sha256": "006eb7e5b4648a290d44db1f68889be4d0da9dcf5d784b8dcc2d1f135a1edad1",
+        "executable": false
+      },
+      {
+        "path": "backend/src/risk.ts",
+        "bytes": 4212,
+        "sha256": "d2227b1d701caf5950d9c142266977a4e9c3bb69c17e92bc5ea41354784b3426",
+        "executable": false
+      },
+      {
+        "path": "backend/src/run.ts",
+        "bytes": 23485,
+        "sha256": "518022bc79d5d916bd06e938e35b9a560484fee0b4d7970ae93d81af7bb4fe3c",
+        "executable": false
+      },
+      {
+        "path": "backend/src/screen.ts",
+        "bytes": 8167,
+        "sha256": "00a3b871e71e9b958ea49121eb9cdffc75a5c73a4616f3d5471a982115eefe5f",
+        "executable": false
+      },
+      {
+        "path": "backend/src/service.ts",
+        "bytes": 11383,
+        "sha256": "769c270855c315c5f6d15c16d31ded6ee75a1be7b8c78761c7f48f214c3dfe48",
+        "executable": false
+      },
+      {
+        "path": "backend/src/shell.ts",
+        "bytes": 11943,
+        "sha256": "df210aa29812792aee2f0c152b78105c81c96a7d512aae24a2265d17480060bb",
+        "executable": false
+      },
+      {
+        "path": "backend/src/tlds.ts",
+        "bytes": 8015,
+        "sha256": "8af293f784587a333e66f9f4d336d50aa7f470c07d1dd8e62da10d0e78282d1f",
+        "executable": false
+      },
+      {
+        "path": "backend/src/types.ts",
+        "bytes": 4703,
+        "sha256": "379d308234830b3b0284562b2df5d133298c9b3e85efaadc7893a5f8b110b0a0",
+        "executable": false
+      },
+      {
+        "path": "backend/src/words-names.ts",
+        "bytes": 14636,
+        "sha256": "da0d9285aa5fc8d09e776d9819c8025ba8c1fc75c96d2b6f95c8bc946987e716",
+        "executable": false
+      },
+      {
+        "path": "backend/src/words-power.ts",
+        "bytes": 13322,
+        "sha256": "b5bb082f508e2f231e09fee88c2144ac926aeba3d9e5e0c1ecb6cfad07c18d8d",
+        "executable": false
+      },
+      {
+        "path": "backend/src/words-risk.ts",
+        "bytes": 11871,
+        "sha256": "ae493209008572802733a163f459660c1ca0182be7791dfabe82f488b23e523f",
+        "executable": false
+      },
+      {
+        "path": "backend/src/words-shell.ts",
+        "bytes": 15919,
+        "sha256": "aeaf52558f33d6f3040537579dde9e7a695b6a6a02e81882376d2ada01296ca3",
+        "executable": false
+      },
+      {
+        "path": "frontend/optional-geodesic.css",
+        "bytes": 9872,
+        "sha256": "e5fb7d754ae60c67744c22ae88b5bd11f66c66e6c48f9641e51204f93070f794",
+        "executable": false
+      },
+      {
+        "path": "frontend/optional-geodesic.js",
+        "bytes": 27717,
+        "sha256": "b87981acc0af84be0db2adf139ffe007d76521544ae7efd3c5f1a3c7b8df3feb",
+        "executable": false
+      }
+    ]
+  },
+  "ensemble": {
+    "id": "ensemble",
+    "packageId": "xueness-ensemble",
+    "version": "1.0.0",
+    "sha256": "28c4716f111187edcc00e1b49b57827349311e0f21766172362f41b9263d8b74",
+    "bytes": 249235,
+    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-ensemble-1.0.0-28c4716f111187ed.json.gz",
+    "files": [
+      {
+        "path": "backend/assets/NOTICE.md",
+        "bytes": 1597,
+        "sha256": "3d52ab2c77674dc016ad95a82b34f388876298b5b1b846114eee62e527f26981",
+        "executable": false
+      },
+      {
+        "path": "backend/manifest.json",
+        "bytes": 4790,
+        "sha256": "74fdd3d4c4a3370091ec590786f41b447073a75e68ba035079c4c3a0bfd2dadb",
+        "executable": false
+      },
+      {
+        "path": "backend/package.json",
+        "bytes": 246,
+        "sha256": "e078921713fd1e1f686b02386543a3ea1d44438910b6ff332a99caf8588438b0",
+        "executable": false
+      },
+      {
+        "path": "backend/src/drop.ts",
+        "bytes": 2711,
+        "sha256": "6bc523c0ffbbbc0d0b80f9f8ae863fa64290f32d64bda32d5b6fc18ae22ca908",
+        "executable": false
+      },
+      {
+        "path": "backend/src/http.ts",
+        "bytes": 4325,
+        "sha256": "fd5121eb11ff9a53935e0fd606e150f251fe3323c616b4340a8f1589e53d6fc3",
+        "executable": false
+      },
+      {
+        "path": "backend/src/index.ts",
+        "bytes": 1828,
+        "sha256": "f7541ad9b127091334ab8d9a4bf97488101fa6e00b8b66d41426340dbe5a6efa",
+        "executable": false
+      },
+      {
+        "path": "backend/src/memory.ts",
+        "bytes": 4226,
+        "sha256": "27c1ccec6b93362e9757ed0e0ac2f82f1d041a55dafb8d3a76da152c673886ab",
+        "executable": false
+      },
+      {
+        "path": "backend/src/picture.ts",
+        "bytes": 2001,
+        "sha256": "62792918012ea4a31cd3f7984d3c4be1c09ed2aa6fa932e2a53baf13452c6575",
+        "executable": false
+      },
+      {
+        "path": "backend/src/prompt.ts",
+        "bytes": 8451,
+        "sha256": "c1f0b36296499a5f3bc1afa8acdc31d9accd6729a4c2b2ccccb2ea6edbe0fb05",
+        "executable": false
+      },
+      {
+        "path": "backend/src/rights.ts",
+        "bytes": 3156,
+        "sha256": "43f409906101ce720b1e651de119ad8648c0889894f1b1ee239db4a98948c981",
+        "executable": false
+      },
+      {
+        "path": "backend/src/routines.ts",
+        "bytes": 10685,
+        "sha256": "f7a9adbcafb6d3f83293ba2f557fba3b2a50e7a346306495352092d9cdc7bf36",
+        "executable": false
+      },
+      {
+        "path": "backend/src/service.ts",
+        "bytes": 19804,
+        "sha256": "b0e2ea8d974446065b64e0df02456fb2fadff37139ac619ba540080d5ea82a1b",
+        "executable": false
+      },
+      {
+        "path": "backend/src/store.ts",
+        "bytes": 5716,
+        "sha256": "a2947fedc00f15b6c6597b998eb0eb1f9814e5cdc17f1d907748fbecd7801888",
+        "executable": false
+      },
+      {
+        "path": "backend/src/templates.ts",
+        "bytes": 23677,
+        "sha256": "90a736c5598d5bd7075a160e8ec710b87c51efde2574fab23cff54edf95159ff",
+        "executable": false
+      },
+      {
+        "path": "backend/src/tools.ts",
+        "bytes": 6688,
+        "sha256": "59d116f1450f136e840ad606b67f742083429a787db1cb5cb31db2f22b593fe6",
+        "executable": false
+      },
+      {
+        "path": "backend/src/types.ts",
+        "bytes": 6358,
+        "sha256": "9f8e5742eac4eba7d867cfc04590c5791e8caf4def53467f1ce3a942852d16b3",
+        "executable": false
+      },
+      {
+        "path": "frontend/optional-ensemble.css",
+        "bytes": 20681,
+        "sha256": "4b722e60824ce175da5896ce52a3ea192360d7321f3ff3fe0f28120fb8803aed",
+        "executable": false
+      },
+      {
+        "path": "frontend/optional-ensemble.js",
+        "bytes": 59296,
+        "sha256": "1349419a7673e7b3b33a3c0ecd80d95c8c85349202bbd4f67485a31d63ef1433",
+        "executable": false
+      }
+    ]
   }
 }

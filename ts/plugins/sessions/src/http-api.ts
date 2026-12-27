@@ -20,6 +20,7 @@ import { PreparedRefusal, type PreparedInputOptions } from "./prepared-input.ts"
 import { commandAdmission } from "./session-admission.ts";
 import { SESSION_ROUTES, SESSION_COMMAND_ROUTES, SESSION_LIFECYCLE_ROUTES, SESSION_MANAGEMENT_ROUTES } from "./http-routes.ts";
 import { createConversationApi } from "./conversation-api.ts";
+import { createSentMediaApi, SENT_MEDIA_ROUTES } from "./sent-media.ts";
 import { createMessageActionsApi } from "./message-actions.ts";
 import { AttachmentFiles } from "./attachment-fs.ts";
 import { preserveMessageAttachments } from "./attachment-history.ts";
@@ -35,8 +36,9 @@ import { createSubSessionsApi, requestedSubSessionParent } from "./sub-sessions-
 import { linkSubSession } from "./sub-sessions.ts";
 export { SESSION_ROUTES, SESSION_COMMAND_ROUTES, SESSION_LIFECYCLE_ROUTES, SESSION_MANAGEMENT_ROUTES } from "./http-routes.ts";
 type Dict = Record<string, unknown>;
-export type SessionReply = [number, unknown, string?];
-export interface SessionRequest { accept?: string; lastEventId?: string; signal?: AbortSignal; command?: { id: string; fingerprint: string }; }
+/** With a type the body goes out as it is, with further headers of its own. */
+export type SessionReply = [number, unknown, string?, Record<string, string>?];
+export interface SessionRequest { accept?: string; lastEventId?: string; /** The part of a file that is asked for. */ range?: string; signal?: AbortSignal; command?: { id: string; fingerprint: string }; }
 export interface SessionsApiOptions {
   store: SessionStore;
   stateDir: string;
@@ -111,7 +113,7 @@ export function createSessionsApi(options: SessionsApiOptions) {
   const search = createSearchApi(shared), index = createSessionsIndexApi(shared);
   const sharing = createSharingApi(shared);
   const questions = createQuestionApi(shared), subSessions = createSubSessionsApi(shared);
-  const features = [runtimeEvents, rewinds, commands, messageActions, forks, events, search, index, sharing, questions, subSessions, createSessionManagementApi(shared), ...(conversation ? [conversation] : []), ...(live ? [live] : []), ...(transport ? [transport] : []), ...(options.featureApis ?? []), ...(lifecycle ? [lifecycle] : [])];
+  const features = [runtimeEvents, rewinds, commands, messageActions, forks, events, search, index, sharing, questions, subSessions, createSentMediaApi(shared), createSessionManagementApi(shared), ...(conversation ? [conversation] : []), ...(live ? [live] : []), ...(transport ? [transport] : []), ...(options.featureApis ?? []), ...(lifecycle ? [lifecycle] : [])];
   const allowedRoot = (value: string): string => {
     const target = realish(isAbsolute(value) ? value : join(options.webRuns, value));
     const roots = [options.webRuns, options.projectDir, ...(options.allowedRoots?.() ?? [])].map(realish);
@@ -127,7 +129,7 @@ export function createSessionsApi(options: SessionsApiOptions) {
     }
   };
   const api = {
-    store, lifecycle, routes: [...runtimeEvents.routes, ...rewinds.routes, ...new Set([...SESSION_ROUTES, ...SESSION_MANAGEMENT_ROUTES, ...SESSION_COMMAND_ROUTES, ...messageActions.routes, ...forks.routes, ...events.routes, ...search.routes, ...index.routes, ...sharing.routes, ...questions.routes, ...subSessions.routes, ...(lifecycle ? SESSION_LIFECYCLE_ROUTES : []), ...(project ? ["GET /api/sessions/:id"] : []), ...conversation?.routes ?? [], ...live?.routes ?? [], ...transport?.routes ?? [], ...(options.featureApis ?? []).flatMap((api) => api.routes ?? [])])],
+    store, lifecycle, routes: [...runtimeEvents.routes, ...rewinds.routes, ...new Set([...SESSION_ROUTES, ...SESSION_MANAGEMENT_ROUTES, ...SENT_MEDIA_ROUTES, ...SESSION_COMMAND_ROUTES, ...messageActions.routes, ...forks.routes, ...events.routes, ...search.routes, ...index.routes, ...sharing.routes, ...questions.routes, ...subSessions.routes, ...(lifecycle ? SESSION_LIFECYCLE_ROUTES : []), ...(project ? ["GET /api/sessions/:id"] : []), ...conversation?.routes ?? [], ...live?.routes ?? [], ...transport?.routes ?? [], ...(options.featureApis ?? []).flatMap((api) => api.routes ?? [])])],
     owns: (method: string, parts: readonly string[]) => ownsSessionRoute(method, parts) || features.some((api) => api.owns(method, parts)) || !!project && method === "GET" && parts.length === 3 && parts[0] === "api" && parts[1] === "sessions" && SID.test(parts[2] ?? ""),
     async dispatch(method: string, parts: string[], query: Dict, data: unknown, request: SessionRequest = {}): Promise<SessionReply | null> {
       if (method === "POST" && parts[3] === "messages" && isDict(data)) {

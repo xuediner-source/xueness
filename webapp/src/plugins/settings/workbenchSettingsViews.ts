@@ -19,6 +19,8 @@ export const LocalDeployEntry = lazy(() => import("../providers/localDeploy/Loca
 export const MagpiePanel = optionalComponent<{ embedded?: boolean; onModelsChanged?: () => void; onSelectModel?: (profileId: string) => void }>('magpie', 'MagpiePanel');
 export const ColabPanel = optionalComponent<{ embedded?: boolean; onModelsChanged?: () => void; onSelectModel?: (profileId: string) => void }>('colab', 'ColabPanel');
 export const ComfyuiStudio = optionalComponent<{ embedded?: boolean; onOpenModels?: () => void; onOpenStudio?: () => void; onAskInChat?: (text: string) => void; onExit?: () => void }>('comfyui', 'ComfyuiStudio');
+export const EnsemblePage = optionalComponent<{ onOpenSession?: (id: string) => void; onOpenModels?: () => void }>('ensemble', 'EnsemblePage');
+export const GeodesicPage = optionalComponent<{ onOpenModels?: () => void; onOpenPlugins?: () => void }>('geodesic', 'GeodesicPage');
 export const ModelMonitorPanel = optionalComponent<{ embedded?: boolean }>('model_monitor', 'ModelMonitorPanel');
 export type TavernSessionRef = { plugin: 'tavern'; id: string };
 export const TavernPanel = optionalComponent<{ onStart(text: string): void; onStartSession?(text: string, ref: TavernSessionRef, modelId?: string | null): Promise<boolean>; onOpenSession?(id: string, modelId?: string | null): void; onOpenPanel?(): void; onExit?(): void }>('tavern', 'TavernPanel');

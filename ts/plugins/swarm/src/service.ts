@@ -71,6 +71,7 @@ export class SwarmService {
   list(parentSessionId?: string): SwarmRecord[] { return listSwarms(this.stateDir, 200, parentSessionId ? (record) => record.parentSessionId === parentSessionId : undefined); }
   posts(id: string, after = 0): Post[] { this.#load(id); return readPosts(this.stateDir, id, after); }
   running(id: string): string[] { return this.#tracker.running(id); }
+  active(): string[] { return this.#tracker.activeIds(this.stateDir); }
 
   start(input: { parentSessionId: string; root: string; plan: SwarmPlan; local: boolean; title?: string }): SwarmRecord {
     if (!this.#on()) throw new SwarmServiceError(403, "plugin disabled or dependency unavailable: swarm");

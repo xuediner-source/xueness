@@ -209,12 +209,15 @@ export type FilePreview = {
   path: string;
   size: number;
   truncated: boolean;
-  /** Present for whitelisted image types: a data URL for <img> (no text then). */
+  /** Shown from its own address, not from this answer. `version` changes with the file. */
+  media?: { kind: "image" | "audio" | "video" | "pdf"; mime: string; version: string };
+  /** From hosts before 0.2.12, for images: a data URL for <img> (no text then). */
   image?: string;
   /** Present for pdf/audio/video: a data URL + mime for <embed>/<audio>/<video>. */
   embed?: { mime: string; dataUrl: string };
   office?: OfficePreview;
-  text: string;
+  /** Only for files that are text. */
+  text?: string;
 };
 
 /** 工具调用展示状态：显式枚举（参考 zcode 的 CompactToolCallState + stopped 特判）。
@@ -226,7 +229,7 @@ export type ReferenceAnchorRole = "user" | "assistant";
 
 export type TimelineRow =
   | { kind: "subagent"; seq: number; turnId: string; toolCallId: string; taskId: string; agent: string; label: string; status: "running" | "completed" | "failed" | "cancelled" | "paused" | "unknown"; summary: string; childSessionId?: string; steps?: number; startedAt?: number; endedAt?: number }
-  | { kind: "user"; /** Written by the host to go on with a goal, not by the person. */ continuation?: import('./continuation').Continuation; seq: number; turnId: string; text: string; displayText?: string; messageId?: string; messageIndex?: number; messageRevision?: string }
+  | { kind: "user"; /** Written by the host to go on with a goal, not by the person. */ continuation?: import('./continuation').Continuation; seq: number; turnId: string; text: string; displayText?: string; /** What went along with it. */ files?: import('./sentFiles').SentFile[]; messageId?: string; messageIndex?: number; messageRevision?: string }
   | { kind: "assistant"; seq: number; turnId: string; text: string; displayText?: string; reasoning?: string; messageId?: string; streamId?: string; messageIndex?: number; messageRevision?: string; feedback?: 'like' | 'dislike'; streaming?: boolean; startedAt?: number; endedAt?: number; interrupted?: boolean }
   | {
       kind: "tool";

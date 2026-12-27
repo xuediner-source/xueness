@@ -29,11 +29,15 @@ export const MONITOR_PACKAGE_ID = "xueness-model-monitor";
 export const TAVERN_PACKAGE_ID = "xueness-tavern";
 export const COLAB_PACKAGE_ID = "xueness-colab";
 export const COMFYUI_PACKAGE_ID = "xueness-comfyui";
+export const GEODESIC_PACKAGE_ID = "xueness-geodesic";
+export const ENSEMBLE_PACKAGE_ID = "xueness-ensemble";
 export const MAGPIE_MARKET_MANIFEST = { id: MAGPIE_PACKAGE_ID, version: "1.0.0", apiVersion: 1, builtin: "magpie", capabilities: [] as string[], enabled: false };
 export const MONITOR_MARKET_MANIFEST = { id: MONITOR_PACKAGE_ID, version: "1.0.0", apiVersion: 1, builtin: "model_monitor", capabilities: [] as string[], enabled: false };
 export const TAVERN_MARKET_MANIFEST = { id: TAVERN_PACKAGE_ID, version: "1.0.0", apiVersion: 1, builtin: "tavern", capabilities: [] as string[], enabled: false };
 export const COLAB_MARKET_MANIFEST = { id: COLAB_PACKAGE_ID, version: "1.0.0", apiVersion: 1, builtin: "colab", capabilities: [] as string[], enabled: false };
 export const COMFYUI_MARKET_MANIFEST = { id: COMFYUI_PACKAGE_ID, version: "1.0.0", apiVersion: 1, builtin: "comfyui", capabilities: [] as string[], enabled: false };
+export const GEODESIC_MARKET_MANIFEST = { id: GEODESIC_PACKAGE_ID, version: "1.0.0", apiVersion: 1, builtin: "geodesic", capabilities: [] as string[], enabled: false };
+export const ENSEMBLE_MARKET_MANIFEST = { id: ENSEMBLE_PACKAGE_ID, version: "1.0.0", apiVersion: 1, builtin: "ensemble", capabilities: [] as string[], enabled: false };
 
 /** The official downloadable plugins, in the order the catalog lists them. */
 const OFFICIAL_ROWS = [
@@ -42,6 +46,8 @@ const OFFICIAL_ROWS = [
   { manifest: TAVERN_MARKET_MANIFEST, name: "酒馆", description: "可选安装。SillyTavern 兼容的角色卡、世界书、预设与人设，在酒馆面板中进行角色扮演对话；安装后还需在插件管理中启用。" },
   { manifest: COLAB_MARKET_MANIFEST, name: "Google Colab 模型部署", description: "可选安装。直接连接 Google Colab（不需要 Colab CLI）：Agent 可创建 GPU/TPU 运行时、运行代码、传文件，按 GPU 档位排序推荐模型并一键部署 Ollama / vLLM / llama-server / Strata，经本机回环 SSH 隧道在会话中使用这些模型；需要本机已安装 ssh。使用 Colab 内部接口，Google 可能随时更改。安装后还需在插件管理中启用。" },
   { manifest: COMFYUI_MARKET_MANIFEST, name: "ComfyUI 画室", description: "可选安装。在自己的电脑上画图、做视频：用一句话说想要什么，由文本模型写提示词、选工作流、连节点，再交给本机的 ComfyUI 生成。可以接已经装好的 ComfyUI，也可以在引导下安装官方版本；模型文件另外下载，常用的一套约 12 GB 起，建议有独立显卡。安装后还需在插件管理中启用。" },
+  { manifest: GEODESIC_MARKET_MANIFEST, name: "测地线", description: "可选安装。说一句想做的事，它就在你眼前的窗口里替你点、按、输入，浏览器里也行；付款、发送、删除、登录之前一定先问你，密码由你自己输。需要桌面版和「OS Computer Use」插件。安装后还需在插件管理中启用。" },
+  { manifest: ENSEMBLE_MARKET_MANIFEST, name: "系综", description: "可选安装。自己的一组机器人，每个管一件事，各有说明、记忆、技能和定时任务；能做什么由你定，要你点头的都会停下来等你。对话就是普通的 Xueness 对话。安装后还需在插件管理中启用。" },
 ];
 
 const CORE_PACKAGES = new Set(["xueness-skills", "xueness-hooks", "xueness-mcp", "xueness-subagents"]);

@@ -42,7 +42,7 @@ import {
   toggleSidebarBuckets,
 } from './taskListHelpers';
 import { XuenessTaskListToolbar } from './XuenessTaskListToolbar';
-import { XuenessTaskContextMenu, XuenessProjectMenuHost } from './XuenessTaskListMenus';
+import { besideHandlers, XuenessTaskContextMenu, XuenessProjectMenuHost } from './XuenessTaskListMenus';
 import { useSubSessionNesting } from './subSessionSidebar';
 import { TaskFilterBar, useTaskFilter } from './TaskFilter';
 import './task-list.css';
@@ -153,7 +153,7 @@ export function XuenessTaskList({
   const openTaskMenu=(id:string,x:number,y:number,returnFocus:HTMLElement|null)=>{
     setProjectMenu(null);
     menuReturnFocusRef.current=returnFocus;
-    setMenu({id,x:Math.max(4,Math.min(x,window.innerWidth-220)),y:Math.max(4,Math.min(y,window.innerHeight-190))});
+    setMenu({id,x:Math.max(4,Math.min(x,window.innerWidth-220)),y:Math.max(4,Math.min(y,window.innerHeight-262))});
   };
   const openProjectMenu=(path:string,label:string,x:number,y:number,returnFocus:HTMLElement|null)=>{
     setMenu(null);
@@ -169,7 +169,7 @@ export function XuenessTaskList({
         rootRef.current?.querySelector<HTMLButtonElement>('.xn-task-list__toolbar-add-project, .xn-task-list__options-trigger, .xn-task-list__segments button[aria-pressed="true"]'));
     });
   };
-  const renderRows=(items:SessionSummary[], recent=false)=> <div
+  const renderRows=(items:SessionSummary[], recent=false)=> <div {...besideHandlers(sessions)}
     onContextMenu={e=>{
       const el=(e.target as HTMLElement).closest<HTMLElement>('[data-session-id]');
       if(!el)return;

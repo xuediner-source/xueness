@@ -114,6 +114,7 @@ button.xn-m-entry { cursor: pointer; }
 .xn-m-turn[data-state="running"]::after { border-color: var(--xn-run-fg, var(--info-fg)); animation: xn-m-hold 1.4s ease-in-out infinite; }
 .xn-m-turn[data-state="wait"]::after { border-color: var(--warn-fg); }
 .xn-m-turn__ask { margin: 0 0 10px; font-size: 16.5px; font-weight: 600; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.xn-m-turn__files { display: block; margin-top: 4px; color: var(--fg-muted); font-size: 13px; font-weight: 400; }
 .xn-m-turn__live { margin: 8px 0; color: var(--fg-muted); font-size: 13.5px; }
 .xn-m-turn .xn-m-msg--assistant { margin: 8px 0; font-size: 15.5px; line-height: 1.75; }
 .xn-m-work { margin: 6px 0; }

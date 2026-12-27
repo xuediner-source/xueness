@@ -29,6 +29,7 @@ const SETTINGS_DEFAULTS: SettingsMap = {
   wordWrap: true,
   autoScroll: true,
   showTodos: true,
+  runningNoticesEnabled: true,
   collapseTools: true,
   browserControlEnabled: false,
   sendShortcut: "enter",

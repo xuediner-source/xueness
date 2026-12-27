@@ -8,9 +8,13 @@ import { GitFork, ListChecks, PanelRight, Share2 } from "lucide-react";
 import { t as tr } from "../../i18n";
 import type { SessionSummary, WorkbenchSession } from "../../xuenessWorkbench";
 import type { WorkbenchPanel } from "../../xuenessPluginRegistry";
+import { BotHeader, isBotChat } from "./BotsSlot";
 import { HeaderMenuItem, WorkbenchHeader } from "./WorkbenchHeader";
 import type { SessionListActions } from "./useSessionListActions";
 import { canStartSubSession, NewSubSessionMenuItem, SubSessionOrigin } from "./SubSessionControls";
+import type { RunningMenuProps } from "./running/RunningMenu";
+
+const RunningMenu = React.lazy(() => import("./running/RunningMenu").then(module => ({ default: module.RunningMenu })));
 
 type WorkbenchSessionHeaderProps = {
   splitControls?: React.ReactNode;
@@ -32,21 +36,25 @@ type WorkbenchSessionHeaderProps = {
   /** Sub-sessions (`sessions.sub_sessions`): the list names a sub-session's parent; selecting opens it. */
   sessions?: readonly SessionSummary[];
   selectSession?: (id: string) => void;
+  /** What works beside the conversation (`sessions.running_activity`). */
+  running?: Pick<RunningMenuProps, "model" | "setPanel" | "openSettings">;
 };
 
 export function WorkbenchSessionHeader({ splitControls, session, activeId, panel, panelLabel, viewSwitcher, lightweightLayout, busy,
   activeSessionRunning, isPluginEffective, beginFork, contextSidepaneOpen, setContextSidepaneOpen, setDeliveryEditorRequest, setShareDialogOpen, listActions,
-  sessions = [], selectSession }: WorkbenchSessionHeaderProps) {
+  sessions = [], selectSession, running }: WorkbenchSessionHeaderProps) {
   const { togglePin, handleRefreshAll, requestRename, deleteById } = listActions;
   const subSessions = isPluginEffective('sessions');
-  if (!session) return <WorkbenchHeader fallbackTitle={panel === 'chat' ? tr('新会话') : panelLabel} navigation={viewSwitcher} actions={splitControls} />;
-  const resting = !busy && !activeSessionRunning;
+  const activity = running && subSessions && selectSession ? <React.Suspense fallback={null}><RunningMenu {...running} quiet={lightweightLayout} session={session} sessions={sessions} isPluginEffective={isPluginEffective} selectSession={selectSession} /></React.Suspense> : null;
+  if (!session) return <WorkbenchHeader fallbackTitle={panel === 'chat' ? tr('新会话') : panelLabel} navigation={viewSwitcher} actions={activity || splitControls ? <>{activity}{splitControls}</> : undefined} />;
+  const resting = !busy && !activeSessionRunning, bot = panel === 'chat' && isBotChat(session, isPluginEffective);
   return <WorkbenchHeader
-    session={session} navigation={viewSwitcher}
+    session={session} navigation={bot ? undefined : viewSwitcher}
+    lead={bot ? <BotHeader session={session} running={activeSessionRunning} detailsOpen={contextSidepaneOpen} onDetails={() => setContextSidepaneOpen(value => !value)} onPage={() => running?.setPanel('ensemble')} /> : undefined}
     provenance={subSessions && selectSession ? <SubSessionOrigin session={session} sessions={sessions} onOpen={selectSession} /> : undefined}
     showPermissionMode={lightweightLayout}
     actions={<>
-      {splitControls}
+      {activity}{splitControls}
       <button type="button" className="xn-topbar__icon" aria-label={tr("会话信息")} data-tip={tr("会话信息")} aria-pressed={contextSidepaneOpen}
         onClick={() => { setContextSidepaneOpen(value => !value); }}><PanelRight size={16} aria-hidden="true" /></button>
     </>}
