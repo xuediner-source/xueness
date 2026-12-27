@@ -32,10 +32,20 @@ function validArtifactFilePath(path: string): boolean {
   return PATH_RE.test(path) && !path.split("/").some((part) => !part || part === "." || part === ".." || /[\\:\x00-\x1f]/.test(part));
 }
 
+/** GitHub's file host answers 503 for moments at a time; waits before each further try, in ms. */
+const BUSY = new Set([429, 502, 503, 504]), BUSY_WAITS = [700, 1500, 3000];
+async function officialResponse(url: string, timeoutMs: number): Promise<Response & { body: ReadableStream<Uint8Array> }> {
+  for (let turn = 0; ; turn += 1) {
+    const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(timeoutMs), headers: { Accept: "application/octet-stream" } });
+    if (response.ok && response.body) return response as Response & { body: ReadableStream<Uint8Array> };
+    const wait = BUSY.has(response.status) ? BUSY_WAITS[turn] : undefined; await response.body?.cancel().catch(() => undefined);
+    if (wait === undefined) throw new Error(`GitHub download failed (${response.status})`);
+    await new Promise((done) => setTimeout(done, wait));
+  }
+}
 async function boundedDownload(url: string, limit: number, timeoutMs: number): Promise<Buffer> {
   if (!url.startsWith("https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/")) throw new Error("untrusted artifact origin");
-  const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(timeoutMs), headers: { Accept: "application/octet-stream" } });
-  if (!response.ok || !response.body) throw new Error(`GitHub download failed (${response.status})`);
+  const response = await officialResponse(url, timeoutMs);
   const chunks: Uint8Array[] = []; let bytes = 0;
   for await (const chunk of response.body) {
     bytes += chunk.length;
@@ -340,8 +350,7 @@ function removeDirBestEffort(directory: string, name: string): void {
 
 async function streamOfficialDownload(artifact: OptionalArtifact): Promise<Readable> {
   if (!artifact.url.startsWith(OFFICIAL_ARTIFACT_ORIGIN)) throw new Error("untrusted artifact origin");
-  const response = await fetch(artifact.url, { redirect: "error", signal: AbortSignal.timeout(600_000), headers: { Accept: "application/octet-stream" } });
-  if (!response.ok || !response.body) throw new Error(`GitHub download failed (${response.status})`);
+  const response = await officialResponse(artifact.url, 600_000);
   let bytes = 0;
   const meter = new Transform({
     transform(chunk: Buffer, _enc, cb) {
