@@ -5119,20 +5119,20 @@ Object.assign(messages, {
   "正在自动重试，连上后这条会自己消失。": "Retrying by itself; this goes away once it is back.",
 });
 
-// What's new in 0.2.11.
+// What's new in 0.2.12.
 Object.assign(messages, {
-  "点会话没反应、界面空白，修好了": "Conversations that did not open and empty views are fixed",
-  "同时跑几个任务，或某个硬盘反应慢的时候，以前整个界面会卡住。现在其他会话和界面照常打开。": "With several tasks running, or a drive slow to answer, the whole window used to hang. Other conversations and views now open as usual.",
-  "没有回应时说得清楚": "Plain words when nothing answers",
-  "不再是一条粉红色的「读取超时」。页面会自己重试，恢复后提示自动消失。": "No more pink “reading timed out” bar. The page retries by itself, and the notice leaves once the service is back.",
-  "诊断里有卡顿记录": "Stalls are recorded in the diagnostics",
-  "再遇到卡住，到「设置 → 诊断」就能看到是什么时候、当时在忙什么，也可以导出。": "If it hangs again, Settings → Diagnostics shows when it happened and what it was busy with. It can be exported.",
-  "画室能自己启动 ComfyUI 了": "The studio starts ComfyUI by itself",
-  "以前在 Windows 上点「启动」会一直卡住。请先在插件市场把画室更新到 1.1.1。": "On Windows, Start used to hang for good. Update the studio to 1.1.1 in the plugin marketplace first.",
-  "在对话里就能画图": "Draw from a conversation",
-  "直接说「画一张图」，模型就能找到画室。画室没有打开时，会告诉你去哪里打开。": "Just ask for a picture and the model finds the studio. When the studio is off, it says where to turn it on.",
-  "画室 1.1.1 的其他修正": "More fixes in studio 1.1.1",
-  "LoRA 对比能用了，局部重画的边缘更柔和，ComfyUI 重新启动后会自己接上。": "Comparing LoRAs works, repainted parts have softer edges, and the studio reconnects after ComfyUI is restarted.",
+  "系综：自己的一组机器人": "Ensemble: bots of your own",
+  "每个机器人管一件事，有自己的记忆和定时任务。它们排在侧栏最上面，点一下就接着聊。到插件市场安装。": "Each bot looks after one thing, with its own memory and routines. They stand at the top of the sidebar; a click goes on with the chat. Install it from the plugin marketplace.",
+  "测地线：替你操作眼前的窗口": "Geodesic: works the window in front of you",
+  "说一句话，它就在那个窗口里点和输入，也能教你怎么做。付款、发送、删除和登录之前一定先问。到插件市场安装。": "Say what you want and it points, clicks and types there, or shows you how. It always asks before paying, sending, deleting or signing in. Install it from the plugin marketplace.",
+  "控制电脑时看得见": "You can see when the computer is controlled",
+  "屏幕四周会发光，顶上写着正在做什么，随时可以停。": "The edge of the screen glows, and a capsule at the top says what is being done. You can stop it at any time.",
+  "不会往密码框里输入": "Nothing is typed into password fields",
+  "以前在 Windows 上，控制电脑时可能认不出密码框。现在由 Windows 自己判断，认不准就不输入。": "On Windows, password fields might not be recognised while the computer was controlled. Now Windows itself tells, and nothing is typed when it is not sure.",
+  "文件和图片点开就能看": "Files and pictures open with a click",
+  "对话里的文件和图片都能直接打开。右键有菜单：复制、另存、在文件夹中显示、引用到输入框。": "Files and pictures in a conversation open right there. The right mouse button offers to copy, save, show in the folder or quote them.",
+  "谁在运行，一眼看到": "See at a glance what is running",
+  "子代理、蜂群、工作流和模型网关运行时都有标识，做完会提醒你。": "Helpers, swarms, workflows and the model gateway show a mark while they run, and tell you when they are done.",
 });
 
 // Files that open, and the right mouse button.
