@@ -64,7 +64,7 @@ export function MobileTurns({ rows, sessionId, root, running, waiting, files, pe
     const latest = index === turns.length - 1, live = latest && running;
     const changes = !live && files ? summarizeTurnChanges(turn.work.flatMap(row => row.kind === "tool" ? [{ name: row.name, ok: row.status === "ok", input: row.input }] : [])) : [];
     return <section key={turn.key} className="xn-m-turn" data-state={live ? (waiting ? "wait" : "running") : "settled"}>
-      {turn.ask?.continuation ? <ContinuationLine value={turn.ask.continuation} /> : turn.ask && <h2 className="xn-m-turn__ask">{turn.ask.displayText ?? turn.ask.text}</h2>}
+      {turn.ask?.continuation ? <ContinuationLine value={turn.ask.continuation} /> : turn.ask && <h2 className="xn-m-turn__ask">{turn.ask.displayText ?? turn.ask.text}{turn.ask.files?.length ? <span className="xn-m-turn__files">{turn.ask.files.map(file => file.name).join('、')}</span> : null}</h2>}
       {turn.parts.map((part, at) => {
         if (part.kind === "work") return <Work key={part.key} rows={part.rows} live={live && at === turn.parts.length - 1} pending={pending} pendingToolIds={pendingToolIds} />;
         const { row } = part, text = row.kind === "assistant" && !row.streaming ? (row.displayText ?? row.text).trim() : "";

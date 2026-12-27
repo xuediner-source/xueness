@@ -30,6 +30,7 @@ export * from "./tools.ts";
 export * from "./roster-tools.ts";
 export * from "./extension.ts";
 export * from "./http.ts";
+export * from "./activity.ts";
 
 export function createSwarm(binding: SwarmBinding): BundledPlugin {
   return { manifest, plugin: definePlugin({ name: "swarm", apply(ctx) { for (const tool of swarmTools(binding)) ctx.tool(tool); } }) };

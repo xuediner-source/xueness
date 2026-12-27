@@ -6,7 +6,7 @@ import { isDict, pySlice } from "@xueness/contracts";
 import { createHttpRouter, createPluginSwitchBus, optionalAsset, type HttpRequestContext } from "@xueness/kernel";
 import { createSettingsApi, createRuntimeConfigApi, declaredWorkspaceRoots, loadSettings as loadUserSettings, nativePickerCapability, PickerFailed, within } from "@xueness/plugin-settings";
 import { auxiliaryModelAdmission, configurationError, createProvidersApi, declaredReasoningLevels, loadSettings, requestAuxiliaryText } from "@xueness/plugin-providers";
-import { appendAcceptedQueuedTurn, closeSqliteSessionLibraries, createAttachmentsApi, createSessionRuntimeApi, createSessionsApi, createSessionsStore, createSessionRuntimeEventLog, createSessionStorageApi, recoverInterruptedSessions, validateSessionWorkspace, messageRevision, MediaArtifactStore, type ApprovalBuckets, type LifecycleOptions } from "@xueness/plugin-sessions";
+import { appendAcceptedQueuedTurn, closeSqliteSessionLibraries, createAttachmentsApi, createSessionRuntimeApi, createSessionsApi, createSessionsStore, createSessionRuntimeEventLog, createSessionStorageApi, createRunningActivityApi, recoverInterruptedSessions, validateSessionWorkspace, messageRevision, MediaArtifactStore, type ApprovalBuckets, type LifecycleOptions } from "@xueness/plugin-sessions";
 import { createFilesHttp, createFileRewindApi, createFileBytesApi, listLevel, statWorkspaceReference } from "@xueness/plugin-files";
 import { previewBytes } from "@xueness/plugin-office";
 import { createMemoryHttp, createMemoryDreamApi, createOceanDreamApi, type MemoryDreamService } from "@xueness/plugin-memory";
@@ -34,7 +34,7 @@ import { createNetworkHttp, fetchPage, nodeNet } from "@xueness/plugin-network";
 import { toolJudgeHttpFor } from "./tool-judge-host.ts";
 import { createVisionHttp } from "@xueness/plugin-vision";
 import { visionTester } from "./vision-host.ts";
-import { createSwarmSessionApi, createSwarmSettingsHttp, memberSessionsDirectory, readSwarmSettings, SwarmService } from "@xueness/plugin-swarm";
+import { createSwarmSessionApi, createSwarmSettingsHttp, memberSessionsDirectory, readSwarmSettings, swarmActivity, SwarmService } from "@xueness/plugin-swarm";
 import { commandRuleIssue, createSwarmMemberRunner } from "./swarm-members.ts";
 import { createExtensionsHttp, downloadIndex, textPackageStore } from "@xueness/plugin-extensions";
 import { harnessImporter } from "@xueness/plugin-deepseek_harness";
@@ -48,10 +48,13 @@ import { createHostServices } from "./host-services-http.ts";
 import { createIntegrations } from "./integrations-http.ts";
 import { createOptionalTavernRoleplay, observeOptionalProvider } from "./optional-integrations.ts";
 import { createOptionalComfyui } from "./optional-comfyui.ts";
+import { createOptionalEnsemble } from "./optional-ensemble.ts";
+import { createOptionalGeodesic, GEODESIC_SESSION } from "./optional-geodesic.ts";
 import { configuredModelIds, hostModels } from "./model-catalog.ts";
 import { createWorkflowsAutomation } from "./workflows-http.ts";
 import { createPluginManager } from "./plugin-manager-http.ts";
-import { DynamicServiceError, DynamicWorkflowService, createDynamicWorkflowApi } from '@xueness/plugin-workflows';
+import { createComputerControl } from "./computer-control.ts";
+import { DynamicServiceError, DynamicWorkflowService, createDynamicWorkflowApi, workflowActivity } from '@xueness/plugin-workflows';
 import { createDynamicWorkflowDriver, readDynamicActorJournal } from './dynamic-workflow-driver.ts';
 import { createPhoneRemote, type PhoneDoorHost } from "@xueness/plugin-phone_remote";
 
@@ -83,7 +86,7 @@ export interface DesktopBridgeLike {
   chooseDirectory(initialRoot: string | null): Promise<string | null>;
 }
 export type AgentService = ReturnType<typeof createAgentService>;
-export type ApplicationApi = ApiDispatcher & { close(): Promise<void>; syncPhoneRemote?(): Promise<void>; agent: AgentService; store: SessionStore; enabled(id: string): boolean; dynamicWorkflows: DynamicWorkflowService; memoryDreams: MemoryDreamService; swarms: SwarmService };
+export type ApplicationApi = ApiDispatcher & { close(): Promise<void>; syncPhoneRemote?(): Promise<void>; /** The desktop strip's stop button. */ stopComputerControl?(sessionId: unknown): Promise<boolean>; answerComputerControl?(sessionId: unknown, question: unknown, yes: unknown): boolean; agent: AgentService; store: SessionStore; enabled(id: string): boolean; dynamicWorkflows: DynamicWorkflowService; memoryDreams: MemoryDreamService; swarms: SwarmService };
 const MAX_SWARM_ACTIVITY_CACHE = 256;
 const SWARM_ACTIVITY_TTL_MS = 5 * 60 * 1000;
 class NetworkPluginDisabledError extends Error {}
@@ -174,7 +177,12 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   // The Tavern's story memory asks the chat's own model in the background, only where real model calls are allowed.
   const tavernRoleplay = createOptionalTavernRoleplay({ stateDir: options.stateDir, enabled, env: process.env, ...options.allowReal === true ? {
     text: (provider, prompt, signal, maxOutputTokens) => requestAuxiliaryText(provider, prompt, signal, { admission: auxiliaryModelAdmission(options.stateDir), maxOutputTokens, timeoutMs: 180_000, maxChars: 40_000 }) } : {} });
-  const agent = createAgentService({ ...options.agent, switchBus, extensions: () => [tavernRoleplay.afterViews], viewExtensions: () => [tavernRoleplay.beforeViews], afterRun: (session, provider) => tavernRoleplay.afterRun(session as Record<string, unknown>, provider), store, stateDir: options.stateDir, configEnv: env, enabled, approvals, mediaStore: media, desktopComputerUse: !!options.desktopToken && !!options.desktopBridge, allowModelRequests: options.allowReal, taskRegistry, workflowLauncher: workflowsAutomation.launcher, dynamicWorkflows, swarms, swarmModels: listSwarmModels, judgeProvider, visionProvider: judgeProvider, configuredModels: () => configuredModelIds(providers.store),
+  const computer = createComputerControl({ ...(options.desktopBridge ? { bridge: options.desktopBridge } : {}), waiting: (sid) => sid === GEODESIC_SESSION ? !!geodesic.working()?.question : agent.liveApprovals.waiting(sid).length > 0,
+    question: (sid) => sid === GEODESIC_SESSION ? geodesic.working()?.question ?? null : null, answer: (_sid, id, yes) => geodesic.answer(id, yes), plugin: (sid) => sid === GEODESIC_SESSION ? "geodesic" : null,
+    title: async (sid) => { if (sid === GEODESIC_SESSION) return geodesic.working()?.title ?? ""; const session = await store.load(sid); return String(session.title || session.task || ""); },
+    // The same stop as in the conversation; then what is under way is broken off at once.
+    stop: async (sid) => { if (sid === GEODESIC_SESSION) { geodesic.stop(); return; } await sessions.dispatch("POST", ["api", "sessions", sid, "stop"], {}, {}); agent.cancel(sid); } });
+  const agent = createAgentService({ ...options.agent, switchBus, desktopControl: computer.control, extensions: () => [tavernRoleplay.afterViews], viewExtensions: (_session, _policy, tools) => [tavernRoleplay.beforeViews, ensemble.extension(tools)], sessionRules: (session, tools) => ensemble.rules(session, tools), afterRun: (session, provider) => { ensemble.ran(session); tavernRoleplay.afterRun(session as Record<string, unknown>, provider); }, store, stateDir: options.stateDir, configEnv: env, enabled, approvals, mediaStore: media, desktopComputerUse: !!options.desktopToken && !!options.desktopBridge, allowModelRequests: options.allowReal, taskRegistry, workflowLauncher: workflowsAutomation.launcher, dynamicWorkflows, swarms, swarmModels: listSwarmModels, judgeProvider, visionProvider: judgeProvider, configuredModels: () => configuredModelIds(providers.store),
     preparedRemote: integrations.preparedRemote,
     appendQueued: async (session, item) => {
       await appendAcceptedQueuedTurn({ store, stateDir: options.stateDir, webRuns: options.webRuns, enabled, applyGoal, expandCommands }, session, item);
@@ -188,11 +196,14 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
     } });
   const auxText = createAuxText({ stateDir: options.stateDir, allowReal: options.allowReal === true, resolveProvider: agent.resolveProvider });
   const comfyui = createOptionalComfyui({ stateDir: options.stateDir, enabled, env, switchBus, profiles: providers.store, ...options.allowReal === true ? { resolveProvider: agent.resolveProvider } : {} });
+  const geodesic = createOptionalGeodesic({ stateDir: options.stateDir, enabled, switchBus, profiles: providers.store, control: computer.control, ...options.desktopToken && options.desktopBridge ? { bridge: options.desktopBridge } : {}, ...options.allowReal === true ? { resolveProvider: agent.resolveProvider } : {} });
+  const ensemble = createOptionalEnsemble({ stateDir: options.stateDir, webRuns: options.webRuns, enabled, switchBus, profiles: providers.store, store, allowReal: options.allowReal === true, running, sessions: (method, parts, data) => sessions.dispatch(method, parts, {}, data) as never, approvals: () => agent.liveApprovals.waiting(), cancel: (sid) => { agent.cancel(sid); },
+    agentSettings: () => { const section = loadSettings(options.stateDir).agent; return isDict(section) ? section : {}; }, folders: () => workspaces.offeredRoots(), permitted: (path) => workspaces.resolveAllowed(path, true, allowedRoots()), ...options.allowReal === true ? { resolveProvider: agent.resolveProvider } : {} });
   /** A task is running in this folder or below it. */
   const busyRoot = (root: string): boolean => [...running].some((sid) => { try { const at = store.readJournal(sid).root; return typeof at === "string" && within(resolve(at), resolve(root)); } catch { return false; } });
   const lifecycle: LifecycleOptions = { store, stateDir: options.stateDir, enabled, allowReal: options.allowReal === true,
     approvals, liveApprovals: agent.liveApprovals, running, activeContext, resolveProvider: agent.resolveProvider, createRunner: agent.createRunner, knownTools: agent.knownTools, tasks: (sid) => taskRegistry.list(sid),
-    supports: (session, request) => agent.supports(session, request), goalView: publicGoal, presentation: (session) => tavernRoleplay.presentation(session as Record<string, unknown>), settings: () => loadSettings(options.stateDir), applyPersistent, runQueue: (session, _policy, run) => run(session), checkRemote: integrations.checkRemote };
+    supports: (session, request) => agent.supports(session, request), goalView: publicGoal, presentation: (session) => tavernRoleplay.presentation(session as Record<string, unknown>) ?? ensemble.speaker(session), settings: () => loadSettings(options.stateDir), applyPersistent, runQueue: (session, _policy, run) => run(session), checkRemote: integrations.checkRemote };
   const attachmentOptions = { store, stateDir: options.stateDir, webRuns: options.webRuns, projectDir, enabled,
     allowedRoots, documentText: () => documentReader(enabled) };
   const attachments = createAttachmentsApi(attachmentOptions);
@@ -205,6 +216,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
     rememberWorkspace: (root) => workspaces.remember(root), expandCommands,
     applyGoal,
     featureApis: [attachments, runtime, dynamicWorkflowApi,
+      createRunningActivityApi({ enabled, sources: { subagents: () => taskRegistry.list(), swarms: swarmActivity(swarms), workflows: workflowActivity(dynamicWorkflows), gateways: integrations.gateways, control: computer.activity } }),
       createSwarmSessionApi({ service: swarms, enabled, listModels: listSwarmModels, owner: async sid => { const session = await store.load(sid); await validateSessionWorkspace(attachmentOptions, session); return session; },
         journal: async (record, member) => member.sessionId ? (((await createSessionsStore(memberSessionsDirectory(options.stateDir, record.id), { locks, enabled }).load(member.sessionId)).messages ?? []) as Record<string, unknown>[]).slice(-60).map(row => ({ role: row.role, content: typeof row.content === "string" ? row.content.slice(0, 2000) : "", tools: Array.isArray(row.tool_calls) ? row.tool_calls.map(call => String((call as { function?: { name?: unknown } }).function?.name ?? "")) : [] })) : [],
         activities: async (record) => {
@@ -346,12 +358,14 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
         catch (error) { if (error instanceof NetworkPluginDisabledError) return [403, { error: error.message, plugin: "network" }]; throw error; }
       },
     },
-    hostServices, integrations, comfyui, workflowsAutomation, providers, sessions,
+    hostServices, integrations, comfyui, geodesic.http, ensemble.http, workflowsAutomation, providers, sessions,
   ]);
   let closing: Promise<void> | null = null;
   return {
     agent, store, enabled, dynamicWorkflows, memoryDreams, swarms,
     syncPhoneRemote: () => phoneRemote.sync(),
+    stopComputerControl: (sessionId) => computer.stop(sessionId),
+    answerComputerControl: (sessionId, question, yes) => computer.answer(sessionId, question, yes),
     asset: (name: string): Buffer | null => enabled("extensions") ? optionalAsset(options.stateDir, name, (id) => enabled(id)) : null,
     csrfToken: bridge.csrfToken,
     routes: router.routes,
@@ -368,7 +382,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
     close() {
       return closing ??= (async () => {
         switchBus.dispose();
-        forgetPlaces(); stalls.close();
+        forgetPlaces(); stalls.close(); computer.close();
         await Promise.allSettled([
           Promise.resolve().then(() => phoneRemote.close()),
           Promise.resolve().then(() => tavernRoleplay.close()),
@@ -377,6 +391,8 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
           shutdownBrowser(options.stateDir),
           Promise.resolve().then(() => integrations.close()),
           Promise.resolve().then(() => comfyui.close?.()),
+          Promise.resolve().then(() => geodesic.http.close?.()),
+          Promise.resolve().then(() => ensemble.http.close?.()),
           Promise.resolve().then(() => memoryDreams.close()),
           Promise.resolve().then(() => oceanDreams.close()),
           Promise.resolve().then(() => dynamicWorkflows.close()),

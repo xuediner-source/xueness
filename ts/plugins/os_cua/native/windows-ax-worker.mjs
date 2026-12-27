@@ -10,12 +10,14 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { cropRgba, decodePngRgba, encodePngRgba, fitPng, isBlankRgba } from './windows-ax-png.mjs';
+import { createGuard } from './windows-ax-guard.mjs';
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
 
 const MAX_PNG_BASE64 = 1_500_000;
 const MAX_NODES = 150;
+const MAX_LENT_NODES = 400;
 const MAX_WINDOWS = 64;
 const MAX_REFS_PER_WINDOW = 500;
 const MAX_TOTAL_REFS = 4000;
@@ -35,6 +37,8 @@ const BROWSERS = new Set([
   'arc', 'librewolf', 'waterfox', 'browser', '360se', '360chrome', 'qqbrowser',
   'sogouexplorer', '2345explorer', 'maxthon', 'liebao',
 ]);
+// They take a UI Automation press without acting on it, so they get real input.
+const CHROMIUM = new Set([...BROWSERS].filter((stem) => !['firefox', 'iexplore', 'librewolf', 'waterfox'].includes(stem)));
 const PACKAGED_ALIASES = new Map([
   ['calculator', 'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App'],
   ['windows calculator', 'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App'],
@@ -132,6 +136,16 @@ function elementBrief(el) {
     ...(pwd ? { password: true } : typeof el.value === 'string' && el.value.length > 0 ? { value: el.value.slice(0, 120) } : {}),
     ...(typeof el.selected === 'boolean' ? { selected: el.selected } : {}),
   };
+}
+
+/** Fields that take text, in the order of the tree. */
+function editableFields(elements, out = [], depth = 0) {
+  if (depth > 24) return out;
+  for (const el of elements ?? []) {
+    if (el && el.editable === true && String(el.role || '') === 'Edit' && el.ref) out.push(el);
+    if (Array.isArray(el?.children)) editableFields(el.children, out, depth + 1);
+  }
+  return out;
 }
 
 function findFocusedElement(elements, depth = 0) {
@@ -487,7 +501,9 @@ export function createAxWorker(native, deps = {}) {
   const bootNonce = deps.bootNonce ?? randomBytes(16).toString('hex');
   const writeHtmlClipboard = deps.writeHtmlClipboard ?? defaultWriteHtmlClipboardSta;
   const borrowClipboard = deps.borrowClipboard ?? (!deps.writeHtmlClipboard && native.isInteractiveSession?.() === true ? defaultBorrowClipboardSta : null);
-  const getWindowClass = deps.getWindowClass ?? (native.isInteractiveSession?.() === true ? probeWindowClassWin32 : null);
+  /** Asks Windows about password fields; without it (tests bring their own reader) what the reader says has to do. */
+  const guard = deps.guard ?? null;
+  const getWindowClass = deps.getWindowClass ?? (guard ? async (id) => await guard.windowClass(id) || await probeWindowClassWin32(id) : null) ?? (native.isInteractiveSession?.() === true ? probeWindowClassWin32 : null);
   const hitTestWin32 = deps.windowFromPoint ?? (native.isInteractiveSession?.() === true ? probeWindowAtPointWin32 : null);
   const sleep = deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   const windowCache = new Map();
@@ -651,6 +667,13 @@ export function createAxWorker(native, deps = {}) {
     try { return isPasswordElement(native.readElement?.(rawRef)); } catch { return false; }
   }
 
+  /** The caret is where the text would go: this is asked right before any of it does. */
+  async function refuseSecureFocus(win) {
+    const secure = guard ? await guard.focusedPassword() : isFocusedPassword(win);
+    if (secure === null) throw cuaErr('os_cua_secure_unknown', 'Windows did not say whether the focused field is a password field, so nothing was typed. Try again.');
+    if (secure) throw cuaErr('os_cua_secure_field', 'The focused field is a password field. Ask the user to type it.');
+  }
+
   function isFocusedPassword(win) {
     try {
       if (typeof native.focusedElement === 'function') {
@@ -722,7 +745,7 @@ export function createAxWorker(native, deps = {}) {
     }
   }
 
-  function flattenSnapshot(elements, winEntry, filter) {
+  function flattenSnapshot(elements, winEntry, filter, { boxes = false, limit = MAX_NODES } = {}) {
     const interactive = filter === 'interactive';
     const [wx, wy, ww, wh] = Array.isArray(winEntry.rawBounds)
       ? winEntry.rawBounds
@@ -731,7 +754,7 @@ export function createAxWorker(native, deps = {}) {
     let truncated = false;
     function walk(list, rawDepth, shownDepth) {
       for (const el of list ?? []) {
-        if (nodes.length >= MAX_NODES) { truncated = true; return; }
+        if (nodes.length >= limit) { truncated = true; return; }
         const role = String(el.role || 'Unknown');
         const label = typeof el.title === 'string' && el.title.trim() ? el.title.trim().slice(0, 120) : undefined;
         const isInteractive = INTERACTIVE_ROLES.has(role) || (Array.isArray(el.actions) && el.actions.length > 0) || el.editable === true;
@@ -757,6 +780,7 @@ export function createAxWorker(native, deps = {}) {
             ...(label ? { label } : {}),
             enabled: el.enabled !== false,
             ...(point ? { point } : {}),
+            ...(boxes && b && b[2] > 0 && b[3] > 0 ? { box: { x: Math.round(b[0] - wx), y: Math.round(b[1] - wy), w: Math.round(b[2]), h: Math.round(b[3]) } } : {}),
             ...(isPwd ? { password: true } : typeof el.value === 'string' && el.value.length > 0 ? { value: el.value.slice(0, 120) } : {}),
             ...(typeof el.selected === 'boolean' ? { selected: el.selected } : {}),
             ...(actions.length ? { actions } : {}),
@@ -789,7 +813,8 @@ export function createAxWorker(native, deps = {}) {
     }
   }
 
-  async function checkAppGuard(win, actionType) {
+  // `lent`: the request comes from the one plugin the person allowed to work browser windows (see platform.ts, AdapterScope).
+  async function checkAppGuard(win, actionType, lent = false) {
     if (win.modalDialog) {
       const title = String(win.modalDialog.title || '').slice(0, 120);
       throw cuaErr('os_cua_dialog_open', `A dialog is open over this window: "${title}" windowId=${win.modalDialog.id}. The window takes no input until it closes; act on the dialog or dismiss it first.`);
@@ -797,7 +822,7 @@ export function createAxWorker(native, deps = {}) {
     if (win.pid && native.isTargetElevated?.(win.pid)) {
       throw cuaErr('os_cua_input_blocked', 'The target window runs elevated/administrator and cannot be driven.');
     }
-    if (BROWSERS.has(win.stem)) {
+    if (!lent && BROWSERS.has(win.stem)) {
       throw cuaErr('os_cua_app_restricted', 'Browser windows are read-only for OS Computer Use. Use the browser tools for web pages.');
     }
     const pointerOnly = actionType === 'click' || actionType === 'double_click' || actionType === 'drag'
@@ -810,7 +835,7 @@ export function createAxWorker(native, deps = {}) {
     }
   }
 
-  async function enforceWindowlessGuard(action) {
+  async function enforceWindowlessGuard(action, lent) {
     const pt = action.x !== undefined && action.y !== undefined
       ? { x: Math.round(action.x), y: Math.round(action.y) }
       : normPoint(native.cursorPoint?.());
@@ -834,7 +859,7 @@ export function createAxWorker(native, deps = {}) {
         window: cached?.window ?? (hitId ? { id: hitId, title: String(rawHit.title ?? '') } : undefined),
         modalDialog: rawHit.modalDialog ?? null,
       };
-      await checkAppGuard(target, action.type);
+      await checkAppGuard(target, action.type, lent);
       return;
     }
 
@@ -845,13 +870,13 @@ export function createAxWorker(native, deps = {}) {
           const elWinId = el.window_id ? String(el.window_id) : '';
           const byId = elWinId ? windowCache.get(elWinId) : null;
           if (byId) {
-            await checkAppGuard(byId, action.type);
+            await checkAppGuard(byId, action.type, lent);
             return;
           }
           if (el.pid) {
             for (const entry of windowCache.values()) {
               if (entry.pid === el.pid && !entry.window.minimized) {
-                await checkAppGuard(entry, action.type);
+                await checkAppGuard(entry, action.type, lent);
                 return;
               }
             }
@@ -870,7 +895,7 @@ export function createAxWorker(native, deps = {}) {
     }
     hits.sort((a, b) => Number(b.window.focused) - Number(a.window.focused));
     for (const entry of hits) {
-      await checkAppGuard(entry, action.type);
+      await checkAppGuard(entry, action.type, lent);
     }
   }
 
@@ -1037,10 +1062,10 @@ export function createAxWorker(native, deps = {}) {
     return { applied: true, path: 'ui_automation', after: observeAfter(win, rawRef) };
   }
 
-  async function handleInput(action) {
+  async function handleInput(action, lent = false) {
     const win = action.windowId ? resolveWindow(action.windowId) : null;
     if (win) {
-      await checkAppGuard(win, action.type);
+      await checkAppGuard(win, action.type, lent);
       if (action.expect) {
         const b = win.window.bounds;
         if (b.x !== action.expect.x || b.y !== action.expect.y || b.w !== action.expect.w || b.h !== action.expect.h) {
@@ -1048,11 +1073,17 @@ export function createAxWorker(native, deps = {}) {
         }
       }
     } else if (action.type === 'mouse_move' || action.type === 'mouse_down' || action.type === 'mouse_up') {
-      await enforceWindowlessGuard(action);
+      await enforceWindowlessGuard(action, lent);
     }
     const absPt = (x, y) => win ? { x: win.window.bounds.x + x, y: win.window.bounds.y + y } : { x, y };
     const rawRef = action.rid ? resolveRef(action.rid) : null;
     const meta = rawRef ? refMeta.get(rawRef) : null;
+    // What the caller judged by its name must still go by that name: a page may turn "Next" into "Pay" in between.
+    if (rawRef && typeof action.label === 'string') {
+      const live = native.readElement?.(rawRef);
+      if (!live) throw cuaErr('os_cua_element_changed', 'That element is no longer there. Read the window again.');
+      if (typeof live.title === 'string' && live.title.trim().slice(0, 120) !== action.label) throw cuaErr('os_cua_element_changed', 'That element changed its name meanwhile. Read the window again.');
+    }
     const finish = (path, extra = {}) => {
       const after = win ? observeAfter(win, rawRef) : undefined;
       return { applied: true, path, ...extra, ...(after ? { after } : {}) };
@@ -1111,7 +1142,7 @@ export function createAxWorker(native, deps = {}) {
       const button = action.type === 'double_click' ? 'left' : (action.button || 'left');
       const clicks = action.type === 'double_click' ? 2 : (action.count || 1);
       const mods = toModChord(action.modifiers);
-      if (rawRef && button === 'left' && clicks === 1 && !mods && action.strategy !== 'event' && (!win || (win.stem !== 'chrome' && win.stem !== 'msedge'))) {
+      if (rawRef && button === 'left' && clicks === 1 && !mods && action.strategy !== 'event' && (!win || !CHROMIUM.has(win.stem))) {
         const axRes = native.performAction(rawRef, 'AXPress');
         if (axRes?.ok) return finish('ui_automation');
         if (action.strategy === 'a11y') throw cuaErr('os_cua_action_unavailable', `UIA AXPress failed (${axRes?.axError ?? 'unavailable'}).`);
@@ -1185,9 +1216,7 @@ export function createAxWorker(native, deps = {}) {
         if (!foc?.ok) throw cuaErr('os_cua_element_unfocusable', 'That element cannot take keyboard focus. Click it, then send this without a ref.');
         await sleep(60);
       }
-      if (sensitiveKey && isFocusedPassword(win)) {
-        throw cuaErr('os_cua_secure_field', 'The focused field is a password field. Ask the user to type it.');
-      }
+      if (sensitiveKey) await refuseSecureFocus(win);
       const chord = toKeyChord(action.key, action.modifiers);
       if (action.holdSeconds) {
         const ok = await native.holdKeyGlobalAsync(chord, Math.round(action.holdSeconds * 1000), 'xueness');
@@ -1211,7 +1240,7 @@ export function createAxWorker(native, deps = {}) {
         if (!foc?.ok) throw cuaErr('os_cua_element_unfocusable', 'That element cannot take keyboard focus. Click it, then type without a ref.');
         await sleep(60);
       }
-      if (isFocusedPassword(win)) throw cuaErr('os_cua_secure_field', 'The focused field is a password field. Ask the user to type it.');
+      await refuseSecureFocus(win);
       if (!native.typeTextGlobal(action.text ?? '')) throw cuaErr('os_cua_input_blocked', 'Windows blocked synthetic typing.');
       return finish('input');
     }
@@ -1223,7 +1252,7 @@ export function createAxWorker(native, deps = {}) {
         if (!foc?.ok) throw cuaErr('os_cua_element_unfocusable', 'That element cannot take keyboard focus. Click it, then paste without a ref.');
         await sleep(60);
       }
-      if (isFocusedPassword(win)) throw cuaErr('os_cua_secure_field', 'The focused field is a password field. Ask the user to type it.');
+      await refuseSecureFocus(win);
       const text = String(action.text ?? '');
       const fmt = action.format || 'text';
       const cfHtml = fmt === 'html' ? buildCfHtml(text) : fmt === 'md' ? buildCfHtml(markdownToHtml(text)) : null;
@@ -1289,7 +1318,11 @@ export function createAxWorker(native, deps = {}) {
         if (!res?.ok) throw cuaErr('os_cua_unavailable', `Clipboard write failed (${res?.error ?? 'error'}).`);
         return { ok: true, characters: String(req.text ?? '').length };
       }
-      case 'windows': return enumerateWindows({ app: req.app, includeMinimized: req.includeMinimized === true });
+      case 'windows': {
+        guard?.warm();
+        const rows = enumerateWindows({ app: req.app, includeMinimized: req.includeMinimized === true });
+        return req.exe === true ? rows.map((row) => ({ ...row, exe: windowCache.get(row.id)?.stem ?? '' })) : rows;
+      }
       case 'running_apps': {
         const out = [];
         for (const a of native.listApplications?.() ?? []) {
@@ -1304,13 +1337,15 @@ export function createAxWorker(native, deps = {}) {
       case 'snapshot': {
         const win = resolveWindow(req.windowId);
         if (native.isTargetElevated?.(win.pid)) throw cuaErr('os_cua_input_blocked', 'Elevated window cannot be inspected via UIA.');
+        guard?.warm();
         const snap = native.captureApp(win.pid, Number(win.window.id));
+        if (snap && guard) await guard.mark(win.window.id, editableFields(snap.elements));
         if (!snap) throw cuaErr('os_cua_window_changed', 'UI Automation returned no tree for this window.');
-        const { nodes, truncated } = flattenSnapshot(snap.elements, win, req.filter || 'all');
-        return { window: win.window, nodes, truncated };
+        const { nodes, truncated } = flattenSnapshot(snap.elements, win, req.filter || 'all', { boxes: req.boxes === true, limit: Math.min(MAX_LENT_NODES, Math.max(1, Number(req.maxNodes) || MAX_NODES)) });
+        return { window: req.boxes === true ? { ...win.window, exe: win.stem } : win.window, nodes, truncated };
       }
       case 'screenshot': return await handleScreenshot(req);
-      case 'input': return await handleInput(req.action);
+      case 'input': return await handleInput(req.action, req.browsers === true);
       default: throw cuaErr('os_cua_invalid_request', `Unknown command: ${req.command}`);
     }
   }
@@ -1337,7 +1372,9 @@ if (isMainModule()) {
     process.exit(0);
   }
   native.dpiAwarenessInfo?.();
-  const worker = createAxWorker(native);
+  const guard = createGuard();
+  process.once('exit', () => guard.stop());
+  const worker = createAxWorker(native, { guard });
   process.stdout.write(JSON.stringify({ ready: true }) + '\n');
 
   const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });

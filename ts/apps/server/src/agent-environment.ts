@@ -17,7 +17,7 @@ import { createMemory, memory } from "@xueness/plugin-memory";
 import { createNativeOps, createNativeOpsBinding, nativeOps, type NativeOpsBinding } from "@xueness/plugin-native_ops";
 import { createNetwork, network, type Net } from "@xueness/plugin-network";
 import { createOffice, office } from "@xueness/plugin-office";
-import { createOsCua, osCua } from "@xueness/plugin-os_cua";
+import { createOsCua, osCua, type DesktopControl } from "@xueness/plugin-os_cua";
 import { createPlanning, planning, type PlanModePort } from "@xueness/plugin-planning";
 import { createProviderResultTools, ProfileStore, providers } from "@xueness/plugin-providers";
 import { createRemote, remote } from "@xueness/plugin-remote";
@@ -36,6 +36,7 @@ import type { Session, SessionStore } from "@xueness/sessions";
 import { initialPluginEnabledMap } from "./agent-pipeline.ts";
 import { colab, createColabTools } from "./colab-tools.ts";
 import { comfyui, createComfyuiTools } from "./comfyui-tools.ts";
+import { createEnsembleTools, ensemble } from "./ensemble-tools.ts";
 import { commandRuleIssue } from "./swarm-members.ts";
 import { switchedOffTools } from "./switched-off.ts";
 import { visionPorts, visionReady, type VisionBinding, type VisionResolver } from "./vision-host.ts";
@@ -68,6 +69,7 @@ export interface AgentEnvironmentInput {
   store: SessionStore;
   enabled: (id: string) => boolean;
   desktopCuaEnabled: () => boolean;
+  desktopControl?: DesktopControl;
   memoryAllowed: () => boolean;
   configurationFor: (root: string) => { config: RuntimeConfigPatch };
   allowModelRequests?: boolean;
@@ -80,7 +82,7 @@ export interface AgentEnvironmentInput {
 }
 
 export function knownAgentTools(): string[] {
-  return [files, shell, providers, planning, skills, subagents, office, browser, network, remote, workflows, automation, nativeOps, osCua, memory, swarm, colab, comfyui, vision]
+  return [files, shell, providers, planning, skills, subagents, office, browser, network, remote, workflows, automation, nativeOps, osCua, memory, swarm, colab, comfyui, ensemble, vision]
     .flatMap((entry) => isDict(entry.manifest) && Array.isArray(entry.manifest.tools)
       ? entry.manifest.tools.filter(isDict).map((tool) => String(tool.name))
       : []);
@@ -107,7 +109,7 @@ export async function createAgentEnvironment(input: AgentEnvironmentInput): Prom
     answerActor: (wid, nodeId, answer) => answerWorkflowActor(new WorkflowStore(stateDir), wid, nodeId, answer),
     ...(input.workflowLauncher ? { launcher: input.workflowLauncher } : {}),
   });
-  const desktopCua = createOsCua({ stateDir, desktop: { enabled: desktopCuaEnabled, session: () => current.session } });
+  const desktopCua = createOsCua({ stateDir, desktop: { enabled: desktopCuaEnabled, session: () => current.session, ...(input.desktopControl ? { control: input.desktopControl } : {}) } });
   const host = new PluginHost(kernel, [
     files, desktop, desktopCua,
     createShell(shellBinding, { stateDir }),
@@ -142,6 +144,7 @@ export async function createAgentEnvironment(input: AgentEnvironmentInput): Prom
     createRemote({ stateDir }),
     createColabTools({ stateDir, enabled, env: process.env }),
     createComfyuiTools({ stateDir, enabled, env: process.env }),
+    createEnsembleTools({ stateDir, enabled, session, env: process.env }),
     createMemory({ stateDir }),
     createSwarm({
       service: () => input.swarms ?? null, commandIssue: commandRuleIssue, foldCase: process.platform === "win32",

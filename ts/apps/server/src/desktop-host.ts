@@ -189,6 +189,8 @@ export async function runDesktopHost(options: DesktopHostOptions): Promise<numbe
       try { message = JSON.parse(line); } catch { return; }
       if (!isDict(message)) return;
       if (message.type === "shutdown") return stop();
+      if (message.type === "computer-control-stop") { void api.stopComputerControl?.(message.sessionId).catch(() => {}); return; }
+      if (message.type === "computer-control-answer") { api.answerComputerControl?.(message.sessionId, message.question, message.yes); return; }
       bridge.receive(message);
     });
     lines.once("close", stop);

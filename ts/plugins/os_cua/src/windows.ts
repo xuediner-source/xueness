@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import type { Context } from "@xueness/kernel";
 import type { HelperProcess, HelperRequest } from "./helper.ts";
 import { runServedHelper, stopServedHelper } from "./served-helper.ts";
-import { unwiredAdapter, type OsAccessStatus, type OsAdapterPort, type OsApp, type OsDisplay, type OsInputOutcome, type OsOpenedApp, type OsPoint, type OsRunningApp, type OsSnapshot, type OsWindow, type ScreenCapture } from "./platform.ts";
+import { unwiredAdapter, type AdapterScope, type OsAccessStatus, type OsAdapterPort, type OsApp, type OsDisplay, type OsInputOutcome, type OsOpenedApp, type OsPoint, type OsRunningApp, type OsSnapshot, type OsWindow, type ScreenCapture } from "./platform.ts";
 
 const SCRIPT = fileURLToPath(new URL("../native/windows-worker.ps1", import.meta.url));
 const AX_SCRIPT = fileURLToPath(new URL("../native/windows-ax-worker.mjs", import.meta.url));
@@ -56,7 +56,7 @@ function axHelperProcess(): HelperProcess | null {
   };
 }
 
-export function createWindowsAdapter(ctx: Context, enabled: () => boolean): OsAdapterPort {
+export function createWindowsAdapter(ctx: Context, enabled: () => boolean, scope: AdapterScope = {}): OsAdapterPort {
   const unavailable = unwiredAdapter(process.platform);
   if (process.platform !== "win32") return unavailable;
   if (Number(release().split(".")[0]) < 10) return { ...unavailable, unavailableReason: "Windows 10 or later is required" };
@@ -104,10 +104,10 @@ export function createWindowsAdapter(ctx: Context, enabled: () => boolean): OsAd
     available: true,
     // UI Automation runtime ids find snapshot elements again; patterns back set_value, select, select_text, perform_action.
     elementActions: true,
-    listWindows: (signal, options) => run<OsWindow[]>({ command: "windows", ...(options?.app ? { app: options.app } : {}), ...(options?.includeMinimized ? { includeMinimized: true } : {}) }, signal),
+    listWindows: (signal, options) => run<OsWindow[]>({ command: "windows", ...(options?.app ? { app: options.app } : {}), ...(options?.includeMinimized ? { includeMinimized: true } : {}), ...(scope.boxes ? { exe: true } : {}) }, signal),
     captureScreen: (options, signal) => run<ScreenCapture>({ command: "screenshot", ...options }, signal),
-    inspectWindow: (windowId, signal, options) => run<OsSnapshot>({ command: "snapshot", windowId, ...(options?.filter ? { filter: options.filter } : {}) }, signal),
-    performInput: (action, signal) => run<OsInputOutcome>({ command: "input", action }, signal),
+    inspectWindow: (windowId, signal, options) => run<OsSnapshot>({ command: "snapshot", windowId, ...(options?.filter ? { filter: options.filter } : {}), ...(scope.boxes ? { boxes: true, maxNodes: scope.boxes } : {}) }, signal),
+    performInput: (action, signal) => run<OsInputOutcome>({ command: "input", action, ...(scope.browserInput ? { browsers: true } : {}) }, signal),
     listApps: (signal) => run<OsApp[]>({ command: "apps" }, signal),
     listRunningApps: (signal) => run<OsRunningApp[]>({ command: "running_apps" }, signal),
     openApp: (name, signal) => run<OsOpenedApp>({ command: "open_app", name }, signal),

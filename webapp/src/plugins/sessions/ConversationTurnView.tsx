@@ -29,6 +29,7 @@ import { CopyAction, UserMessage, FeedbackActions } from './ConversationUserRows
 import { ReplyEditor, ReplyVersionActions, RewindAction, RoleplayAnswer, SpeakerLabel } from './ConversationRoleplay';
 import { parseRoleplayReply } from './roleplayReply';
 import { TurnClock } from './TurnClock';
+import { BotTurn } from './BotTurn';
 import { spectrumLines } from './spectrumLines';
 import { WorkSpectrum } from './WorkSpectrum';
 import './work-spectrum.css';
@@ -155,8 +156,8 @@ function TurnView({ turn, latest, props, activeFindRowKey, compactionMarker }: {
         {passedCheck && <span className="xn-zc-work-check" data-testid="work-passed-check"><Check size={13} aria-hidden="true" />{passedCheck}</span>}{spectrum}<ChevronRight size={16} className="xn-zc-chevron" /></summary>
         {workOpen && <div className="xn-zc-work-content">{workRows}{settled && finalReasoning}</div>}</details>)}
     <ConversationMarkers facts={props.timelineMarkers} rows={turn.rows} placement="work_tail" enabled={effectivePluginIds?.has('sessions') === true} />
-    {final && <div className="xn-zc-final">
-      {chat && presentation && <SpeakerLabel speaker={presentation.assistant} side="assistant" />}
+    {final && <div className="xn-zc-final" data-menu-mirror=".xn-zc-actions">
+      {presentation && effectivePluginIds?.has('sessions') === true && <SpeakerLabel speaker={presentation.assistant} side="assistant" />}
       {!settled && finalReasoning}
       {editingReply && latestReply && onReplyAction ? <ReplyEditor row={final} text={answer} onAction={onReplyAction} onClose={() => setEditingReply(false)} />
         : splitReply ? <RoleplayAnswer row={final} parts={splitReply} onUseSuggestion={latest && !running ? props.onUseSuggestion : undefined} />
@@ -188,4 +189,6 @@ function TurnView({ turn, latest, props, activeFindRowKey, compactionMarker }: {
   </section>;
 }
 
-export const Turn = React.memo(TurnView, conversationTurnPropsEqual);
+/** A bot's conversation has a look of its own while its plugin is on. */
+const TurnByLook = (props: React.ComponentProps<typeof TurnView>): React.JSX.Element => props.props.presentation?.look === 'bot' && props.props.effectivePluginIds?.has('ensemble') ? <BotTurn {...props} /> : <TurnView {...props} />;
+export const Turn = React.memo(TurnByLook, conversationTurnPropsEqual);

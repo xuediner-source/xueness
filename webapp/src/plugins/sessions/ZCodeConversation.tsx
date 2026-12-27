@@ -200,7 +200,7 @@ export function ZCodeConversation(props: ZCodeConversationProps) {
     <SessionIdContext.Provider value={props.sessionId}>
       <div className="xn-timeline-history-layout xn-zc-layout" data-testid="timeline-history-layout">
         <XuenessConversationHistoryRail rows={props.rows} timelineRootRef={rootRef} requestReveal={requestReveal} />
-        <div className="xn-timeline-history-layout__content" ref={rootRef}>
+        <div className="xn-timeline-history-layout__content" ref={rootRef} data-pictures="">
           <div className="xn-zcode-conversation" data-testid="zcode-conversation" ref={streamRef} aria-label={tr('会话')}>
             <div className="xn-zc-find__dock">
               <ConversationFindBar open={findOpen || Boolean(findQuery)} query={findQuery} resultCount={findMatches.length}

@@ -6,6 +6,7 @@ import type { AttachmentPreviewTransport } from './composerAttachmentPreviewMode
 import type { MessageEditAttachmentTransport } from './messageEditAttachments';
 import { SessionIdContext } from './conversationDisclosure';
 import { LongText } from './LongText';
+import { SentFileList } from './SentFileList';
 import type { Assistant, User, ZCodeConversationProps } from './conversationTypes';
 
 export function evaluateUserMessageEditKey(
@@ -37,7 +38,7 @@ export function CopyAction({ text }: { text: string | (() => string) }) {
     mounted.current = false;
     if (timer.current) clearTimeout(timer.current);
   }, []);
-  return <><button type="button" className="xn-zc-action" aria-label={tr('复制')} title={tr('复制')}
+  return <><button type="button" className="xn-zc-action" aria-label={tr('复制')} title={tr('复制')} data-menu-label={tr('复制整条消息')}
     onClick={async () => {
       try {
         await navigator.clipboard.writeText(typeof text === 'function' ? text() : text);
@@ -64,10 +65,10 @@ export function UserMessage({ row, onEdit, enabled, isSessionsEffective, attachm
   label?: React.ReactNode; extraActions?: React.ReactNode; fileRewindAvailable?: boolean }) {
   const [editing, setEditing] = React.useState(false);
   const sessionId = React.useContext(SessionIdContext);
-  return <div className="xn-zc-user" data-history-user-seq={row.seq} data-role="user" data-testid={`timeline-item-user-${row.seq}`}>
+  return <div className="xn-zc-user" data-menu-mirror=".xn-zc-actions" data-history-user-seq={row.seq} data-role="user" data-testid={`timeline-item-user-${row.seq}`}>
     {editing && enabled ? <React.Suspense fallback={null}><UserMessageEditor previewTransport={previewTransport} attachmentTransport={attachmentTransport} row={row} sessionId={editSessionId ?? sessionId} enabled={enabled} isSessionsEffective={isSessionsEffective}
       onEdit={onEdit} onClose={() => setEditing(false)} evaluateKey={evaluateUserMessageEditKey} fileRewindAvailable={fileRewindAvailable} /></React.Suspense>
-      : <>{label}{(row.displayText ?? row.text).trim() ? <LongText className="xn-zc-user-bubble" long={isLongMessage(row.displayText ?? row.text)} text={row.displayText ?? row.text} /> : null}<div className="xn-zc-actions"><CopyAction text={(row.displayText ?? row.text).trim() ? (row.displayText ?? row.text) : row.text} />
+      : <>{label}{(row.displayText ?? row.text).trim() ? <LongText className="xn-zc-user-bubble" long={isLongMessage(row.displayText ?? row.text)} text={row.displayText ?? row.text} /> : null}{row.files?.length ? <SentFileList files={row.files} sessionId={sessionId} /> : null}<div className="xn-zc-actions"><CopyAction text={(row.displayText ?? row.text).trim() || row.files?.length ? (row.displayText ?? row.text) : row.text} />
       {enabled && onEdit && row.messageRevision && row.messageIndex !== undefined && <button type="button" className="xn-zc-action"
         aria-label={tr('编辑消息')} title={tr('编辑消息')} onClick={() => { if (isSessionsEffective?.() !== false) setEditing(true); }}><Pencil size={14} /></button>}
       {enabled && extraActions}

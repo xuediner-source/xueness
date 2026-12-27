@@ -1,0 +1,12 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title></title><style>
+/* Light along the four edges of the screen; everything else of this window is see-through. */
+html,body{height:100%;margin:0;background:transparent;overflow:hidden}
+body{--light:84 156 255}
+body[data-state="waiting"]{--light:255 176 74}
+i{position:fixed;inset:0;opacity:.9;box-shadow:inset 0 0 0 2.5px rgb(var(--light)/.95),inset 0 0 18px 2px rgb(var(--light)/.7),inset 0 0 70px 9px rgb(var(--light)/.46);transition:opacity .3s;will-change:opacity}
+body[data-state="act"] i{animation:breathe 1.6s steps(20,jump-none) infinite alternate}
+body[data-state="look"] i{opacity:.55}
+body[data-state="stopping"] i,body[data-leaving] i{opacity:0;animation:none}
+@keyframes breathe{from{opacity:.62}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){body[data-state="act"] i{animation:none}}
+</style></head><body><i></i></body></html>

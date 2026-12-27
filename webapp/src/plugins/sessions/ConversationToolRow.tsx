@@ -15,6 +15,7 @@ import { useDisclosure } from './conversationDisclosure';
 import { rowData } from './conversationRows';
 import { toolPathDisplay } from './toolPathDisplay';
 import { FileChip } from '../../ui/FileChip';
+import { OpenableFile } from '../files/OpenableFile';
 import { browserStep } from '../browser/browserStepView';
 import { BrowserToolStep } from '../browser/BrowserToolStep';
 import { osCuaStep } from '../os_cua/osCuaStepView';
@@ -25,7 +26,7 @@ import type { Tool } from './conversationTypes';
 /** A file target: the shared file chip, its folder relative to the workspace; the full path on hover. */
 function FileTarget({ path, root }: { path: string; root?: string }) {
   const shown = toolPathDisplay(path, root);
-  return <FileChip className="xn-zc-tool-primary xn-zc-tool-file" name={shown.name} dir={shown.dir} title={shown.full} />;
+  return <OpenableFile path={shown.full}><FileChip className="xn-zc-tool-primary xn-zc-tool-file" name={shown.name} dir={shown.dir} title={shown.full} /></OpenableFile>;
 }
 
 const TOOL_PAYLOAD_LIMIT = 48_000;

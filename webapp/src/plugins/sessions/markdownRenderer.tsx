@@ -96,7 +96,7 @@ function MarkdownCodeFence({
   const languageLabel = info?.trim().split(/\s+/u)[0] || tr("纯文本");
   const testId = `xn-copy-code-${React.useId()}`;
   return (
-    <div className="xn-md__code-fence" data-language={language} data-highlight={options.codeHighlightTiming}>
+    <div className="xn-md__code-fence" data-menu-mirror=".xn-md__code-header" data-language={language} data-highlight={options.codeHighlightTiming}>
       <header className="xn-md__code-header">
         <span>{languageLabel}</span>
         <CopyFeedbackAction text={text} testId={testId} label={tr("复制代码")} />
@@ -120,14 +120,21 @@ function linkedFile(href: string): FileReference | null {
   return /^[a-z][a-z0-9+.-]*:(?!\\|\/[^/])(?!\d)/iu.test(path) || /^(?:#|\/\/|mailto:)/iu.test(path) ? null : parseFileReference(path);
 }
 const FILE_LINK = "xn-file:";
-/** Links to local places keep their own marker through the URL filter; the link component turns them into a button, never into an address. */
-const markdownUrl = (url: string, key: string): string => key === "href" && linkedFile(url) ? FILE_LINK + url : safeMarkdownUrl(url);
+/** Links to local places keep their own marker through the URL filter; the link component turns them into a button, never into an address. A picture under /api/ is this server's own. */
+const markdownUrl = (url: string, key: string): string => (key === "href" || key === "src" && !url.startsWith("/api/")) && linkedFile(url) ? FILE_LINK + url : safeMarkdownUrl(url);
 
 /** Opens the file where the conversation offers it; anywhere else, and for names that are no file here, the text stays as it was. */
 function FileLink({ reference, children }: { reference: FileReference; children: React.ReactNode }): React.JSX.Element {
   const host = React.useContext(FileReferenceContext), inLink = React.useContext(MarkdownLinkContext), target = host && !inLink ? host.resolve(reference) : null;
   if (!host || !target) return <>{children}</>;
-  return <button type="button" className="xn-md__file-link" title={tf("打开 {0}", [referenceLabel(target)])} onClick={() => host.open(target)}>{children}</button>;
+  return <button type="button" className="xn-md__file-link" title={tf("打开 {0}", [referenceLabel(target)])} data-menu="file" data-menu-value={target.path} data-menu-line={target.line ? `${target.line}${target.endLine ? `-${target.endLine}` : ""}` : undefined} onClick={() => host.open(target)}>{children}</button>;
+}
+
+/** `![chart](out/chart.png)`: the picture lies in the workspace, not on this server. */
+function WorkspacePicture({ reference, alt }: { reference: FileReference; alt: string }): React.JSX.Element | null {
+  const host = React.useContext(FileReferenceContext), target = host?.resolve(reference) ?? null, [missing, setMissing] = React.useState(false), name = (target ?? reference).path.split("/").at(-1)!;
+  if (!target || !host?.picture || missing) return <FileLink reference={reference}><span className="xn-md__image-alt">{alt.trim() || name}</span></FileLink>;
+  return <img src={host.picture(target.path)} alt={alt || name} loading="lazy" className="xn-md__image" data-picture="" data-picture-name={name} data-menu="file" data-menu-value={target.path} tabIndex={0} role="button" title={tf("打开 {0}", [target.path])} onError={() => setMissing(true)} />;
 }
 
 /** True while rendering inside a markdown link, where a blocked image must not become a second, nested link. */
@@ -151,11 +158,12 @@ function markdownImageSource(raw: string): MarkdownImageSource | null {
 }
 
 function MarkdownImage({ src, alt, ...props }: React.ImgHTMLAttributes<HTMLImageElement>): React.JSX.Element | null {
-  const insideLink = React.useContext(MarkdownLinkContext);
+  const insideLink = React.useContext(MarkdownLinkContext), file = typeof src === "string" && src.startsWith(FILE_LINK) ? linkedFile(src.slice(FILE_LINK.length)) : null;
+  if (file) return <WorkspacePicture reference={file} alt={alt ?? ""} />;
   const source = typeof src === "string" ? markdownImageSource(src) : null;
   // An image that cannot be shown (a data: or script URL, say) still leaves its description in the text.
   if (!source) return alt?.trim() ? <span className="xn-md__image-alt">{alt}</span> : null;
-  if (source.kind === "inline") return <img src={source.src} alt={alt ?? ""} loading="lazy" className="xn-md__image" {...props} />;
+  if (source.kind === "inline") return <img src={source.src} alt={alt ?? ""} loading="lazy" className="xn-md__image" {...insideLink ? {} : { "data-picture": "", tabIndex: 0, role: "button" }} {...props} />;
   const title = tf("已拦截远程图片：{0}", [source.host]);
   const content = <><ImageOff size={14} aria-hidden="true" /><span>{alt?.trim() || source.host}</span></>;
   // Inside a link (a badge, say) the surrounding link stays the one thing to click.

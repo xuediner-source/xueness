@@ -7,7 +7,7 @@ import type { PluginSwitchBus } from "@xueness/kernel";
 import { PermissionSession } from "@xueness/permissions";
 import { resetAppsState, resetElicitationState, type McpRun } from "@xueness/plugin-mcp";
 import type { Net } from "@xueness/plugin-network";
-import { OS_CUA_TOOL_NAMES } from "@xueness/plugin-os_cua";
+import { OS_CUA_TOOL_NAMES, type DesktopControl } from "@xueness/plugin-os_cua";
 import { guardedPermission } from "@xueness/plugin-planning";
 import { auxiliaryModelAdmission, loadSettings, ProfileStore, requestConversationTitle, resolveSavedProvider, titleProviderSupported } from "@xueness/plugin-providers";
 import { remoteLocalTools } from "@xueness/plugin-remote";
@@ -33,6 +33,9 @@ import { planModePort } from "./plan-mode-port.ts";
 import { loadAgentRuntimeConfig } from "./runtime-configuration.ts";
 import type { ToolJudgeHostOptions } from "./tool-judge-host.ts";
 
+/** A registered tool, for a plugin that decides what its own conversations may use. */
+export interface SessionToolRow { name: string; owner: string; gate: string }
+
 export interface AgentServiceOptions {
   store: SessionStore;
   stateDir: string;
@@ -45,6 +48,8 @@ export interface AgentServiceOptions {
   mediaStore?: MediaArtifactStore;
   /** Set by the managed desktop transport, never by chat request data. */
   desktopComputerUse?: boolean;
+  /** Told while a run reads or works this computer. */
+  desktopControl?: DesktopControl;
   settings?: () => Row;
   /** Host transport port; production defaults to pinned native HTTPS. */
   networkNet?: Net;
@@ -61,7 +66,9 @@ export interface AgentServiceOptions {
   /** Background work after a run that advanced (as auto-titles): the finished session and the run's own model. */
   afterRun?: (session: Session, provider: AgentProvider) => void;
   /** Product hooks that shape a request before the lightweight view is built from it (they may set its system prompt). */
-  viewExtensions?: (session: Session, policy: RunPolicy) => readonly AgentExtension[];
+  viewExtensions?: (session: Session, policy: RunPolicy, tools: () => readonly SessionToolRow[]) => readonly AgentExtension[];
+  /** What a plugin that owns this conversation (`plugin_refs`) lets it use without asking, only after asking, or not at all. */
+  sessionRules?: (session: Session, tools: readonly SessionToolRow[]) => { allow: string[]; ask: string[]; disallow: string[] } | null;
   requiredCapabilities?: (session: Session, request: Row) => readonly string[];
   onEvent?: (sessionId: string, event: AgentEvent) => unknown;
   /** Replaces the in-process approval wait (the CLI answers on the terminal). */
@@ -144,7 +151,7 @@ export function createAgentService(options: AgentServiceOptions) {
     const sid = String(session.id), now = Date.now(), existing = environments.get(sid);
     if (existing) { existing.lastUsed = now; environments.delete(sid); environments.set(sid, existing); return existing.promise; }
     const created = createAgentEnvironment({
-      session, stateDir: options.stateDir, store: options.store, enabled, desktopCuaEnabled, memoryAllowed,
+      session, stateDir: options.stateDir, store: options.store, enabled, desktopCuaEnabled, desktopControl: options.desktopControl, memoryAllowed,
       configurationFor, allowModelRequests: options.allowModelRequests, networkNet: options.networkNet,
       workflowLauncher: options.workflowLauncher, dynamicWorkflows: options.dynamicWorkflows,
       swarms: options.swarms, swarmModels: options.swarmModels, visionProvider: options.visionProvider,
@@ -216,11 +223,14 @@ export function createAgentService(options: AgentServiceOptions) {
           const shellInitConfigured = !!(appliedShellConfig.captureInit || appliedShellConfig.startupScript);
           const executionShell = { shell, readOnlyCommands: shell === "posix" && !shellInitConfigured } as const;
           if (policy.permissionMode === 'guarded' && !enabled('planning')) throw new UnsupportedAgentConfiguration(['planning.guarded']);
+          const toolRows = (): SessionToolRow[] => environment.kernel.tools.list().map((tool) => ({ name: tool.name, owner: environment.kernel.tools.ownerOf(tool.name) ?? "", gate: tool.gate }));
+          const own = options.sessionRules?.(value, toolRows()) ?? null;
+          if (own) policy.disallowed = [...new Set([...policy.disallowed, ...own.disallow])];
           const permissions = new PermissionSession({ mode: policy.permissionMode === "yolo" ? "yolo" : policy.mode === "plan" ? "plan" : policy.permissionMode,
             guarded: request => { if (!enabled('planning')) throw new UnsupportedAgentConfiguration(['planning.guarded']); return guardedPermission(request, environment.shell.dialect === 'posix' ? 'posix' : environment.shell.dialect === 'cmd' ? 'cmd' : 'powershell'); },
-            allow: [...enabled("sessions") ? loadProjectPermissionRules(options.stateDir, String(value.root)) : [], ...enabled("vision") ? visionAllowRules(options.stateDir) : []],
+            allow: [...own?.allow ?? [], ...enabled("sessions") ? loadProjectPermissionRules(options.stateDir, String(value.root)) : [], ...enabled("vision") ? visionAllowRules(options.stateDir) : []],
             // A swarm plan is approved once and explicitly; it can never become a remembered rule.
-            alwaysAsk: [...options.desktopComputerUse ? OS_CUA_TOOL_NAMES : [], "swarm_start"],
+            alwaysAsk: [...options.desktopComputerUse ? OS_CUA_TOOL_NAMES : [], "swarm_start", ...own?.ask ?? []],
             disallow: [...policy.disallowed, ...remoteBound ? remoteLocalTools(environment.kernel.tools.list().map((tool) => tool.name)) : []], ...executionShell, planTools: enabled("vision") ? visionPlanTools : [],
             planDraft: policy.mode !== "plan" ? {
               path: draft, matches: (subject) => isAbsolute(subject) && foldHostPath(normalize(subject)) === foldHostPath(normalize(draft)),
@@ -267,7 +277,7 @@ export function createAgentService(options: AgentServiceOptions) {
             permissions, bridge, approvals, visualizations, remoteBound, delegation, configEnv: options.configEnv ?? process.env,
             memoryAllowed, auxAdmission, appendQueued: options.appendQueued, preparedRemote: options.preparedRemote, judgeProvider: options.judgeProvider,
             swarms: options.swarms, dynamicWorkflows: options.dynamicWorkflows,
-            viewExtensions: options.viewExtensions?.(value, policy) ?? [], productExtensions,
+            viewExtensions: options.viewExtensions?.(value, policy, toolRows) ?? [], productExtensions,
             contextLensConfig: () => (JSON.parse(environment.configs).context_lens ?? {}),
             async beforeModelRequest() {
               await reconcile(environment);
@@ -310,7 +320,7 @@ export function createAgentService(options: AgentServiceOptions) {
           const pending = runner.run(value, { ...runOptions, shouldStop: () => pendingCancel || !!stop?.() }); activeRuns.add(pending);
           pendingSessions.set(sid, pending);
           try { const out = await pending; completed = true; return out; }
-          finally { activeRuns.delete(pending);
+          finally { activeRuns.delete(pending); options.desktopControl?.end(sid);
             const envEntry = environments.get(sid); if (envEntry) envEntry.lastUsed = Date.now();
             if (mcpRun) { resetElicitationState(options.stateDir, sid); resetAppsState(options.stateDir, sid); await environment.host.disable("mcp").catch(() => {}); environment.current.mcp = null; }
             if (active.get(sid) === runner) {

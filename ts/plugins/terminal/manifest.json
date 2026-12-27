@@ -14,6 +14,7 @@
     { "id": "terminal.lifecycle", "name": "终端尺寸、日志、关闭与服务清理", "nameEn": "Terminal sizing, logs, closing and cleanup" },
     { "id": "terminal.preferences", "name": "默认 Shell 与终端偏好", "nameEn": "Default shell and terminal preferences" },
     { "id": "terminal.tabs", "name": "工作区终端标签与独立进程生命周期", "nameEn": "Workspace terminal tabs and independent process lifecycle" },
+    { "id": "terminal.menu", "name": "终端右键菜单：复制、粘贴、全选和清屏", "nameEn": "Terminal menu of the right mouse button: copy, paste, select all and clear" },
     { "id": "terminal.remote", "name": "连接作用域远程交互式终端", "nameEn": "Connection-scoped remote interactive terminals" }
   ],
   "panels": ["terminal"],
@@ -21,6 +22,7 @@
     "plugins/terminal/XuenessTerminalPreferences.tsx",
     "plugins/terminal/index.tsx",
     "plugins/terminal/terminalLifecycle.ts",
+    "plugins/terminal/terminalMenu.tsx",
     "plugins/terminal/terminalSessionRegistry.ts",
     "plugins/terminal/remoteTerminalTransport.ts"
   ]

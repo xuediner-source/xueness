@@ -14,6 +14,7 @@ struct Request: Decodable {
     let command: String
     let windowId: String?
     let action: InputAction?
+    let browsers: Bool?
 }
 
 @main struct Worker {
@@ -37,7 +38,7 @@ struct Request: Decodable {
                 value = try snapshot(windowId: request.windowId)
             case "input":
                 guard let action = request.action else { throw WorkerError("invalid_request", "An input action is required.") }
-                try await perform(action)
+                try await perform(action, browsers: request.browsers == true)
                 value = ["applied": true]
             default:
                 throw WorkerError("invalid_request", "Unknown macOS computer-use command.")

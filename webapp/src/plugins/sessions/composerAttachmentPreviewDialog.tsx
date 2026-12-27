@@ -122,7 +122,7 @@ export function AttachmentPreviewBody({ preview }: { preview: AttachmentPreview 
     return () => { URL.revokeObjectURL(url); };
   }, [preview]);
   if (preview.kind === "image" && preview.blob) {
-    return blobUrl ? <img className="xn-composer-preview__media" alt={preview.name} src={blobUrl} data-testid="composer-attachment-preview-image" /> : null;
+    return blobUrl ? <img className="xn-composer-preview__media" alt={preview.name} src={blobUrl} data-picture="" data-picture-name={preview.name} tabIndex={0} role="button" data-testid="composer-attachment-preview-image" /> : null;
   }
   if (preview.kind === "text" && preview.text !== undefined) {
     return <pre className="xn-composer-preview__text" data-testid="composer-attachment-preview-text">{preview.text}</pre>;
@@ -130,7 +130,7 @@ export function AttachmentPreviewBody({ preview }: { preview: AttachmentPreview 
   if ((preview.kind === "image" || preview.kind === "video" || preview.kind === "pdf") && preview.data) {
     const url = `data:${preview.mimeType};base64,${preview.data}`;
     if (preview.kind === "image") {
-      return <img className="xn-composer-preview__media" alt={preview.name} src={url} data-testid="composer-attachment-preview-image" />;
+      return <img className="xn-composer-preview__media" alt={preview.name} src={url} data-picture="" data-picture-name={preview.name} tabIndex={0} role="button" data-testid="composer-attachment-preview-image" />;
     }
     if (preview.kind === "video") {
       return <video className="xn-composer-preview__media" controls preload="none" src={url} data-testid="composer-attachment-preview-video" />;

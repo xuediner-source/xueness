@@ -29,6 +29,8 @@ export type ConversationPresentation = {
   chat: boolean;
   /** The plugin's own interface draws this chat (its `ChatStage`), apart from the workbench. */
   stage?: boolean;
+  /** A chat with somebody (an ensemble bot): bubbles and a face instead of the worldline, the work folded into one line. */
+  look?: 'bot';
   /** Parts the plugin asks its replies to carry: a scene-state panel shown collapsed, three reply suggestions. */
   reply?: { statusPanel: boolean; suggestions: boolean } | null;
 };

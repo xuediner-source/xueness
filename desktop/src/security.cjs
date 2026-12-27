@@ -22,6 +22,11 @@ function isAllowedSubframeUrl(value) {
     return url.protocol === 'https:' && Boolean(url.hostname) && !url.username && !url.password;
   } catch { return false; }
 }
+/** The window's own PDF view: first the document, which the page itself made (`blob:` of this origin), then the viewer that is part of the program. */
+const PDF_VIEWER = 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/';
+function isPdfSubframeUrl(value, origin) {
+  return typeof value === 'string' && Boolean(origin) && (value.startsWith(`blob:${origin}/`) || value.startsWith(PDF_VIEWER));
+}
 function isExternalUrl(value) {
   try { const url = new URL(value); return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password; }
   catch { return false; }
@@ -133,6 +138,7 @@ module.exports = {
   isOwnedUrl,
   isLoopbackSubframeUrl,
   isAllowedSubframeUrl,
+  isPdfSubframeUrl,
   isExternalUrl,
   readyOrigin,
   canWriteClipboard,

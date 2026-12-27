@@ -21,6 +21,10 @@ const LABELS = Object.freeze({
     backendStartupLog: '后端输出：',
     backendTimedOut: '内置后端在 {0} 秒内没有就绪。电脑繁忙时可能出现这种情况，通常重新启动即可。你的会话与模型配置保留在应用数据目录中。',
     retryStart: '重新启动', quitStart: '退出',
+    computerControl: Object.freeze({ acting: 'Xueness 正在控制电脑', looking: 'Xueness 正在查看屏幕', waiting: 'Xueness 在等你批准', stopping: '正在停止…', stop: '停止',
+      open: '打开 Xueness', shortcut: '也可以按 {0}', seconds: '{0} 秒', minutes: '{0} 分 {1} 秒',
+      allow: '允许', refuse: '不要', named: '「{0}」', asks: Object.freeze({ payment: '要付款吗？', credentials: '要登录或填账号吗？', signature: '要替你签名吗？', sends: '要发送吗？', deletes: '要删除吗？', risky: '这一步可能收不回来，要做吗？',
+        closes: '要关掉吗？', power: '要锁屏、关机或强制退出吗？', 'return-sends': '按回车可能会发出去，要按吗？', 'run-box': '要打开「运行」吗？', other: '拿不准这一步，要做吗？' }) }),
   }),
   en: Object.freeze({
     about: 'About Xueness', services: 'Services', hideApp: 'Hide Xueness', hideOthers: 'Hide Others', showAll: 'Show All',
@@ -44,6 +48,10 @@ const LABELS = Object.freeze({
     backendStartupLog: 'Backend output:',
     backendTimedOut: 'The built-in backend was not ready within {0} seconds. This can happen while the computer is busy; restarting usually helps. Your sessions and model settings remain in the application data folder.',
     retryStart: 'Restart', quitStart: 'Quit',
+    computerControl: Object.freeze({ acting: 'Xueness is controlling this computer', looking: 'Xueness is looking at the screen', waiting: 'Xueness is waiting for your approval', stopping: 'Stopping…', stop: 'Stop',
+      open: 'Open Xueness', shortcut: '{0} stops it as well', seconds: '{0}s', minutes: '{0}m {1}s',
+      allow: 'Allow', refuse: 'No', named: '“{0}”', asks: Object.freeze({ payment: 'Pay?', credentials: 'Sign in or enter an account?', signature: 'Sign for you?', sends: 'Send?', deletes: 'Delete?', risky: 'This may not be undoable. Go on?',
+        closes: 'Close it?', power: 'Lock, shut down or force quit?', 'return-sends': 'Return may send it. Press it?', 'run-box': 'Open Run?', other: 'Not sure about this step. Go on?' }) }),
   }),
 });
 

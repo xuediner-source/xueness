@@ -8,6 +8,7 @@ import { terminalFontStack } from './XuenessTerminalPreferences';
 import { TerminalSessionRegistry, type TerminalResource, type TerminalApi } from './terminalSessionRegistry';
 import { registerTerminalLifecycle } from './terminalLifecycle';
 import { isImeComposingEvent } from '../../xuenessShortcutDisplay';
+import { offerTerminalMenu } from './terminalMenu';
 export { nextTerminalBackoff, terminalResizePayload, decodeTerminalData } from './terminalSessionRegistry';
 
 import type { RemoteSessionAdapter } from '../remote/remoteSessionAdapter';
@@ -68,7 +69,7 @@ function createTerminalRegistry(api: TerminalApi, storage?: Pick<Storage, 'getIt
     const [{ Terminal }, { FitAddon }] = await Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit')]);
     const element = document.createElement('div'); element.className = 'xn-terminal-host';
     const terminal = new Terminal({ cursorBlink: true, convertEol: false, scrollback: 5000, fontSize: 13, fontFamily: terminalFontStack('system'), theme: { background: '#161616', foreground: '#d4d4d4', cursor: '#d4d4d4', selectionBackground: '#ffffff25' } });
-    const fit = new FitAddon(); terminal.loadAddon(fit);
+    const fit = new FitAddon(); terminal.loadAddon(fit); offerTerminalMenu(element, terminal);
     let opened = false;
     const fitVisible = () => {
       if (!opened || !element.isConnected || !element.clientWidth || !element.clientHeight) return;

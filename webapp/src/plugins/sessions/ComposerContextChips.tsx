@@ -37,7 +37,7 @@ export function ComposerContextChips({
   removeAttachment: (index: number) => void;
 }) {
   const attachmentChipShell = attachments.map((attachment, index) => (
-    <span className="xn-composer__context-chip" key={(attachment.ref?.id ?? attachment.name) + ":" + index}
+    <span className="xn-composer__context-chip" data-menu-mirror=".xn-composer__context-chip" key={(attachment.ref?.id ?? attachment.name) + ":" + index}
       data-testid="composer-attachment-chip" data-attachment-origin={attachment.ref?.origin}>
       <span>{attachment.name}</span>
       <button type="button" aria-label={tf("移除附件：{0}", [attachment.name])} onClick={() => removeAttachment(index)}>
@@ -50,14 +50,14 @@ export function ComposerContextChips({
         <div className="xn-composer__chips" aria-label={tr("已添加的上下文")} data-testid="composer-selected-context" aria-live="polite" aria-relevant="additions removals">
           {selectedCapabilities.map(id => {
             const capability = capabilities.find(item => item.id === id);
-            return <span className="xn-composer__context-chip" key={id} data-testid={`composer-capability-chip-${id}`}>
+            return <span className="xn-composer__context-chip" data-menu-mirror=".xn-composer__context-chip" key={id} data-testid={`composer-capability-chip-${id}`}>
               <span>{capability ? capabilityLabel(capability) : id}</span>
               <button type="button" aria-label={tr("移除能力")} onClick={() => updateCurrentDraft(current => ({ ...current,
                 selectedCapabilities: (current.selectedCapabilities ?? []).filter(value => value !== id) }))}><IconX size={12} /></button>
             </span>;
           })}
           {goal && (
-            <span className="xn-composer__context-chip" data-testid="composer-goal-chip">
+            <span className="xn-composer__context-chip" data-menu-mirror=".xn-composer__context-chip" data-testid="composer-goal-chip">
               {tr("目标")}
               <button type="button" aria-label={tr("移除目标标记")} onClick={() => setGoal(false)}><IconX size={12} /></button>
             </span>
@@ -67,7 +67,7 @@ export function ComposerContextChips({
             return selectedContext[field].map((id) => {
               const mention = selectedMention(kind, id);
               return (
-                <span className="xn-composer__context-chip" key={kind + ":" + id} data-testid={"composer-context-" + kind}>
+                <span className="xn-composer__context-chip" data-menu-mirror=".xn-composer__context-chip" key={kind + ":" + id} data-testid={"composer-context-" + kind}>
                   <span>{mention.label}</span>
                   <button type="button" aria-label={tf("移除上下文：{0}", [mention.label])} onClick={() => toggleContext(mention)}><IconX size={12} /></button>
                 </span>
@@ -75,7 +75,7 @@ export function ComposerContextChips({
             });
           })}
           {richComposer && uploadItems.length > 0 ? uploadItems.map(item => (
-            <span className="xn-composer__context-chip" key={item.id} data-testid="composer-upload-chip" data-upload-state={item.state} title={item.error}>
+            <span className="xn-composer__context-chip" data-menu-mirror=".xn-composer__context-chip" key={item.id} data-testid="composer-upload-chip" data-upload-state={item.state} title={item.error}>
               {item.state === 'ready' && item.ref ? <React.Suspense fallback={<span>{item.name}</span>}>
                 <ComposerAttachmentChips attachments={attachmentsFromRefs([item.ref])} enabled={uploadEnabled}
                   root={uploadOwner.root} sessionId={uploadOwner.sessionId} onRemove={() => removeUpload(item.id)} />

@@ -58,6 +58,7 @@
   ],
   "features": [
     {"id": "files.chunked_write", "name": "保留编码与版本检查的分段追加写入", "nameEn": "Chunked append writes preserving encoding and revision checks"},
+    {"id":"files.media","name":"图片、声音、视频和 PDF 原样预览，大图可放大查看","nameEn":"Pictures, sound, video and PDF shown as they are, with a viewer for large pictures"},
     {"id": "files.read", "name": "文件列表、搜索与分页读取", "nameEn": "File listing, search and paged reading"},
     {"id": "files.mutations", "name": "批准后的文件写入与编辑", "nameEn": "Approved file writes and edits"},
     {"id": "files.instructions", "name": "工作区 AGENTS 指导文件加载", "nameEn": "Workspace AGENTS instruction loading"},
@@ -92,6 +93,10 @@
     "plugins/files/fileRewindApi.ts",
     "plugins/files/fileReference.ts",
     "plugins/files/FilePeek.tsx",
+    "plugins/files/FileView.tsx",
+    "plugins/files/fileActions.tsx",
+    "plugins/files/OpenableFile.tsx",
+    "plugins/files/useFileActions.ts",
     "plugins/files/fileTree.ts",
     "plugins/files/FileFinder.tsx",
     "plugins/files/useFileTree.ts",

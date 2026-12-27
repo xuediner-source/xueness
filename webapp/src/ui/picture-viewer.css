@@ -1,0 +1,27 @@
+@layer components {
+.xn-pictures { position: fixed; z-index: calc(var(--z-modal, 1000) + 10); inset: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--bg); color: var(--fg); font: 13px/1.4 var(--font-sans); animation: xn-fade-in 120ms ease-out; }
+.xn-pictures > header { display: flex; align-items: center; gap: 2px; min-height: 48px; padding: 6px 12px 6px 18px; border-bottom: 1px solid var(--border); background: var(--bg); }
+.xn-pictures > header > p { display: flex; flex: 1 1 auto; align-items: baseline; gap: 12px; min-width: 0; margin: 0; }
+.xn-pictures > header strong { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.xn-pictures > header p > span, .xn-pictures > header > span { flex: none; color: var(--fg-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.xn-pictures > header > span { margin-inline-end: 8px; }
+.xn-pictures button { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 32px; height: 32px; border: 0; border-radius: 7px; background: transparent; color: var(--fg-muted); font: inherit; cursor: pointer; }
+.xn-pictures button:hover { background: var(--bg-hover); color: var(--fg); }
+.xn-pictures button:focus-visible { outline: 2px solid var(--focus-ring, var(--primary)); outline-offset: 1px; }
+.xn-pictures__scale { min-width: 52px !important; font-variant-numeric: tabular-nums; }
+.xn-pictures__stage { display: grid; place-items: center; overflow: hidden; outline: 0; touch-action: none; cursor: default; }
+.xn-pictures__stage[data-near] { cursor: grab; }
+.xn-pictures__stage[data-near]:active { cursor: grabbing; }
+/* Squares show where a picture has no colour of its own. */
+.xn-pictures__stage > img { max-width: none; max-height: none; user-select: none; background: repeating-conic-gradient(color-mix(in oklab, var(--fg) 7%, transparent) 0 25%, transparent 0 50%) 0 0 / 20px 20px; box-shadow: 0 0 0 1px var(--border); }
+.xn-pictures__stage > p { color: var(--fg-muted); }
+.xn-pictures__turn { position: absolute; top: 50%; min-width: 42px !important; height: 42px !important; border: 1px solid var(--border) !important; border-radius: 50% !important; background: var(--bg) !important; translate: 0 -50%; }
+.xn-pictures__turn[data-side=left] { left: 14px; }
+.xn-pictures__turn[data-side=right] { right: 14px; }
+/* Marked pictures say that they open. */
+img[data-picture] { cursor: zoom-in; }
+img[data-picture]:focus-visible { outline: 2px solid var(--focus-ring, var(--primary)); outline-offset: 2px; }
+html[data-xn-motion=reduced] .xn-pictures { animation: none; }
+@media (max-width: 640px) { .xn-pictures > header { padding-inline-start: 10px; } .xn-pictures > header > p > span { display: none; } }
+@media (prefers-reduced-motion: reduce) { .xn-pictures { animation: none; } }
+}

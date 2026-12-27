@@ -65,7 +65,7 @@ function ConvertTo-CuaAction($action) {
   $a.Type = [string]$action.type; $a.WindowId = [string]$action.windowId; $a.Button = [string]$action.button; $a.Key = [string]$action.key
   $a.Text = [string]$action.text; $a.Rid = [string]$action.rid; $a.Option = [string]$action.option; $a.ToRid = [string]$action.toRid; $a.Strategy = [string]$action.strategy
   $a.Format = [string]$action.format; $a.Prefix = [string]$action.prefix; $a.Suffix = [string]$action.suffix
-  $a.SelectionType = [string]$action.selectionType; $a.ActionName = [string]$action.action; $a.Direction = [string]$action.direction
+  $a.SelectionType = [string]$action.selectionType; $a.ActionName = [string]$action.action; $a.Direction = [string]$action.direction; $a.Label = [string]$action.label
   foreach ($pair in @(@('X', 'x'), @('Y', 'y'), @('DeltaY', 'deltaY'), @('DeltaX', 'deltaX'), @('ToX', 'toX'), @('ToY', 'toY'), @('Count', 'count'), @('Repeat', 'repeat'), @('HoldMs', 'holdMs'))) {
     $value = $action.($pair[1]); if ($null -ne $value) { $a.($pair[0]) = [int]$value }
   }
@@ -107,10 +107,12 @@ function Get-Reply([string]$raw) {
       'cursor' { $value = [Cua]::CursorPos() }
       'clipboard_read' { $value = [Cua]::ReadClipboard() }
       'clipboard_write' { $value = [Cua]::WriteClipboard([string]$request.text) }
-      'snapshot' { $value = [Cua]::Snapshot([string]$request.windowId, [string]$request.filter) }
+      'snapshot' { $value = [Cua]::Snapshot([string]$request.windowId, [string]$request.filter, ($request.boxes -eq $true)) }
       'input' {
         if ($null -eq $request.action) { throw (New-Object CuaError 'invalid_request', 'An input action is required.') }
-        $value = [Cua]::Input((ConvertTo-CuaAction $request.action))
+        $action = ConvertTo-CuaAction $request.action
+        $action.Browsers = $request.browsers -eq $true
+        $value = [Cua]::Input($action)
       }
       'apps' { return (ConvertTo-Json -InputObject @{ ok = $true; value = @(Get-InstalledApps | ForEach-Object { @{ name = $_.name } }) } -Depth 4 -Compress) }
       'running_apps' { return (ConvertTo-Json -InputObject @{ ok = $true; value = @([Cua]::RunningApps()) } -Depth 5 -Compress) }

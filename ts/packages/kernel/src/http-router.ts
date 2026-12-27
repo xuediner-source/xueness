@@ -13,7 +13,7 @@ export type HttpReply = [number, unknown, string?, Record<string, string>?] | nu
 /** Transport metadata forwarded by the HTTP front door to mounts that inspect it. */
 export interface HttpRequestContext {
   accept?: string;
-  lastEventId?: string;
+  lastEventId?: string; /** The part of a file that is asked for. */ range?: string;
   signal?: AbortSignal;
   remoteAddress?: string;
   hostCapability?: string | null;

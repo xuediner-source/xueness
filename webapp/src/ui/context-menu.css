@@ -1,0 +1,17 @@
+@layer components {
+.xn-menu { position: fixed; z-index: calc(var(--z-modal, 1000) + 20); box-sizing: border-box; min-width: 196px; max-width: min(320px, calc(100vw - 12px)); max-height: calc(100vh - 12px); overflow: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-popover); box-shadow: var(--shadow-md); color: var(--fg); font: 13px/1.4 var(--font-sans); user-select: none; animation: xn-fade-in 90ms ease-out; }
+.xn-menu__group + .xn-menu__group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
+.xn-menu__title { margin: 0; padding: 4px 9px 5px; overflow: hidden; color: var(--fg-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.xn-menu__item { display: flex; align-items: center; gap: 9px; min-height: 30px; padding: 4px 9px; border-radius: 6px; outline: 0; cursor: default; }
+.xn-menu__item > span:nth-child(2) { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xn-menu__item:hover, .xn-menu__item:focus { background: var(--bg-hover); }
+.xn-menu__item[aria-disabled] { background: none; opacity: .45; }
+.xn-menu__item[data-danger] { color: var(--error-fg); }
+.xn-menu__icon { display: inline-flex; flex: 0 0 14px; justify-content: center; color: var(--fg-muted); }
+.xn-menu__icon > svg { width: 14px; height: 14px; }
+.xn-menu__item kbd { flex: none; color: var(--fg-subtle); font: 11px var(--font-sans); }
+.xn-menu-problem { position: fixed; z-index: calc(var(--z-modal, 1000) + 20); inset-inline: 0; bottom: 28px; width: fit-content; max-width: min(520px, calc(100vw - 32px)); margin: 0 auto; padding: 9px 14px; border: 1px solid var(--error-border); border-radius: 10px; background: var(--bg-popover); box-shadow: var(--shadow-md); color: var(--fg); font: 13px/1.5 var(--font-sans); }
+@media (pointer: coarse) { .xn-menu__item { min-height: 42px; } }
+html[data-xn-motion=reduced] .xn-menu { animation: none; }
+@media (prefers-reduced-motion: reduce) { .xn-menu { animation: none; } }
+}

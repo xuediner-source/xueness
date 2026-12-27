@@ -19,6 +19,8 @@ export interface OsWindow {
   bounds: OsBounds;
   focused: boolean;
   minimized?: boolean;
+  /** The program behind it, without its ending; only for a caller that asked for boxes. */
+  exe?: string;
 }
 
 /** One bounded interaction per call; there is no free-form script surface. */
@@ -56,7 +58,7 @@ export type OsInputAction =
  * `expect` is the window's bounds when the points were taken from a screenshot: a moved or resized window
  * makes them stale, and the adapter refuses before sending anything.
  */
-type AdapterCommon = { windowId?: string; strategy?: InputStrategy; expect?: OsBounds };
+type AdapterCommon = { windowId?: string; strategy?: InputStrategy; expect?: OsBounds; /** The element's name as the caller saw it: the adapter refuses when it goes by another one by now. */ label?: string };
 export type AdapterInputAction =
   | ({ type: "click"; x: number; y: number; rid?: string; button?: "left" | "right" | "middle"; modifiers?: KeyModifier[]; count?: number } & AdapterCommon)
   | ({ type: "double_click"; x: number; y: number; rid?: string } & AdapterCommon)
@@ -107,6 +109,8 @@ export interface OsSnapshotNode {
   depth: number; role: string; label?: string; enabled?: boolean; point?: { x: number; y: number };
   /** Element ref (`w7`), stable across views of the window where the adapter gives runtime ids (`rid`). */
   ref?: string; rid?: string;
+  /** Its frame in window points; only for a caller that asked for boxes. */
+  box?: OsBounds;
   focused?: boolean; actions?: string[];
   value?: string; toggle?: string; selected?: boolean; expanded?: boolean; password?: boolean;
 }
@@ -134,6 +138,14 @@ export interface OsAccessStatus {
   message?: string;
 }
 export type SnapshotFilter = "all" | "interactive";
+
+/**
+ * What a plugin of the host may do beyond the chat's own tools. Browser windows take no input from a chat (owner decision,
+ * 2026-12-01); the owner allowed it for Geodesic alone (2026-12-27), which asks before each payment, sending, deletion and
+ * sign-in. It is set where the host makes the adapter and travels next to the action, never inside it, so no model can
+ * write it. Terminals, password fields and windows run as administrator stay as they are for everybody.
+ */
+export interface AdapterScope { browserInput?: boolean; /** Frames of elements, and up to this many of them. */ boxes?: number }
 
 /** What a platform adapter implements; `windowId` on input maps window-relative coordinates. */
 export interface OsAdapterPort {

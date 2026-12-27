@@ -20,11 +20,12 @@ type DesktopWorkbenchBridgesProps = {
   sessions: SessionSummary[];
   onNew: () => void;
   onSession: (id: string) => void;
+  onPanel?: (panel: 'geodesic') => void;
 };
 
 /** Mount desktop tray and notification bridges; each bridge stays silent outside desktop mode. */
 export function DesktopWorkbenchBridges({
-  isPluginEffective, busy, activeId, locale, dark, sessions, onNew, onSession,
+  isPluginEffective, busy, activeId, locale, dark, sessions, onNew, onSession, onPanel,
 }: DesktopWorkbenchBridgesProps): React.JSX.Element {
   return (
     <>
@@ -37,6 +38,7 @@ export function DesktopWorkbenchBridges({
         dark={dark}
         onNew={onNew}
         onSession={onSession}
+        onPanel={onPanel}
       />
       <DesktopNotificationsBridge
         enabled={isPluginEffective('desktop')}

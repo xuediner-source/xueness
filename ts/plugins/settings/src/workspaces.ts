@@ -19,6 +19,8 @@ export const MAX_RECENT = 10;
 export const MAX_SELECTED_ROOTS = 100;
 const SECTION = "workspace";
 const SESSION_DIR = /^[0-9a-f]{32}$/u;
+/** Where the ensemble plugin's bots have folders of their own, below the generated conversation folders. */
+export const BOT_FOLDERS = "bots";
 const WINDOWS_FIRST_LEVEL_SYSTEM_DIRS = ["Users", "ProgramData", "PerfLogs"];
 
 /** One level listing, as `files.directory_api.list_level` returns it (injected by the host). */
@@ -197,9 +199,9 @@ export class Workspaces {
     return roots.find((root) => writable(root)) ?? roots[0]!;
   }
 
-  /** `_is_isolated_session_root`: generated `web-runs/<session id>` directories are never recents. */
+  /** `_is_isolated_session_root`: generated `web-runs/<session id>` directories are never recents, nor are a bot's own. */
   isolated(path: string): boolean {
-    try { return same(dirname(path), resolveStrict(this.options.webRuns)) && SESSION_DIR.test(basename(path)); } catch { return false; }
+    try { const runs = resolveStrict(this.options.webRuns), parent = dirname(path); return same(parent, runs) && SESSION_DIR.test(basename(path)) || basename(parent) === BOT_FOLDERS && same(dirname(parent), runs); } catch { return false; }
   }
 
   recentRows(roots: readonly string[] = this.allowedRoots()): WorkspaceSummary["recentDirectories"] {

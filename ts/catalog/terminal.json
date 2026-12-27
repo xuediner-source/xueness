@@ -55,6 +55,11 @@
       "nameEn": "Workspace terminal tabs and independent process lifecycle"
     },
     {
+      "id": "terminal.menu",
+      "name": "终端右键菜单：复制、粘贴、全选和清屏",
+      "nameEn": "Terminal menu of the right mouse button: copy, paste, select all and clear"
+    },
+    {
       "id": "terminal.remote",
       "name": "连接作用域远程交互式终端",
       "nameEn": "Connection-scoped remote interactive terminals"
@@ -64,6 +69,7 @@
     "plugins/terminal/XuenessTerminalPreferences.tsx",
     "plugins/terminal/index.tsx",
     "plugins/terminal/terminalLifecycle.ts",
+    "plugins/terminal/terminalMenu.tsx",
     "plugins/terminal/terminalSessionRegistry.ts",
     "plugins/terminal/remoteTerminalTransport.ts"
   ]

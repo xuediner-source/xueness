@@ -1,0 +1,58 @@
+{
+  "apiVersion": 2,
+  "id": "ensemble",
+  "name": "系综",
+  "description": "自己的一组机器人，每个管一件事：查资料、安排一天、准备会议、写进度、问数据，也可以从空白做起。每个机器人有自己的说明、记忆、技能、文件夹和模型，能不能写文件、跑命令、用浏览器和连接器都由你定。可以让它按时间做事，要你点头的都会停下来等你。对话就是普通的 Xueness 对话。",
+  "version": "1.0.0",
+  "defaultEnabled": false,
+  "installPackage": "xueness-ensemble",
+  "dependencies": [
+    "providers",
+    "sessions",
+    "automation"
+  ],
+  "capabilities": {
+    "fs": {
+      "read": [
+        "state",
+        "workspace"
+      ],
+      "write": [
+        "state"
+      ]
+    }
+  },
+  "httpFamilies": [
+    "ensemble"
+  ],
+  "tools": [
+    { "name": "bot_remember", "gate": "planning", "mutating": false, "concurrencySafe": false },
+    { "name": "bot_recall", "gate": "planning", "mutating": false, "concurrencySafe": true },
+    { "name": "bot_forget", "gate": "planning", "mutating": false, "concurrencySafe": false },
+    { "name": "bot_skill", "gate": "planning", "mutating": false, "concurrencySafe": true },
+    { "name": "bot_routine", "gate": "planning", "mutating": false, "concurrencySafe": false },
+    { "name": "bot_ask", "gate": "planning", "mutating": false, "concurrencySafe": false }
+  ],
+  "commands": [],
+  "panels": [
+    "ensemble"
+  ],
+  "modules": ["types", "store", "drop", "picture", "memory", "templates", "prompt", "rights", "routines", "service", "tools", "http", "index"],
+  "frontendModules": [],
+  "backendAssets": [],
+  "dataFiles": [
+    "assets/NOTICE.md"
+  ],
+  "features": [
+    { "id": "ensemble.bots", "name": "机器人：名字、说明、模型、文件夹和样子各自一份；样子是一滴带眼睛的液体，工作时按真实的频率晃动", "nameEn": "Bots: each with its own name, instructions, model, folder and look, a drop of liquid with eyes that vibrates at its real frequency while it works" },
+    { "id": "ensemble.sidebar", "name": "机器人固定在侧栏最上面：头像加名字，点一下接着聊，有新消息名字加粗，等你点头时头像上有个点", "nameEn": "Bots stay at the top of the sidebar: a face and a name, one click to go on talking, bold when there is something new, a dot when one waits for you" },
+    { "id": "ensemble.templates", "name": "五个现成的起点：深入研究、安排今天、会议助手、进度汇报、数据问答，建好之前随便改", "nameEn": "Five starting points: deep research, plan my day, meeting briefing, status update and business figures, all editable before the bot exists" },
+    { "id": "ensemble.talks", "name": "跟机器人聊天有自己的界面：步骤收成一行，它记住的事和设的定时任务是小卡片，旁边是它的定时、记忆和文件", "nameEn": "Talking to a bot looks like a chat: its steps fold into one line, what it remembers and schedules are small cards, and its routines, memory and files are beside it" },
+    { "id": "ensemble.memory", "name": "每个机器人自己的记忆：它会记下怎么做这件事，你能看、改、钉住和删除", "nameEn": "A memory of its own for every bot: it notes how the job is done, and you can read, edit, pin and delete it" },
+    { "id": "ensemble.skills", "name": "每个机器人自己的技能：写好做法，它在合适的时候自己用", "nameEn": "Skills of its own for every bot: written once, used when they fit" },
+    { "id": "ensemble.routines", "name": "定时任务：按星期和钟点做事，最快 15 分钟一次；可以没有新消息就不出声；连续失败十次自动停", "nameEn": "Routines: work by the day and hour, at most every 15 minutes, silent when there is nothing new if you like, switched off after ten failures in a row" },
+    { "id": "ensemble.rights", "name": "每个机器人能做什么由你定：写文件、跑命令、上网、浏览器、电脑、连接器、找帮手；设成不许的，任何权限模式下都不许", "nameEn": "You decide what each bot may do: files, commands, the web, the browser, the computer, connectors and helpers; what is set to never stays never under every permission mode" },
+    { "id": "ensemble.waiting", "name": "等你处理：所有机器人停下来问你的事放在一处，在那里就能答应或拒绝", "nameEn": "Waiting for you: everything the bots stopped to ask, in one place, to allow or refuse there" },
+    { "id": "ensemble.ask", "name": "机器人之间可以互相请教：要你同意，对方按自己的权限做，不会再往下传", "nameEn": "Bots can ask one another: with your consent, each within its own rights, and never passed on" }
+  ]
+}

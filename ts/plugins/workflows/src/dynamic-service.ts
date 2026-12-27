@@ -47,6 +47,7 @@ export class DynamicWorkflowService {
     if (run.parentSessionId !== sessionId || run.root !== owner.root) fail(403, 'workflow belongs to another session or workspace');
     return { run, owner };
   }
+  active(): string[] { return [...this.#active.keys()]; }
   async list(sessionId: string): Promise<DynamicWorkflowRun[]> {
     const owner = await this.#owner(sessionId);
     return this.store.list().filter(run => run.parentSessionId === sessionId && run.root === owner.root);

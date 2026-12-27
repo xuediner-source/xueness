@@ -18,6 +18,7 @@ export * from './file-history.ts';
 export * from './file-rewind.ts';
 export * from './file-rewind-api.ts';
 export * from './file-bytes-api.ts';
+export { fileContent, mediaFacts, mediaMime } from './file-content.ts';
 export * from "./reference-stat.ts";
 export * from "./directory-level.ts";
 export * from "./directory-http.ts";

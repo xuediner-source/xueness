@@ -23,7 +23,7 @@ import { apiLocation, IntakeError, readApiBody, type ApiDispatcher } from "./api
 import { isAsyncBody, sendStream } from "./stream-response.ts";
 
 export const STATUS_PATH = "/api/front-door/status";
-export const FRONT_DOOR_VERSION = "0.2.11";
+export const FRONT_DOOR_VERSION = "0.2.12";
 
 /** Settings that can change while the front door runs (see `configure`). */
 export interface FrontDoorSettings {
@@ -199,7 +199,7 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
         close = body.close;
         const hostHeaders = req.headersDistinct["x-xueness-host-capability"] ?? [];
         const hostCapability = hostHeaders.length === 1 ? hostHeaders[0]! : null;
-        const result = !apiOwned ? coreReply(req.method ?? "GET", path) : await options.api!.dispatch(req.method ?? "GET", location.parts, location.query, body.data, { accept: req.headers.accept, lastEventId: req.headersDistinct["last-event-id"]?.join(", "), signal: controller.signal, hostCapability, ...(req.socket.remoteAddress ? { remoteAddress: req.socket.remoteAddress } : {}), ...(device ? { device } : {}) });
+        const result = !apiOwned ? coreReply(req.method ?? "GET", path) : await options.api!.dispatch(req.method ?? "GET", location.parts, location.query, body.data, { accept: req.headers.accept, lastEventId: req.headersDistinct["last-event-id"]?.join(", "), ...(req.headers.range ? { range: req.headers.range } : {}), signal: controller.signal, hostCapability, ...(req.socket.remoteAddress ? { remoteAddress: req.socket.remoteAddress } : {}), ...(device ? { device } : {}) });
         if (result?.[2] && isAsyncBody(result[1])) await sendStream(res, result[0], result[1], result[2], controller.signal, replyOptions(close, result[3]));
         else if (result?.[2]) sendBody(res, result[0], Buffer.isBuffer(result[1]) ? result[1] : Buffer.from(String(result[1])), result[2], replyOptions(close, result[3]));
         else if (result) sendJson(res, result[0], result[1], replyOptions(close));

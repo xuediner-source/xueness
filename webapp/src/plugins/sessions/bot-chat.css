@@ -1,0 +1,42 @@
+@layer plugins {
+/* A conversation with a bot: a chat, one narrow column, no worldline. The faces and cards come from the ensemble package. */
+.xn-conversation[data-look="bot"] { --xn-reading-width: 760px; }
+.xn-conversation[data-look="bot"] .xn-zcode-conversation { max-width: 808px; }
+.xn-zc-turn.xn-bot-turn { gap: 14px; padding: 14px 24px 18px; }
+.xn-bot-time { margin: 0 auto; color: var(--fg-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.xn-bot-turn .xn-zc-user-bubble { max-width: min(100%, 540px); padding: 10px 16px; border: 0; border-radius: 20px 20px 6px 20px; background: var(--bg-subtle); box-shadow: none; font-size: 14.5px; font-weight: 400; line-height: 1.6; }
+/* The actions of a message stand beside its bubble, so that they take no line of their own. */
+.xn-bot-turn .xn-zc-user { flex-flow: row-reverse wrap; align-items: center; justify-content: flex-start; gap: 6px; }
+.xn-bot-reply { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 14px; }
+.xn-bot-reply__face { display: block; width: 30px; height: 30px; }
+.xn-bot-reply__body { display: grid; gap: 11px; justify-items: start; min-width: 0; padding-top: 4px; }
+.xn-bot-reply__body > * { max-width: 100%; }
+.xn-bot-answer { width: 100%; font-size: 14.5px; line-height: 1.7; }
+.xn-bot-reply:hover .xn-zc-actions, .xn-bot-reply .xn-zc-actions:focus-within { opacity: 1; }
+.xn-bot-reply .xn-zc-actions { margin: 0 0 0 -6px; }
+
+/* What it did: one line, the steps behind it */
+.xn-bot-work { color: var(--fg-muted); font-size: 13px; line-height: 1.6; }
+.xn-bot-work[open] { width: 100%; }
+.xn-bot-work > summary { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; max-width: 100%; cursor: pointer; }
+.xn-bot-work > summary > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xn-bot-work > summary:hover { color: var(--fg); }
+.xn-bot-work > summary > svg { flex: none; transition: rotate .16s ease; }
+.xn-bot-work[open] > summary > svg { rotate: 90deg; }
+.xn-bot-work > summary[data-running] { color: var(--fg-subtle); }
+.xn-bot-work--live { margin: 0; }
+.xn-bot-work__steps { display: grid; gap: 8px; margin-top: 8px; padding: 10px 14px; border-radius: 14px; background: var(--bg-subtle); }
+.xn-bot-files { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+
+/* A routine that started by itself */
+.xn-bot-fired { justify-self: center; align-self: center; max-width: min(100%, 540px); color: var(--fg-muted); font-size: 12.5px; }
+.xn-bot-fired > summary { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 32px; padding: 0 14px; border-radius: 16px; background: var(--bg-subtle); cursor: pointer; }
+.xn-bot-fired > summary strong { overflow: hidden; color: var(--fg-subtle); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.xn-bot-fired > summary > :is(svg, span) { flex: none; }
+.xn-bot-fired > p { margin: 8px 4px 0; line-height: 1.65; white-space: pre-line; }
+.xn-bot-turn[data-quiet] { padding-block: 5px; }
+
+.xn-topbar--bot { height: 54px; padding-left: 10px; }
+@media (max-width: 640px) { .xn-zc-turn.xn-bot-turn { padding-inline: 14px; } .xn-bot-reply { gap: 10px; } }
+@media (prefers-reduced-motion: reduce) { .xn-bot-work > summary > svg { transition: none; } }
+}

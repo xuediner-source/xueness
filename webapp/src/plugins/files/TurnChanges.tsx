@@ -6,6 +6,7 @@ import { ConfirmActionDialog } from "../shared";
 import "./turn-changes.css";
 import type { TurnFileChange } from "./turnChangeSummary";
 import { FileChip } from "../../ui/FileChip";
+import { OpenableFile } from "./OpenableFile";
 
 type Preview = { files: Array<{ path: string; action: string; conflict: boolean }>; canApply: boolean; revision: string };
 
@@ -81,7 +82,7 @@ export function TurnChanges({ sessionId, messageId, changes, canUndo, workspaceR
       {changes.map(change => <li key={change.path}>
         <details>
           <summary>{(() => { const rel = shown(change.path), cut = rel.lastIndexOf("/");
-            return <FileChip name={cut >= 0 ? rel.slice(cut + 1) : rel} dir={cut > 0 ? rel.slice(0, cut) : undefined} title={change.path} added={change.added} removed={change.removed} />; })()}</summary>
+            return <OpenableFile path={change.path}><FileChip name={cut >= 0 ? rel.slice(cut + 1) : rel} dir={cut > 0 ? rel.slice(0, cut) : undefined} title={change.path} added={change.added} removed={change.removed} /></OpenableFile>; })()}</summary>
           {change.hunks.map((hunk, index) => <pre key={index} className="xn-turn-changes__hunk">
             {hunk.old.split("\n").filter((line, i, all) => line || i < all.length - 1).map((line, i) => hunk.old ? <span key={`o${i}`} className="xn-turn-changes__line--removed">- {line}{"\n"}</span> : null)}
             {hunk.new.split("\n").filter((line, i, all) => line || i < all.length - 1).map((line, i) => <span key={`n${i}`} className="xn-turn-changes__line--added">+ {line}{"\n"}</span>)}

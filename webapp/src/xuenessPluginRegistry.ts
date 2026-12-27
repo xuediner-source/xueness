@@ -28,6 +28,8 @@ export type PluginPanel =
   | "magpie"
   | "colab"
   | "comfyui"
+  | "geodesic"
+  | "ensemble"
   | "model-monitor"
   | "context-lens"
   | "usage"
@@ -59,6 +61,8 @@ export const XUENESS_PLUGIN_REGISTRY = {
   os_cua: { name: "OS Computer Use", description: "macOS 与 Windows 桌面计算机使用：窗口与应用、多屏与区域截图、辅助功能树、按 ref 的 UI Automation 操作、精细鼠标与等待、系统剪贴板读写、文本选区、动作回执与急停控制，均受审批约束。", panels: [] },
   model_monitor: { name: "返回模型监测", description: "随会话记录请求型号与上游返回型号，标记一致、不同及未报告。不会自动发起额外模型请求。", panels: ["model-monitor"] },
   context_lens: { name: "上下文透镜", description: "基于 dsh-context 的原生上下文洞察；实际用量、组成估算、请求趋势、文件命令活动与代理关系。", panels: ["context-lens"] },
+  ensemble: { name: "系综", description: "自己的一组机器人，每个管一件事：查资料、安排一天、准备会议、写进度、问数据，也可以从空白做起。每个机器人有自己的说明、记忆、技能、文件夹和模型，能不能写文件、跑命令、用浏览器和连接器都由你定。可以让它按时间做事，要你点头的都会停下来等你。对话就是普通的 Xueness 对话。", panels: ["ensemble"] },
+  geodesic: { name: "测地线", description: "说一句想做的事，它就在你眼前的窗口里动手：看着画面，一行一行地点、按、输入，模型边写它边做，浏览器里也行。付款、发送、删除、登录之前一定先问你，密码永远由你自己输。换成「教我」它就只讲解、在画面上圈出来，不碰你的电脑。常见的话（向下滚动、打开某个程序）不用模型，立刻就做。", panels: ["geodesic"] },
   usage: { name: "用量统计", description: "从本地会话记录统计步骤和运行。", panels: ["usage"] },
   memory: { name: "记忆之海", description: "跨会话记忆：智能体自己保存和召回，画成一张会生长的星图；另有手写的记忆轨道和经你确认的项目记忆整理。", panels: ["memory"] },
   settings: { name: "配置设置", description: "设置存储、偏好校验与工作区登记（含本机原生文件夹选择）。", panels: ["settings"] },
@@ -103,6 +107,8 @@ export const PLUGIN_PANEL_LABELS: Record<PluginPanel, string> = {
   magpie: "Magpie 模型网关",
   colab: "Google Colab 模型部署",
   comfyui: "画室",
+  geodesic: "测地线",
+  ensemble: "系综",
   "model-monitor": "返回模型监测",
   // Owner decision 2026-12-01: tabs say what they show; 上下文透镜 / 记忆之海 / 蜂群 stay as the plugin names.
   "context-lens": "上下文",

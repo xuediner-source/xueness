@@ -1,7 +1,10 @@
 import React from 'react';
-import { Archive, Pencil, Pin } from 'lucide-react';
+import { Archive, Columns2, Copy, Pencil, Pin } from 'lucide-react';
 import { Select } from '../../ui/Select';
 import { t as tr } from '../../i18n';
+import { writeClipboard } from '../../ui/pictures';
+import { canOpenBeside, openTaskBeside } from './openBeside';
+export { besideHandlers } from './openBeside';
 import type { SessionSummary } from '../../xuenessWorkbench';
 import {
   createSidebarProjectSection,
@@ -34,8 +37,10 @@ export function XuenessTaskContextMenu({ menu, current, menuRef, menuReturnFocus
 }) {
   return <>
     {menu&&current&&<><button className="xn-task-list__menu-backdrop" aria-label={tr('关闭')} onClick={()=>closeTaskMenu()}/><div ref={menuRef} className="xn-task-list__context" role="menu" aria-label={tr('任务操作')} style={{left:menu.x,top:menu.y}} onKeyDown={handleTaskMenuKeyDown} onBlur={e=>{const target=e.relatedTarget as HTMLElement|null;if(target?.closest('.xn-select-menu'))return;if(!e.currentTarget.contains(target))closeTaskMenu();}}>
+      {canOpenBeside()&&<button type="button" role="menuitem" onClick={()=>{openTaskBeside(current);closeTaskMenu();}}><Columns2 size={14}/>{tr('在分屏中打开')}</button>}
       <button type="button" role="menuitem" disabled={busy} onClick={()=>{onPin(current.id,!current.pinned);closeTaskMenu(true);}}><Pin size={14}/>{tr(current.pinned?'取消置顶':'置顶')}</button>
       <button type="button" role="menuitem" disabled={busy} onClick={()=>{onRename(current.id,menuReturnFocusRef.current);closeTaskMenu();}}><Pencil size={14}/>{tr('重命名')}</button>
+      <button type="button" role="menuitem" onClick={()=>{void writeClipboard(current.title||current.task||'').catch(()=>{});closeTaskMenu(true);}}><Copy size={14}/>{tr('复制标题')}</button>
       <button type="button" role="menuitem" disabled={busy} onClick={()=>{onArchive(current.id);closeTaskMenu();}}><Archive size={14}/>{tr('归档')}</button>
       {groups.length>0&&<Select aria-label={tr('移动到分组')} value="" onChange={e=>{move(current.id,e.target.value);closeTaskMenu(true);}}><option value="">{tr('移动到分组')}</option><option value="__ungrouped__">{tr('未分组')}</option>{groups.map(g=><option key={g.id} value={g.id}>{g.label}</option>)}</Select>}
     </div></>}

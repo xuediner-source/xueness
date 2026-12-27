@@ -18,4 +18,5 @@
 .xn-directory__loading { padding: 8px 10px; }
 .xn-directory__error { margin: 4px 0 8px; padding: 8px 12px; border: 1px solid var(--error-border); border-radius: 7px; background: var(--error-bg); color: var(--error-fg); font-size: 13px; }
 .xn-directory__truncated { margin: 8px 10px 0; color: var(--warn-fg); font-size: 12px; }
+.xn-directory li > p { margin: 0 0 6px 34px; color: var(--fg-muted); font-size: 12px; }
 }

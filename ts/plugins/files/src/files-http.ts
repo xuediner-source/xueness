@@ -10,6 +10,7 @@ import { isPyOSError, isPyValueError, pyExceptionName, realish } from "@xueness/
 import { dispatchDirectory, type DirectoryHttpOptions, type DirectoryReply } from "./directory-http.ts";
 import { isWithin, resolveRoots } from "./directory-level.ts";
 import { BINARY_PREVIEW_SUFFIXES, isBlockedUncOrDevicePath, previewSuffix, workspaceBinaryPreview, WorkspacePermissionError, workspacePreview, type OfficePreview } from "./preview.ts";
+import { fileContent, mediaFacts } from "./file-content.ts";
 import { workspaceFolder, workspaceIndex } from "./listing.ts";
 
 const SID = /^[0-9a-f]{32}$/u;
@@ -24,6 +25,7 @@ export const FILES_HTTP_ROUTES = Object.freeze([
   "GET /api/sessions/:id/files",
   "GET /api/sessions/:id/file",
   "GET /api/sessions/:id/folder",
+  "GET /api/sessions/:id/file-content",
 ]);
 
 export interface LoadedSession {
@@ -54,7 +56,7 @@ export function ownsFilesRoute(method: string, parts: readonly string[]): boolea
   if (parts[0] !== "api") return false;
   if (parts.length === 2 && parts[1] === "system") return verb === "GET";
   if (parts.length === 2 && parts[1] === "directory") return verb === "GET" || verb === "POST";
-  return verb === "GET" && parts.length === 4 && parts[1] === "sessions" && SID.test(parts[2] ?? "") && (parts[3] === "files" || parts[3] === "file" || parts[3] === "folder");
+  return verb === "GET" && parts.length === 4 && parts[1] === "sessions" && SID.test(parts[2] ?? "") && ["files", "file", "folder", "file-content"].includes(parts[3]!);
 }
 
 function disabled(): Reply {
@@ -73,6 +75,7 @@ const PREVIEW_REASONS: Readonly<Record<string, string>> = {
   "invalid or oversized Office document": "office_unreadable",
 };
 function previewFailure(error: unknown): Reply {
+  if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return [404, { error: "cannot preview file", code: "file_missing" }];
   // PermissionError is an OSError; it must win so a jail miss is not "cannot preview".
   if (pyExceptionName(error) === "PermissionError") return [400, { error: "path outside workspace", ...error instanceof WorkspacePermissionError ? { code: "outside_workspace" } : {} }];
   if (!isPyOSError(error) && !isPyValueError(error)) throw error;
@@ -121,7 +124,7 @@ export function createFilesHttp(options: FilesHttpOptions = {}) {
     return null;
   }
 
-  async function sessionRoute(parts: readonly string[], query: Record<string, unknown> | null): Promise<Reply> {
+  async function sessionRoute(parts: readonly string[], query: Record<string, unknown> | null, range?: string): Promise<Reply> {
     if (!enabled("sessions")) return [403, { error: "plugin disabled or dependency unavailable: sessions", plugin: "sessions" }];
     const session = await load(parts[2]!);
     if (!session) return [404, { error: "session not found" }];
@@ -130,6 +133,13 @@ export function createFilesHttp(options: FilesHttpOptions = {}) {
     if (session.remote_connection != null) return [409, { error: "Remote session files are unavailable" }];
     const relative = queryFirst(query, "path");
     const path = typeof relative === "string" ? relative : "";
+    if (parts[3] === "file-content" || parts[3] === "file" && queryFirst(query, "media") === "1") {
+      try {
+        if (parts[3] === "file-content") return await fileContent(session.root, path.trim(), range);
+        const facts = await mediaFacts(session.root, path.trim());
+        if (facts) return [200, { id: session.id, ...facts }];
+      } catch (error) { return previewFailure(error); }
+    }
     if (parts[3] !== "file") {
       try { return [200, { id: session.id, ...await (parts[3] === "files" ? workspaceIndex(session.root) : workspaceFolder(session.root, path)) }]; } catch (error) {
         if (error instanceof WorkspacePermissionError) return [400, { error: "path outside workspace", code: "outside_workspace" }];
@@ -152,10 +162,10 @@ export function createFilesHttp(options: FilesHttpOptions = {}) {
   return {
     routes: FILES_HTTP_ROUTES,
     owns,
-    async dispatch(method: string, parts: readonly string[], query: Record<string, unknown> | null = null, data: unknown = null): Promise<Reply | null> {
+    async dispatch(method: string, parts: readonly string[], query: Record<string, unknown> | null = null, data: unknown = null, request: { range?: string } = {}): Promise<Reply | null> {
       if (!owns(method, parts)) return null;
       if (!enabled("files")) return disabled();
-      if (parts[1] === "sessions") return sessionRoute(parts, query);
+      if (parts[1] === "sessions") return sessionRoute(parts, query, request.range);
       return dispatchDirectory(method, parts, query, data, options);
     },
   };

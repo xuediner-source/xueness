@@ -176,7 +176,7 @@ export class TaskCoordinator {
       const saved = tasks.get(String(live.id));
       const merged: Row = { ...live };
       // The journal records the run, not this process's worker handle.
-      delete merged.workerActive;
+      delete merged.workerActive; delete merged.label;
       // The registry is a live mirror: it owns status and steps, while the
       // resolved agent id, the child session and its recovery state are only
       // known to the run that wrote the durable row.
@@ -216,7 +216,7 @@ export class TaskCoordinator {
     if (this.#budget && !this.#budget.reserve(tid)) { this.#giveSlot(); return { ok: false, error: "subagent turn budget exhausted; collect or cancel existing children first", retryable: false }; }
     this.registry.record(tid, { parentSession: this.session.id, agent, prompt, root: this.session.root });
     this.records[tid] = { call_id: callId, collected: false, turn: this.turn };
-    this.registry.update(tid, { workerActive: true });
+    this.registry.update(tid, { workerActive: true, ...typeof args.description === "string" ? { label: args.description.replace(/\s+/gu, " ").trim().slice(0, 80) } : {} });
     this.#start(tid, async (signal) => {
       if (this.stopped()) {
         terminateTask(this.registry, this.#leases, tid, { cancelled: true, reason: TERMINATION_REASONS.parent_stop, detail: "parent run stopped before the child started" });

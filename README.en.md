@@ -4,7 +4,7 @@
 
 <div align="center">
 
-# Xueness 0.2.11
+# Xueness 0.2.12
 
 </div>
 
@@ -103,7 +103,7 @@ Open **http://127.0.0.1:8138** and configure a model before sending a task. In a
 
 ## Plugins and extensions
 
-Skills, hooks, MCP connectors and collaborating agents are built in. The **Magpie model gateway, returned-model monitor and Tavern** are not preinstalled: the marketplace downloads one from the official plugin repository, [xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace), only when you choose it; enable it in plugin management after installing.
+Skills, hooks, MCP connectors and collaborating agents are built in. The **Magpie model gateway, Google Colab deployment, returned-model monitor, Tavern, ComfyUI studio, Geodesic and Ensemble** are not preinstalled: the marketplace downloads one from the official plugin repository, [xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace), only when you choose it; enable it in plugin management after installing.
 
 | Entry | What you can do |
 | :-- | :-- |
@@ -113,6 +113,8 @@ Skills, hooks, MCP connectors and collaborating agents are built in. The **Magpi
 | Magpie model gateway · optional | The original [magpie](https://github.com/yetone/magpie) local gateway: API keys, subscription sign-ins and routing groups, quotas and usage, with its models in your conversations |
 | Returned-model monitor · optional | Passively compare the requested model with the one a response reports; sends no probe requests |
 | Tavern · optional | SillyTavern-compatible character cards, world books, presets and personas; start and resume roleplay chats from the Tavern panel |
+| Geodesic · optional | Say what you want done and it clicks, presses and types in the window in front of you, in browsers too; it always asks before paying, sending, deleting and signing in |
+| Ensemble · optional | Bots of your own, each looking after one thing, with its own instructions, memory, skills, routines and limits |
 
 <p align="center"><img src="docs/images/skills-folder.png" alt="The skills list with its add-from-folder entry and per-skill switches" width="100%" /></p>
 
@@ -145,7 +147,7 @@ npm --prefix webapp run typecheck
 npm --prefix webapp run build
 ```
 
-The frontend build outputs only the core workbench bundle; optional plugins (`magpie`, `model_monitor`, `tavern`) have their source, UI and downloadable packages built and published in the separate [xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace) repository, while this repository keeps only their descriptors and pinned digests. The desktop build bundles its own Node runtime and must run on the target system and architecture; commands are in the [desktop guide](docs/xueness-desktop.md).
+The frontend build outputs only the core workbench bundle; optional plugins (`magpie`, `colab`, `model_monitor`, `tavern`, `comfyui`, `geodesic`, `ensemble`) have their source, UI and downloadable packages built and published in the separate [xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace) repository, while this repository keeps only their descriptors and pinned digests. The desktop build bundles its own Node runtime and must run on the target system and architecture; commands are in the [desktop guide](docs/xueness-desktop.md).
 
 | Directory | Contents |
 | :-- | :-- |

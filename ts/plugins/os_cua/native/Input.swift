@@ -42,10 +42,11 @@ private let terminalAppNames: Set<String> = [
     "kitty", "hyper", "tabby", "ghostty", "termius", "rio",
 ]
 
-private func checkAppPolicy(_ target: DesktopWindow, keyboard: Bool) throws {
+/// `browsers`: the request comes from the one plugin the person allowed to work browser windows (platform.ts, AdapterScope).
+private func checkAppPolicy(_ target: DesktopWindow, keyboard: Bool, browsers: Bool) throws {
     let bundleId = NSRunningApplication(processIdentifier: target.pid)?.bundleIdentifier?.lowercased() ?? ""
     let appName = target.app.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    if browserBundleIds.contains(bundleId) || browserAppNames.contains(appName) {
+    if !browsers && (browserBundleIds.contains(bundleId) || browserAppNames.contains(appName)) {
         throw WorkerError("app_restricted", "Browser windows are read-only for OS Computer Use. Use the browser tools for web pages.")
     }
     if keyboard && (terminalBundleIds.contains(bundleId) || terminalAppNames.contains(appName)) {
@@ -195,14 +196,14 @@ private func requireUncovered(_ point: CGPoint, window: AXUIElement) throws {
 }
 
 @MainActor
-func perform(_ action: InputAction) async throws {
+func perform(_ action: InputAction, browsers: Bool = false) async throws {
     try requireAccessibility()
     guard CGPreflightPostEventAccess() else {
         throw WorkerError("accessibility_permission", "macOS is blocking synthetic input. Check Accessibility for Xueness in Privacy & Security.")
     }
     let target = try targetWindow(action.windowId)
     let keyboard = action.type == "key" || action.type == "text"
-    try checkAppPolicy(target, keyboard: keyboard)
+    try checkAppPolicy(target, keyboard: keyboard, browsers: browsers)
     guard let source = CGEventSource(stateID: .hidSystemState) else { throw noEvent }
     var events = keyboard ? try keyboardEvents(action, source: source) : []
     if !keyboard {
@@ -213,7 +214,7 @@ func perform(_ action: InputAction) async throws {
     let (app, window) = try accessibilityWindow(target)
     try await focus(target, app: app, window: window)
     let current = try targetWindow(action.windowId)
-    try checkAppPolicy(current, keyboard: keyboard)
+    try checkAppPolicy(current, keyboard: keyboard, browsers: browsers)
     if keyboard && isSensitiveKeyboardAction(action) && isFocusedSecureField(app: app) {
         throw WorkerError("secure_field", "The focused field is a password field. Ask the user to type it themselves.")
     }

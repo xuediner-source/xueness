@@ -9,6 +9,8 @@ const toolKinds: Record<string, string> = { read: '读取', list: '列出', glob
   // Delegation and memory steps read as actions, not internal tool names.
   task: '启动子代理', task_collect: '等待子代理结果', task_resume: '继续子代理', task_send_message: '给子代理留言', task_cancel: '取消子代理',
   memory_remember: '保存记忆', memory_recall: '回想记忆', memory_list: '查看记忆', memory_forget: '忘掉记忆', inspect_image: '识图',
+  // A bot of the ensemble plugin, about itself.
+  bot_remember: '保存记忆', bot_recall: '回想记忆', bot_forget: '忘掉记忆', bot_skill: '读自己的技能', bot_routine: '设定时任务', bot_ask: '请教别的机器人',
   // The ComfyUI studio's tools; its package is downloaded, their names are not.
   comfyui_status: '查看画室', comfyui_generate: '画图或做视频', comfyui_job: '查看作画进度', comfyui_cancel: '取消作画', comfyui_nodes: '查找画室节点', comfyui_workflow: '运行画室工作流', comfyui_save: '保存作品' };
 

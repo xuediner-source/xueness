@@ -47,6 +47,7 @@ export function createIntegrations(o: IntegrationsOptions) {
     remoteSummary: (session: Session) => new SessionRemoteSummary(stateDir).for_session(session) as Row | null,
     bindSession: optional.bindSession,
     syncOptional: optional.sync,
+    gateways: optional.gateways,
     close(): Promise<void> { remoteHttp.close(); return optional.close(); },
   };
 }

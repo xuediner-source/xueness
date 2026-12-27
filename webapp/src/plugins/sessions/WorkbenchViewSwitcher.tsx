@@ -7,8 +7,8 @@
  */
 import { useState } from 'react';
 import {
-  Activity, Aperture, Atom, Beer, Blocks, Bot, BrainCircuit, Bug, CalendarClock, ChartNoAxesColumn, CloudCog, FileDiff, Files, FolderTree, GitBranch, Globe, LayoutGrid, MessageSquare,
-  Orbit, Pin, Puzzle, Radar, ScanSearch, Server, Settings, SquareTerminal, Store, Waves, Waypoints, Workflow, type LucideIcon,
+  Activity, Aperture, Atom, Beer, Blocks, Bot, BrainCircuit, Bug, CalendarClock, ChartNoAxesColumn, ChartScatter, CloudCog, FileDiff, Files, FolderTree, GitBranch, Globe, LayoutGrid, MessageSquare,
+  Orbit, Pin, Puzzle, Radar, ScanSearch, Server, Settings, Spline, SquareTerminal, Store, Waves, Waypoints, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { getWorkbenchStorage } from '../desktop/desktopStorage';
 import { t as tr, tf } from '../../i18n';
@@ -17,14 +17,14 @@ import './session-header.css';
 
 const ICONS: Record<string, LucideIcon> = {
   chat: MessageSquare, files: Files, changes: FileDiff, git: GitBranch, directory: FolderTree, terminal: SquareTerminal, 'context-lens': ScanSearch, subagents: Bot, swarm: Orbit, memory: Waves,
-  browser: Globe, usage: ChartNoAxesColumn, workflows: Workflow, automations: CalendarClock, providers: BrainCircuit, 'local-deploy': Atom, magpie: Waypoints, colab: CloudCog, comfyui: Aperture, 'model-monitor': Radar,
+  browser: Globe, usage: ChartNoAxesColumn, workflows: Workflow, automations: CalendarClock, providers: BrainCircuit, 'local-deploy': Atom, magpie: Waypoints, colab: CloudCog, comfyui: Aperture, geodesic: Spline, ensemble: ChartScatter, 'model-monitor': Radar,
   capabilities: Blocks, marketplace: Store, diagnostics: Activity, remote: Server, tavern: Beer, plugins: Puzzle, settings: Settings,
 };
 /** Views of this conversation first, then what belongs to the whole workbench. */
 const ORDER = ['files', 'changes', 'git', 'directory', 'terminal', 'browser', 'context-lens', 'subagents', 'swarm', 'memory', 'workflows', 'usage', 'model-monitor'];
 const SHARED_FROM = ORDER.indexOf('memory');
-/** `comfyui` is there only once its plugin is installed and on; whoever added it finds it at once. */
-const DEFAULT_PINS = ['files', 'git', 'terminal', 'context-lens', 'comfyui'];
+/** `comfyui`, `geodesic` and `ensemble` are there only once their plugins are installed and on; whoever added them finds them at once. */
+const DEFAULT_PINS = ['files', 'git', 'terminal', 'context-lens', 'comfyui', 'geodesic', 'ensemble'];
 export const PINNED_VIEWS_KEY = 'xueness.workbench.pinned-views.v1';
 const MAX_PINS = 7;
 

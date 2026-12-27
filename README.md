@@ -97,7 +97,7 @@ node ts/apps/server/src/main.ts --port 8138
 
 ## 插件与扩展
 
-技能、钩子、MCP 连接器与协作代理是内置能力，无需另外安装。**Magpie 模型网关、Google Colab 模型部署、返回模型监测、酒馆和 [ComfyUI 画室](docs/xueness-comfyui-studio.md)**不随 Xueness 预装：在扩展市场里选择后，才从官方插件仓库 [xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace) 下载，安装后到插件管理中启用。
+技能、钩子、MCP 连接器与协作代理是内置能力，无需另外安装。**Magpie 模型网关、Google Colab 模型部署、返回模型监测、酒馆、[ComfyUI 画室](docs/xueness-comfyui-studio.md)、[测地线](docs/xueness-geodesic.md)和[系综](docs/xueness-ensemble.md)**不随 Xueness 预装：在扩展市场里选择后，才从官方插件仓库 [xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace) 下载，安装后到插件管理中启用。
 
 | 入口 | 你可以做什么 |
 | :-- | :-- |
@@ -107,6 +107,8 @@ node ts/apps/server/src/main.ts --port 8138
 | Magpie 模型网关 · 可选 | 原版 [magpie](https://github.com/yetone/magpie) 本机网关：API 密钥、订阅登录账号与路由组，额度与用量，模型直接进入会话 |
 | 返回模型监测 · 可选 | 被动比较请求型号与响应中报告的型号，不额外发送探测请求 |
 | 酒馆 · 可选 | SillyTavern 兼容的角色卡、世界书、预设与人设，在酒馆面板里开始并继续角色扮演对话 |
+| 测地线 · 可选 | 说一句话，它就在你眼前的窗口里点、按、输入，浏览器里也行；付款、发送、删除、登录之前一定先问 |
+| 系综 · 可选 | 自己的一组机器人，每个管一件事，各有说明、记忆、技能、定时任务和权限 |
 
 <p align="center"><img src="docs/images/skills-folder.png" alt="技能列表与文件夹添加入口，初始技能提供独立开关" width="100%" /></p>
 
@@ -137,7 +139,7 @@ npm --prefix webapp run typecheck
 npm --prefix webapp run build
 ```
 
-前端构建仅输出核心工作台产物；官方可选插件（`magpie`、`colab`、`model_monitor`、`tavern`、`comfyui`）的源码、界面与下载包在独立仓库 [xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace) 构建与发布，本仓库仅保留其描述与固定摘要。桌面构建包含独立的 Node 运行时，需在目标系统与架构上进行，命令见[桌面端指南](docs/xueness-desktop.md)。
+前端构建仅输出核心工作台产物；官方可选插件（`magpie`、`colab`、`model_monitor`、`tavern`、`comfyui`、`geodesic`、`ensemble`）的源码、界面与下载包在独立仓库 [xueness-marketplace](https://github.com/xuediner-source/xueness-marketplace) 构建与发布，本仓库仅保留其描述与固定摘要。桌面构建包含独立的 Node 运行时，需在目标系统与架构上进行，命令见[桌面端指南](docs/xueness-desktop.md)。
 
 | 目录 | 内容 |
 | :-- | :-- |

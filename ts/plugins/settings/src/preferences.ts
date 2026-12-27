@@ -40,7 +40,7 @@ for (const modifier of ["mod", "ctrl", "meta"]) {
   RESERVED.add(`${modifier}+shift+z`);
 }
 
-const GENERAL_BOOLEANS = ["autoScroll", "showTodos", "collapseTools", "toolGroupingExploreEnabled", "toolGroupingTerminalEnabled", "toolGroupingChangesEnabled",
+const GENERAL_BOOLEANS = ["autoScroll", "showTodos", "runningNoticesEnabled", "collapseTools", "toolGroupingExploreEnabled", "toolGroupingTerminalEnabled", "toolGroupingChangesEnabled",
   "taskAutoArchiveEnabled", "messageStreamShowReasoning", "memoryEnabled", "sessionsEventsCursorEnabled", "sessionsEventResumeEnabled",
   "sessionsCancelReceiptEnabled", "sessionsCancelPropagateEnabled", "remoteFrameReplayEnabled", "remoteHandshakeEnabled",
   "desktopHostCapabilityEnabled", "desktopNotificationsEnabled", "sessionsAnswerQuestionEnabled", "sessionsAutoTitleEnabled",

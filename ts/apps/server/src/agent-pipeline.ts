@@ -72,10 +72,10 @@ import { judgeToolRegistry, toolJudgeFor, type ToolJudgeHostOptions } from "./to
 export const RECONCILED_AGENT_PLUGINS = [
   "providers", "files", "shell", "sessions", "context_lens", "workflows", "automation", "planning",
   "git", "skills", "hooks", "subagents", "office", "browser", "network", "remote", "native_ops",
-  "desktop", "os_cua", "memory", "swarm", "tools", "colab", "comfyui", "vision",
+  "desktop", "os_cua", "memory", "swarm", "tools", "colab", "comfyui", "ensemble", "vision",
 ] as const;
 
-// "colab" and "comfyui" are effective only while enabled AND their downloaded packages are installed: `enabled`
+// "colab", "comfyui" and "ensemble" are effective only while enabled AND their downloaded packages are installed: `enabled`
 // already requires the install (the manifests name `installPackage`), and the tool bridge checks it again on every call.
 
 export type ReconciledAgentPluginId = (typeof RECONCILED_AGENT_PLUGINS)[number];

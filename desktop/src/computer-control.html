@@ -1,0 +1,32 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title></title><style>
+/* No color-scheme here: with one, Chromium paints the whole window solid and the corners are no longer cut out. */
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:transparent;overflow:hidden;user-select:none;cursor:default}
+body{display:grid;place-items:center;font:500 13px/1 "Segoe UI Variable Text","Segoe UI",system-ui,"Microsoft YaHei UI","PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
+#capsule{--light:112 174 255;display:inline-flex;align-items:center;gap:3px;height:38px;padding:4px;border:1px solid rgb(255 255 255/.13);border-radius:19px;color:#f4f6fa;background:linear-gradient(#262a33,#181b21);box-shadow:0 3px 9px rgb(0 0 0/.34);white-space:nowrap;animation:arrive .26s cubic-bezier(.2,.8,.2,1)}
+body[data-state="waiting"] #capsule{--light:255 184 92}
+body[data-leaving] #capsule{opacity:0;transform:translateY(-6px);transition:opacity .16s,transform .16s}
+@keyframes arrive{from{opacity:0;transform:translateY(-10px) scale(.97)}}
+button{height:28px;margin:0;border:0;border-radius:14px;color:inherit;background:none;font:inherit;cursor:pointer}
+button:focus{outline:none}
+#open{display:flex;align-items:center;gap:8px;padding:0 9px 0 7px}
+#open:hover{background:rgb(255 255 255/.07)}
+#open svg{flex:none;overflow:visible}
+#more{color:rgb(244 246 250/.55);font-weight:400;font-size:12px;font-variant-numeric:tabular-nums}
+#stop,#yes,#no{padding:0 13px;background:rgb(255 255 255/.13);font-weight:600;font-size:12.5px;transition:background .12s}
+#yes{color:#241a06;background:rgb(var(--light))}
+#yes:hover{background:#ffcf8f}
+#no:hover{background:rgb(255 255 255/.22)}
+[hidden]{display:none}
+#stop:hover{background:#e5484d}
+#stop:disabled{opacity:.5;background:rgb(255 255 255/.08);cursor:default}
+/* The pointer, and an electron on its way round it. */
+ellipse{fill:none;stroke:rgb(var(--light)/.5);stroke-width:1.1}
+.electron{fill:rgb(var(--light));offset-path:path("M1.2 10a8.8 3.9 0 1 0 17.6 0a8.8 3.9 0 1 0 -17.6 0");animation:round 1.7s linear infinite}
+body[data-state="look"] .electron{animation-duration:3.2s}
+body:is([data-state="waiting"],[data-state="stopping"]) .electron{animation-play-state:paused}
+@keyframes round{to{offset-distance:100%}}
+@media(prefers-reduced-motion:reduce){#capsule,.electron{animation:none}}
+</style></head><body><div id="capsule">
+<button id="open" type="button"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><g transform="rotate(-28 10 10)"><ellipse cx="10" cy="10" rx="8.8" ry="3.9"/><circle class="electron" r="1.7"/></g><path d="M7.7 5.6v8.4l2.15-1.9 1.35 3 1.5-.7-1.35-2.95 2.85-.25z" fill="#fff"/></svg><span id="what" role="status"></span><span id="more"></span></button><button id="yes" type="button" hidden></button><button id="no" type="button" hidden></button><button id="stop" type="button"></button>
+</div></body></html>

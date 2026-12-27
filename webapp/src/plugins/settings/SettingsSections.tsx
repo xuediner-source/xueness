@@ -214,6 +214,7 @@ export function SettingsSections({
         <SettingsRow label={tr("新消息自动滚动")} description={tr("收到新消息时保持对话在最新位置。")} control={toggle("autoScroll", "新消息自动滚动")} />
         <SettingsRow label={tr("显示推理内容")} description={tr("展示模型通过流式接口返回的推理文本；模型未返回时不会显示。")} control={toggle("messageStreamShowReasoning", "显示推理内容", true)} />
         <SettingsRow label={tr("显示任务清单")} description={tr("步骤多的任务会在对话末尾列出每一步：做完的打勾，正在做的那步标出来。")} control={toggle("showTodos", "显示任务清单")} />
+        <SettingsRow label={tr("提示后台运行")} description={tr("子智能体、蜂群、工作流或模型网关开始和结束时，在右上角说一声。顶栏的运行标识不受影响。")} control={toggle("runningNoticesEnabled", "提示后台运行")} />
         <SettingsRow label={tr("默认收起工具详情")} description={tr("工具调用保留在时间线中，展开后查看详情。")} control={toggle("collapseTools", "默认收起工具详情")} />
       </SettingsGroup>
       {leadingSettings}

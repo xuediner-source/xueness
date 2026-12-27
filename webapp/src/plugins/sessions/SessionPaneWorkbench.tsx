@@ -14,6 +14,7 @@ import { paneRestoreAllowsWrites } from './paneRestore';
 import { paneTreeGeometry, type PaneSplitGeometry } from './paneGeometry';
 import { PANE_SESSION_DRAG_MIME } from './paneLayout';
 import { paneDropSide, readTreePaneDrop } from './paneDrop';
+import { besideOpener } from './openBeside';
 import { useScopedSessionCommands } from './scopedCommands';
 import { SplitMenu } from './SplitMenu';
 import type { RemoteSessionAdapter } from '../remote/remoteSessionAdapter';
@@ -130,6 +131,10 @@ export function SessionPaneWorkbench(props: SessionPaneWorkbenchProps) {
   const selectRequiredPrimary = (binding: TreeBinding | null) => {
     if (binding && !binding.scope.remoteConnectionId && binding.sessionId !== props.primaryBinding.sessionId) { requestedPrimary.current = binding.sessionId; props.onSelectPrimary(binding.sessionId); }
   };
+  const beside = useRef((_: TreeBinding) => {});
+  beside.current = binding => selectRequiredPrimary(controller.openSession(binding, 'right'));
+  const splittable = props.enabled && controller.wide;
+  useEffect(() => splittable ? besideOpener(binding => beside.current(binding)) : undefined, [splittable]);
   const primaryPromotion = controller.promotionCallback(PRIMARY_PANE_ID);
   const remotePrimary = !!(controller.requiredPrimaryBinding ?? props.primaryBinding).scope.remoteConnectionId;
   useEffect(() => {

@@ -1,6 +1,7 @@
 import { pyJsonDumps } from "@xueness/contracts";
 import { failure, type ToolDefinition, type ToolEnv, type ToolResult } from "@xueness/engine-tools";
 import { checkInputAction, KEYS, MAX_COORD, MAX_TEXT_CHARS, normalizeKey, resolveAction } from "./actions.ts";
+import type { ControlPhase, DesktopControl } from "./control.ts";
 import type { EvidenceJournal } from "./journal.ts";
 import type { PermissionLedger } from "./permissions.ts";
 import type { OsAdapterPort, OsBounds, OsInputAction, OsRegion, OsSnapshotNode, OsWindow, SnapshotFilter } from "./platform.ts";
@@ -39,6 +40,8 @@ export interface OsCuaToolsOptions {
   admit?(env: ToolEnv): boolean;
   windowRequired?: boolean;
   guard?: ControllerSessionGuard;
+  /** Tells the person that this computer is being read or worked. */
+  control?: DesktopControl;
 }
 
 interface Look {
@@ -149,9 +152,15 @@ export function osCuaTools(options: OsCuaToolsOptions): ToolDefinition<Row, Row>
         record({ refused: "unavailable", platform: adapter.platform });
         return failure("execution_error", "OS Computer Use is unavailable on " + adapter.platform + ": " + (adapter.unavailableReason ?? "no adapter"));
       }
-      const result = await run(adapter, record);
-      if (!result.ok) record({ refused: result.error?.code ?? "execution_error" });
-      return result;
+      // Asking for the state of the control itself is no use of the computer.
+      const phase: ControlPhase | null = action.startsWith("control:") ? null : scope === "input" && !action.startsWith("clipboard:") ? "act" : "look";
+      if (phase) await options.control?.enter(session, phase);
+      try {
+        const result = await run(adapter, record);
+        if (!result.ok) record({ refused: result.error?.code ?? "execution_error" });
+        else if (action === "control:stop") options.control?.end(session);
+        return result;
+      } finally { if (phase) options.control?.leave(session, phase); }
     } catch (error) {
       const code = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "execution_error";
       record({ refused: code });

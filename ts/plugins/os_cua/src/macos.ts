@@ -3,12 +3,12 @@ import { release } from "node:os";
 import { fileURLToPath } from "node:url";
 import type { Context } from "@xueness/kernel";
 import { runHelper, type HelperProcess, type HelperRequest } from "./helper.ts";
-import { unwiredAdapter, type AdapterInputAction, type OsAdapterPort, type OsInputOutcome, type OsSnapshot, type OsWindow, type ScreenCapture } from "./platform.ts";
+import { unwiredAdapter, type AdapterInputAction, type AdapterScope, type OsAdapterPort, type OsInputOutcome, type OsSnapshot, type OsWindow, type ScreenCapture } from "./platform.ts";
 
 const HELPER = fileURLToPath(new URL("../native/xueness-os-cua", import.meta.url));
 const PROCESS: HelperProcess = { command: HELPER, args: [], env: {}, label: "macOS", timeoutMs: 12_000 };
 
-export function createMacOsAdapter(ctx: Context, enabled: () => boolean): OsAdapterPort {
+export function createMacOsAdapter(ctx: Context, enabled: () => boolean, scope: AdapterScope = {}): OsAdapterPort {
   const unavailable = unwiredAdapter(process.platform);
   if (process.platform !== "darwin") return unavailable;
   if (Number(release().split(".")[0]) < 23) return { ...unavailable, unavailableReason: "macOS 14 or later is required" };
@@ -38,7 +38,7 @@ export function createMacOsAdapter(ctx: Context, enabled: () => boolean): OsAdap
     performInput: (action, signal) => {
       const missing = unsupportedOnMacOs(action);
       if (missing) return Promise.reject(Object.assign(new Error(`${missing} is not available on macOS yet. Use a plain click, double_click, scroll (deltaY), key or text.`), { code: "os_cua_unsupported" }));
-      return run<OsInputOutcome>({ command: "input", action }, signal);
+      return run<OsInputOutcome>({ command: "input", action, ...(scope.browserInput ? { browsers: true } : {}) }, signal);
     },
     checkAccess: async () => ({
       ready: true,
