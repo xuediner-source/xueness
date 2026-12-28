@@ -1,0 +1,1 @@
+import{n as i,p as s}from"./reasoningLevels-BQJ-BtIr.js";const c=async()=>(await i("/api/voice/settings")).settings,n=async t=>(await s("/api/voice/settings",t)).settings,o=()=>s("/api/voice/test",{}),r=async(t,a)=>(await s("/api/voice/transcribe",{audio:t},a)).text;export{r as a,c as r,n as s,o as t};
