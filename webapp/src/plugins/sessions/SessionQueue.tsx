@@ -116,7 +116,8 @@ export function SessionQueue({ items, queueRevision, cancellingId, currentId, on
     document.addEventListener('pointerdown', dismissOutside);
     return () => document.removeEventListener('pointerdown', dismissOutside);
   }, [openMoreId]);
-  const isReserved = (item: QueuedMessage) => ['reserved', 'claimed'].includes((item as QueuedMessage & { promotion?: { state?: string } }).promotion?.state ?? '');
+  /** On its way to be sent now. Once it runs it is an ordinary turn again, and may be replaced like any other. */
+  const isReserved = (item: QueuedMessage) => item.status !== 'running' && ['reserved', 'claimed'].includes((item as QueuedMessage & { promotion?: { state?: string } }).promotion?.state ?? '');
   const pendingIds = items.filter(item => item.id !== currentId && ['queued', 'paused'].includes(item.status)).map(item => item.id);
   const revisionAvailable = Number.isSafeInteger(queueRevision) && queueRevision! >= 0;
   const mutationDisabled = disabled || saving || reordering || Boolean(cancellingId) || continuing || Boolean(dispatchingId)

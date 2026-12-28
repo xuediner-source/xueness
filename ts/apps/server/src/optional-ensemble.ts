@@ -5,7 +5,7 @@
  * What a bot may not use is refused before the call, under every permission mode; what it may use freely becomes an allow
  * rule for that run. Nothing here makes possible what the permission modes forbid.
  */
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentContext, AgentExtension, Row } from "@xueness/agent";
 import { isDict } from "@xueness/contracts";
@@ -18,6 +18,7 @@ import type { Session, SessionStore } from "@xueness/sessions";
 import { botOf } from "./ensemble-tools.ts";
 import { loadMcpServers } from "./mcp-servers.ts";
 import { hostModels } from "./model-catalog.ts";
+import type { GeodesicScreen } from "./optional-geodesic.ts";
 
 export interface ToolRow { name: string; owner: string; gate: string }
 type Choice = { providerId: string; model: string | null };
@@ -32,7 +33,7 @@ interface LiveApproval { sessionId: string; callId: string; tool: string; kind: 
 
 const ROUTES = [
   "GET /api/ensemble/status", "GET /api/ensemble/live", "GET /api/ensemble/templates", "POST /api/ensemble/bots", "POST /api/ensemble/bots/:id", "DELETE /api/ensemble/bots/:id", "GET /api/ensemble/bots/:id/portrait/:look", "POST /api/ensemble/bots/:id/talk",
-  "GET /api/ensemble/bots/:id/memory", "POST /api/ensemble/bots/:id/memory", "DELETE /api/ensemble/bots/:id/memory/:memory", "POST /api/ensemble/routines", "DELETE /api/ensemble/routines/:id", "POST /api/ensemble/routines/:id/run", "POST /api/ensemble/talks/:id/main", "POST /api/ensemble/talks/:id/resume", "POST /api/ensemble/talks/:id/stop",
+  "GET /api/ensemble/bots/:id/memory", "POST /api/ensemble/bots/:id/memory", "DELETE /api/ensemble/bots/:id/memory/:memory", "POST /api/ensemble/routines", "DELETE /api/ensemble/routines/:id", "POST /api/ensemble/routines/:id/run", "POST /api/ensemble/talks/:id/main", "POST /api/ensemble/talks/:id/resume", "POST /api/ensemble/talks/:id/stop", "POST /api/ensemble/talks/:id/screen", "DELETE /api/ensemble/talks/:id", "DELETE /api/ensemble/lost",
 ] as const;
 /** What the page shows of a call; a bot's own requests are never longer. */
 const shown = (subject: string): string => subject.length > 5000 ? `${subject.slice(0, 5000)}…` : subject;
@@ -55,6 +56,8 @@ export interface OptionalEnsembleOptions {
   folders(): string[];
   /** A folder the person works in; throws when it is not permitted. */
   permitted(path: string): string;
+  /** Geodesic while it is on, for the bots the person allowed it to. */
+  screen?(): GeodesicScreen | null;
   /** Present only where real model calls are allowed. */
   resolveProvider?(selection: { providerId: string | null; model: string | null; reasoningEffort: string | null }, sid: string): unknown;
 }
@@ -93,7 +96,12 @@ export function createOptionalEnsemble(o: OptionalEnsembleOptions) {
   };
   const listed = async (ids: ReadonlySet<string>): Promise<{ id: string; title: string; status: string; updatedAt: string }[]> => !ids.size ? [] : (await listSummaries(o.store)).filter((row) => ids.has(String(row.id))).map((row) => ({ id: String(row.id), title: text(row.title).slice(0, 200), status: text(row.status), updatedAt: text(row.updatedAt) }));
   const ports = {
-    canRun: o.allowReal, models, folders: o.folders, nextRun,
+    canRun: o.allowReal, models, folders: o.folders, nextRun, screen: () => o.screen?.() ?? null,
+    /** A conversation that is not listed: put away by the person, or its file is gone or cannot be read any more. */
+    broken: (ids: readonly string[]): { id: string; why: "gone" | "damaged" }[] => ids.flatMap((id) => {
+      try { if (existsSync(join(o.store.directory, "deleted-sessions", `${id}.json`))) return []; o.store.readJournal(id); return []; }
+      catch (error) { return [{ id, why: (error as NodeJS.ErrnoException).code === "ENOENT" ? "gone" as const : "damaged" as const }]; }
+    }),
     servers: () => may("allowMcp") && o.enabled("mcp") ? loadMcpServers(o.stateDir).servers.map((row) => ({ id: String(row.id), name: text(row.name) || String(row.id) })) : [],
     permitted: o.permitted,
     home(name: string): string {

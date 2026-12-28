@@ -43,7 +43,7 @@ function kept(session: Session, anchor: string): { others: Row[][]; position: nu
 
 /** Metadata about messages after `keep` describes replies that are no longer in the journal. */
 function pruneAfter(session: Session, keep: number): void {
-  for (const key of ["reasoning_history", "reasoning_timing"]) if (Array.isArray(session[key])) session[key] = (session[key] as unknown[]).filter((row) => isDict(row) && isPyIntValue(row.message_index) && Number(row.message_index) < keep);
+  for (const key of ["reasoning_history", "reasoning_timing"]) if (Array.isArray(session[key])) session[key] = (session[key] as unknown[]).filter((row) => isDict(row) && (isPyIntValue(row.message_index) ? Number(row.message_index) < keep : typeof row.message_id === "string"));
   if (isDict(session.message_annotations)) session.message_annotations = Object.fromEntries(Object.entries(session.message_annotations).filter(([key]) => /^\d+$/u.test(key) && Number(key) < keep));
 }
 

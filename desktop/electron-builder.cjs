@@ -36,7 +36,7 @@ module.exports = {
   ],
   mac: { target: ['dmg', 'zip'], category: 'public.app-category.developer-tools',
     icon: '../webapp/public/icon_512@2x.png', ...(signed ? { notarize: true, hardenedRuntime: true } : { identity: null, notarize: false }),
-    extendInfo: { NSMicrophoneUsageDescription: 'Xueness requests microphone access only when you choose Allow in its permission guide. No recording starts during setup.' },
+    extendInfo: { NSMicrophoneUsageDescription: 'Xueness listens only while you keep live voice switched on, and sends what you say to the transcription service you entered.' },
     extraResources: [backendNodeModules([
       '!@xueness/plugin-native_ops/assets/runtime/win32-*{,/**}',
       '!@xueness/plugin-native_ops/assets/runtime/linux-*{,/**}',

@@ -1,8 +1,10 @@
 import type { TimelineRow } from '../../xuenessWorkbench';
+import { internalToolName } from '../../xuenessToolNames';
 import { resolveToolRenderer } from './toolRenderers';
 
 export const TOOL_INPUT_PREVIEW_LIMIT = 4096;
-const SAFE_INPUT_TOOLS = new Set(['read', 'read_file', 'read_text', 'list', 'glob', 'grep', 'exec', 'exec_start', 'exec_poll']);
+/** The tools whose input the finished step shows as well; the same list as in ts/plugins/sessions/src/tool-activity.ts. */
+const SAFE_INPUT_TOOLS = new Set(['read', 'read_file', 'read_text', 'list', 'glob', 'grep', 'exec', 'exec_start', 'exec_poll', 'write', 'edit', 'apply_patch', 'todo_write', 'web_search', 'web_fetch']);
 type Tool = Extract<TimelineRow, { kind: 'tool' }>;
 export type ToolActivityOptions = {
   running?: boolean;
@@ -67,12 +69,12 @@ export function toolActivityRows(rows: TimelineRow[], value: unknown, options: T
       if (options.identities && options.identities.size > 256) options.identities.delete(options.identities.keys().next().value!);
     }
     if (callId && finalized.has(callId) || finalized.has(item.id)) continue;
-    const renderer = resolveToolRenderer(item.name, options.effectivePluginIds);
-    const allowed = SAFE_INPUT_TOOLS.has(item.name) && renderer.id !== 'fallback';
+    const name = internalToolName(item.name), renderer = resolveToolRenderer(name, options.effectivePluginIds);
+    const allowed = SAFE_INPUT_TOOLS.has(name) && renderer.id !== 'fallback';
     const rawInput = allowed && typeof item.partial_input === 'string' ? item.partial_input : '';
     const previous = previews.get(item.id);
     previews.set(item.id, { kind: 'tool', seq: previous?.seq ?? seq++, turnId: currentTurnId,
-      toolCallId: item.id, toolActivityId: item.id, name: item.name, subject: '', status: 'running', error: '', errorCode: '',
+      toolCallId: item.id, toolActivityId: item.id, name, subject: '', status: 'running', error: '', errorCode: '',
       inputActivity: { phase: 'input_streaming', inputChars: item.input_chars,
         partialInput: rawInput.slice(0, TOOL_INPUT_PREVIEW_LIMIT), truncated: allowed && (item.truncated === true || rawInput.length > TOOL_INPUT_PREVIEW_LIMIT) } });
   }

@@ -239,8 +239,9 @@ export function createExecTool(options: ExecOptions = {}): ToolDefinition<ExecIn
       const cwdInfo = await statOrNull(cwd.absolute);
       if (!cwdInfo?.isDirectory()) return failure("not_a_directory", `working directory not found: ${cwd.display}`);
       const shell = options.shell ?? defaultShell();
+      // On a line of its own, so that a PowerShell error quotes the line of the command and not this one.
       const command = process.platform === "win32" && /(?:^|[\\/])(?:powershell|pwsh)(?:\.exe)?$/i.test(shell[0] ?? "")
-        ? "$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'; $PSDefaultParameterValues['Get-Content:Encoding'] = 'utf8'; " + input.command
+        ? "$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $PSDefaultParameterValues['Out-File:Encoding'] = 'utf8'; $PSDefaultParameterValues['Get-Content:Encoding'] = 'utf8'\n" + input.command
         : input.command as string;
       const baseArgv = input.argv ?? [...shell, command];
       let invocation: PreparedExecInvocation = { argv: baseArgv, cwd: cwd.absolute, env: commandEnv(process.env, options) };

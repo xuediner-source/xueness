@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDict, pyJsonDumps, pyLen, pySlice, pyStr } from "@xueness/contracts";
-import type { Session } from "@xueness/sessions";
+import { moveReasoning, type Session } from "@xueness/sessions";
 
 type Row = Record<string, unknown>;
 export interface MessageUnit { kind: "group" | "orphan_tool" | "user" | "assistant"; msgs: [number, Row][]; ids: Set<string> }
@@ -140,13 +140,6 @@ export function compact(session: Session, maxChars: number, maxTokens?: number |
     }
     session.message_annotations = annotations;
   }
-  for (const key of ["reasoning_history", "reasoning_timing"]) {
-    if (!Array.isArray(session[key])) continue;
-    session[key] = (session[key] as unknown[]).filter(isDict).flatMap((row) => {
-      const old = row.message_index;
-      const index = typeof old === "number" && Number.isInteger(old) && old >= 0 ? positions.get(messages[old]!) : undefined;
-      return index === undefined ? [] : [{ ...row, message_index: index }];
-    });
-  }
+  moveReasoning(session, messages, (old) => positions.get(messages[old]!) ?? null);
   record(dropped.length); windowOversized();
 }

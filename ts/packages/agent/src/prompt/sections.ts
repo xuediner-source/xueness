@@ -2,7 +2,7 @@
  * Stable and dynamic system-prompt sections.
  * Adapted from ZCode v3.15.1 `core/src/context/sections/{cli-prefix,identity}.ts`,
  * `context/dynamic-sections.ts` and `context/utils.ts` (Apache-2.0, see NOTICE.md).
- * Texts are verbatim except for the product name.
+ * Texts are verbatim except for the product name; LANGUAGE_PROMPT is Xueness's own.
  */
 export type ContextSource =
   | "cli_prefix" | "identity" | "env_info" | "system_context" | "request_user_context" | "current_date"
@@ -65,10 +65,11 @@ export const COMMUNICATION_PROMPT = [
   "",
   "Match the response to the question: a simple question gets a direct answer in prose, not headers and sections. Use tables only for short enumerable facts, with explanations in the surrounding prose rather than the cells. Calibrate to the user — a bit tighter for an expert, more explanatory for someone newer.",
 ].join("\n");
+export const LANGUAGE_PROMPT = "Write to the user in the language of their latest message: the notes between tool calls, questions, and the final text. Only another language that they or the project's instructions ask for comes before that. Code, commands, identifiers and file contents stay in the language they need.";
 const CODE_COMMENT_PROMPT = "Only write a code comment to state a constraint the code itself can't show — never to say where it came from, what the next line does, or why your change is correct; that's you talking to the reviewer, not the next reader, and it's noise the moment the PR merges.";
 const RISK_PROMPT = "For actions that are hard to reverse or outward-facing, confirm first unless durably authorized or explicitly told to proceed without asking; approval in one context doesn't extend to the next. Sending content to an external service publishes it; it may be cached or indexed even if later deleted. Before deleting or overwriting, look at the target — if what you find contradicts how it was described, or you didn't create it, surface that instead of proceeding. Report outcomes faithfully: if tests fail, say so with the output; if a step was skipped, say that; when something is done and verified, state it plainly without hedging.";
 export function buildDynamicBehaviorSection(): ContextSection {
-  return createSection("Dynamic Behavior", "dynamic_behavior", "system", "dynamic", [COMMUNICATION_PROMPT, "", DEFAULT_COMMUNICATION_PROMPT, CODE_COMMENT_PROMPT, "", RISK_PROMPT].join("\n"));
+  return createSection("Dynamic Behavior", "dynamic_behavior", "system", "dynamic", [COMMUNICATION_PROMPT, "", LANGUAGE_PROMPT, "", DEFAULT_COMMUNICATION_PROMPT, CODE_COMMENT_PROMPT, "", RISK_PROMPT].join("\n"));
 }
 
 export const CONTEXT_MANAGEMENT_PROMPT = [

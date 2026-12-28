@@ -17,14 +17,17 @@ type Selection = { providerId: string | null; model: string | null };
 type ModelRow = { providerId: string; model: string | null; name: string; source?: string; image: boolean | null };
 interface AskOptions { signal: AbortSignal; maxOutputTokens: number; onText(text: string): void }
 export interface GeodesicQuestion { id: number; why?: string; what: string }
-export interface GeodesicWork { title: string; question: GeodesicQuestion | null }
-interface GeodesicInstance { http: OptionalHttpPort; working(): GeodesicWork | null; answer(id: number, yes: boolean): void; stop(): void; close(): Promise<void> }
+/** `by`: the bot that asked for it. */
+export interface GeodesicWork { title: string; by?: string; question: GeodesicQuestion | null }
+/** Lent to the ensemble plugin: a bot the person allowed it to has something done on their screen. Every question of the gate still goes to the person. */
+export interface GeodesicScreen { work(text: string, by: string, signal: AbortSignal): Promise<{ ending: string; text: string }>; question(): GeodesicQuestion | null; answer(id: number, yes: boolean): void }
+interface GeodesicInstance { http: OptionalHttpPort; working(): GeodesicWork | null; work?: GeodesicScreen["work"]; answer(id: number, yes: boolean): void; stop(): void; close(): Promise<void> }
 type GeodesicModule = { createGeodesic(options: Row): GeodesicInstance };
 
 /** The name its work goes by where conversations are named by their id: "geodesic" twice, as hexadecimal. */
 export const GEODESIC_SESSION = "67656f646573696367656f6465736963";
 const ROUTES = [
-  "GET /api/geodesic/status", "GET /api/geodesic/live", "GET /api/geodesic/windows", "GET /api/geodesic/picture", "POST /api/geodesic/settings", "POST /api/geodesic/run", "POST /api/geodesic/stop", "POST /api/geodesic/dictate", "POST /api/geodesic/answer", "DELETE /api/geodesic/past",
+  "GET /api/geodesic/status", "GET /api/geodesic/live", "GET /api/geodesic/windows", "GET /api/geodesic/picture", "POST /api/geodesic/settings", "POST /api/geodesic/run", "POST /api/geodesic/listen", "POST /api/geodesic/sight", "POST /api/geodesic/stop", "POST /api/geodesic/dictate", "POST /api/geodesic/answer", "DELETE /api/geodesic/past",
 ] as const;
 /** Elements of one window: a web page has more than a dialog. */
 const MAX_ELEMENTS = 300;
@@ -53,9 +56,8 @@ export function createOptionalGeodesic(o: OptionalGeodesicOptions) {
   const allowed = (): boolean => o.enabled("geodesic") && o.enabled("os_cua");
   let adapter = o.adapter ?? null;
   const computer = (): OsAdapterPort => adapter ??= createDesktopAdapter(root, allowed, { browserInput: true, boxes: MAX_ELEMENTS });
-  const hand = async (action: "open" | "aside", target?: string): Promise<boolean> => {
-    try { return (await o.bridge!.request({ type: "desktop-hand", action, ...(target !== undefined ? { target } : {}) }, HAND_SECONDS)).ok === true; } catch { return false; }
-  };
+  const reach = async (action: "open" | "aside" | "browser", target?: string): Promise<Row> => { try { return await o.bridge!.request({ type: "desktop-hand", action, ...(target !== undefined ? { target } : {}) }, HAND_SECONDS); } catch { return {}; } };
+  const hand = async (action: "open" | "aside", target?: string): Promise<boolean> => (await reach(action, target)).ok === true;
   // Ctrl+Alt+G brings the page up from any window, while the plugin is on; null when another program has the shortcut.
   let shortcut: string | null = null, wanted: boolean | null = null;
   const keepShortcut = async (): Promise<void> => {
@@ -80,6 +82,8 @@ export function createOptionalGeodesic(o: OptionalGeodesicOptions) {
     input: (action: AdapterInputAction, signal?: AbortSignal) => computer().performInput(action, signal),
     open: (app: string, signal?: AbortSignal) => computer().openApp?.(app, signal) ?? missing("Opening apps"),
     openLink: (target: string) => hand("open", target),
+    /** The browser that opens links here, by the name the system has for it. */
+    browser: async (): Promise<string | null> => { const { name } = await reach("browser"); return typeof name === "string" && name.trim() && name.length <= 100 ? name.trim() : null; },
     // Windows + H writes into the field that has the keyboard: here, the one the person wants to speak into.
     ...(process.platform === "win32" ? { dictate: async (): Promise<void> => { await computer().performInput({ type: "key", key: "h", modifiers: ["cmd"] }); } } : {}),
     aside: async (): Promise<void> => { await hand("aside"); },
@@ -102,7 +106,7 @@ export function createOptionalGeodesic(o: OptionalGeodesicOptions) {
   const models = (): ModelRow[] => {
     const rows = hostModels(o.profiles).map(({ providerId, model, name, source }): ModelRow => ({ providerId, model, name: name ?? providerId, ...(source ? { source } : {}), image: seesPictures(providerId, model) }));
     // Nothing saved: a model given through the environment is as good.
-    if (!rows.length && o.resolveProvider) try { const provider = o.resolveProvider({ providerId: "", model: null, reasoningEffort: null }, GEODESIC_SESSION) as AgentProvider; if (provider.model) rows.push({ providerId: "", model: null, name: provider.model, image: provider.capabilities?.has("image") === true }); } catch { /* no model at all */ }
+    if (!rows.length && o.resolveProvider) try { const provider = o.resolveProvider({ providerId: "", model: null, reasoningEffort: null }, GEODESIC_SESSION) as AgentProvider; if (provider.model) rows.push({ providerId: "", model: null, name: provider.model, image: provider.capabilities?.has("image") === true || null }); } catch { /* no model at all */ }
     const chosen = effectiveDefault(o.profiles), at = rows.findIndex((row) => row.providerId === chosen.providerId && (chosen.model == null || row.model === chosen.model));
     return at > 0 ? [rows[at]!, ...rows.slice(0, at), ...rows.slice(at + 1)] : rows;
   };
@@ -120,5 +124,10 @@ export function createOptionalGeodesic(o: OptionalGeodesicOptions) {
     working: (): GeodesicWork | null => live()?.working() ?? null,
     answer(id: number, yes: boolean): void { live()?.answer(id, yes); },
     stop(): void { live()?.stop(); },
+    /** Null while it is off, not installed, or there is no computer to work. */
+    screen(): GeodesicScreen | null {
+      const instance = allowed() && (o.bridge || o.adapter) ? live() : null;
+      return instance?.work ? { work: (text, by, signal) => instance.work!(text, by, signal), question: () => instance.working()?.question ?? null, answer: (id, yes) => instance.answer(id, yes) } : null;
+    },
   };
 }

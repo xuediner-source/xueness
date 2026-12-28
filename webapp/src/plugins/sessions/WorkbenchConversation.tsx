@@ -33,6 +33,7 @@ import { ZCodeConversation } from "./ZCodeConversation";
 import { ConversationSelectionActions, type ConversationTextSelection } from './ConversationSelectionActions';
 import { FileReferences } from "../files/FilePeek";
 import { BotApprovals, BotPane, isBotChat } from "./BotsSlot";
+import { BotVoice } from "../voice/BotVoice";
 import { CommandReceiptRecovery } from './CommandReceiptRecovery';
 import type { useLivePermissionMode } from "./useLivePermissionMode";
 import type { SessionActivity } from "./workbenchSessionState";
@@ -258,9 +259,10 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
             </div>
           )}
           {/* The approval docks where the user is about to act — above the composer — instead of pushing the conversation down. */}
-          {session.pending && session.pending.length > 0 && (
+          {/* A bot also waits for what Geodesic asks on its behalf, which is no call of this conversation; the place is empty otherwise. */}
+          {(bot || (session.pending?.length ?? 0) > 0) && (
             <div className="xn-conversation__approvals xn-composer-dock" data-docked="true">
-              {bot ? <BotApprovals sessionId={session.id}>{approvals}</BotApprovals> : approvals}
+              {bot ? <BotApprovals sessionId={session.id}>{session.pending?.length ? approvals : null}</BotApprovals> : approvals}
             </div>
           )}
             {runningSubagents.length > 0 && isPluginEffective('subagents') && <div className="xn-composer-dock"><Suspense fallback={null}><BackgroundTasksBar tasks={runningSubagents}
@@ -269,7 +271,8 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
               autoCheck={!activeSessionRunning} onRefresh={handleRefreshAll} onOpenSession={selectSession} />
             <Composer
               {...composer}
-              {...bot ? { controls: undefined, startActions: undefined } : {}}
+              {...bot ? { startActions: undefined, controls: isPluginEffective('voice') ? <BotVoice name={session.presentation!.assistant.name} running={activeSessionRunning} settling={queueSubmittingSessions.has(session.id) || queueContinuingSessions.has(session.id)} onKeep={fillSuggestion} geodesic={isPluginEffective('geodesic')} disabled={composerDisabled}
+                onSend={(text, now) => onSend(text, undefined, undefined, now ? 'startNow' : undefined)} onStop={handleStop} onOpenSettings={() => openSettings('helpers')} /> : undefined } : {}}
               draftKey={`session:${session.id}`}
               workspaceKey={commandRoot || "default"}
               attachmentSessionId={session.id}

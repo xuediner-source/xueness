@@ -1,3 +1,4 @@
+import { voiceFor } from "../voice/voiceFor";
 import React, { Suspense } from "react";
 import { t as tr, tf } from "../../i18n";
 import { ViewLoading } from "../../ui/ViewLoading";
@@ -115,10 +116,10 @@ function renderSecondaryPanel({
       // The studio is a space of its own, like the Tavern: leaving it goes back to the conversation.
       return <ComfyuiStudio onOpenModels={() => setPanel("providers")} onAskInChat={text => { startNewTask(); appendTextToComposer(null, text); }} onExit={() => setPanel("chat")} />;
     case "geodesic":
-      return <GeodesicPage onOpenModels={() => setPanel("providers")} onOpenPlugins={() => setPanel("plugins")} />;
+      return <GeodesicPage onOpenModels={() => setPanel("providers")} onOpenPlugins={() => setPanel("plugins")} liveVoice={isPluginEffective("voice") ? voiceFor(() => { settings.setSettingsSection("helpers"); setPanel("settings"); }) : undefined} />;
     case "ensemble":
       // A bot's conversation is an ordinary one; it opens like any other.
-      return <EnsemblePage onOpenSession={id => openTavernSession(id)} onOpenModels={() => setPanel("providers")} />;
+      return <EnsemblePage onOpenSession={id => openTavernSession(id)} onOpenModels={() => setPanel("providers")} liveVoice={isPluginEffective("voice") ? voiceFor(() => { settings.setSettingsSection("helpers"); setPanel("settings"); }) : undefined} />;
     case "model-monitor":
       return <ModelMonitorPanel />;
     case "diagnostics":

@@ -1,10 +1,11 @@
 /** Display-only bounded stream facts; partial input never becomes tool intent. */
 import { isDict, isPyIntValue, pyEquals, pyLen, pySlice } from "@xueness/contracts";
-import type { AgentExtension } from "@xueness/agent";
+import { offeredToolName, type AgentExtension } from "@xueness/agent";
 import type { Session } from "@xueness/sessions";
 type Row = Record<string, any>;
 export interface ActivityOptions { enabled(id: string): boolean; toolOwner?: (name: string) => string | null; }
-const INPUT = new Set(["read", "read_file", "read_text", "list", "glob", "grep", "exec", "exec_start", "exec_poll"]);
+/** The tools whose input the finished step shows as well. */
+const INPUT = new Set(["read", "read_file", "read_text", "list", "glob", "grep", "exec", "exec_start", "exec_poll", "write", "edit", "apply_patch", "todo_write", "web_search", "web_fetch"]);
 export function defaultActivityOwner(name: string): string | null {
   if (["read", "read_file", "read_text", "list", "glob", "grep", "write", "edit"].includes(name)) return "files";
   if (["exec", "exec_start", "exec_poll"].includes(name)) return "shell";
@@ -49,7 +50,8 @@ export function publicToolActivity(s: Session, o: ActivityOptions): Row[] {
 export function closeToolActivity(s: Session): void { if (isDict(s.streaming)) s.streaming.tool_input_closed = true; delete s.tool_activity; }
 export function sessionsToolActivityExtension(toolOwner?: ActivityOptions["toolOwner"]): AgentExtension {
   return { id: "sessions", capabilities: ["sessions.live_tool_activity"],
-    observeToolDelta(c, fact, id) { observeToolActivity(c.session, id, fact, { enabled: c.enabled, toolOwner }); },
+    // The model writes the name it was shown (`PowerShell`, `Write`); who owns the tool is known by its own name.
+    observeToolDelta(c, fact, id) { observeToolActivity(c.session, id, { ...fact, name: typeof fact.name === "string" ? offeredToolName(c.session, fact.name) : fact.name }, { enabled: c.enabled, toolOwner }); },
     afterModelResponse(c, response) { closeToolActivity(c.session); return response; },
     settleRun(c) { closeToolActivity(c.session); }, close(c) { closeToolActivity(c.session); } };
 }

@@ -117,6 +117,18 @@ function isFakeIpAddress(address) {
   return false;
 }
 
+/** Names that only exist inside a home or a company. */
+const PRIVATE_NAME = /(?:^|\.)(?:local|localhost|localdomain|lan|home|internal|intranet|corp|private|home\.arpa)$/;
+/**
+ * A proxy in TUN or FakeIP mode answers every name with an address of its own from 198.18.0.0/15 and connects to the
+ * real host itself. Such an answer says nothing about the host. With https the certificate still has to belong to the
+ * name, so public names are opened; plain http, private names and bare 198.18 addresses wait for the user's switch.
+ */
+function proxyAnswerAllowed(protocol, host, policy) {
+  return policy.allowProxyFakeIp === true
+    || (protocol === 'https:' || protocol === 'wss:') && host.includes('.') && !PRIVATE_NAME.test(host);
+}
+
 function isLoopbackAddress(address) {
   const clean = stripZone(address);
   if (isIP(clean) === 4) return inCidr4(clean, ['127.0.0.0', 8]);
@@ -267,7 +279,7 @@ async function isAllowedIabUrl(urlValue, { policy = {}, backendOrigin, bridgeOri
   }
   const allFakeIp = addresses.every(({ address }) => isFakeIpAddress(address));
   if (allFakeIp) {
-    return policy.allowProxyFakeIp
+    return proxyAnswerAllowed(quick.parsed.protocol, quick.host, policy)
       ? { allowed: true }
       : { allowed: false, reason: 'fakeip DNS answer blocked' };
   }
@@ -331,7 +343,7 @@ async function isAllowedSubresourceUrl(urlValue, { policy = {}, backendOrigin, b
   }
   const allFakeIp = addresses.every(({ address }) => isFakeIpAddress(address));
   if (allFakeIp) {
-    return policy.allowProxyFakeIp ? { allowed: true } : { allowed: false, reason: 'fakeip DNS answer blocked' };
+    return proxyAnswerAllowed(parsed.protocol, host, policy) ? { allowed: true } : { allowed: false, reason: 'fakeip DNS answer blocked' };
   }
   const allSafe = addresses.every(({ address }) => {
     if (policy.allowProxyFakeIp && isFakeIpAddress(address)) return true;

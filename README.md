@@ -103,6 +103,7 @@ node ts/apps/server/src/main.ts --port 8138
 | :-- | :-- |
 | 技能 | 七项初始技能可逐项启用；支持新建和从文件夹添加，保留脚本、参考资料和附件 |
 | MCP | 连接外部工具、资源与服务，查看连接状态和请求结果 |
+| 实时语音 | 直接说话吩咐测地线和机器人，中途也能改口；转写服务用你自己填的 |
 | 工作流与协作 | 拆分任务、配置钩子，查看执行进度与结果 |
 | Magpie 模型网关 · 可选 | 原版 [magpie](https://github.com/yetone/magpie) 本机网关：API 密钥、订阅登录账号与路由组，额度与用量，模型直接进入会话 |
 | 返回模型监测 · 可选 | 被动比较请求型号与响应中报告的型号，不额外发送探测请求 |
@@ -122,7 +123,7 @@ node ts/apps/server/src/main.ts --port 8138
 | 模型与运行方式 | [本地轻量模式](docs/xueness-local-lightweight-mode.md) · [权限模式](docs/xueness-permission-modes.md) · [可靠性与更新](docs/xueness-reliability-and-updates.md) |
 | 会话与上下文 | [对话体验](docs/xueness-conversation-experience.md) · [输入能力与上下文](docs/xueness-composer-capabilities.md) · [持续模式与任务清单](docs/xueness-persistent-mode.md) · [目标与上下文压缩](docs/session-goals-and-context-compaction.md) · [消息队列](docs/xueness-message-queue.md) · [恢复与取消](docs/sessions-resume-cancel.md) · [事件协议 v1](docs/xueness-event-protocol-v1.md) |
 | 记忆与协作 | [记忆之海](docs/xueness-memory-ocean.md) · [蜂群](docs/xueness-swarm.md) · [子代理协作](docs/xueness-subagent-coordination.md) |
-| 工具与频道 | [图片识别](docs/xueness-image-reading.md) · [工具调用判定](docs/xueness-tool-judge.md) · [工具结果统计](docs/xueness-tool-outcomes.md) · [网络工具](docs/xueness-network-tools.md) · [浏览器工具](docs/xueness-browser-tools.md) · [浏览器配置](docs/xueness-browser-profiles.md) · [连接器与钩子](docs/xueness-connectors-and-hooks.md) · [频道收件箱 (bots)](docs/xueness-bots.md) |
+| 工具与频道 | [图片识别](docs/xueness-image-reading.md) · [工具调用判定](docs/xueness-tool-judge.md) · [工具结果统计](docs/xueness-tool-outcomes.md) · [网络工具](docs/xueness-network-tools.md) · [实时语音](docs/xueness-voice.md) · [浏览器工具](docs/xueness-browser-tools.md) · [浏览器配置](docs/xueness-browser-profiles.md) · [连接器与钩子](docs/xueness-connectors-and-hooks.md) · [频道收件箱 (bots)](docs/xueness-bots.md) |
 | 插件与扩展 | [插件架构](docs/xueness-plugin-architecture.md) · [插件 SDK](docs/xueness-plugin-sdk.md) · [插件与技能](docs/optional-plugins-and-folder-skills.md) · [插件适配状态](docs/XUENESS-PLUGIN-ADAPTERS.md) · [Seagull 技能](docs/SEAGULL-SKILLS.md) · [DeepSeek Harness 指南](docs/DEEPSEEK-HARNESS-GUIDE.md) |
 | 远程与协议 | [通过 SSH 使用另一台电脑](docs/xueness-ssh-workspaces.md) · [远程握手](docs/remote-handshake.md) · [宿主能力票据](docs/host-capability.md) |
 | 界面 | [工作区面板](docs/xueness-workspace-panels.md) · [界面设计](docs/xueness-ui-design.md) · [设置与工作区](docs/xueness-settings-workspaces.md) · [起始界面](docs/xueness-start-interface.md) |

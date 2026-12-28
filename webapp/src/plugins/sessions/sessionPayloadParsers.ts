@@ -118,6 +118,7 @@ export function parseConversationSnapshot(id: string, payload: unknown): Convers
         || (raw.start as number) < 0 || (raw.end as number) < (raw.start as number) || (raw.total as number) < (raw.end as number)
         || typeof raw.hasOlder !== 'boolean' || raw.hasOlder !== ((raw.start as number) > 0)
         || (raw.olderCursor !== null && raw.olderCursor !== raw.start)
+        || raw.olderId !== undefined && !(raw.olderId === null ? raw.start === 0 : typeof raw.olderId === 'string' && raw.olderId.length > 0 && raw.olderId.length <= 200)
         || typeof raw.messageRevision !== 'string' || raw.messageRevision !== journal?.message_revision
         || !Number.isSafeInteger(raw.historyRevision) || (raw.historyRevision as number) < 0
         || raw.historyRevision !== journal?.history_revision
@@ -130,7 +131,7 @@ export function parseConversationSnapshot(id: string, payload: unknown): Convers
         throw new Error('invalid conversation window');
       }
       window = {start: raw.start as number, end: raw.end as number, total: raw.total as number,
-        hasOlder: raw.hasOlder, olderCursor: raw.olderCursor as number | null,
+        hasOlder: raw.hasOlder, olderCursor: raw.olderCursor as number | null, ...(raw.olderId === undefined ? {} : {olderId: raw.olderId as string | null}),
         messageRevision: raw.messageRevision, historyRevision: raw.historyRevision as number};
     }
     if (!session || typeof session !== 'object' || Array.isArray(session) || session.id !== id || typeof session.status !== 'string'

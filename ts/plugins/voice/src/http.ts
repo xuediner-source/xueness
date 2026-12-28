@@ -1,0 +1,64 @@
+/**
+ * `/api/voice/settings` (GET, POST), `/api/voice/transcribe` (POST: a piece of speech, its words back) and `/api/voice/test`
+ * (POST: a short tone, so that a wrong address or key is found here and not while somebody speaks). Off, it answers 403.
+ */
+import { isDict } from "@xueness/contracts";
+import { EndpointSettingsError, refusalFacts, refusalText } from "@xueness/sessions";
+import { publicVoiceSettings, readVoiceSettings, voiceKey, writeVoiceSettings } from "./settings.ts";
+import { isSpeech, transcribe } from "./transcribe.ts";
+
+type Row = Record<string, unknown>;
+export const VOICE_HTTP_ROUTES = ["GET /api/voice/settings", "POST /api/voice/settings", "POST /api/voice/transcribe", "POST /api/voice/test"] as const;
+export interface VoiceHttp {
+  routes: readonly string[];
+  owns(method: string, parts: readonly string[]): boolean;
+  dispatch(method: string, parts: readonly string[], query: Readonly<Row>, data: unknown): Promise<[number, Row] | null>;
+}
+export interface VoiceHttpOptions { stateDir: string; enabled(id: string): boolean; /** Real model calls are allowed here. */ allowReal: boolean; fetchImpl?: typeof fetch }
+
+/** Half a second of a quiet 440 Hz tone: any service takes it, and none finds words in it. */
+export function testTone(): Buffer {
+  const rate = 16_000, count = rate / 2, out = Buffer.alloc(44 + count * 2);
+  out.write("RIFF", 0, "latin1"); out.writeUInt32LE(36 + count * 2, 4); out.write("WAVEfmt ", 8, "latin1"); out.writeUInt32LE(16, 16); out.writeUInt16LE(1, 20); out.writeUInt16LE(1, 22); out.writeUInt32LE(rate, 24); out.writeUInt32LE(rate * 2, 28); out.writeUInt16LE(2, 32); out.writeUInt16LE(16, 34); out.write("data", 36, "latin1"); out.writeUInt32LE(count * 2, 40);
+  for (let at = 0; at < count; at += 1) out.writeInt16LE(Math.round(Math.sin(at / rate * 440 * 2 * Math.PI) * 2000), 44 + at * 2);
+  return out;
+}
+
+export function createVoiceHttp(options: VoiceHttpOptions): VoiceHttp {
+  const names = new Set(["settings", "transcribe", "test"]), owns = (_method: string, parts: readonly string[]): boolean => parts.length === 3 && parts[0] === "api" && parts[1] === "voice" && names.has(parts[2]!);
+  const listen = async (audio: Buffer): Promise<string> => {
+    const settings = readVoiceSettings(options.stateDir), { endpoint } = settings;
+    if (!endpoint) throw new EndpointSettingsError("还没有填转写服务。");
+    return transcribe(endpoint, voiceKey(options.stateDir, endpoint.baseUrl), audio, { language: settings.language, ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}) });
+  };
+  return {
+    routes: VOICE_HTTP_ROUTES,
+    owns,
+    async dispatch(method, parts, _query, data) {
+      if (!owns(method, parts)) return null;
+      if (!options.enabled("voice")) return [403, { error: "plugin disabled or dependency unavailable: voice", plugin: "voice" }];
+      const verb = (method || "").toUpperCase();
+      try {
+        if (parts[2] === "settings") {
+          if (verb === "GET") return [200, { settings: publicVoiceSettings(options.stateDir) }];
+          return verb === "POST" ? [200, { settings: publicVoiceSettings(options.stateDir, writeVoiceSettings(options.stateDir, data)) }] : [405, { error: "仅支持 GET 和 POST。" }];
+        }
+        if (verb !== "POST") return [405, { error: "仅支持 POST。" }];
+        if (!options.allowReal) return [403, { error: "当前运行方式不允许调用真实模型。" }];
+        const began = performance.now();
+        if (parts[2] === "test") {
+          try { await listen(testTone()); return [200, { ok: true, seconds: Math.round((performance.now() - began) / 100) / 10 }]; }
+          catch (error) { if (error instanceof EndpointSettingsError) throw error; return [200, { ok: false, error: refusalText(error), refusal: refusalFacts(error) }]; }
+        }
+        const encoded = isDict(data) ? data.audio : null, audio = typeof encoded === "string" && /^[A-Za-z0-9+/]+={0,2}$/u.test(encoded) ? Buffer.from(encoded, "base64") : null;
+        if (!audio || !isSpeech(audio)) return [400, { error: "没有收到能用的录音。" }];
+        try { return [200, { text: await listen(audio) }]; }
+        catch (error) { if (error instanceof EndpointSettingsError) throw error; return [502, { error: refusalText(error), refusal: refusalFacts(error) }]; }
+      } catch (error) {
+        if (error instanceof EndpointSettingsError) return [400, { error: error.message }];
+        if (error instanceof Error && typeof (error as NodeJS.ErrnoException).code === "string") return [500, { error: "无法读写实时语音的设置，请检查本地目录权限。" }];
+        throw error;
+      }
+    },
+  };
+}

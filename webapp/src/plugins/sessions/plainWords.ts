@@ -36,7 +36,7 @@ const REASONS: Record<string, string> = {
   stopped: '任务已停止',
   goal_complete: '前面的目标已完成，等你决定是否继续',
 };
-const REFILLED = '刚压缩完，上下文很快又满了，已经连续发生好几次，所以先停下。可能是某个文件或工具的输出太大：请让它分段读取，或新开一个会话。';
+const REFILLED = '刚压缩完，上下文很快又满了，已经连续发生好几次，所以先停下。可能是某个文件或工具的输出太大：请让它分段读取，或新开一个会话。也可能是这个模型的上下文太小：请换一个，或在模型设置里改用轻量模式。';
 /** Sentences with a number in them; the first group goes into the text. */
 const NUMBERED: readonly [RegExp, string][] = [
   [/^本轮达到 (\d+) 步上限，/u, '本轮达到 {0} 步上限，任务尚未完成；继续当前任务可接着处理。'],

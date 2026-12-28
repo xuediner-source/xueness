@@ -5,11 +5,50 @@
  */
 import { isDict, isPyIntValue, pyDictGet, pyEquals, pyLen, pyTruthy, setOwn } from "@xueness/contracts";
 
-export const REASONING_TIMING_MAX = 20;
+/** Streams kept in `stream_history`, the source of new intervals. */
+const RECENT_STREAMS = 20;
+/** Thinking is kept for display only: as many replies as a long task has, within a size that does not slow down saving. */
+export const REASONING_KEPT = 1000, REASONING_KEPT_CHARS = 1_000_000;
 const TURN_ID = /^turn-[1-9][0-9]*$/;
 const MESSAGE_ID = /^[0-9a-f]{32}$/;
 
 type Row = Record<string, unknown>;
+
+/** Drops the oldest rows beyond the limits. The latest twenty always stay, however long. */
+export function boundReasoning(session: Row): void {
+  const rows = pyDictGet(session, "reasoning_history");
+  if (Array.isArray(rows)) {
+    let chars = 0, first = rows.length;
+    while (first > 0 && rows.length - first < REASONING_KEPT) {
+      const row: unknown = rows[first - 1];
+      chars += isDict(row) && typeof row.text === "string" ? row.text.length : 0;
+      if (chars > REASONING_KEPT_CHARS && rows.length - first >= 20) break;
+      first -= 1;
+    }
+    rows.splice(0, first);
+  }
+  const timing = pyDictGet(session, "reasoning_timing");
+  if (Array.isArray(timing)) timing.splice(0, Math.max(0, timing.length - REASONING_KEPT));
+}
+/**
+ * The messages from `before` on got other places, or left for the archive: their thinking goes with them. A row whose
+ * message is archived is found by that message's id from then on.
+ */
+export function moveReasoning(session: Row, before: readonly unknown[], next: (index: number) => number | null): void {
+  for (const key of ["reasoning_history", "reasoning_timing"]) {
+    const rows = pyDictGet(session, key);
+    if (!Array.isArray(rows)) continue;
+    session[key] = rows.filter(isDict).flatMap((row): Row[] => {
+      const old = row.message_index;
+      if (!isPyIntValue(old) || typeof old !== "number") return typeof row.message_id === "string" && row.message_id ? [row] : [];
+      if (old < 0 || old >= before.length) return [];
+      const index = next(old);
+      if (index !== null) return [{ ...row, message_index: index }];
+      const message = before[old], id = isDict(message) ? message._message_id : null;
+      return typeof id === "string" && id ? [{ ...row, message_index: null, message_id: id }] : [];
+    });
+  }
+}
 
 function isMessageId(value: unknown): value is string {
   return typeof value === "string" && MESSAGE_ID.test(value);
@@ -98,9 +137,10 @@ export function settleReasoningTiming(session: Row): void {
   if (!Array.isArray(messages) || !Array.isArray(streams)) return;
   const rawTiming = pyDictGet(session, "reasoning_timing");
   const timing = Array.isArray(rawTiming) ? rawTiming : [];
-  const byIndex = new Map<number, Row>();
+  const byIndex = new Map<number, Row>(), archived: Row[] = [];
   for (const item of timing) {
     if (!isDict(item)) continue;
+    if (item.message_index === null && typeof item.message_id === "string") { archived.push(item); continue; }
     const index = pyDictGet(item, "message_index");
     const started = pyDictGet(item, "started_at");
     const ended = pyDictGet(item, "ended_at");
@@ -108,7 +148,7 @@ export function settleReasoningTiming(session: Row): void {
       byIndex.set(index, { message_index: index, started_at: started, ended_at: ended });
     }
   }
-  for (const stream of streams.slice(-REASONING_TIMING_MAX)) {
+  for (const stream of streams.slice(-RECENT_STREAMS)) {
     if (!isDict(stream)) continue;
     const index = pyDictGet(stream, "final_message_index");
     const started = pyDictGet(stream, "reasoning_started_at");
@@ -116,5 +156,5 @@ export function settleReasoningTiming(session: Row): void {
     if (!assistantAt(messages, index) || !boundedStamp(started) || !boundedStamp(ended)) continue;
     byIndex.set(index, { message_index: index, started_at: started, ended_at: ended });
   }
-  if (byIndex.size) session.reasoning_timing = [...byIndex.values()].slice(-REASONING_TIMING_MAX);
+  if (byIndex.size) session.reasoning_timing = [...archived, ...byIndex.values()].slice(-REASONING_KEPT);
 }

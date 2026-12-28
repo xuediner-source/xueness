@@ -123,13 +123,20 @@ function applyResponseSecurityHeaders(responseHeaders, { url, origin, resourceTy
   return headers;
 }
 
+/** Live voice: sound only, never a camera, and only for the workbench's own page. It asks the person's button first. */
+function canListen({ webContents, ownerContents, permission, origin, requestingUrl, isMainFrame, kinds }) {
+  return permission === 'media' && webContents === ownerContents && isMainFrame === true && isOwnedUrl(requestingUrl, origin)
+    && Array.isArray(kinds) && kinds.length > 0 && kinds.every(kind => kind === 'audio');
+}
+
 function installPermissionPolicy(session, ownerContents, origin) {
   session.setPermissionRequestHandler((webContents, permission, callback, details = {}) => {
-    callback(canWriteClipboard({ webContents, ownerContents, permission, origin,
-      requestingUrl: details?.requestingUrl, isMainFrame: details?.isMainFrame }));
+    const asked = { webContents, ownerContents, permission, origin, requestingUrl: details?.requestingUrl, isMainFrame: details?.isMainFrame };
+    callback(canWriteClipboard(asked) || canListen({ ...asked, kinds: details?.mediaTypes }));
   });
   session.setPermissionCheckHandler((webContents, permission, requestingOrigin, details = {}) => {
-    return canWriteClipboard({ webContents, ownerContents, permission, origin,
+    const asked = { webContents, ownerContents, permission, origin, requestingUrl: details?.requestingUrl || requestingOrigin, isMainFrame: details?.isMainFrame };
+    return canListen({ ...asked, kinds: [details?.mediaType] }) || canWriteClipboard({ webContents, ownerContents, permission, origin,
       requestingUrl: details?.requestingUrl || requestingOrigin, isMainFrame: details?.isMainFrame });
   });
 }
@@ -142,6 +149,7 @@ module.exports = {
   isExternalUrl,
   readyOrigin,
   canWriteClipboard,
+  canListen,
   shouldAttachDesktopToken,
   applyResponseSecurityHeaders,
   DEFAULT_DESKTOP_CSP,

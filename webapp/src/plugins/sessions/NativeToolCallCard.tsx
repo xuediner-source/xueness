@@ -12,7 +12,7 @@ export function NativeToolCallCard({ kind, row }: { kind: ToolRendererId; row: T
     </React.Fragment>)}</dl>}
     {payload.url && <p><a href={payload.url} target="_blank" rel="noopener noreferrer">{payload.url}</a></p>}
     {payload.lines.length > 0 && <pre>{payload.lines.join('\n')}</pre>}
-    {!payload.fields.length && !payload.lines.length && !payload.url && <p>{tr('无可显示的结构化结果')}</p>}
+    {!payload.fields.length && !payload.lines.length && !payload.url && !row.error && <p>{tr(row.status === 'running' || row.status === 'queued' ? '还在运行，结果出来后会显示在这里。' : '这一步没有输出。')}</p>}
     {payload.truncated && <p role="note">{tr('[输出已截断]')}</p>}
   </section>;
 }

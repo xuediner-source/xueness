@@ -47,7 +47,7 @@ export function BotTurn({ turn, latest, props, activeFindRowKey, compactionMarke
   useLocale();
   const { presentation, effectivePluginIds, pendingToolIds, jsonToolProtocol = false, showReasoning = true, onRetry, workspaceRoot } = props, face = presentation?.assistant.avatarUrl ?? null;
   const completion = turn.rows.find((row): row is Completion => row.kind === 'completion'), shown = (row: Assistant): string => assistantTextForDisplay(visibleAssistantText(row), row.streaming, completion?.summary, jsonToolProtocol).trim();
-  const said = turn.rows.filter((row): row is Assistant => row.kind === 'assistant'), lastTool = turn.rows.findLastIndex(row => row.kind === 'tool'), final = turn.rows.slice(lastTool + 1).findLast((row): row is Assistant => row.kind === 'assistant' && !row.interrupted && shown(row) !== '');
+  const said = turn.rows.filter((row): row is Assistant => row.kind === 'assistant'), lastTool = turn.rows.findLastIndex(row => row.kind === 'tool'), final = turn.rows.slice(lastTool + 1).findLast((row): row is Assistant => row.kind === 'assistant' && shown(row) !== '');
   const running = latest && props.streamingPending === true && !props.startingTurn, starting = latest && props.startingTurn === true;
   const work = turn.rows.filter(row => row.kind === 'tool' || row.kind === 'subagent' || row.kind === 'assistant' && row !== final && (shown(row) !== '' || showReasoning && Boolean(row.reasoning)));
   const steps = work.filter((row): row is Tool => row.kind === 'tool'), count = work.filter(row => row.kind !== 'assistant').length, failed = steps.filter(row => row.status === 'error' && !pendingToolIds?.has(row.toolCallId)).length, waiting = steps.some(row => pendingToolIds?.has(row.toolCallId));
@@ -79,7 +79,7 @@ export function BotTurn({ turn, latest, props, activeFindRowKey, compactionMarke
               {reasoned && <Reasoning row={reasoned} activityPhase={props.activityPhase} findActive={activeFindRowKey === conversationFindRowKey(reasoned)} compact />}</div>}</details>
           : <p className="xn-bot-work xn-bot-work--live" role="status">{props.activityPhase === 'compacting' ? <ContextCompactionStatus /> : tr(conversationActivityLabel(starting ? 'starting' : props.activityPhase))}</p>)}
         {final && <div className="xn-bot-answer"><AssistantText row={final} summary={completion?.summary} protocol={jsonToolProtocol} /></div>}
-        {!running && !final && said.some(row => row.interrupted) && <p className="xn-bot-work xn-bot-work--live">{tr('停下了')}</p>}
+        {!running && (final ? final.interrupted : said.some(row => row.interrupted)) && <p className="xn-bot-work xn-bot-work--live">{tr('停下了')}</p>}
         {own.length > 0 && <React.Suspense fallback={null}><BotEvents steps={own.map(row => ({ id: row.toolCallId, name: row.name, input: row.input ?? {}, output: '', ok: true }))} /></React.Suspense>}
         {files.length > 0 && <ul className="xn-bot-files">{files.map(file => { const at = toolPathDisplay(file.path, workspaceRoot); return <li key={file.path}><OpenableFile path={at.full}><FileChip name={at.name} dir={at.dir} title={at.full} /></OpenableFile></li>; })}</ul>}
         {turn.rows.map(row => row.kind === 'pending_question' ? <p key={`question:${row.seq}`} {...rowData(row)} role="status" className="xn-zc-question">{tr('等待回答')} · {row.question}</p> : null)}

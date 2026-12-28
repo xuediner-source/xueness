@@ -375,6 +375,7 @@
 }
 /* A docked approval sits in the composer's column; a long one scrolls instead of pushing the thread away. */
 .xn-conversation__approvals.xn-composer-dock { flex: 0 0 auto; padding: 0 0 8px; max-height: 55vh; overflow: auto; }
+.xn-conversation__approvals.xn-composer-dock:empty { display: none; }
 .xn-queue-dock .xn-session-queue {
   width: 100%;
   margin: 0 0 -1px;

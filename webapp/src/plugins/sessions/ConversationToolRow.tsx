@@ -8,6 +8,7 @@ import { resolveToolRenderer, ToolStatusShell, type ToolRendererId } from './too
 import { NativeToolCallCard } from './NativeToolCallCard';
 import { ToolJudgeBadge } from '../tool_judge/ToolJudgeBadge';
 import { nativeToolPayload } from './nativeToolPayload';
+import { failureText, inputSoFar, readableAnswer, reasonForPerson, withoutSecrets } from './toolDetails';
 import { TOOL_DISPLAY_STATUS_LABELS } from './toolDisplayStatus';
 import { toolKindLabel, toolTarget } from './toolLabels';
 import { commandSummary } from './commandLines';
@@ -33,6 +34,7 @@ const TOOL_PAYLOAD_LIMIT = 48_000;
 const TOOL_DIFF_PREVIEW_LINES = 240;
 const TOOL_SUMMARY_LIMIT = 2_000;
 const summarizeToolPayload = (value: unknown) => {
+  if (value === undefined || value === null) return '';
   let text: string;
   try { text = typeof value === 'string' ? value : JSON.stringify(value, null, 2) ?? ''; }
   catch { return tr('无法显示工具数据'); }
@@ -66,7 +68,7 @@ export function ToolRow({ row, pending, defaultOpen, findActive = false, effecti
   const status = baseStatus && failureShort ? `${baseStatus} · ${failureShort}` : baseStatus;
   const detailsAvailable = rendererId !== 'fallback' && !native;
   const output = React.useMemo(() => (open && detailsAvailable ? summarizeToolPayload(row.output) : ''), [open, detailsAvailable, row.output]);
-  const formattedInput = React.useMemo(() => (open && detailsAvailable && row.input ? summarizeToolPayload(row.input) : ''), [open, detailsAvailable, row.input]);
+  const formattedInput = React.useMemo(() => (open && detailsAvailable && row.input ? summarizeToolPayload(rendererId === 'plain' ? withoutSecrets(row.input) : row.input) : ''), [open, detailsAvailable, rendererId, row.input]);
   const terminal = React.useMemo(() => (rendererId === 'exec' ? terminalResultForDisplay(row.output) : null), [rendererId, row.output]);
   const textResult = detailsAvailable && !terminal && row.output && typeof row.output === 'object'
     ? ['text', 'output', 'content'].map(key => (row.output as Record<string, unknown>)[key]).find(value => typeof value === 'string') : undefined;
@@ -81,8 +83,8 @@ export function ToolRow({ row, pending, defaultOpen, findActive = false, effecti
       <ToolStatusShell status="running">{status} · {row.inputActivity.inputChars} {getLocale() === 'en' ? 'characters' : '字符'}</ToolStatusShell>
       <ChevronRight size={16} className="xn-zc-chevron" /></summary>
     {open && <div className="xn-zc-tool-body">{rendererId !== 'fallback' && row.inputActivity.partialInput
-      ? <pre>{row.inputActivity.partialInput}{row.inputActivity.truncated ? `\n${tr('[输出已截断]')}` : ''}</pre>
-      : <p className="xn-zc-tool-safe-summary">{tr('工具详情不可用')}</p>}</div>}
+      ? <pre>{inputSoFar(row.inputActivity.partialInput)}{row.inputActivity.truncated ? `\n${tr('[后面的写完后显示]')}` : ''}</pre>
+      : <p className="xn-zc-tool-safe-summary">{tr('这一步的内容还在写，写完后会显示在这里。')}</p>}</div>}
   </details>;
 
   return <details className="xn-zc-tool" open={open} onToggle={disclosure.onToggle} {...rowData(row)} data-tool-call-id={row.toolCallId} data-tool-renderer={rendererId}
@@ -154,14 +156,21 @@ export function ToolRow({ row, pending, defaultOpen, findActive = false, effecti
       {rendererId === 'fallback' && <p className="xn-zc-tool-safe-summary" role="note">{tr(renderer.safeLabel)}</p>}
       {step ? <BrowserToolStep step={step} /> : cuaStep ? <OsCuaToolStep step={cuaStep} /> : (native || rendererId === 'read') && <NativeToolCallCard kind={rendererId} row={row} />}
       {detailsAvailable && row.input && <details><summary>{tr('输入参数')}</summary><pre>{formattedInput}</pre></details>}
-      {detailsAvailable && row.error && <p role="alert">{row.errorCode ? `[${row.errorCode.slice(0, 100)}] ` : ''}{row.error.slice(0, TOOL_PAYLOAD_LIMIT)}</p>}
+      {/* The result says it in full where there is one; the row's own error is the short form of the event. */}
+      {(detailsAvailable || native && !step && !cuaStep) && row.error && !terminal && typeof textResult !== 'string' && !nativeSummary?.lines.length
+        && <p role="alert">{(failureText(row.output) || row.error).slice(0, TOOL_PAYLOAD_LIMIT)}</p>}
+      {rendererId === 'exec' && !terminal && boundedPrimaryText && <pre className="xn-zc-command">$ {boundedPrimaryText}</pre>}
       {terminal ? <section aria-label={tr('终端输出')}><pre className="xn-zc-command">$ {boundedPrimaryText}</pre>
         {terminal.output && <Payload text={terminal.output} />}
         {terminal.stderr && <><span>{tr('标准错误')}</span><Payload text={terminal.stderr} /></>}
         {terminal.exitCode !== undefined && <span>{tf('退出码 {0}', [terminal.exitCode])}</span>}
         <details><summary>{tr('原始工具数据')}</summary><Payload text={output} /></details></section>
-        : typeof textResult === 'string' ? <><Payload text={textResult} /><details><summary>{tr('原始工具数据')}</summary><Payload text={output} /></details></>
-        : output && <Payload text={output} />}
+        : rendererId === 'plain' && failed && reasonForPerson(row.output) ? <><p role="alert">{reasonForPerson(row.output)}</p><details><summary>{tr('原始工具数据')}</summary><Payload text={output} /></details></>
+        : typeof textResult === 'string' ? <><Payload text={rendererId === 'plain' ? readableAnswer(textResult) : textResult} /><details><summary>{tr('原始工具数据')}</summary><Payload text={output} /></details></>
+        : output && row.error && failureText(row.output) ? <details><summary>{tr('原始工具数据')}</summary><Payload text={output} /></details>
+        : output ? <Payload text={output} />
+        : detailsAvailable && !row.error && !diff && <p className="xn-zc-tool-safe-summary">{tr(running ? '还在运行，结果出来后会显示在这里。' : '这一步没有输出。')}</p>}
+      {terminal && !terminal.output.trim() && !terminal.stderr?.trim() && <p className="xn-zc-tool-safe-summary">{tr('这一步没有输出。')}</p>}
     </div>}
   </details>;
 }

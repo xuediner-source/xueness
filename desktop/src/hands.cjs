@@ -2,7 +2,7 @@
  * What the backend may ask the shell to do on the person's desktop, for a plugin that works the computer: open a web link or
  * a mail draft with the program it belongs to, open one of the person's own folders, and step aside so that the window
  * behind Xueness is in front. A program, a script or a file is never opened here. It also keeps the shortcut that brings the
- * plugin's page up from any window, while the plugin is on.
+ * plugin's page up from any window, while the plugin is on, and says what the browser that opens links is called.
  */
 const { statSync } = require('node:fs');
 const { homedir } = require('node:os');
@@ -20,7 +20,7 @@ const FOLDERS = new Map(Object.entries({
 
 function isHandMessage(message) {
   if (!message || message.type !== 'desktop-hand' || typeof message.id !== 'string' || !HEX.test(message.id)) return false;
-  if (message.action === 'aside') return message.target === undefined;
+  if (message.action === 'aside' || message.action === 'browser') return message.target === undefined;
   if (message.action === 'shortcut') return typeof message.on === 'boolean';
   return message.action === 'open' && typeof message.target === 'string' && message.target.length > 0 && message.target.length <= MAX_TARGET;
 }
@@ -49,6 +49,10 @@ function createHands({ app, shell, mainWindow, globalShortcut, showMain }) {
       if (!message.on) { release(); return true; }
       if (!held) { try { held = globalShortcut.register(SUMMON, summon) === true; } catch { held = false; } }
       return held;
+    }
+    if (message.action === 'browser') {
+      const name = app.getApplicationNameForProtocol('https://');
+      return typeof name === 'string' && name.trim() ? { ok: true, name: name.trim().slice(0, 100) } : false;
     }
     if (message.action === 'aside') {
       const window = mainWindow();

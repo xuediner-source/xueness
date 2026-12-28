@@ -66,7 +66,7 @@ export async function afterGoalRun(session: Row, provider: AgentProvider, option
   const wallBudget = budget.maxWallSeconds == null ? Infinity : Number(budget.maxWallSeconds), roundBudget = budget.maxRounds == null ? Infinity : Number(budget.maxRounds);
   if (cumulative >= wallBudget) return status("budget_limited", "budget_limited", "已达到目标累计用时上限。");
   const rounds = goalInt(runtime.rounds) + 1; runtime.rounds = rounds; goal = { ...goal, runtime }; session.goal = goal;
-  const summary = typeof completion.summary === "string" && pyStrip(completion.summary) ? completion.summary : "", evidence = goalEvidence(session);
+  const summary = typeof completion.summary === "string" && pyStrip(completion.summary) ? completion.summary : "", evidence = goalEvidence(session, goal);
   let verdict: Row, usage: Row;
   if (failures.length) { verdict = { passed: false, reason: "主机交付检查未通过。", remaining: failures, evidenceIds: [] }; usage = {}; }
   else {

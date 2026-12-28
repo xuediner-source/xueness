@@ -15,7 +15,7 @@ export function deliveryPlanTool(session: () => Row | null): ToolDefinition<{ it
         path: { type: "string", minLength: 1, maxLength: 4096, description: "Explicit requested output path only; omit for chat-only checks." },
         contains: { type: "array", maxItems: 100, items: { type: "string", minLength: 1, maxLength: 300 }, description: "Exact strings the finished file must hold; not descriptions. Comments in code do not count." },
         headings: { type: "array", maxItems: 100, items: { type: "string", minLength: 1, maxLength: 300 }, description: "Section titles the document must have." },
-        min_links: { type: "integer", minimum: 0, maximum: 100, default: 0 },
+        min_links: { type: "integer", minimum: 0, maximum: 100, default: 0, description: "How many source links a report or page must cite, when the user asked for sources. Not for code files." },
       } } },
     } },
     async run(input) {

@@ -12,6 +12,7 @@ import { finishReason, reportedModel, reportedUsage, type Usage } from "./metada
 import { readSse } from "./sse.ts";
 import { NativeCallAssembler, type AssembledCall } from "./native-calls.ts";
 import { raiseStreamError } from "./transport.ts";
+import { ThinkTagSplitter } from "./think-tags.ts";
 
 type Dict = Record<string, unknown>;
 
@@ -169,6 +170,18 @@ export async function readOpenAiStream(response: HttpResponse, options: OpenAiSt
   let finished = false;
   let doneMarker = false;
   let usage: Usage | null = null;
+  const tags = new ThinkTagSplitter();
+  const think = (thinking: string): void => {
+    if (!thinking || !options.onReasoningDelta) return;
+    markDelivered();
+    notifyStreamCallback(options.onReasoningDelta, thinking);
+  };
+  const say = (content: string): void => {
+    if (!content) return;
+    textParts.push(content);
+    markDelivered();
+    if (options.onDelta) notifyStreamCallback(options.onDelta, content);
+  };
   for await (const payload of readSse(response, { idleTimeoutMs: options.idleTimeoutMs, signal: options.signal })) {
     if (payload === "[DONE]") {
       finished = true;
@@ -202,21 +215,11 @@ export async function readOpenAiStream(response: HttpResponse, options: OpenAiSt
     // Compatible APIs name reasoning differently; it only reaches the opt-in observer.
     for (const key of ["reasoning_content", "reasoning", "thinking"]) {
       const reasoning = get(delta, key);
-      if (typeof reasoning === "string" && reasoning && options.onReasoningDelta) {
-        markDelivered();
-        notifyStreamCallback(options.onReasoningDelta, reasoning);
-      }
+      if (typeof reasoning === "string") think(reasoning);
     }
-    const { text: content, thinking } = contentText(get(delta, "content"));
-    if (thinking && options.onReasoningDelta) {
-      markDelivered();
-      notifyStreamCallback(options.onReasoningDelta, thinking);
-    }
-    if (content) {
-      textParts.push(content);
-      markDelivered();
-      if (options.onDelta) notifyStreamCallback(options.onDelta, content);
-    }
+    const { text: content, thinking } = contentText(get(delta, "content")), piece = tags.push(content);
+    think(thinking + piece.thinking);
+    say(piece.text);
     const fragments = get(delta, "tool_calls");
     if (fragments !== null) {
       const pieces = calls.add(fragments);
@@ -240,6 +243,9 @@ export async function readOpenAiStream(response: HttpResponse, options: OpenAiSt
     }
   }
   if (!finished) throw incomplete("incomplete provider stream");
+  const last = tags.end();
+  think(last.thinking);
+  say(last.text);
   if (options.requireDone && !doneMarker) throw incomplete("provider stream ended without the required done marker");
   return { text: textParts.join(""), calls: calls.finish(true) as unknown as Dict[], usage };
 }

@@ -6,6 +6,7 @@ import { internalToolName } from '../../xuenessToolNames';
 import type { XuenessEventV1 } from '../../xuenessEvents';
 import { projectJournalAssistantWork } from './conversationJournalProjection';
 import { readContinuation, type Continuation } from './continuation';
+import { recordedDetail } from './toolDetails';
 import { reasoningTimeMs } from './timelineRowSharing';
 import type { ReasoningHistoryEntry, ReasoningTimingEntry, TimelineRow } from './workbenchTypes';
 
@@ -19,32 +20,18 @@ export function hydrateTimelineTools(rows: TimelineRow[], journal: unknown): Tim
   const inputs = new Map<string, Record<string, unknown>>();
   const outputs = new Map<string, unknown>();
   const texts: string[] = [];
-  let remaining = 80_000;
-  const bounded = (value: unknown, depth = 0): unknown => {
-    if (remaining <= 0 || depth > 8) return "…";
-    if (typeof value === "string") {
-      const result = value.slice(0, Math.min(16_000, remaining));
-      remaining -= result.length;
-      return result.length < value.length ? `${result}\n…` : result;
-    }
-    if (Array.isArray(value)) return value.slice(0, 200).map(item => bounded(item, depth + 1));
-    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).slice(0, 100).map(([key, item]) => [key, bounded(item, depth + 1)]));
-    return value;
-  };
   for (const message of Array.isArray(source.messages) ? source.messages : []) {
     if (!message || typeof message !== "object") continue;
     if (message.role === "assistant") {
       if (typeof message.content === "string" && message.content) texts.push(message.content);
       for (const call of Array.isArray(message.tool_calls) ? message.tool_calls : []) {
         if (typeof call?.id !== "string" || typeof call?.function?.arguments !== "string") continue;
-        try {
-          const parsed = JSON.parse(call.function.arguments);
-          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) inputs.set(call.id, bounded(parsed) as Record<string, unknown>);
-        } catch { /* Invalid recorded arguments stay represented by the event summary. */ }
+        // Invalid recorded arguments stay represented by the event summary.
+        const parsed = recordedDetail(`in:${call.id}`, call.function.arguments);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) inputs.set(call.id, parsed as Record<string, unknown>);
       }
     } else if (message.role === "tool" && typeof message.tool_call_id === "string") {
-      try { outputs.set(message.tool_call_id, bounded(JSON.parse(message.content))); }
-      catch { if (typeof message.content === "string") outputs.set(message.tool_call_id, bounded(message.content)); }
+      if (typeof message.content === "string") outputs.set(message.tool_call_id, recordedDetail(`out:${message.tool_call_id}`, message.content));
     }
   }
   let textIndex = 0;

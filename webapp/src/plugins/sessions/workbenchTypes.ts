@@ -267,6 +267,8 @@ export type TimelineRow =
 
 export type ConversationSnapshotWindow = {
   start: number; end: number; total: number; hasOlder: boolean; olderCursor: number | null;
+  /** The message right before the window; null at the beginning, absent from an older host. */
+  olderId?: string | null;
   messageRevision: string; historyRevision: number;
 };
 export type ConversationSnapshotRequest = {tail?: number; before?: number; limit?: number; revision?: string};

@@ -19,7 +19,30 @@ function evidenceNames(session: Row, ids: ReadonlySet<string>): Map<string, stri
   for (const [number, cid] of Object.entries(isDict(session.evidence_aliases) ? session.evidence_aliases : {})) { const row = typeof cid === "string" ? rowOf(cid) : undefined; if (row) names.set(number.toUpperCase(), row); }
   return names;
 }
-export function goalEvidence(session: Row): [string, Row[], Set<string>, Map<string, string>] {
+const HOST_STEPS = 60;
+/**
+ * What the host itself knows about the whole goal. The rows above hold the last steps of the last round only, so a
+ * checker could not tell that a file was left alone, or that an early step was ever done, and sent the model off to
+ * prove it: a second round for work that was finished.
+ */
+function hostRecord(session: Row, goal: Row): Row | null {
+  const all = [...Array.isArray(session.archived_messages) ? session.archived_messages : [], ...Array.isArray(session.messages) ? session.messages : []].filter(isDict);
+  const results = isDict(session.results) ? session.results : {}, answers = new Map(all.filter((row) => row.role === "tool").map((row) => [row.tool_call_id, pyStr(row.content ?? "")]));
+  const steps: string[] = [], seen = new Set<unknown>();
+  for (const row of all.slice(Math.max(0, all.findIndex((item) => item._message_id === goal.messageId)))) for (const call of Array.isArray(row.tool_calls) ? row.tool_calls.filter(isDict) : []) {
+    if (seen.has(call.id)) continue; seen.add(call.id);
+    const fn = isDict(call.function) ? call.function : {}, stored = results[String(call.id)], said = answers.get(call.id) ?? "", code = /"output": ?"(Exit code \d+)/u.exec(said)?.[1];
+    let args: unknown; try { args = JSON.parse(pyStr(fn.arguments ?? "{}")); } catch { args = {}; }
+    const target = isDict(args) ? ["path", "file_path", "command", "pattern", "url", "query", "patch_text"].map((key) => (args as Row)[key]).find((value) => typeof value === "string") ?? "" : "";
+    const ok = isDict(stored) ? stored.ok === true : /^\{[^{]{0,60}"ok": ?true/u.test(said);
+    steps.push(`${pySlice(pyStr(fn.name ?? ""), 40)} ${pySlice(pyStr(target).replace(/\s+/gu, " "), 120)} -> ${ok ? "ok" : code ?? "failed"}`);
+  }
+  const since = Date.parse(pyStr(goal.setAt ?? "")), files = new Set<string>();
+  for (const row of Array.isArray(session.file_history) ? session.file_history : []) if (isDict(row) && Array.isArray(row.paths) && !(Date.parse(pyStr(row.at ?? "")) < since - 1000)) for (const path of row.paths) if (typeof path === "string") files.add(path);
+  if (!steps.length) return null;
+  return { id: "host:record", kind: "host_record", filesWritten: [...files].slice(-80), steps: steps.slice(-HOST_STEPS), ...steps.length > HOST_STEPS ? { earlierSteps: steps.length - HOST_STEPS } : {} };
+}
+export function goalEvidence(session: Row, goal?: Row): [string, Row[], Set<string>, Map<string, string>] {
   let final = ""; let rows: Row[] = []; const calls: string[] = [];
   for (const [index, message] of currentGoalTurn(session)) {
     if (message.role === "assistant") {
@@ -38,7 +61,8 @@ export function goalEvidence(session: Row): [string, Row[], Set<string>, Map<str
   if (isDict(session.results)) for (const cid of new Set(calls)) if (Object.hasOwn(session.results, cid)) rows.push({ id: "result:" + cid, kind: "stored_tool_result", content: boundedGoalValue(session.results[cid]) });
   const checks = isDict(session.completion) && isDict(session.completion.delivery_checks) ? session.completion.delivery_checks : {};
   for (const [owner, record] of Object.entries(checks)) if (isDict(record)) for (const item of Array.isArray(record.items) ? record.items : []) if (isDict(item) && item.id !== "session_goal") rows.push({ id: `delivery:${owner}:${item.id ?? "unknown"}`, kind: "host_delivery_check", status: record.status ?? null, item });
-  rows = rows.slice(-28); const ids = new Set(rows.map((row) => String(row.id))); return [final, rows, ids, evidenceNames(session, ids)];
+  const host = goal ? hostRecord(session, goal) : null;
+  rows = host ? [...rows.slice(-27), host] : rows.slice(-28); const ids = new Set(rows.map((row) => String(row.id))); return [final, rows, ids, evidenceNames(session, ids)];
 }
 export function goalDeliveryFailures(session: Row): string[] {
   const completion = isDict(session.completion) ? session.completion : {}, failures: string[] = [];

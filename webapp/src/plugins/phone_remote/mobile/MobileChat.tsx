@@ -9,12 +9,14 @@ import { t as tr, tf, useLocale } from "../../../i18n";
 import { pauseReasonText } from "../../sessions/plainWords";
 import { runFailureText } from "../../sessions/runFailure";
 import {
-  loadOlderConversationPage, mergeTimelineRowsByIdentity, withAssistantStream,
-  type TimelineRow,
+  loadOlderConversationPage, withAssistantStream,
+  type ConversationSnapshot, type TimelineRow,
 } from "../../../xuenessWorkbench";
 import type { SessionSummary } from "../../sessions/workbenchTypes";
 import { useMobileConversation } from "./useMobileConversation";
 import { projectSnapshotTimelineRows } from "../../sessions/paneConversation";
+import type { LoadPage } from "../../sessions/transcriptHistory";
+import { useTranscriptHistory } from "../../sessions/useTranscriptHistory";
 import { TaskPlan } from "../../planning/TaskPlan";
 import { PendingQuestion, QuestionResume } from "../../sessions/PendingQuestion";
 import {
@@ -60,9 +62,6 @@ export function MobileChat({
   const filesEffective = effectivePluginIds.has("files");
   const { snapshot, live, pollStopped, networkError, fetchSnapshot } = useMobileConversation(
     effectivePluginIds.has("sessions") ? sessionId : null, onSessionPermission, onAuthBlock);
-  const [olderPrefix, setOlderPrefix] = useState<{ sessionId: string; rows: TimelineRow[]; before: number; hasOlder: boolean } | null>(null);
-  const [loadingOlder, setLoadingOlder] = useState(false);
-  const [olderError, setOlderError] = useState("");
   const [actionError, setError] = useState("");
   const error = actionError || networkError;
   const [busy, setBusy] = useState(false);
@@ -71,25 +70,21 @@ export function MobileChat({
   const scroller = useRef<HTMLDivElement>(null);
   const busyRef = useRef(false);
   const uploadAbortRef = useRef<AbortController | null>(null);
-  const olderAbortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
     mountedRef.current = true;
-    return () => { mountedRef.current = false; uploadAbortRef.current?.abort(); uploadAbortRef.current = null; olderAbortRef.current?.abort(); olderAbortRef.current = null; };
+    return () => { mountedRef.current = false; uploadAbortRef.current?.abort(); uploadAbortRef.current = null; };
   }, []);
-
-  useEffect(() => { setOlderPrefix(null); setOlderError(""); setLoadingOlder(false); }, [sessionId]);
-
-  const rows = useMemo(() => {
-    if (!snapshot) return [];
-    const base = projectSnapshotTimelineRows(snapshot, filesEffective);
-    const merged = olderPrefix?.sessionId === snapshot.session.id ? mergeTimelineRowsByIdentity(olderPrefix.rows, base) : base;
-    return withAssistantStream(merged, snapshot.session.streaming);
-  }, [snapshot, filesEffective, olderPrefix]);
 
   const session = snapshot?.session;
   const running = session?.status === "running" || session?.status === "pending" || session?.streaming?.status === "streaming";
+  const project = useCallback((value: ConversationSnapshot) => projectSnapshotTimelineRows(value, filesEffective), [filesEffective]);
+  const loadPage = useMemo<LoadPage | undefined>(() => sessionId ? (before, { limit, revision }) => loadOlderConversationPage(sessionId, before, revision, undefined, limit) : undefined, [sessionId]);
+  const { rows: settledRows, hasOlder, loading: loadingOlder, error: olderProblem, loadOlder } = useTranscriptHistory({ snapshot, project, load: loadPage, running });
+  const olderError = olderProblem && localizeMobileError(olderProblem);
+  const rows = useMemo(() => withAssistantStream(settledRows, snapshot?.session.streaming), [settledRows, snapshot]);
+
   useEffect(() => { if (!running) setStopping(false); }, [running]);
 
   const pending = (session?.pending ?? []).filter(item => !item.granted);
@@ -210,36 +205,6 @@ export function MobileChat({
   const handleBack = () => { uploadAbortRef.current?.abort(); uploadAbortRef.current = null; onBack(); };
   const questionTransport = useMemo(() => createMobileQuestionTransport(onAuthBlock), [onAuthBlock]);
 
-  const handleLoadOlder = useCallback(async () => {
-    const win = snapshot?.window;
-    if (!sessionId || !win || loadingOlder) return;
-    const before = olderPrefix?.sessionId === sessionId ? olderPrefix.before : win.start;
-    if (before <= 0) return;
-    olderAbortRef.current?.abort();
-    const controller = new AbortController();
-    olderAbortRef.current = controller;
-    setLoadingOlder(true); setOlderError("");
-    try {
-      const result = await loadOlderConversationPage(sessionId, before, win.messageRevision, controller.signal);
-      if (controller.signal.aborted || !mountedRef.current) return;
-      if (!result.ok || !result.value.window) {
-        setOlderError(result.ok ? tr("无法读取更早的会话记录，请刷新后重试。") : localizeMobileError(result.error));
-        return;
-      }
-      const pageRows = projectSnapshotTimelineRows(result.value, filesEffective);
-      setOlderPrefix(prev => ({
-        sessionId,
-        rows: mergeTimelineRowsByIdentity(pageRows, prev?.sessionId === sessionId ? prev.rows : []),
-        before: result.value.window!.start,
-        hasOlder: result.value.window!.hasOlder,
-      }));
-    } catch (cause) {
-      if (!controller.signal.aborted && mountedRef.current) setOlderError(localizeMobileError(cause));
-    } finally {
-      if (mountedRef.current) setLoadingOlder(false);
-    }
-  }, [snapshot?.window, sessionId, loadingOlder, olderPrefix, filesEffective]);
-
   const handleReplyAction = useCallback(async (action: ReplyAction, row: Extract<TimelineRow, { kind: "assistant" }>): Promise<boolean> => {
     if (!sessionId) return false;
     const res = await act(async () => {
@@ -316,7 +281,6 @@ export function MobileChat({
 
   const presentation = session?.presentation ?? null;
   const isTavernView = Boolean(sessionId && tavernEffective && (presentation?.plugin === "tavern" || (space === "tavern" && !session)));
-  const hasOlder = olderPrefix?.sessionId === sessionId ? olderPrefix.hasOlder : Boolean(snapshot?.window?.hasOlder);
 
   if (isTavernView) {
     if (!session || !presentation || presentation.plugin !== "tavern") {
@@ -339,7 +303,7 @@ export function MobileChat({
           onUpdateChoices={onUpdateChoices} onRefreshSessions={onRefreshSessions}
           onRefreshSnapshot={() => { if (sessionId) void fetchSnapshot(sessionId); }} onAuthBlock={onAuthBlock}
           hasOlder={hasOlder} loadingOlder={loadingOlder} olderError={olderError}
-          onLoadOlder={() => void handleLoadOlder()} send={text => send(text, [], true)}
+          onLoadOlder={loadOlder} send={text => send(text, [], true)}
           onContinue={handleContinue} stop={handleStop}
           onReplyAction={handleReplyAction} onEdit={handleEditMessage} onRewind={handleRewindMessage}
           onBack={handleBack} onSwitchStory={onOpenTavernSession} onOpenLibrary={onTavernLibrary} onExitTavern={onExitTavern}
@@ -363,7 +327,7 @@ export function MobileChat({
     <div className="xn-m-scroll" ref={scroller}>
       {!sessionId && <section className="xn-m-first"><strong>{tr("让电脑做什么？")}</strong><p>{tr("说说你想让电脑上的 Xueness 做什么。可以附上照片。")}</p>{catalog?.root && <small>{tf("在 {0} 里进行", [projectOf({ id: "", task: "", status: "", root: catalog.root }).name])}</small>}</section>}
       {hasOlder && <div className="xn-m-stage__older">
-        <button type="button" className="xn-m-chip" disabled={loadingOlder} onClick={() => void handleLoadOlder()}>
+        <button type="button" className="xn-m-chip" disabled={loadingOlder} onClick={loadOlder}>
           {tr(loadingOlder ? "正在加载更早的消息…" : "加载更早的消息")}
         </button>
       </div>}

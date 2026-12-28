@@ -18,7 +18,7 @@ import { finishReason, incompleteReason, isStreamStop, ProviderCancelled, report
 import { semanticIdentity, sumHandoffUsage } from "./semantic-core.ts";
 import { runWithModelAdmission } from "./aux-admission.ts";
 import { cloneHandoffProvider } from "./semantic-model.ts";
-import { beginCompactTimeline, finishCompactTimeline } from '@xueness/sessions';
+import { beginCompactTimeline, finishCompactTimeline, moveReasoning } from '@xueness/sessions';
 
 const AUTO_COMPACT_MAX_ATTEMPTS = 3;
 const COMPACT_TOOL_KEEP_MAX_COUNT = 100;
@@ -63,7 +63,8 @@ function retainedIndex(index: number, prefixCount: number, cut: number): number 
   if (index < prefixCount) return index;
   return index >= cut ? index - cut + prefixCount + 1 : null;
 }
-function remap(staged: Row, total: number, prefixCount: number, cut: number): void {
+function remap(staged: Row, journal: readonly Row[], prefixCount: number, cut: number): void {
+  const total = journal.length;
   if (isDict(staged.message_annotations)) {
     const kept: Row = {};
     for (const [key, value] of Object.entries(staged.message_annotations)) {
@@ -73,11 +74,7 @@ function remap(staged: Row, total: number, prefixCount: number, cut: number): vo
     }
     staged.message_annotations = kept;
   }
-  if (Array.isArray(staged.reasoning_history)) staged.reasoning_history = staged.reasoning_history.filter(isDict).flatMap((row) => {
-    const old = row.message_index;
-    const next = typeof old === "number" && Number.isInteger(old) && old >= 0 && old < total ? retainedIndex(old, prefixCount, cut) : null;
-    return next === null ? [] : [{ ...row, message_index: next }];
-  });
+  moveReasoning(staged, journal, (old) => retainedIndex(old, prefixCount, cut));
 }
 
 async function requestSummary(options: CompactConversationOptions, forSummary: Row[], usages: Row[]): Promise<string> {
@@ -161,7 +158,7 @@ export async function compactConversation(session: Row, options: CompactConversa
       if (Array.isArray(session.compact_timeline)) {
         staged.compact_timeline = (session.compact_timeline as unknown[]).map((row) => (isDict(row) ? { ...row } : row));
       }
-      remap(staged, journal.length, prefixCount, cut);
+      remap(staged, journal, prefixCount, cut);
       const priorCheckpoints = Array.isArray(session.context_checkpoints) ? (session.context_checkpoints as Row[]) : [];
       const checkpoint: Row = { id: checkpointId, operationId: timeline.id, kind: "zcode", at, trigger, sourceMessageIds: archived.map((row) => row._message_id),
         sourceTurnIds: [...new Set(archived.map((row) => row._turn_id).filter(Boolean))], summary, reportedUsage: usageTotals };
