@@ -1,8 +1,8 @@
 {
   "id": "comfyui",
   "name": "ComfyUI 画室",
-  "description": "在自己的电脑上画图、做视频：用一句话说想要什么，Xueness 里的文本模型写提示词、选工作流、连节点，再交给本机的 ComfyUI 生成；它怎么想的看得到，换页面也不会断。工作流一段一段摆在画面旁边，一采、二采、放大都能就地换模型、改参数、加一段或拿掉，还会按你的显卡和目的推荐值得试的做法。会看你的显卡，从五十个左右的模型家族里为每件事推荐合适的。支持文生图、改图、局部重画、放大、文生视频和图生视频，带节点图、队列、历史、官方模板、自己的工作流和教程。带 LoRA 市场：实时连着社区，先让文本模型审查再安装；也能用自己的图片练 LoRA，把一张图反推成提示词。ComfyUI 是独立程序，可以接已经装好的，也可以在引导下安装官方版本。",
-  "version": "1.2.0",
+  "description": "在自己的电脑上画图、做视频：用一句话说想要什么，Xueness 里的文本模型写提示词、选工作流、连节点，再交给本机的 ComfyUI 生成；它怎么想的看得到，换页面也不会断。工作流一段一段摆在画面旁边，一采、二采、放大都能就地换模型、改参数、加一段或拿掉，还会按你的显卡和目的推荐值得试的做法。会看你的显卡，从五十个左右的模型家族里为每件事推荐合适的。支持文生图、改图、局部重画、放大、文生视频和图生视频，带节点图、队列、历史、官方模板、自己的工作流和教程。带 LoRA 市场：实时连着社区，只查病毒与代码注入、不限题材，用户和模型都能自主搜索安装；也能用自己的图片练 LoRA，把一张图反推成提示词。ComfyUI 是独立程序，可以接已经装好的，也可以在引导下安装官方版本。",
+  "version": "1.2.3",
   "apiVersion": 1,
   "defaultEnabled": false,
   "installPackage": "xueness-comfyui",
@@ -16,7 +16,8 @@
     "comfyui_cancel",
     "comfyui_nodes",
     "comfyui_workflow",
-    "comfyui_save"
+    "comfyui_save",
+    "comfyui_lora"
   ],
   "commands": [],
   "panels": [
@@ -103,6 +104,7 @@
     "train",
     "studio",
     "http",
+    "mosskrea",
     "tools",
     "index"
   ],
@@ -131,8 +133,8 @@
     },
     {
       "id": "comfyui.thinking",
-      "name": "看得到文本模型在想什么：构思、改工作流、反推、审查 LoRA、写图片说明时，边想边写边显示；由后台保管，换页面、刷新都不会断，随时能停，做完以后还能翻出来看",
-      "nameEn": "The text model's thinking in view: planning, changing workflows, reading pictures, reviewing LoRAs and writing captions show as they are written; the service keeps them, so changing pages or reloading loses nothing, they can be stopped at any time and read again afterwards"
+      "name": "看得到文本模型在想什么：构思、改工作流、反推和写图片说明时，边想边写边显示；由后台保管，换页面、刷新都不会断，随时能停，做完以后还能翻出来看",
+      "nameEn": "The text model thinking in view: planning, changing workflows, reading pictures and writing captions show as they are written; the service keeps them so changing pages or reloading loses nothing, they can be stopped at any time and read again afterwards"
     },
     {
       "id": "comfyui.stages",
@@ -196,13 +198,13 @@
     },
     {
       "id": "comfyui.loras",
-      "name": "LoRA 市场：实时连着 Civitai、Hugging Face 和魔搭，按你电脑上的模型或任何一个社区底模来找，看清作者、许可证和触发词，装好就能开着画",
-      "nameEn": "LoRA market: asks Civitai, Hugging Face and ModelScope live, for the models on this computer or any base model of the community, with author, licence and trigger words, ready to use once installed"
+      "name": "LoRA 市场：实时连着 Civitai、Hugging Face 和魔搭，不限题材（含成人/NSFW），看清作者、触发词和安全扫描，选好就能装；模型也可以用 comfyui_lora 工具自己搜索安装",
+      "nameEn": "LoRA market: live on Civitai, Hugging Face and ModelScope with no topic filtering (adult/NSFW included); check authors, triggers and malware scans and install, or let the model find and install LoRAs itself with comfyui_lora"
     },
     {
       "id": "comfyui.lora_review",
-      "name": "安装前审查：拿文件里的层和你的模型实际比对，再让你选的文本模型审一遍，通过才能装；没有模型可审时，可以签一份协议自己承担风险",
-      "nameEn": "A review before installing: the file's layers are measured against your model, then a text model you pick reviews it, and only a pass installs; when no model can judge it, you may sign an agreement and take the risk yourself"
+      "name": "安装前病毒与注入检查：只查病毒、可执行代码注入、非 safetensors 文件和结构完整性，题材、画风、用途一律不审",
+      "nameEn": "Pre-install malware and injection check: blocks only viruses, code injection, non-safetensors payloads and broken file structure, never subject matter or style"
     },
     {
       "id": "comfyui.accounts",
@@ -236,8 +238,13 @@
     },
     {
       "id": "comfyui.agent_tools",
-      "name": "Agent 工具：在普通对话里生成图片和视频、运行或修改工作流、把结果存进工作区，按权限模式审批",
-      "nameEn": "Agent tools: make pictures and videos in an ordinary chat, run or change workflows and save results to the workspace, approved by the permission mode"
+      "name": "Agent 工具：在普通对话里生成图片和视频、搜索并自主安装 LoRA（只查病毒注入）、运行或修改工作流、把结果存进工作区，按权限模式审批",
+      "nameEn": "Agent tools: make pictures and videos in ordinary chats, search and install LoRAs itself (malware/injection check only), run or edit workflows, and save results to the workspace, under the active permission mode"
+    },
+    {
+      "id": "comfyui.moss_krea",
+      "name": "MOSS 精绘一采 → 释放显存 → Krea 质感二采：两段独立任务接力，一采后彻底卸载模型释放显存和内存，再用你本机已有的 Krea 2 做低 denoise 重绘，无需第三方节点",
+      "nameEn": "MOSS first pass, VRAM release, then Krea 2 second pass: two serial jobs with explicit model unload and cache free in between, redrawing with your local Krea 2 using pure built-in nodes"
     }
   ]
 }
