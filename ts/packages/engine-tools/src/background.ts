@@ -220,9 +220,7 @@ export class BackgroundTasks {
     return [...this.#tasks.values()].filter((task) => task.info.state === "running").length;
   }
 
-  get closed(): boolean {
-    return this.#closed;
-  }
+  get closed(): boolean { return this.#closed; }
 
   /** Start a task; resolves once the process started (or failed to). */
   async start(options: StartTaskOptions): Promise<BackgroundTaskInfo> {
@@ -257,9 +255,7 @@ export class BackgroundTasks {
   }
 
   /** Whether a foreground deadline adoption would be taken right now. */
-  canAdopt(): boolean {
-    return !this.#closed && this.#hasCapacity();
-  }
+  canAdopt(): boolean { return !this.#closed && this.#hasCapacity(); }
 
   /**
    * Take over a still-running child as a background task: a foreground
@@ -307,11 +303,17 @@ export class BackgroundTasks {
 
   /** Stop a task's whole process tree (also one whose main process exited but left children holding its output). */
   async kill(id: string, owner?: string | null): Promise<TaskRead> {
+    const info = await this.stop(id, owner), { unread } = this.#find(id, owner);
+    return { info, stdout: unread.stdout.take(), stderr: unread.stderr.take() };
+  }
+
+  /** The same for somebody who does not read the task: output nobody read yet stays for the next read. */
+  async stop(id: string, owner?: string | null): Promise<BackgroundTaskInfo> {
     const task = this.#find(id, owner);
     this.#stop(task, "killed");
     await within(task.exited, this.#grace + 1000);
     await within(task.closed, 500);
-    return { info: copy(task.info, task.started), stdout: task.unread.stdout.take(), stderr: task.unread.stderr.take() };
+    return copy(task.info, task.started);
   }
 
   /** Stop every task and release pipes, timers and files. Starting new tasks fails afterwards. */
@@ -332,9 +334,7 @@ export class BackgroundTasks {
     await Promise.all(tasks.map((task) => within(task.closed, 1000)));
   }
 
-  #hasCapacity(): boolean {
-    return this.running < this.#maxRunning;
-  }
+  #hasCapacity(): boolean { return this.running < this.#maxRunning; }
 
   /** Create the task record and wire pipes and exit/close handling for a live child. */
   #register(meta: {

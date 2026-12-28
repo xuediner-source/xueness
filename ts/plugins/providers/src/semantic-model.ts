@@ -1,7 +1,7 @@
 /** A bounded, tool-free summarizer invocation never mutates the shared client. */
 import { isDict, pyJsonLoads, pyLen, PyValueError } from "@xueness/contracts";
 import type { AgentProvider, Row } from "@xueness/agent";
-import { AnthropicMessages, OpenAICompatible, ProviderCancelled, reportedUsage, type ModelRequestAdmission } from "@xueness/providers";
+import { AnthropicMessages, OpenAICompatible, ProviderCancelled, reportedUsage, WireChat, type ModelRequestAdmission } from "@xueness/providers";
 import { runWithModelAdmission } from "./aux-admission.ts";
 
 export interface HandoffModelOptions { deadline?: number; signal?: AbortSignal; shouldStop?: () => boolean; outputTokens?: number; timeoutSeconds?: number; now?: () => number; admission?: ModelRequestAdmission }
@@ -22,6 +22,7 @@ export function cloneHandoffProvider(provider: AgentProvider, cap: number): Agen
       runtimeProfile: provider.runtimeProfile, contextWindow: provider.contextWindow, maxOutputTokens: safeCap, maxTokens: safeCap, toolCalling: "native", compatibility,
       lightweightOptions: provider.lightweightOptions, allowLoopbackHttp: true, allowLanHttp: provider.allowLanHttp, clock: provider.clock });
   }
+  if (provider instanceof WireChat) return provider.withOutputLimit(safeCap);
   // Host-owned adapters (subscriptions) are copied like Python's `copy.copy`.
   if ((provider as { hostAdapter?: unknown }).hostAdapter === true) return Object.assign(Object.create(Object.getPrototypeOf(provider) as object) as AgentProvider, provider, { maxOutputTokens: safeCap });
   // Third-party adapter calls retain their own binding; host bounds and cancellation still apply.

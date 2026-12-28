@@ -5,6 +5,7 @@ import { t as tr, tf } from '../../i18n';
 import { isImeComposingEvent } from '../../xuenessShortcutDisplay';
 import { formatContextWindow } from '../sessions/composerModelCatalog';
 import { groupModelOptions, loadModelOptions, magpieState, modelChoiceLabel, wakeMagpie, type ModelOption } from './modelOptions';
+import { KIND_NAMES, type ModelKind } from './protocols';
 import { getUsualModel, type DefaultModelSelection } from './providerApi';
 import './model-field.css';
 
@@ -22,15 +23,15 @@ export function useUsualModel(options: readonly ModelOption[]): { label: string;
 }
 
 /** Loads the pickable models while `enabled`; a failed read leaves the list empty and says why. */
-export function useModelOptions(enabled = true): { options: ModelOption[]; setOptions(options: ModelOption[]): void; error: string } {
+export function useModelOptions(enabled = true, kinds?: readonly ModelKind[]): { options: ModelOption[]; setOptions(options: ModelOption[]): void; error: string } {
   const [options, setOptions] = React.useState<ModelOption[]>([]);
-  const [error, setError] = React.useState('');
+  const [error, setError] = React.useState(''), wanted = kinds?.join();
   React.useEffect(() => {
     if (!enabled) { setOptions([]); return undefined; }
     let live = true;
-    loadModelOptions().then(next => { if (live) { setOptions(next); setError(''); } }, reason => { if (live) setError(reason instanceof Error ? reason.message : String(reason)); });
+    loadModelOptions(wanted?.split(',') as ModelKind[] | undefined).then(next => { if (live) { setOptions(next); setError(''); } }, reason => { if (live) setError(reason instanceof Error ? reason.message : String(reason)); });
     return () => { live = false; };
-  }, [enabled]);
+  }, [enabled, wanted]);
   return { options, setOptions, error };
 }
 
@@ -48,11 +49,13 @@ export type ModelFieldProps = {
   invalid?: boolean;
   /** Why the list could not be read; an empty list alone would look like "no models". */
   loadError?: string;
+  /** What the list was asked for, when it is not chat models alone. */
+  kinds?: readonly ModelKind[];
   /** Receives the refreshed list after magpie was started from here. */
   onOptions?(options: ModelOption[]): void;
 };
 
-export function ModelField({ value, model, options, onChange, inheritLabel, disabled = false, invalid = false, loadError = '', onOptions, 'aria-label': label }: ModelFieldProps): React.JSX.Element {
+export function ModelField({ value, model, options, onChange, inheritLabel, disabled = false, invalid = false, loadError = '', kinds, onOptions, 'aria-label': label }: ModelFieldProps): React.JSX.Element {
   const id = React.useId();
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState('');
@@ -73,7 +76,7 @@ export function ModelField({ value, model, options, onChange, inheritLabel, disa
     if (disabled) return;
     setOpen(true); setError(''); setCursor(Math.max(0, rows.findIndex(isChosen)));
     // Magpie lists its models only once it has run; offer to start it from here.
-    if (onOptions && !options.some(option => option.source === 'magpie')) void magpieState().then(setIdleMagpie);
+    if (onOptions && (!kinds || kinds.includes('chat')) && !options.some(option => option.source === 'magpie')) void magpieState().then(setIdleMagpie);
   };
   React.useEffect(() => { if (open) document.getElementById(`${id}-${cursor}`)?.scrollIntoView?.({ block: 'nearest' }); }, [open, cursor, id]);
   React.useEffect(() => { setCursor(current => Math.min(current, Math.max(0, rows.length - 1))); }, [rows.length]);
@@ -88,7 +91,7 @@ export function ModelField({ value, model, options, onChange, inheritLabel, disa
   const wake = async () => {
     setWaking(true); setError('');
     try {
-      const next = await wakeMagpie();
+      const next = await wakeMagpie(kinds);
       onOptions?.(next);
       if (next.some(option => option.source === 'magpie')) setIdleMagpie(null);
       else { setIdleMagpie('running'); setError(tr('Magpie 里还没有可用的模型，请先在它的面板里添加供应商或账号。')); }
@@ -101,7 +104,7 @@ export function ModelField({ value, model, options, onChange, inheritLabel, disa
   const row = (option: ModelOption | null, position: number) => <li key={option ? `${option.providerId}:${option.model}` : 'inherit'} id={`${id}-${position}`} role="option" aria-selected={isChosen(option)}
     data-active={position === cursor || undefined} onPointerMove={() => { if (cursor !== position) setCursor(position); }} onClick={() => choose(option)}>
     <span className="xn-model-field__name">{option ? option.name : inheritLabel}</span>
-    {option?.contextWindow ? <small>{formatContextWindow(option.contextWindow)}</small> : null}
+    {option?.contextWindow ? <small>{formatContextWindow(option.contextWindow)}</small> : option?.kind ? <small>{tr(KIND_NAMES[option.kind])}</small> : null}
     {isChosen(option) && <Check size={14} aria-hidden="true" />}
   </li>;
 

@@ -21,7 +21,7 @@ import { Context, PluginHost } from "@xueness/kernel";
 import { PermissionSession, permissionSettingsIssues } from "@xueness/permissions";
 import { files, filesReadStateExtension, filesHistoryExtension } from "@xueness/plugin-files";
 import { createProviderResultTools, lightweightRuntimeExtension, providerModelExecutionExtension, providerRequestShapingExtension, providerToolResultBudgetExtension } from "@xueness/plugin-providers";
-import { createShell, shellBackgroundExtension, loadShellConfig, type ShellRuntimeBinding } from "@xueness/plugin-shell";
+import { createShell, shellBackgroundExtension, loadShellConfig, type LiveShellTasks, type ShellRuntimeBinding } from "@xueness/plugin-shell";
 import { createSessionsStore, sessions as sessionsPlugin, sessionsTurnRuntimeExtension, sessionsRuntimeEventsExtension, sessionsStableBoundariesExtension, sessionsCompactPersistenceExtension } from "@xueness/plugin-sessions";
 import { createSwarm, memberRules, SWARM_MEMBER_SYSTEM, type MemberRunner, type ModelChoice, type SwarmModelOption, type SwarmService } from "@xueness/plugin-swarm";
 import { createTools } from "@xueness/plugin-tools";
@@ -43,6 +43,8 @@ export interface SwarmMemberHostOptions {
   resolveProvider(choice: ModelChoice | null, parentSessionId: string): Promise<AgentProvider>;
   judgeProvider?: ToolJudgeHostOptions["resolveProvider"];
   listModels?(): readonly SwarmModelOption[];
+  /** Where the members' background commands are reported, under the conversation the swarm works for. */
+  shellTasks?: LiveShellTasks;
   hostSignal?: AbortSignal;
 }
 
@@ -108,7 +110,7 @@ export function createSwarmMemberRunner(options: SwarmMemberHostOptions): Member
         ...(options.listModels ? { listModels: options.listModels } : {}),
         member: { swarmId: swarm.id, name: member.name },
       });
-      const host = new PluginHost(kernel, [files, sessionsPlugin, createShell(shellBinding, { stateDir: options.stateDir }), createProviderResultTools(() => current.session, {
+      const host = new PluginHost(kernel, [files, sessionsPlugin, createShell(shellBinding, { stateDir: options.stateDir, ...(options.shellTasks ? { live: options.shellTasks.of({ sessionId: swarm.parentSessionId, by: member.name }) } : {}) }), createProviderResultTools(() => current.session, {
         catalog: () => kernel.tools.list<ToolDefinition>().map(({ name, description, alwaysLoad, shouldDefer }) => ({ name, description, alwaysLoad, shouldDefer })),
         provider: () => provider,
       }), memberPlugin, createTools({ stateDir: options.stateDir, session: () => current.session })], { enabled: { files: options.enabled("files"), sessions: options.enabled("sessions"), shell: options.enabled("shell"), providers: options.enabled("providers"), swarm: options.enabled("swarm"), tools: options.enabled("tools") }, config: runtimeConfig.plugins });

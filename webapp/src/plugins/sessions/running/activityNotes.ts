@@ -1,13 +1,13 @@
 /** What is worth a word when it starts or ends. Compares two answers of the service; says nothing about what ran before the page was opened. */
 import { t as tr, tf } from '../../../i18n';
-import { isRunning, type Activity, type AgentRun } from './activityStore';
+import { isRunning, type Activity, type AgentRun, type BackgroundRun } from './activityStore';
 
 export type RunNote = {
   /** One note for one matter: a later word about it takes the place of the earlier one. */
-  key: string; kind: 'subagents' | 'swarm' | 'workflow' | 'gateway' | 'control'; phase: 'start' | 'end' | 'failed';
+  key: string; kind: 'subagents' | 'swarm' | 'workflow' | 'background' | 'gateway' | 'control'; phase: 'start' | 'end' | 'failed';
   sessionId: string | null; title: string; detail: string; ids: string[];
-  /** The page of the plugin it is about. */
-  panel?: 'geodesic';
+  /** The page it is about, when that is not the usual one of its kind. */
+  panel?: 'geodesic' | 'workflows';
 };
 
 const names = (list: readonly AgentRun[]): string => list.map(item => item.title).filter(Boolean).join('、');
@@ -15,6 +15,9 @@ const tally = (list: readonly { status: string }[]): string => ([['completed', '
   .flatMap(([status, words]) => { const n = list.filter(item => item.status === status).length; return n ? [tf(words, [n])] : []; }).join(' · ');
 const SWARM_END: Record<string, string> = { completed: '蜂群做完了', failed: '蜂群没有做成', cancelled: '蜂群已停止', paused: '蜂群暂停了', stalled: '蜂群停住了，需要你看一下', interrupted: '蜂群中断了' };
 const WORKFLOW_END: Record<string, string> = { completed: '工作流做完了', failed: '工作流没有做成', cancelled: '工作流已停止', paused: '工作流暂停了', awaiting_user: '工作流在等你回答', interrupted: '工作流中断了' };
+
+const BACKGROUND_END: Record<string, string> = { completed: '后台任务做完了', failed: '后台任务没有做成', timed_out: '后台任务超时停止了', paused: '后台任务暂停了', awaiting_user: '后台任务在等你回答', interrupted: '后台任务中断了' };
+const howItEnded = (item: BackgroundRun): string => item.status === 'failed' && item.exitCode !== null ? `${item.title} · ${tf('退出码 {0}', [item.exitCode])}` : item.title;
 
 export function activityNotes(before: Activity | null, after: Activity | null): RunNote[] {
   if (!before || !after) return [];
@@ -34,6 +37,11 @@ export function activityNotes(before: Activity | null, after: Activity | null): 
     const was = old.find(other => other.id === item.id), key = `${kind}:${item.id}`;
     if (isRunning(item) && (!was || !isRunning(was))) notes.push({ key, kind, phase: 'start', sessionId: item.sessionId, ids: [item.id], title: tr(kind === 'swarm' ? '蜂群开始工作' : '工作流开始运行'), detail: 'members' in item ? `${item.title} · ${tf('{0} 名成员', [item.members.length])}` : item.title });
     else if (was && isRunning(was) && !isRunning(item) && ends[item.status]) notes.push({ key, kind, phase: item.status === 'failed' || item.status === 'stalled' ? 'failed' : 'end', sessionId: item.sessionId, ids: [item.id], title: tr(ends[item.status]!), detail: item.title });
+  }
+  for (const item of after.background) {
+    const was = before.background.find(other => other.id === item.id), note = { key: `background:${item.id}`, kind: 'background' as const, sessionId: item.sessionId || null, ids: [item.id], ...(item.kind === 'job' ? { panel: 'workflows' as const } : {}) };
+    if (isRunning(item) && (!was || !isRunning(was))) notes.push({ ...note, phase: 'start', title: tr('开始在后台运行'), detail: item.title });
+    else if (was && isRunning(was) && !isRunning(item) && BACKGROUND_END[item.status]) notes.push({ ...note, phase: ['failed', 'timed_out', 'interrupted'].includes(item.status) ? 'failed' : 'end', title: tr(BACKGROUND_END[item.status]!), detail: howItEnded(item) });
   }
   for (const item of after.control) {
     if (item.plugin) continue; // Asked for on its own page, and shown there.

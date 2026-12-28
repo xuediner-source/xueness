@@ -1,6 +1,6 @@
 /** Resolve saved credentials only after the server has selected an authorized profile. */
 import { PyValueError } from "@xueness/contracts";
-import { AnthropicMessages, httpReach, OpenAICompatible, ProviderConfigError, pyUrlSplit, resolveRuntimeOptions, type ChatProvider, type ConfigProblem } from "@xueness/providers";
+import { AnthropicMessages, httpReach, kindOf, OpenAICompatible, ProviderConfigError, protocolOf, pyUrlSplit, resolveRuntimeOptions, responsesUrl, serviceTarget, WireChat, type ChatProvider, type ConfigProblem, type ModelKind, type ServiceTarget } from "@xueness/providers";
 import { ProfileStore, REASONING_LEVELS, reasoningLevels, type Dict } from "./profile-store.ts";
 import { effectiveDefault } from "./default-selection.ts";
 
@@ -17,8 +17,11 @@ export function validateEffort(model: unknown, configured: unknown, effort: unkn
   if (!reasoningLevels(model, base, configured).includes(effort)) throw new PyValueError("selected model does not declare support for reasoning effort " + effort);
 }
 export interface Selection { providerId?: string | null; model?: string | null; reasoningEffort?: string | null; runtimeProfile?: string | null; }
+/** An adapter this plugin makes itself. */
+export type OwnProvider = OpenAICompatible | AnthropicMessages | WireChat;
+export const isOwnProvider = (provider: unknown): provider is OwnProvider => provider instanceof OpenAICompatible || provider instanceof AnthropicMessages || provider instanceof WireChat;
 /** A saved profile's adapter, or another provider plugin's host-owned adapter. */
-export type ResolvedProvider = OpenAICompatible | AnthropicMessages | ChatProvider;
+export type ResolvedProvider = OwnProvider | ChatProvider;
 export function resolveSavedProvider(store: ProfileStore, selection: Selection = {}): ResolvedProvider {
   if (selection.providerId == null && selection.model == null && selection.reasoningEffort == null) {
     const usual = effectiveDefault(store);
@@ -74,12 +77,16 @@ function budgetFactors(value: unknown): Record<string, number> {
   return Object.fromEntries(Object.entries(value as Record<string, unknown>)
     .filter((entry): entry is [string, number] => /^[0-9a-f]{64}$/.test(entry[0]) && typeof entry[1] === "number" && Number.isFinite(entry[1]) && entry[1] >= 0.5 && entry[1] <= 8));
 }
-export function providerFromRecord(record: Dict, selection: Selection = {}): OpenAICompatible | AnthropicMessages {
-  const protocol = String(record.protocol ?? "openai");
-  const options = resolveRuntimeOptions(selection.runtimeProfile ? { ...record, runtimeProfile: selection.runtimeProfile } : record, protocol);
-  const url = pyUrlSplit(String(record.baseUrl ?? ""));
-  const reach = url.scheme === "http" ? httpReach(url.hostname) : null;
-  const savedLoopback = record.allowLoopbackHttp === true && reach === "computer", allowLanHttp = record.allowLanHttp === true && reach === "network";
+/** Plain HTTP a profile may use: to this computer or into the person's own network, each with its own permission. */
+function plainHttp(record: Dict): { savedLoopback: boolean; allowLanHttp: boolean } {
+  const url = pyUrlSplit(String(record.baseUrl ?? "")), reach = url.scheme === "http" ? httpReach(url.hostname) : null;
+  return { savedLoopback: record.allowLoopbackHttp === true && reach === "computer", allowLanHttp: record.allowLanHttp === true && reach === "network" };
+}
+export function providerFromRecord(record: Dict, selection: Selection = {}): OwnProvider {
+  const spec = protocolOf(record.protocol);
+  if (!spec) throw new PyValueError("provider profile uses an unsupported protocol");
+  if (spec.kind !== "chat") throw new PyValueError(`this profile speaks ${spec.name.en} and can not hold a conversation; choose a chat model`);
+  const protocol = spec.id, options = resolveRuntimeOptions(selection.runtimeProfile ? { ...record, runtimeProfile: selection.runtimeProfile } : record, protocol), { savedLoopback, allowLanHttp } = plainHttp(record);
   const lightweight = record.runtimeProfile === "lightweight" || options.runtime_profile === "lightweight";
   const local = lightweight || savedLoopback;
   const capabilities = record.capabilities;
@@ -89,18 +96,33 @@ export function providerFromRecord(record: Dict, selection: Selection = {}): Ope
   const base = String(record.baseUrl ?? "");
   const model = selection.model || String(record.model ?? "");
   const key = typeof record.apiKey === "string" ? record.apiKey : "";
+  if (!spec.effort) {
+    if (levels !== undefined) throw new PyValueError(`${spec.name.en} provider cannot declare reasoning levels`);
+    if (selection.reasoningEffort) throw new PyValueError(`${spec.name.en} provider does not declare reasoning-effort support`);
+  }
   if (protocol === "anthropic") {
-    if (levels !== undefined) throw new PyValueError("Anthropic provider cannot declare reasoning levels");
-    if (selection.reasoningEffort) throw new PyValueError("Anthropic provider does not declare reasoning-effort support");
     const provider = new AnthropicMessages({ base, model, key, capabilities: capabilities as string[] | undefined, maxTokens: options.max_output_tokens ?? 4096, allowLoopbackHttp: local ? true : null, allowLanHttp });
     Object.assign(provider, { runtimeProfile: options.runtime_profile, contextWindow: options.context_window, maxOutputTokens: options.max_output_tokens, toolCalling: options.tool_calling, compatibility: options.compatibility, lightweightOptions: options.lightweight_options });
     return provider;
   }
-  if (protocol !== "openai") throw new PyValueError("provider profile uses an unsupported protocol");
   validateEffort(model, levels, selection.reasoningEffort, base);
-  return new OpenAICompatible({ streamUsageRejected: record._streamUsageRejected === true, base, model, key, capabilities: capabilities as string[] | undefined, reasoningEffort: selection.reasoningEffort, runtimeProfile: options.runtime_profile, contextWindow: options.context_window, maxOutputTokens: options.max_output_tokens, toolCalling: options.tool_calling, compatibility: options.compatibility, lightweightOptions: options.lightweight_options, allowLoopbackHttp: local ? true : null, allowLanHttp, allowEmptyKey: lightweight ? true : null });
+  if (spec.wire) return new WireChat({ wire: spec.wire, base, model, key, capabilities: capabilities as string[] | undefined, reasoningEffort: selection.reasoningEffort, runtimeProfile: options.runtime_profile, contextWindow: options.context_window, maxOutputTokens: options.max_output_tokens, lightweightOptions: options.lightweight_options, allowLoopbackHttp: local ? true : null, allowLanHttp });
+  return new OpenAICompatible({ streamUsageRejected: record._streamUsageRejected === true, base: protocol === "responses" ? responsesUrl(base.trim()) : base, model, key, capabilities: capabilities as string[] | undefined, reasoningEffort: selection.reasoningEffort, runtimeProfile: options.runtime_profile, contextWindow: options.context_window, maxOutputTokens: options.max_output_tokens, toolCalling: options.tool_calling, compatibility: options.compatibility, lightweightOptions: options.lightweight_options, allowLoopbackHttp: local ? true : null, allowLanHttp, allowEmptyKey: lightweight ? true : null });
+}
+/** A saved profile of a model that does not chat, ready to be asked. */
+export function serviceFromRecord(record: Dict): ServiceTarget {
+  const spec = protocolOf(record.protocol), { savedLoopback, allowLanHttp } = plainHttp(record);
+  if (!spec || spec.kind === "chat") throw new PyValueError("provider profile is a chat model");
+  return serviceTarget({ protocol: spec.id, base: String(record.baseUrl ?? ""), model: String(record.model ?? ""), key: typeof record.apiKey === "string" ? record.apiKey : "", allowLoopbackHttp: savedLoopback ? true : null, allowLanHttp });
+}
+/** The profile somebody chose for a feature that needs a model of one kind; what it is not, is said in words for a person. */
+export function savedService(store: ProfileStore, selection: { providerId: string; model: string | null }, kind: ModelKind): ServiceTarget {
+  const record = store.read(selection.providerId);
+  if (!record) throw new PyValueError("provider profile not found");
+  if (kindOf(record.protocol) !== kind) throw new PyValueError("provider profile is not of the kind this needs");
+  return serviceFromRecord(selection.model ? { ...record, model: selection.model } : record);
 }
 /** Why a saved profile can not be used as it is, for the person who chose it; null when it can. */
 export function profileProblem(record: Dict): ConfigProblem | "other" | null {
-  try { providerFromRecord(record); return null; } catch (error) { return error instanceof ProviderConfigError && error.problem ? error.problem : "other"; }
+  try { if (kindOf(record.protocol) === "chat") providerFromRecord(record); else serviceFromRecord(record); return null; } catch (error) { return error instanceof ProviderConfigError && error.problem ? error.problem : "other"; }
 }

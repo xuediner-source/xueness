@@ -1,13 +1,13 @@
 /**
- * What is at work on this host beside the conversations themselves: sub-agents, swarms, script workflows and the gateways the
- * models come through. Each owner says it for itself; this only puts them into one short answer, so that the page can show it
+ * What is at work on this host beside the conversations themselves: sub-agents, swarms, script workflows, background commands
+ * and jobs, and the gateways the models come through. Each owner says it for itself; this only puts them into one short answer, so that the page can show it
  * wherever the person is, and asks one question instead of four.
  */
 import { isDict } from "@xueness/contracts";
 import type { SessionReply } from "./http-api.ts";
 type Row = Record<string, unknown>;
 
-export interface ActivitySources { subagents(): Row[]; swarms(): object[]; workflows(): object[]; gateways(): Promise<{ id: string }[]>; /** Conversations that read or work this computer. */ control?(): object[] }
+export interface ActivitySources { subagents(): Row[]; swarms(): object[]; workflows(): object[]; /** Commands a conversation left running. */ commands?(): object[]; /** Durable jobs, which outlive their conversation. */ jobs?(): object[]; gateways(): Promise<{ id: string }[]>; /** Conversations that read or work this computer. */ control?(): object[] }
 export const ACTIVITY_ROUTES = ["GET /api/sessions/activity"];
 const SID = /^[0-9a-f]{32}$/, MAX = 80;
 const text = (value: unknown, max: number): string => typeof value === "string" ? Array.from(value.replace(/\p{C}/gu, " ").trim()).slice(0, max).join("") : "";
@@ -34,6 +34,6 @@ export function createRunningActivityApi(options: { enabled(id: string): boolean
       if (!owns(method, p)) return null;
       if (!options.enabled("sessions")) return [403, { error: "plugin disabled or dependency unavailable: sessions", plugin: "sessions" }];
       const { sources } = options, gateways = options.enabled("providers") ? (await sources.gateways().catch(() => [])).filter((item) => options.enabled(item.id)) : [];
-      return [200, { at: now(), subagents: from("subagents", () => subagentActivity(sources.subagents().filter(isDict), since)), swarms: from("swarm", () => sources.swarms()), workflows: from("workflows", () => sources.workflows()), gateways, control: from("os_cua", () => sources.control?.() ?? []) }];
+      return [200, { at: now(), subagents: from("subagents", () => subagentActivity(sources.subagents().filter(isDict), since)), swarms: from("swarm", () => sources.swarms()), workflows: from("workflows", () => sources.workflows()), background: [...from("shell", () => sources.commands?.() ?? []).map((row) => ({ ...row, kind: "command" })), ...from("workflows", () => sources.jobs?.() ?? []).map((row) => ({ ...row, kind: "job" }))], gateways, control: from("os_cua", () => sources.control?.() ?? []) }];
     } };
 }

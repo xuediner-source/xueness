@@ -2,8 +2,8 @@
   "apiVersion": 2,
   "id": "comfyui",
   "name": "ComfyUI 画室",
-  "description": "在自己的电脑上画图、做视频：用一句话说想要什么，Xueness 里的文本模型写提示词、选工作流、连节点，再交给本机的 ComfyUI 生成；它怎么想的看得到，换页面也不会断。工作流一段一段摆在画面旁边，一采、二采、放大都能就地换模型、改参数、加一段或拿掉，还会按你的显卡和目的推荐值得试的做法。会看你的显卡，从五十个左右的模型家族里为每件事推荐合适的。支持文生图、改图、局部重画、放大、文生视频和图生视频，带节点图、队列、历史、官方模板、自己的工作流和教程。带 LoRA 市场：实时连着社区，只查病毒与代码注入、不限题材，用户和模型都能自主搜索安装；也能用自己的图片练 LoRA，把一张图反推成提示词。ComfyUI 是独立程序，可以接已经装好的，也可以在引导下安装官方版本。",
-  "version": "1.2.3",
+  "description": "在自己的电脑上画图、做视频：用一句话说想要什么，Xueness 里的文本模型写提示词、选工作流、连节点，再交给本机的 ComfyUI 生成；它怎么想的看得到，换页面也不会断。创作页是一条从文本模型出发的世界线：一采、二采、放大，每一段的画面都停在线上，能回看它怎么从噪点里长出来，也能和上一段左右对比；每一段用哪个模型由你挑，参数和 LoRA 可以自己调，也可以交给文本模型；画完会问满不满意，不满意就看图重来。还会按你的显卡和目的推荐值得试的做法。会看你的显卡，从五十个左右的模型家族里为每件事推荐合适的。支持文生图、改图、局部重画、放大、文生视频和图生视频，带节点图、队列、仓库、官方模板、自己的工作流和教程。带 LoRA 市场：实时连着社区，只查病毒与代码注入、不限题材，用户和模型都能自主搜索安装；也能用自己的图片练 LoRA，把一张图反推成提示词。ComfyUI 是独立程序，可以接已经装好的，也可以在引导下安装官方版本。",
+  "version": "1.3.0",
   "defaultEnabled": false,
   "installPackage": "xueness-comfyui",
   "dependencies": [
@@ -95,6 +95,7 @@
   "modules": [
     "types",
     "run-log",
+    "bounds",
     "web",
     "safetensors",
     "graph",
@@ -112,10 +113,13 @@
     "recipes-video",
     "recipes-catalogue",
     "compose",
+    "parts",
     "demand",
     "advice",
     "catalog",
     "flow",
+    "arrange",
+    "looks",
     "suggest",
     "client",
     "hub",
@@ -153,6 +157,7 @@
     "workflows",
     "prompts",
     "director",
+    "prepare",
     "work",
     "eyes",
     "library",
@@ -166,6 +171,8 @@
     "toolkit-list",
     "toolkit",
     "train",
+    "room",
+    "relay",
     "studio",
     "http",
     "mosskrea",
@@ -187,13 +194,13 @@
     },
     {
       "id": "comfyui.stage",
-      "name": "独立界面：像酒馆一样占满窗口，左边写想要什么，中间看画面，右边是一段一段的工作流；窄窗口自动收成一栏",
-      "nameEn": "A space of its own: like the Tavern it fills the window, with the request on the left, the picture in the middle and the workflow in stages on the right; narrow windows fold into one column"
+      "name": "独立界面：像酒馆一样占满窗口，中间是放工作流的无限画布，写要求的栏和底栏都能收成按钮；窄窗口自动收成一栏",
+      "nameEn": "A space of its own: like the Tavern it fills the window, with the workflow on a canvas without edges; the request and what lies under the canvas fold into buttons, and narrow windows fold into one column"
     },
     {
       "id": "comfyui.direct",
-      "name": "文本模型当导演：写提示词、负面提示词、镜头和动作，选工作流、填参数；先给你看计划，再开始画",
-      "nameEn": "A text model as director: writes the prompt, negative prompt, camera and motion, picks the workflow and settings, and shows the plan before drawing"
+      "name": "文本模型当导演：写提示词、负面提示词、镜头和动作，选工作流，定每一段的参数，接上合适的 LoRA，需要时加放大之类的中间步骤；模型由你挑好时它照用，你亲手改过的参数它不动；先给你看计划，再开始画",
+      "nameEn": "A text model as director: writes the prompt, negative prompt, camera and motion, picks the workflow, sets up every stage, connects LoRAs that suit and puts in steps such as enlarging; models you chose are kept, and so is every setting you changed by hand. It shows the plan before drawing"
     },
     {
       "id": "comfyui.thinking",
@@ -202,8 +209,18 @@
     },
     {
       "id": "comfyui.stages",
-      "name": "工作流分段看：载入、提示词、一采、二采、放大、解码、保存，每段写明模型、尺寸、步数、采样器和重画程度，占多少时间和显存；就地改参数、换模型、加一段或拿掉，看到的就是送去画的",
-      "nameEn": "Workflows in stages: load, prompt, first and second sampling, enlarge, decode and save, each with its model, size, steps, sampler and denoise and its part of time and memory; change settings, swap the model, add or take out a stage in place, and what is shown is what runs"
+      "name": "工作流画布：一条从文本模型出发的世界线，线高是噪点，往下是画面；一采、二采和成品的图直接停在线上，边画边长出来。点开一张才看到参数、LoRA、小步骤和用时，就地改、换模型、加一段或拿掉，看到的就是送去画的",
+      "nameEn": "The workflow as a worldline that sets out from the text model: high is noise, low is a picture, and the pictures of every sampling stand on it and grow while they are drawn. Settings, LoRAs, small steps and times show for the one you open; change them, swap the model, add or take out a stage in place, and what is shown is what runs"
+    },
+    {
+      "id": "comfyui.looks",
+      "name": "每一段采样的画面都留下来：回看它怎么从噪点里一步步长出来，和上一段左右对比，或者点亮改动过的地方；更喜欢一采那张，也能直接拿去接着用",
+      "nameEn": "The picture of every sampling is kept: watch it grow out of the noise, compare it with the stage before side by side or light up what changed, and go on from the earlier one if you like it better"
+    },
+    {
+      "id": "comfyui.own_line",
+      "name": "自己排一条：一采、二采各用哪个模型都由你挑，不预先填，空着的就不画，还能往后加",
+      "nameEn": "A line of your own: you choose the model of every sampling, nothing is preset, a place left open is not drawn, and more can follow"
     },
     {
       "id": "comfyui.suggestions",
@@ -221,6 +238,16 @@
       "nameEn": "Workflows: view and edit the node graph, change it with a sentence, checks for every node, import and export (editor format, API format and workflows inside pictures)"
     },
     {
+      "id": "comfyui.memory",
+      "name": "轮流用显存：任何工作流都能在两次采样之间清空显存；几个模型一起放不进内存时自动打开。文本模型在本机时先请它上场写词，画之前让它卸载，卸不掉的会说出来",
+      "nameEn": "Taking turns on the graphics card: any workflow can clear the memory between two samplings, by itself when its models do not fit into RAM together. A text model on this computer comes on to write, leaves before anything is drawn, and is named when it can not"
+    },
+    {
+      "id": "comfyui.rounds",
+      "name": "画完问满不满意：不满意就说说哪里不对（不写也行），文本模型先看上一张图，再改提示词和参数重画，直到满意",
+      "nameEn": "Every picture asks whether it pleases: if not, say what is wrong or nothing at all, and the text model looks at the picture, changes the prompt and settings and draws again until it does"
+    },
+    {
       "id": "comfyui.repair",
       "name": "出错时说明原因和办法，并可把 ComfyUI 的具体报错交给文本模型修好工作流",
       "nameEn": "Says what went wrong and what helps, and lets the text model fix the workflow from ComfyUI's exact error"
@@ -232,8 +259,8 @@
     },
     {
       "id": "comfyui.gallery",
-      "name": "作品：历史、收藏、搜索、复现、换种子再来，用这张图继续改图、放大或做成视频",
-      "nameEn": "Works: history, favourites, search, exact repeats, new seeds, and going on from a picture to an edit, an upscale or a video"
+      "name": "仓库：以前画的都在这里，可以搜索、收藏、复现、换种子再来，每件作品经过的每一段画面都看得到；用任何一张接着改图、放大或做成视频",
+      "nameEn": "Gallery: everything made before, with search, favourites, exact repeats and new seeds, the picture of every stage a piece went through, and going on from any of them to an edit, an upscale or a video"
     },
     {
       "id": "comfyui.engine",
@@ -307,8 +334,8 @@
     },
     {
       "id": "comfyui.moss_krea",
-      "name": "MOSS 精绘一采 → 释放显存 → Krea 质感二采：两段独立任务接力，一采后彻底卸载模型释放显存和内存，再用你本机已有的 Krea 2 做低 denoise 重绘，无需第三方节点",
-      "nameEn": "MOSS first pass, VRAM release, then Krea 2 second pass: two serial jobs with explicit model unload and cache free in between, redrawing with your local Krea 2 using pure built-in nodes"
+      "name": "对话里的现成接力：让 Agent 用 MOSS 画第一遍、清空显存、再用 Krea 2 画第二遍，两张图在画布上连成一次，只用内置节点",
+      "nameEn": "A ready relay for chats: an agent can have MOSS draw first, the memory cleared and Krea 2 go over it; both pictures stand on the canvas as one run, with built-in nodes only"
     }
   ]
 }

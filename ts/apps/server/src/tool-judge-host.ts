@@ -17,7 +17,7 @@ import { admissionWithScope, AVOIDABLE_GROUPS, handoffModelJson, outcomeCode, ou
 import { childJournalCounters } from "@xueness/plugin-sessions";
 import { createToolJudgeHttp, isEndpoint, judgeDirectory, judgeTarget, readJudgeSettings, toolJudgeExtension, type JudgeSelection, type JudgeTarget } from "@xueness/plugin-tool_judge";
 import { isLink, type SessionStore } from "@xueness/sessions";
-import { endpointProvider, explained } from "./own-endpoint.ts";
+import { askDecision, decisionTarget, endpointProvider, explained } from "./own-endpoint.ts";
 
 export interface ToolJudgeHostOptions {
   stateDir: string;
@@ -49,10 +49,15 @@ const judgeProviderOf = (stateDir: string, target: JudgeTarget, resolve?: ToolJu
   ? endpointProvider(judgeDirectory(stateDir), target)
   : resolve?.(target) ?? resolveSavedProvider(new ProfileStore(stateDir), { providerId: target.providerId, model: target.model }) as unknown as AgentProvider;
 
+const judgeDecision = (stateDir: string, target: JudgeTarget) => decisionTarget(new ProfileStore(stateDir), judgeDirectory(stateDir), target);
+
 /** `test`: set where real model calls are allowed; the settings page then may try the chosen model once. */
 export function toolJudgeHttpFor(store: SessionStore, enabled: (id: string) => boolean, test?: { resolveProvider?: ToolJudgeHostOptions["resolveProvider"] }) {
   return createToolJudgeHttp({ stateDir: store.directory, enabled,
-    ...(test ? { ask: (target, messages, config) => explained(async () => (await handoffModelJson(judgeProviderOf(store.directory, target, test.resolveProvider), messages, config))[0]) } : {}),
+    ...(test ? {
+      ask: (target, messages, config) => explained(async () => (await handoffModelJson(judgeProviderOf(store.directory, target, test.resolveProvider), messages, config))[0]),
+      decision: (target) => { const found = judgeDecision(store.directory, target), ask = found && askDecision(found); return ask && ((request, config) => explained(() => ask(request, config))); },
+    } : {}),
     sessions: function* (cutoff) {
     if (isLink(store.directory)) return;
     let names: string[];
@@ -74,6 +79,7 @@ export function toolJudgeFor(options: ToolJudgeHostOptions): AgentExtension {
     settings: () => readJudgeSettings(options.stateDir),
     selection: (settings) => options.override === "off" ? null : options.override && options.override !== "inherit" ? options.override : judgeTarget(settings),
     provider: (selection) => judgeProviderOf(options.stateDir, selection, options.resolveProvider),
+    decision: (selection) => { const found = judgeDecision(options.stateDir, selection), shared = providerAdmissionForState(options.stateDir); return found && askDecision(found, shared ? admissionWithScope(shared, options.scope) : undefined); },
     ask: (provider, messages, config) => {
       const shared = providerAdmissionForState(options.stateDir);
       return handoffModelJson(provider, messages, { ...config, admission: shared ? admissionWithScope(shared, options.scope) : undefined });

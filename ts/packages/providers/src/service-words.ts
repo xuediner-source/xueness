@@ -13,7 +13,8 @@ export function serviceMessage(payload: unknown): string {
   const nested = payload.error;
   if (typeof nested === "string") return nested;
   if (isDict(nested) && typeof nested.message === "string") return nested.message;
-  for (const field of ["message", "msg", "detail", "error_msg"]) if (typeof payload[field] === "string") return payload[field];
+  for (const field of ["message", "msg", "detail", "error_msg", "err_msg"]) if (typeof payload[field] === "string") return payload[field];
+  if (isDict(payload.detail) && typeof payload.detail.message === "string") return payload.detail.message;
   if (Array.isArray(payload.detail)) return payload.detail.map((item) => isDict(item) && typeof item.msg === "string" ? item.msg : "").filter(Boolean).join("; ");
   return "";
 }
@@ -42,5 +43,7 @@ export function saysTooLong(codes: readonly string[], message: string): boolean 
 const NO_MONEY = /insufficient (?:account )?balance|credit balance is too low|exceeded your current quota|out of credits?|payment required|余额不足|欠费|额度(?:已)?(?:用尽|用完|不足)/i;
 /** Whether the account behind the key has nothing left; waiting does not help. */
 export function saysNoMoney(status: number, message: string): boolean {
+  // Gemini says "exceeded your current quota" for its per-minute limit too, and when to come back.
+  if (status === 429 && /please retry in [\d.]+\s*m?s/iu.test(message.slice(0, 4000))) return false;
   return status === 402 || [400, 403, 429].includes(status) && NO_MONEY.test(message.slice(0, 4000));
 }

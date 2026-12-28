@@ -2,7 +2,8 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, unlinkSync } from "node:fs
 import { join } from "node:path";
 import { isDict, pyJsonDumps, pyJsonLoads, pyLen, pyStrip, PyValueError } from "@xueness/contracts";
 import { guardedRead, isLink, mkstemp, readRegularBytes, replaceFile, settingsText, writeAll } from "@xueness/sessions";
-import { ProfileStore, REASONING_LEVELS, validId, type Dict, type Reply } from "./profile-store.ts";
+import { protocolOf } from "@xueness/providers";
+import { chatProfiles, ProfileStore, REASONING_LEVELS, validId, type Dict, type Reply } from "./profile-store.ts";
 import { validateEffort } from "./provider-config.ts";
 
 export function loadSettings(stateDir: string): Dict {
@@ -48,7 +49,7 @@ export function effectiveDefault(store: ProfileStore): Dict {
   const saved = loadDefault(store);
   if (Object.keys(saved).length) return saved;
   if (process.env.XUENESS_MODEL || process.env.XUENESS_PROVIDER) return { providerId: null, model: null, reasoningEffort: null };
-  const profiles = store.list();
+  const profiles = chatProfiles(store.list());
   return profiles.length === 1 && validId(profiles[0]!.id) ? { providerId: profiles[0]!.id, model: null, reasoningEffort: null } : {};
 }
 export function defaultSelection(method: string, data: unknown, store: ProfileStore): Reply | null {
@@ -80,7 +81,9 @@ export function defaultSelection(method: string, data: unknown, store: ProfileSt
     if (!id && !model) throw new PyValueError("a default selection needs a provider id or a model");
     const profile = id ? store.record(id) : null;
     if (id && !profile) throw new PyValueError("provider profile not found");
-    if (profile?.protocol === "anthropic" && effort) throw new PyValueError("Anthropic provider does not declare reasoning-effort support");
+    const spec = profile ? protocolOf(profile.protocol) : null;
+    if (spec && spec.kind !== "chat") throw new PyValueError("the default model has to be a chat model");
+    if (spec && !spec.effort && effort) throw new PyValueError(`${spec.name.en} provider does not declare reasoning-effort support`);
     validateEffort(model || profile?.model, profile?.reasoningLevels, effort, profile?.baseUrl ?? process.env.XUENESS_API_BASE);
     const selection = { providerId: id, model, reasoningEffort: effort, updatedAt: new Date().toISOString().replace(/\.(\d{3})Z$/, ".$1000Z") };
     updateSettings(store.stateDir, (settings) => { settings.modelDefault = selection; });

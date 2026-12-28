@@ -151,8 +151,8 @@ export class HttpStatusError extends Error {
 
 /** The credentials of a request, so an error body that echoes them is redacted. */
 function requestSecrets(spec: HttpRequestSpec): string[] {
-  return Object.entries(spec.headers ?? {}).filter(([name]) => /^(?:authorization|x-api-key|api-key)$/iu.test(name))
-    .map(([, value]) => String(value).replace(/^bearer\s+/iu, "").trim()).filter(Boolean);
+  return Object.entries(spec.headers ?? {}).filter(([name]) => /^(?:authorization|x-api-key|api-key|x-goog-api-key|xi-api-key)$/iu.test(name))
+    .map(([, value]) => String(value).replace(/^(?:bearer|token)\s+/iu, "").trim()).filter(Boolean);
 }
 
 /** `opener.open(request)` with `_NoRedirect`: a 2xx response, or a typed failure. */

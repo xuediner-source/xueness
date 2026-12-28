@@ -75,8 +75,8 @@ export function verifiedFinish(settled: (context: AgentContext) => boolean) {
       if (!run || request.systemPrompt || remaining(context, run) > 1) return request;
       const last = "Last step: no tools are left. Answer now from what you did: what changed, what was checked, any gap.";
       const answer = { ...request, hostInstructions: [...request.hostInstructions ?? [], last] };
-      // The Messages API refuses a history with tool calls when the request lists no tools.
-      return context.provider.protocol === "anthropic" ? answer : { ...answer, tools: [], options: { ...request.options, omitEmptyTools: true } };
+      // Claude's interface and Bedrock refuse a history with tool calls when the request lists no tools.
+      return ["anthropic", "bedrock"].includes(context.provider.protocol ?? "") ? answer : { ...answer, tools: [], options: { ...request.options, omitEmptyTools: true } };
     },
     close(context: AgentContext): void { runs.delete(context.session); },
   };

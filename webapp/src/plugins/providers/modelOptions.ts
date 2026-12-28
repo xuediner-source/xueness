@@ -6,6 +6,7 @@
 import { t as tr } from '../../i18n';
 import { get, post } from '../../xuenessBridge';
 import { externalSourceName } from './ProviderPanels';
+import type { ModelKind } from './protocols';
 import { listProviders, type ProviderSummary } from './providerApi';
 
 export type ModelOption = {
@@ -17,6 +18,8 @@ export type ModelOption = {
   /** A magpie routing group: it moves on when one account runs out. */
   group: boolean;
   contextWindow?: number;
+  /** Only on what is no chat model. */
+  kind?: ModelKind;
 };
 export type ModelOptionGroup = { id: string; label: string; options: ModelOption[] };
 
@@ -31,11 +34,13 @@ export function modelOption(input: { providerId: string; model: string | null; n
 
 export function providerOption(provider: ProviderSummary): ModelOption {
   const external = provider.source === 'subscription';
-  return modelOption({ providerId: provider.id, model: provider.model || null, source: external ? provider.subscriptionId || 'plugin' : 'saved', contextWindow: provider.contextWindow,
-    name: external ? provider.name : provider.model && provider.name !== provider.model ? `${provider.name || provider.id} · ${provider.model}` : provider.name || provider.id });
+  return { ...modelOption({ providerId: provider.id, model: provider.model || null, source: external ? provider.subscriptionId || 'plugin' : 'saved', contextWindow: provider.contextWindow,
+    name: external ? provider.name : provider.model && provider.name !== provider.model ? `${provider.name || provider.id} · ${provider.model}` : provider.name || provider.id }), ...(provider.kind ? { kind: provider.kind } : {}) };
 }
 
-export const loadModelOptions = async (): Promise<ModelOption[]> => (await listProviders()).providers.map(providerOption);
+/** Who asks says what it can use; almost everything needs a model that chats. */
+export const loadModelOptions = async (kinds: readonly ModelKind[] = ['chat']): Promise<ModelOption[]> =>
+  (await listProviders()).providers.filter(provider => kinds.includes(provider.kind ?? 'chat')).map(providerOption);
 
 /** Saved profiles, routing groups, then each plugin's single models; `query` matches every word. */
 export function groupModelOptions(options: readonly ModelOption[], query = ''): ModelOptionGroup[] {
@@ -68,8 +73,8 @@ export function modelChoiceLabel(options: readonly ModelOption[], providerId: st
 export const magpieState = (): Promise<string | null> => get<{ state?: string }>('/api/magpie/status').then(status => status.state ?? null, () => null);
 
 /** Start magpie (it answers once the gateway is up) and have it list its models again. */
-export async function wakeMagpie(): Promise<ModelOption[]> {
+export async function wakeMagpie(kinds?: readonly ModelKind[]): Promise<ModelOption[]> {
   await post('/api/magpie/start', {});
   await get('/api/magpie/models');
-  return loadModelOptions();
+  return loadModelOptions(kinds);
 }

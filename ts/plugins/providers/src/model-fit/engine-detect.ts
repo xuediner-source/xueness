@@ -51,11 +51,14 @@ export function listModels(port: number, timeoutMs: number): Promise<string[] | 
   });
 }
 
-function installed(r: Runtime, env: NodeJS.ProcessEnv, exists: (path: string) => boolean): boolean {
+function find(r: Runtime, env: NodeJS.ProcessEnv, exists: (path: string) => boolean): string | null {
   const names = process.platform === "win32" ? r.binaries.map((b) => `${b}.exe`) : r.binaries;
   const folders = [...(env.PATH ?? env.Path ?? "").split(delimiter), ...r.folders(homedir(), env)].filter(Boolean);
-  return folders.some((folder) => names.some((name) => { try { return exists(join(folder.replace(/^"|"$/g, ""), name)); } catch { return false; } }));
+  return folders.flatMap((folder) => names.map((name) => join(folder.replace(/^"|"$/g, ""), name))).find((path) => { try { return exists(path); } catch { return false; } }) ?? null;
 }
+const installed = (r: Runtime, env: NodeJS.ProcessEnv, exists: (path: string) => boolean): boolean => find(r, env, exists) !== null;
+/** Where an engine's program lies on this machine; null when it is not here. */
+export const locateEngine = (engine: string, env: NodeJS.ProcessEnv = process.env, exists: (path: string) => boolean = existsSync): string | null => { const row = RUNTIMES.find((item) => item.engine === engine); return row ? find(row, env, exists) : null; };
 
 export interface DetectOptions { env?: NodeJS.ProcessEnv; exists?: (path: string) => boolean; list?: (port: number, timeoutMs: number) => Promise<string[] | null>; timeoutMs?: number }
 

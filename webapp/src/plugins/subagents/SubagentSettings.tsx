@@ -4,6 +4,7 @@ import { createResource, deleteResource, listResources, listProviders, patchReso
 import type { ProviderSummary, ResourceItem } from "../../xuenessApi";
 import { ModelField } from "../providers/ModelField";
 import { modelChoiceLabel, providerOption } from "../providers/modelOptions";
+import { protocolInfo } from "../providers/protocols";
 import { Select } from "../../ui/Select";
 import { ConfirmActionDialog } from "../shared";
 import { t as tr, useLocale, type Locale } from "../../i18n";
@@ -243,7 +244,7 @@ export function XuenessSubagentSettings({
       setProviders([]);
       setProfileError("");
     } else if (providersResult.status === "fulfilled" && providersResult.value) {
-      setProviders(providersResult.value.providers);
+      setProviders(providersResult.value.providers.filter(provider => !provider.kind));
       setProfileError("");
     } else {
       setProviders([]);
@@ -288,7 +289,7 @@ export function XuenessSubagentSettings({
   const selectedProvider = effectiveProviders.find(provider => provider.id === draft?.providerId);
   const modelOptions = effectiveProviders.filter(provider => provider.hasKey).map(providerOption);
   const reasoningLevels = selectedProvider
-    ? selectedProvider.protocol === "anthropic"
+    ? !protocolInfo(selectedProvider.protocol).effort
       ? []
       : selectedProvider.reasoningLevels ?? knownReasoningLevels(draft?.model || selectedProvider.model)
     : knownReasoningLevels(draft?.model || "");

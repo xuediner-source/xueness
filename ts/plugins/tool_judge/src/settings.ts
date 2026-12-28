@@ -8,6 +8,7 @@
  */
 import { join } from "node:path";
 import { isDict } from "@xueness/contracts";
+import { protocolIds } from "@xueness/providers";
 import { checkEndpointKey, EndpointSettingsError, guardedSettings, normalizeEndpoint, publicEndpoint, saveEndpointKey, writeSettingsFile, type ModelEndpoint } from "@xueness/sessions";
 
 export interface JudgeSelection { providerId: string; model: string | null }
@@ -74,7 +75,7 @@ export function normalizeSettings(value: unknown, base: Readonly<JudgeSettings> 
     v: 1,
     source,
     profile: normalizeSelection(pick("profile")),
-    endpoint: normalizeEndpoint(pick("endpoint")),
+    endpoint: normalizeEndpoint(pick("endpoint"), protocolIds("chat", "decision")),
     preflightEnabled: pick<boolean>("preflightEnabled"),
     applyRepairs: pick<boolean>("applyRepairs"),
     applyRejects: pick<boolean>("applyRejects"),

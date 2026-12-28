@@ -4,11 +4,12 @@
 
 ## 先填一个转写服务
 
-把声音变成字的是你自己选的服务，Xueness 不带识别模型，也不替你选。在「设置 → 辅助模型与搜索 → 实时语音」填三样：
+把声音变成字的是你自己选的服务，Xueness 不带识别模型，也不替你选。在「设置 → 辅助模型与搜索 → 实时语音」选一个已经存好的转写模型，或者填这几样：
 
 | 项目 | 说明 |
 | :-- | :-- |
-| 接口地址 | 支持 OpenAI 的语音转文字接口（`/audio/transcriptions`）就行。要用 https；本机的服务可以用 http |
+| 协议 | OpenAI 式（`/audio/transcriptions`，Whisper 一类大多用它）、Deepgram（Nova-3 一类）或 ElevenLabs（Scribe），见「[模型协议](xueness-model-protocols.md)」 |
+| 接口地址 | 照所选协议的地址填。要用 https；本机的服务可以用 http |
 | 模型名 | 服务商文档里转写用的模型名 |
 | 密钥 | 单独存在状态目录的 `voice/endpoint-key.json`，只发给填写时的那个地址，不再显示。换了地址要重新填。本机的服务一般不用填 |
 

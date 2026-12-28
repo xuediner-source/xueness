@@ -22,7 +22,8 @@ export type ComposerModel = {
   configured: boolean;
   /** Why a saved profile is not usable yet (plugins/providers/modelProblem.ts). */
   problem?: string;
-  protocol: "openai" | "anthropic";
+  /** A row of the server's table (plugins/providers/protocols.ts). */
+  protocol: string;
   capabilities: string[];
   reasoningLevels: string[];
   /** Public catalog identity for navigation; never changes profile selection. */

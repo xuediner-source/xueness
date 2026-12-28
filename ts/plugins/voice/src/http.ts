@@ -3,8 +3,9 @@
  * (POST: a short tone, so that a wrong address or key is found here and not while somebody speaks). Off, it answers 403.
  */
 import { isDict } from "@xueness/contracts";
+import { testTone, type ServiceTarget } from "@xueness/providers";
 import { EndpointSettingsError, refusalFacts, refusalText } from "@xueness/sessions";
-import { publicVoiceSettings, readVoiceSettings, voiceKey, writeVoiceSettings } from "./settings.ts";
+import { publicVoiceSettings, readVoiceSettings, voiceKey, writeVoiceSettings, type VoiceSelection } from "./settings.ts";
 import { isSpeech, transcribe } from "./transcribe.ts";
 
 type Row = Record<string, unknown>;
@@ -14,22 +15,30 @@ export interface VoiceHttp {
   owns(method: string, parts: readonly string[]): boolean;
   dispatch(method: string, parts: readonly string[], query: Readonly<Row>, data: unknown): Promise<[number, Row] | null>;
 }
-export interface VoiceHttpOptions { stateDir: string; enabled(id: string): boolean; /** Real model calls are allowed here. */ allowReal: boolean; fetchImpl?: typeof fetch }
-
-/** Half a second of a quiet 440 Hz tone: any service takes it, and none finds words in it. */
-export function testTone(): Buffer {
-  const rate = 16_000, count = rate / 2, out = Buffer.alloc(44 + count * 2);
-  out.write("RIFF", 0, "latin1"); out.writeUInt32LE(36 + count * 2, 4); out.write("WAVEfmt ", 8, "latin1"); out.writeUInt32LE(16, 16); out.writeUInt16LE(1, 20); out.writeUInt16LE(1, 22); out.writeUInt32LE(rate, 24); out.writeUInt32LE(rate * 2, 28); out.writeUInt16LE(2, 32); out.writeUInt16LE(16, 34); out.write("data", 36, "latin1"); out.writeUInt32LE(count * 2, 40);
-  for (let at = 0; at < count; at += 1) out.writeInt16LE(Math.round(Math.sin(at / rate * 440 * 2 * Math.PI) * 2000), 44 + at * 2);
-  return out;
+export interface VoiceHttpOptions {
+  stateDir: string;
+  enabled(id: string): boolean;
+  /** Real model calls are allowed here. */
+  allowReal: boolean;
+  /** A saved transcription model with its key; throws when it is gone or something else. */
+  saved?(selection: VoiceSelection): ServiceTarget;
+  fetchImpl?: typeof fetch;
 }
+export { testTone } from "@xueness/providers";
+
 
 export function createVoiceHttp(options: VoiceHttpOptions): VoiceHttp {
   const names = new Set(["settings", "transcribe", "test"]), owns = (_method: string, parts: readonly string[]): boolean => parts.length === 3 && parts[0] === "api" && parts[1] === "voice" && names.has(parts[2]!);
+  /** What listens: the model chosen from the model settings, or the service typed in here. */
+  const chosen = ({ source, profile, endpoint }: ReturnType<typeof readVoiceSettings>): ServiceTarget => {
+    if (source === "endpoint") { if (!endpoint) throw new EndpointSettingsError("还没有填转写服务。"); return { protocol: endpoint.protocol, base: endpoint.baseUrl, model: endpoint.model, key: voiceKey(options.stateDir, endpoint.baseUrl) }; }
+    if (!profile) throw new EndpointSettingsError("还没有选转写模型。");
+    try { if (options.saved) return options.saved(profile); } catch { /* said below */ }
+    throw new EndpointSettingsError("选的转写模型用不了：可能已经删掉，或者地址、密钥还没填好。到「模型设置」看一看。");
+  };
   const listen = async (audio: Buffer): Promise<string> => {
-    const settings = readVoiceSettings(options.stateDir), { endpoint } = settings;
-    if (!endpoint) throw new EndpointSettingsError("还没有填转写服务。");
-    return transcribe(endpoint, voiceKey(options.stateDir, endpoint.baseUrl), audio, { language: settings.language, ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}) });
+    const settings = readVoiceSettings(options.stateDir);
+    return transcribe(chosen(settings), audio, { language: settings.language, ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}) });
   };
   return {
     routes: VOICE_HTTP_ROUTES,

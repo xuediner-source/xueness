@@ -6,7 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import { isDict, pySlice, pyStrip } from "@xueness/contracts";
-import { isThisComputer, pyUrlSplit } from "@xueness/providers";
+import { isThisComputer, protocolOf, pyUrlSplit } from "@xueness/providers";
 import { REASONING_LEVELS, reasoningLevels, type Dict, type ProfileStore } from "./profile-store.ts";
 import { profileProblem, providerFromRecord, resolveSavedProvider } from "./provider-config.ts";
 
@@ -70,8 +70,9 @@ export function composerModels(store: ProfileStore, env: NodeJS.ProcessEnv = pro
     let record: Dict | null;
     record = store.record(pid);
     if (!isDict(record)) continue;
-    const protocol = Object.hasOwn(record, "protocol") ? record.protocol : "openai";
-    if (protocol !== "openai" && protocol !== "anthropic") continue;
+    const spec = protocolOf(record.protocol);
+    if (spec?.kind !== "chat") continue;
+    const protocol = spec.id;
     const model = record.model;
     if (typeof model !== "string" || !pyStrip(model)) continue;
     let configured: boolean, capabilities: string[];

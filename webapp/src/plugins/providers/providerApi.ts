@@ -1,4 +1,5 @@
 import { del, get, post } from "../../xuenessBridge";
+import type { ModelKind } from "./protocols";
 
 export type ProviderCompatibilityCheckDetails = {
   detectedMarkupDialect?: string;
@@ -54,7 +55,10 @@ export type ProviderSummary = {
   baseUrl: string;
   model: string;
   hasKey: boolean;
-  protocol?: "openai" | "anthropic";
+  /** A row of the server's table (protocols.ts); absent means OpenAI-compatible. */
+  protocol?: string;
+  /** Only on what is no chat model. */
+  kind?: ModelKind;
   capabilities?: string[];
   reasoningLevels?: string[];
   runtimeProfile?: "standard" | "lightweight";
@@ -85,8 +89,10 @@ export type ProviderSummary = {
 
 export type ProviderConnectionTest = {
   ok: true;
-  provider: { id: string; name: string; model: string; protocol: "openai" | "anthropic" };
+  provider: { id: string; name: string; model: string; protocol: string };
   latencyMs: number;
+  /** What a decision model gave for a question with a clear yes. */
+  probability?: number;
 };
 
 export type ProviderCompatibilityTestMode =
@@ -119,13 +125,15 @@ export type ProviderCompatibilityTest = {
 
 export type ProviderDiscoveredModel = {
   id: string;
+  /** What the service says about it: its display name, its size, its languages. */
+  note?: string;
   created?: number;
   ownedBy?: string;
 };
 
 export type ProviderModelDiscovery = {
   ok: true;
-  provider: { id: string; name: string; model: string; protocol: "openai" };
+  provider: { id: string; name: string; model: string; protocol: string };
   models: ProviderDiscoveredModel[];
 };
 
@@ -190,7 +198,7 @@ export async function saveDefaultModelSelection(selection: DefaultModelSelection
   return payload.default ?? null;
 }
 
-/** POST /api/providers/discover; reads the saved OpenAI profile without sending a chat request. */
+/** POST /api/providers/discover; reads the service's list of models without sending a request to a model. */
 export async function discoverProviderModels(id: string): Promise<ProviderModelDiscovery> {
   const payload = await post<unknown>("/api/providers/discover", { id });
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("invalid model discovery response");
@@ -201,7 +209,7 @@ export async function discoverProviderModels(id: string): Promise<ProviderModelD
   }
   const providerRecord = provider as Record<string, unknown>;
   if (typeof providerRecord.id !== "string" || typeof providerRecord.name !== "string"
-    || typeof providerRecord.model !== "string" || providerRecord.protocol !== "openai") {
+    || typeof providerRecord.model !== "string" || typeof providerRecord.protocol !== "string") {
     throw new Error("invalid model discovery response");
   }
   const models = response.models.map((item): ProviderDiscoveredModel => {
@@ -214,13 +222,14 @@ export async function discoverProviderModels(id: string): Promise<ProviderModelD
     }
     return {
       id: record.id,
+      ...(typeof record.note === "string" && record.note ? { note: record.note } : {}),
       ...(record.created !== undefined ? { created: record.created } : {}),
       ...(record.ownedBy !== undefined ? { ownedBy: record.ownedBy } : {}),
     };
   });
   return {
     ok: true,
-    provider: { id: providerRecord.id, name: providerRecord.name, model: providerRecord.model, protocol: "openai" },
+    provider: { id: providerRecord.id, name: providerRecord.name, model: providerRecord.model, protocol: providerRecord.protocol },
     models,
   };
 }

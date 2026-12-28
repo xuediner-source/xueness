@@ -245,7 +245,7 @@ export async function buildUsage(ctx: UsageSources, rangeKey?: unknown, now?: un
       else tokens.unknownRequests += 1;
       const modelText = typeof row.model === "string" ? pyStrip(row.model) : "";
       const model = modelText ? pySlice(modelText, 160) : null;
-      const protocol = row.protocol === "openai" || row.protocol === "anthropic" ? row.protocol : null;
+      const protocol = typeof row.protocol === "string" && /^[a-z][a-z0-9-]{0,31}$/u.test(row.protocol) ? row.protocol : null;
       const modelKey = `${protocol ?? ""}\0${model ?? ""}`;
       const modelBucket = bucketFor(models, modelKey, model, protocol);
       if (!Object.hasOwn(modelBucket, "model")) modelBucket.model = model;

@@ -14,7 +14,8 @@ import { ShellInitSnapshotManager } from "./shell-snapshot.ts";
 import { buildBashCommand, StartupScriptManager } from "./startup-script.ts";
 
 export interface ShellRuntimeBinding { tasks?: BackgroundTasks; dialect?: ShellDialect; executable?: string }
-export interface ShellRuntimeOptions { stateDir?: string }
+export interface ShellRuntimeOptions { stateDir?: string; /** Told of this run's background tasks, for as long as it has them (live-tasks.ts). */ live?: { add(tasks: BackgroundTasks): () => void } }
+export { createShellTasksApi, LiveShellTasks, SHELL_TASK_ROUTES, type ShellTaskOwner, type ShellTaskRow } from "./live-tasks.ts";
 export { shellBackgroundExtension, summarizeBackgroundTasks, type BackgroundTaskSummary } from "./background-runtime.ts";
 
 export interface ShellConfig {
@@ -53,7 +54,7 @@ export function createShell(binding?: ShellRuntimeBinding, runtimeOptions: Shell
     name: "shell",
     validate: shellConfig,
     apply(ctx, config) {
-      const tasks = new BackgroundTasks({ maxRunning: config.maxBackgroundTasks });
+      const tasks = new BackgroundTasks({ maxRunning: config.maxBackgroundTasks }), forget = runtimeOptions.live?.add(tasks);
       const snapshots = new ShellInitSnapshotManager();
       const startupScripts = new StartupScriptManager();
       const provider = config.shellMode === "bash" ? resolveBashShell(config.shellExecutable) : undefined;
@@ -75,6 +76,7 @@ export function createShell(binding?: ShellRuntimeBinding, runtimeOptions: Shell
         try {
           await tasks.dispose();
         } finally {
+          forget?.();
           await Promise.allSettled([snapshots.cleanup(), startupScripts.cleanup()]);
         }
       });

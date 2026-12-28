@@ -64,13 +64,15 @@ function has(record: Dict, key: string): boolean {
   return Object.hasOwn(record, key);
 }
 
+/** Servers that copy OpenAI take its extra request fields; every protocol but Anthropic's takes sampling settings. */
+const OPENAI_LIKE = new Set(["openai", "responses"]);
 /** `lightweight_config.validate_options`. */
 export function validateOptions(value: unknown, protocol = "openai"): Dict {
   if (!isDict(value) || Object.keys(value).some((key) => !KEYS.has(key))) {
     throw new PyValueError("lightweightOptions must contain supported options only");
   }
-  if (protocol !== "openai" && Object.keys(value).some((key) => SAMPLING_KEYS.has(key))) {
-    throw new PyValueError("lightweight sampling options require an OpenAI-compatible provider");
+  if (protocol === "anthropic" && Object.keys(value).some((key) => SAMPLING_KEYS.has(key))) {
+    throw new PyValueError("lightweight sampling options are not available for an Anthropic provider");
   }
   const clean: Dict = {};
   for (const [key, item] of Object.entries(value)) {
@@ -195,7 +197,7 @@ export function resolveRuntimeOptions(record: unknown, protocol = "openai", savi
     throw new PyValueError("toolCalling=json requires an OpenAI-compatible lightweight profile");
   }
   const compatibility = validateCompatibility(has(record, "compatibility") ? record["compatibility"] : {});
-  if (protocol !== "openai" && Object.keys(compatibility).length) {
+  if (!OPENAI_LIKE.has(protocol) && Object.keys(compatibility).length) {
     throw new PyValueError("compatibility options are supported only for OpenAI-compatible providers");
   }
   const lightweightOptions = validateOptions(has(record, "lightweightOptions") ? record["lightweightOptions"] : {}, protocol);

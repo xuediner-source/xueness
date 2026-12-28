@@ -6,6 +6,7 @@ export * from "./http-api.ts";
 export * from "./profile-store.ts";
 export * from "./provider-config.ts";
 export * from "./diagnostic-wire.ts";
+export * from "./service-checks.ts";
 export * from "./verification.ts";
 export * from "./default-selection.ts";
 export * from "./runtime.ts";
@@ -33,6 +34,7 @@ export * from "./streamed-text.ts";
 export * from "./image-answer.ts";
 export * from "./composer-models.ts";
 export * from "./gateway-use.ts";
+export * from "./local-room.ts";
 export { probeLocalHardware } from "./model-fit/hardware-probe.ts";
 /**
  * The bundled face: it registers the manifest's three tools with no session

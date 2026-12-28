@@ -147,7 +147,7 @@ export async function driveRun(context: AgentContext, runner: AgentRunnerOptions
       if (safeUsage || safeCost) {
         const record: Row = { step: Number(session.steps ?? 0) + 1, at: new Date().toISOString().replace(/Z$/, "+00:00") };
         if (context.provider.model?.trim()) record.model = context.provider.model.trim().slice(0, 160);
-        if (context.provider.protocol === "openai" || context.provider.protocol === "anthropic") record.protocol = context.provider.protocol;
+        if (/^[a-z][a-z0-9-]{0,31}$/u.test(context.provider.protocol ?? "")) record.protocol = context.provider.protocol;
         if (safeUsage) record.usage = safeUsage; if (safeCost) record.cost = safeCost;
         if (!Array.isArray(session.provider_usage)) session.provider_usage = [];
         const history = session.provider_usage as Row[]; history.push(record); history.splice(0, Math.max(0, history.length - 100)); await context.save();

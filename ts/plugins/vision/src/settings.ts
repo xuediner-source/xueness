@@ -9,6 +9,7 @@
  */
 import { join } from "node:path";
 import { isDict } from "@xueness/contracts";
+import { protocolIds } from "@xueness/providers";
 import { checkEndpointKey, endpointKey, EndpointSettingsError, guardedSettings, normalizeEndpoint, publicEndpoint, saveEndpointKey, writeSettingsFile, type ModelEndpoint } from "@xueness/sessions";
 
 export interface VisionSelection { providerId: string; model: string | null }
@@ -55,7 +56,7 @@ export function normalizeVisionSettings(value: unknown, base: Readonly<VisionSet
   const merged = { ...base, ...value } as Record<string, unknown>;
   for (const key of ["confirmBeforeSending", "splitLarge"] as const) if (typeof merged[key] !== "boolean") throw new VisionSettingsError(`${key} must be true or false`);
   if (merged.source !== "profile" && merged.source !== "endpoint") throw new VisionSettingsError("source must be profile or endpoint");
-  return { v: 1, source: merged.source, profile: selection(merged.profile), endpoint: normalizeEndpoint(merged.endpoint),
+  return { v: 1, source: merged.source, profile: selection(merged.profile), endpoint: normalizeEndpoint(merged.endpoint, protocolIds("chat")),
     confirmBeforeSending: merged.confirmBeforeSending as boolean, splitLarge: merged.splitLarge as boolean };
 }
 

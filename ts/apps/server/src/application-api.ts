@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { isDict, pySlice } from "@xueness/contracts";
 import { createHttpRouter, createPluginSwitchBus, optionalAsset, type HttpRequestContext } from "@xueness/kernel";
 import { createSettingsApi, createRuntimeConfigApi, declaredWorkspaceRoots, loadSettings as loadUserSettings, nativePickerCapability, PickerFailed, within } from "@xueness/plugin-settings";
-import { auxiliaryModelAdmission, configurationError, createProvidersApi, declaredReasoningLevels, loadSettings, requestAuxiliaryText } from "@xueness/plugin-providers";
+import { auxiliaryModelAdmission, configurationError, createProvidersApi, declaredReasoningLevels, loadSettings, requestAuxiliaryText, savedService } from "@xueness/plugin-providers";
 import { appendAcceptedQueuedTurn, closeSqliteSessionLibraries, createAttachmentsApi, createSessionRuntimeApi, createSessionsApi, createSessionsStore, createSessionRuntimeEventLog, createSessionStorageApi, createRunningActivityApi, recoverInterruptedSessions, validateSessionWorkspace, messageRevision, MediaArtifactStore, type ApprovalBuckets, type LifecycleOptions } from "@xueness/plugin-sessions";
 import { createFilesHttp, createFileRewindApi, createFileBytesApi, listLevel, statWorkspaceReference } from "@xueness/plugin-files";
 import { previewBytes } from "@xueness/plugin-office";
@@ -27,7 +27,7 @@ import { createSkillsHttp, skillPackageImporter } from "@xueness/plugin-skills";
 import { rulePackImporter } from "@xueness/plugin-commands";
 import { createAppsHttp, createElicitationHttp, createMcpOpsHttp, createMcpResourcesHttp, mcpPackageImporter } from "@xueness/plugin-mcp";
 import { createSubagentTasksHttp, createSubagentsResourcesHttp, TaskRegistry } from "@xueness/plugin-subagents";
-import { createShellSettingsApi } from "@xueness/plugin-shell";
+import { createShellSettingsApi, createShellTasksApi, LiveShellTasks } from "@xueness/plugin-shell";
 import { createMcpRuntimeApi } from "@xueness/plugin-mcp";
 import { legacyRuntimeConfig, validateAgentRuntimeConfig } from "./runtime-configuration.ts";
 import { createNetworkHttp, fetchPage, nodeNet } from "@xueness/plugin-network";
@@ -55,7 +55,7 @@ import { configuredModelIds, hostModels } from "./model-catalog.ts";
 import { createWorkflowsAutomation } from "./workflows-http.ts";
 import { createPluginManager } from "./plugin-manager-http.ts";
 import { createComputerControl } from "./computer-control.ts";
-import { DynamicServiceError, DynamicWorkflowService, createDynamicWorkflowApi, workflowActivity } from '@xueness/plugin-workflows';
+import { DynamicServiceError, DynamicWorkflowService, createDynamicWorkflowApi, jobActivity, workflowActivity, WorkflowStore } from '@xueness/plugin-workflows';
 import { createDynamicWorkflowDriver, readDynamicActorJournal } from './dynamic-workflow-driver.ts';
 import { createPhoneRemote, type PhoneDoorHost } from "@xueness/plugin-phone_remote";
 
@@ -139,7 +139,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const media = new MediaArtifactStore(options.stateDir, locks);
   const applyGoal = (session: Session, text: string): void => { stageGoal(session, pySlice(text, 5000), { enabled, replace: true, source: "composer" }); };
   const applyPersistent = (session: Session, requested: unknown, queued = false): void => applyPersistentRun(session, requested, { settings: persistentSettings(loadSettings(options.stateDir).agent), enabled, queued });
-  const taskRegistry = new TaskRegistry();
+  const taskRegistry = new TaskRegistry(), shellTasks = new LiveShellTasks();
   const listSwarmModels = () => hostModels(providers.store);
   const judgeProvider = (selection: { providerId: string; model: string | null }) => providers.resolve({ ...selection, reasoningEffort: null });
   const dynamicDriver = createDynamicWorkflowDriver({
@@ -168,7 +168,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   // Swarm members run only where real model calls are allowed; a member without its own model uses its conversation's.
   const swarms: SwarmService = new SwarmService({ stateDir: options.stateDir, enabled, settings: () => readSwarmSettings(options.stateDir),
     foldCase: process.platform === "win32", commandIssue: commandRuleIssue,
-    runner: options.allowReal === true ? createSwarmMemberRunner({ stateDir: options.stateDir, enabled, service: () => swarms, listModels: listSwarmModels, judgeProvider, resolveProvider: async (choice, parentId) => {
+    runner: options.allowReal === true ? createSwarmMemberRunner({ stateDir: options.stateDir, enabled, shellTasks, service: () => swarms, listModels: listSwarmModels, judgeProvider, resolveProvider: async (choice, parentId) => {
       const saved = ((await store.load(parentId)).model_selection ?? {}) as Record<string, unknown>;
       const text = (value: unknown): string | null => typeof value === "string" && value ? value : null;
       return agent.resolveProvider(choice ? { providerId: choice.providerId, model: choice.model, reasoningEffort: null } : { providerId: text(saved.provider_id), model: text(saved.model), reasoningEffort: text(saved.reasoning_effort) }, parentId) as never;
@@ -183,7 +183,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
     title: async (sid) => { if (sid === GEODESIC_SESSION) { const work = geodesic.working(); return work ? [work.by, work.title].filter(Boolean).join("：") : ""; } const session = await store.load(sid); return String(session.title || session.task || ""); },
     // The same stop as in the conversation; then what is under way is broken off at once.
     stop: async (sid) => { if (sid === GEODESIC_SESSION) { geodesic.stop(); return; } await sessions.dispatch("POST", ["api", "sessions", sid, "stop"], {}, {}); agent.cancel(sid); } });
-  const agent = createAgentService({ ...options.agent, switchBus, desktopControl: computer.control, extensions: () => [tavernRoleplay.afterViews], viewExtensions: (_session, _policy, tools) => [tavernRoleplay.beforeViews, ensemble.extension(tools)], sessionRules: (session, tools) => ensemble.rules(session, tools), afterRun: (session, provider) => { ensemble.ran(session); tavernRoleplay.afterRun(session as Record<string, unknown>, provider); }, store, stateDir: options.stateDir, configEnv: env, enabled, approvals, mediaStore: media, desktopComputerUse: !!options.desktopToken && !!options.desktopBridge, allowModelRequests: options.allowReal, taskRegistry, workflowLauncher: workflowsAutomation.launcher, dynamicWorkflows, swarms, swarmModels: listSwarmModels, judgeProvider, visionProvider: judgeProvider, configuredModels: () => configuredModelIds(providers.store),
+  const agent = createAgentService({ ...options.agent, switchBus, desktopControl: computer.control, extensions: () => [tavernRoleplay.afterViews], viewExtensions: (_session, _policy, tools) => [tavernRoleplay.beforeViews, ensemble.extension(tools)], sessionRules: (session, tools) => ensemble.rules(session, tools), afterRun: (session, provider) => { ensemble.ran(session); tavernRoleplay.afterRun(session as Record<string, unknown>, provider); }, store, stateDir: options.stateDir, configEnv: env, enabled, approvals, mediaStore: media, desktopComputerUse: !!options.desktopToken && !!options.desktopBridge, allowModelRequests: options.allowReal, taskRegistry, shellTasks, workflowLauncher: workflowsAutomation.launcher, dynamicWorkflows, swarms, swarmModels: listSwarmModels, judgeProvider, visionProvider: judgeProvider, configuredModels: () => configuredModelIds(providers.store),
     preparedRemote: integrations.preparedRemote,
     appendQueued: async (session, item) => {
       await appendAcceptedQueuedTurn({ store, stateDir: options.stateDir, webRuns: options.webRuns, enabled, applyGoal, expandCommands }, session, item);
@@ -217,7 +217,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
     rememberWorkspace: (root) => workspaces.remember(root), expandCommands,
     applyGoal,
     featureApis: [attachments, runtime, dynamicWorkflowApi,
-      createRunningActivityApi({ enabled, sources: { subagents: () => taskRegistry.list(), swarms: swarmActivity(swarms), workflows: workflowActivity(dynamicWorkflows), gateways: integrations.gateways, control: computer.activity } }),
+      createRunningActivityApi({ enabled, sources: { subagents: () => taskRegistry.list(), swarms: swarmActivity(swarms), workflows: workflowActivity(dynamicWorkflows), commands: () => shellTasks.rows(), jobs: jobActivity(() => new WorkflowStore(options.stateDir)), gateways: integrations.gateways, control: computer.activity } }),
       createSwarmSessionApi({ service: swarms, enabled, listModels: listSwarmModels, owner: async sid => { const session = await store.load(sid); await validateSessionWorkspace(attachmentOptions, session); return session; },
         journal: async (record, member) => member.sessionId ? (((await createSessionsStore(memberSessionsDirectory(options.stateDir, record.id), { locks, enabled }).load(member.sessionId)).messages ?? []) as Record<string, unknown>[]).slice(-60).map(row => ({ role: row.role, content: typeof row.content === "string" ? row.content.slice(0, 2000) : "", tools: Array.isArray(row.tool_calls) ? row.tool_calls.map(call => String((call as { function?: { name?: unknown } }).function?.name ?? "")) : [] })) : [],
         activities: async (record) => {
@@ -296,7 +296,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const runtimeConfigApiForRequest = (includeLegacy = true) => createRuntimeConfigApi({ stateDir: options.stateDir, enabled, env, userDefaults: includeLegacy ? legacyRuntimeConfig(options.stateDir) : undefined, validate: validateAgentRuntimeConfig,
     resolveRoot: root => { try { return workspaces.resolveAllowed(root ?? defaultRoot(), true); } catch { throw new TypeError("workspace root not permitted"); } } });
   const runtimeConfigApi = runtimeConfigApiForRequest(false);
-  const shellHttp = createShellSettingsApi({ stateDir: options.stateDir, enabled });
+  const shellHttp = createShellSettingsApi({ stateDir: options.stateDir, enabled }), shellTasksHttp = createShellTasksApi({ tasks: shellTasks, enabled });
   const networkHttp = createNetworkHttp({ stateDir: options.stateDir, enabled, env });
   const swarmSettingsHttp = createSwarmSettingsHttp({ stateDir: options.stateDir, enabled });
   const toolJudgeHttp = toolJudgeHttpFor(store, enabled, options.allowReal === true ? { resolveProvider: judgeProvider } : undefined);
@@ -350,8 +350,8 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
       id: "runtimeConfig", routes: runtimeConfigApi.routes, owns: runtimeConfigApi.owns,
       dispatch: async (m, p, q, d) => { const r = await (enabled("settings") ? runtimeConfigApiForRequest() : runtimeConfigApi).dispatch(m, p, q, d); onConfigMutation(m); return r; },
     },
-    { id: "shell", routes: shellHttp.routes, owns: shellHttp.owns, dispatch: async (m, p, q, d) => { const r = await shellHttp.dispatch(m, p, q, d); onConfigMutation(m); return r; } },
-    networkHttp, swarmSettingsHttp, toolJudgeHttp, visionHttp, createVoiceHttp({ stateDir: options.stateDir, enabled, allowReal: options.allowReal === true }), memoryHttp, filesHttp,
+    { id: "shellTasks", ...shellTasksHttp }, { id: "shell", routes: shellHttp.routes, owns: shellHttp.owns, dispatch: async (m, p, q, d) => { const r = await shellHttp.dispatch(m, p, q, d); onConfigMutation(m); return r; } },
+    networkHttp, swarmSettingsHttp, toolJudgeHttp, visionHttp, createVoiceHttp({ stateDir: options.stateDir, enabled, allowReal: options.allowReal === true, saved: (selection) => savedService(providers.store, selection, "transcription") }), memoryHttp, filesHttp,
     {
       id: "extensions", routes: extensionsHttp.routes, owns: extensionsHttp.owns, lossless: extensionsHttp.lossless,
       dispatch: async (m, p, q, d) => {
