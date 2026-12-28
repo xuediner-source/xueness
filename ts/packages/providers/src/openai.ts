@@ -18,6 +18,7 @@ import { buildResponsesPayload, chatCompletionsUrl, isResponsesEndpoint, parseRe
 import { normalizeNative } from "./tool-protocol.ts";
 import { normalizeOpenAiCompatibleSystemMessages } from "./system-message-compat.ts";
 import type { ModelRequestAdmission } from "./request-admission.ts";
+import { withoutThinkTags } from "./think-tags.ts";
 import { DeadlineExpired, SYSTEM_CLOCK, openWithRetry, raiseStreamError, type ProviderClock } from "./transport.ts";
 
 type Dict = Record<string, unknown>;
@@ -284,7 +285,7 @@ export class OpenAICompatible implements ChatProvider {
     // Some gateways answer 200 and put the refusal into the body.
     if (isDict(payload) && pyTruthy(payload["error"]) && !pyTruthy(payload["choices"]) && !pyTruthy(payload["output"])) raiseStreamError(payload);
     const message = this.#responses ? parseResponsesBody(payload) : withReportedUsage(pyGetItem(pyGetItem(pyGetItem(payload, "choices"), 0), "message"), payload);
-    const plain = isDict(message) && Array.isArray(message.content) ? { ...message, content: contentText(message.content).text } : message;
+    const plain = isDict(message) && (Array.isArray(message.content) || typeof message.content === "string") ? { ...message, content: withoutThinkTags(contentText(message.content).text) } : message;
     return normalizeNative(withRequestAttempts(plain, attempts), usedCallIds) as Dict;
   }
 

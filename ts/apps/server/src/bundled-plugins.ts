@@ -44,6 +44,7 @@ import { toolJudge } from "@xueness/plugin-tool_judge";
 import { swarm } from "@xueness/plugin-swarm";
 import { phoneRemote } from "@xueness/plugin-phone_remote";
 import { vision } from "@xueness/plugin-vision";
+import { voice } from "@xueness/plugin-voice";
 import colabManifest from "../../../plugins/colab/manifest.json" with { type: "json" };
 import comfyuiManifest from "../../../plugins/comfyui/manifest.json" with { type: "json" };
 import geodesicManifest from "../../../plugins/geodesic/manifest.json" with { type: "json" };
@@ -60,4 +61,4 @@ const comfyui: BundledPlugin = { manifest: comfyuiManifest, plugin: definePlugin
 const geodesic: BundledPlugin = { manifest: geodesicManifest, plugin: definePlugin({ name: "geodesic", apply() {} }) };
 const ensemble: BundledPlugin = { manifest: ensembleManifest, plugin: definePlugin({ name: "ensemble", apply() {} }) };
 
-export const BUNDLED_TS_PLUGINS: readonly BundledPlugin[] = Object.freeze([files, shell, providers, sessions, commands, settings, planning, git, mcp, skills, hooks, subagents, memory, network, remote, workflows, office, browser, extensions, diagnostics, tools, terminal, updates, desktop, usage, modelMonitor, onboarding, bots, automation, magpie, nativeOps, batchCalls, osCua, deepseekHarness, contextLens, tavern, toolJudge, swarm, phoneRemote, colab, comfyui, vision, geodesic, ensemble]);
+export const BUNDLED_TS_PLUGINS: readonly BundledPlugin[] = Object.freeze([files, shell, providers, sessions, commands, settings, planning, git, mcp, skills, hooks, subagents, memory, network, remote, workflows, office, browser, extensions, diagnostics, tools, terminal, updates, desktop, usage, modelMonitor, onboarding, bots, automation, magpie, nativeOps, batchCalls, osCua, deepseekHarness, contextLens, tavern, toolJudge, swarm, phoneRemote, colab, comfyui, vision, voice, geodesic, ensemble]);

@@ -658,6 +658,17 @@ export function createAxWorker(native, deps = {}) {
       if (isWindowFocused(win)) return;
       await sleep(25);
     }
+    // The Start menu, the search or the notification centre stands in front and lets no window past. No ordinary window has
+    // the focus then; Escape closes it, and the window is called once more.
+    if (!enumerateWindows().some((row) => row.focused)) {
+      try { native.pressKeyGlobal?.('escape'); } catch { /* ignore */ }
+      await sleep(150);
+      try { native.activateWindow?.(Number(win.window.id)); } catch { /* ignore */ }
+      for (let i = 0; i < 12; i += 1) {
+        if (isWindowFocused(win)) return;
+        await sleep(25);
+      }
+    }
     throw cuaErr('os_cua_window_not_focused', 'The target window could not be focused. Check for a modal dialog or choose another visible window.');
   }
 

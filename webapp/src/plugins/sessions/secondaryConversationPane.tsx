@@ -5,11 +5,13 @@ import { createRemoteMessageEditAttachmentTransport } from '../remote/remoteWork
 import { usePaneHistoryActions } from './paneHistoryActions';
 import React, { useCallback, useMemo, useState, useSyncExternalStore, useRef, useEffect } from 'react';
 import { t as tr } from '../../i18n';
-import { parseConversationSnapshot, loadSession, createSessionCommandClient, withAssistantStream, type WorkbenchSession, type ConversationSnapshot } from '../../xuenessWorkbench';
+import { parseConversationSnapshot, loadOlderConversationPage, loadSession, createSessionCommandClient, withAssistantStream, type WorkbenchSession, type ConversationSnapshot } from '../../xuenessWorkbench';
 import { conversationCompactionBoundary } from './conversationCompaction';
 import { useConversationTransport } from './conversationTransport';
 import { ConversationTimelineViewport } from './ConversationTimelineViewport';
 import { projectSnapshotTimelineRows } from './paneConversation';
+import type { LoadPage } from './transcriptHistory';
+import { OlderMessages, useTranscriptHistory } from './useTranscriptHistory';
 import { SecondaryPaneComposer, PaneComposer, type PaneComposerProps } from './secondaryPaneComposer';
 import { paneBindingKey, paneSubscriberId, type PaneIdentity } from './paneIdentity';
 import { updatePaneRunOptions, type PaneRunOptions } from './paneRunOptions';
@@ -112,7 +114,10 @@ export function SecondaryConversationPane({ sessionId, subscriberId, enabled, fi
     return current() && result.ok && result.value.id === runtimeSessionId ? result.value : null;
   }, [remote, adapter, bindingKey, bindingGeneration, runtimeSessionId]);
   const paneFilesEffective = filesEffective && !remote;
-  const settledRows = useMemo(() => snapshot ? projectSnapshotTimelineRows(snapshot, paneFilesEffective) : [], [snapshot, paneFilesEffective]);
+  const project = useCallback((value: ConversationSnapshot) => projectSnapshotTimelineRows(value, paneFilesEffective), [paneFilesEffective]);
+  // The connection to another computer offers the live window only.
+  const loadPage = useMemo<LoadPage | undefined>(() => remote || !runtimeSessionId ? undefined : (before, { limit, revision }) => loadOlderConversationPage(runtimeSessionId, before, revision, undefined, limit), [remote, runtimeSessionId]);
+  const older = useTranscriptHistory({ snapshot, project, load: loadPage, running: snapshot?.session.status === 'running' || snapshot?.session.streaming?.status === 'streaming' }), settledRows = older.rows;
   // The answer that is still being written is a row too, as in the main view.
   const rows = useMemo(() => withAssistantStream(settledRows, snapshot?.session.streaming), [settledRows, snapshot]);
   const marker = useMemo(() => snapshot ? conversationCompactionBoundary(rows, snapshot.session.compactions) : null, [rows, snapshot]);
@@ -138,6 +143,7 @@ export function SecondaryConversationPane({ sessionId, subscriberId, enabled, fi
     {invalid && <p role="alert">{tr('分屏会话投影无效')}</p>}
     {enabled && runtimeSessionId && !transport.connected && <p role="status" className="xn-pane-secondary-status" data-testid="xn-pane-secondary-connection">{tr('正在连接分屏会话…')}</p>}
     <ConversationTimelineViewport sessionId={sessionId} autoScroll rowsVersion={rows} streamingText={session?.streaming?.text} queuedMessages={session?.queued_messages}>
+      {snapshot && <OlderMessages {...older} onLoad={loadPage && older.loadOlder} />}
       {snapshot && <ZCodeConversation sessionId={remote ? undefined : sessionId} workspaceRoot={session?.root ?? workspaceRoot} rows={rows} compactionMarker={marker} timelineMarkers={session?.timeline_markers} collapseTools showReasoning
         messageEditTransport={editTransport} messageEditSessionId={remote ? sessionId : undefined}
         messageEditPreviewTransport={editPreviewTransport}

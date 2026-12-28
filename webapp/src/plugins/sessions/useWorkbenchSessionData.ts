@@ -9,7 +9,7 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { t as tr } from "../../i18n";
 import type { XuenessPlugin } from "../../xuenessApi";
-import { createSessionCommandClient, loadConversationSnapshot, loadOlderConversationPage, mergeTimelineRowsByIdentity, parseConversationSnapshot, stabilizeSession, stabilizeSessionList, stabilizeTimelineRows, withAssistantStream, type ConversationSnapshot, type SessionSummary, type TimelineRow, type WorkbenchSession } from "../../xuenessWorkbench";
+import { createSessionCommandClient, loadConversationSnapshot, loadOlderConversationPage, parseConversationSnapshot, stabilizeSession, stabilizeSessionList, stabilizeTimelineRows, withAssistantStream, type ConversationSnapshot, type SessionSummary, type TimelineRow, type WorkbenchSession } from "../../xuenessWorkbench";
 import { receiptGuardedQuestionTransport } from './CommandReceiptRecovery';
 import { loadSidebarSessions } from "./sessionsIndex";
 import { useConversationUpdates } from './LiveConversation';
@@ -18,6 +18,7 @@ import { createSingleFlightRefresh, useSessionPolling } from "./SessionPolling";
 import { buildConversationFindMatches } from './conversationFindMatches';
 import { conversationCompactionBoundary } from './conversationCompaction';
 import { paneSubscriptionIdentity } from './paneLayout';
+import { TranscriptHistory } from './transcriptHistory';
 import { shouldIgnoreSessionResponse, trackSessionId, type SessionActivity } from "./workbenchSessionState";
 
 type PaneConversationModule = typeof import('./paneConversation');
@@ -85,8 +86,7 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
   const [olderTranscript, setOlderTranscript] = useState<{sessionId: string; hasOlder: boolean; loading: boolean; error: string}>({
     sessionId: '', hasOlder: false, loading: false, error: '',
   });
-  const olderRowsRef = useRef<{sessionId: string; rows: TimelineRow[]; before: number} | null>(null);
-  const transcriptWindowRef = useRef<{sessionId: string; start: number; total: number; revision: string} | null>(null);
+  const [history] = useState(() => new TranscriptHistory());
   const olderAbortRef = useRef<AbortController | null>(null);
   const [dataErrors, setDataErrors] = useState({ list: "", active: "" });
 
@@ -150,18 +150,6 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
         if (source === 'legacy' && accepted?.id === id && accepted.revision > revision) return;
         acceptedSnapshotRevision.current = {id, revision};
       }
-      const window = snapshot.value.window;
-      if (window) {
-        if (olderRowsRef.current?.sessionId !== id) {
-          olderAbortRef.current?.abort();
-          olderRowsRef.current = {sessionId: id, rows: [], before: window.start};
-        }
-        transcriptWindowRef.current = {sessionId: id, start: window.start, total: window.total,
-          revision: window.messageRevision};
-      } else {
-        olderRowsRef.current = {sessionId: id, rows: [], before: 0};
-        transcriptWindowRef.current = null;
-      }
     }
     if (detail.ok) {
       setSession(prev => stabilizeSession(prev, detail.value));
@@ -171,12 +159,10 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
       } else if (detail.value.stopping === true) trackSessionId(stoppingSessionsRef, setStoppingSessions, id, true);
     }
     if (snapshot.ok && timeline.ok && projection) {
-      const nextRows = projection.projectSnapshotTimelineRows(snapshot.value, pluginEffectiveRef.current('files'));
-      const prefix = olderRowsRef.current?.sessionId === id ? olderRowsRef.current : null;
-      const mergedRows = mergeTimelineRowsByIdentity(prefix?.rows ?? [], nextRows);
-      setRows(prevRows => stabilizeTimelineRows(prevRows, mergedRows));
-      const hasOlder = prefix ? prefix.before > 0 : Boolean(snapshot.value.window?.hasOlder);
-      setOlderTranscript(previous => ({sessionId: id, hasOlder,
+      if (history.sessionId !== id) olderAbortRef.current?.abort();
+      const allRows = history.accept(snapshot.value, projection.projectSnapshotTimelineRows(snapshot.value, pluginEffectiveRef.current('files')));
+      setRows(prevRows => stabilizeTimelineRows(prevRows, allRows));
+      setOlderTranscript(previous => ({sessionId: id, hasOlder: history.hasOlder,
         loading: previous.sessionId === id && previous.loading, error: previous.sessionId === id ? previous.error : ''}));
     }
     if (!detail.ok && /\b(?:session not found|invalid session id)\b/i.test(detail.error)) {
@@ -192,41 +178,37 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
       return previous.active === nextActive ? previous : { ...previous, active: nextActive };
     });
   }, [isPluginEffective, setActiveId]);
+  /** Pages of the open conversation, and how they become rows. */
+  const olderPages = useCallback(async (id: string, signal: AbortSignal) => {
+    const { projectSnapshotTimelineRows } = paneConversationModule ?? await loadPaneConversation();
+    return { load: (before: number, { limit, revision }: { limit?: number; revision?: string }) => loadOlderConversationPage(id, before, revision, signal, limit),
+      project: (page: ConversationSnapshot) => projectSnapshotTimelineRows(page, pluginEffectiveRef.current('files')) };
+  }, []);
   const loadOlderTranscript = useCallback(async () => {
     const id = activeIdRef.current;
-    const latest = transcriptWindowRef.current;
-    if (!id || !latest || latest.sessionId !== id || !isPluginEffective('sessions')) return;
-    const prefix = olderRowsRef.current?.sessionId === id ? olderRowsRef.current : null;
-    const before = prefix ? prefix.before : latest.start;
-    if (before <= 0 || olderTranscript.loading) return;
+    if (!id || history.sessionId !== id || !history.hasOlder || olderTranscript.loading || !isPluginEffective('sessions')) return;
     olderAbortRef.current?.abort();
-    const controller = new AbortController();
+    const controller = new AbortController(), current = () => !controller.signal.aborted && activeIdRef.current === id && mountedRef.current;
     olderAbortRef.current = controller;
-    setOlderTranscript(previous => ({sessionId: id, hasOlder: true, loading: true, error: ''}));
-    // The transcript window comes from a projected snapshot, so the projection is already loaded here.
-    const [result, { projectSnapshotTimelineRows }] = await Promise.all([
-      loadOlderConversationPage(id, before, latest.revision, controller.signal), paneConversationModule ?? loadPaneConversation(),
-    ]);
-    if (controller.signal.aborted || activeIdRef.current !== id || !mountedRef.current) return;
-    if (!result.ok || !result.value.window) {
-      setOlderTranscript(previous => ({sessionId: id, hasOlder: true, loading: false,
-        error: result.ok ? tr('无法读取更早的会话记录，请刷新后重试。') : result.error}));
-      return;
-    }
-    const current = transcriptWindowRef.current;
-    if (current?.sessionId !== id || current.revision !== result.value.window.messageRevision) {
-      setOlderTranscript(previous => ({sessionId: id, hasOlder: true, loading: false,
-        error: tr('会话内容已变化，请重试加载。')}));
-      return;
-    }
-    const pageRows = projectSnapshotTimelineRows(result.value, pluginEffectiveRef.current('files'));
-    const nextPrefix = mergeTimelineRowsByIdentity(pageRows, prefix?.rows ?? []);
-    olderRowsRef.current = {sessionId: id, rows: nextPrefix, before: result.value.window.start};
-    setRows(previous => stabilizeTimelineRows(previous,
-      mergeTimelineRowsByIdentity(nextPrefix, previous)));
-    setOlderTranscript({sessionId: id, hasOlder: result.value.window.hasOlder,
-      loading: false, error: ''});
-  }, [isPluginEffective, olderTranscript.loading]);
+    setOlderTranscript({sessionId: id, hasOlder: true, loading: true, error: ''});
+    const { load, project } = await olderPages(id, controller.signal), problem = await history.loadOlder(load, project, current);
+    if (!current()) return;
+    const allRows = history.rows();
+    setRows(previous => stabilizeTimelineRows(previous, allRows));
+    setOlderTranscript({sessionId: id, hasOlder: history.hasOlder, loading: false, error: problem ?? ''});
+  }, [history, isPluginEffective, olderPages, olderTranscript.loading]);
+  // At rest, what has left the live window is read once more whenever the conversation changed: a rating, another version.
+  const restingRevision = session && session.id === activeId && session.status !== 'running' && session.streaming?.status !== 'streaming' ? session.message_revision : undefined;
+  useEffect(() => {
+    if (!activeId || !restingRevision) return;
+    const controller = new AbortController(), id = activeId;
+    void olderPages(id, controller.signal).then(({ load, project }) => history.reread(load, project)).then(changed => {
+      if (!changed || controller.signal.aborted || activeIdRef.current !== id) return;
+      const allRows = history.rows();
+      setRows(previous => stabilizeTimelineRows(previous, allRows));
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [activeId, history, olderPages, restingRevision]);
   const activeLoaderRef = useRef(loadActiveSnapshot);
   activeLoaderRef.current = loadActiveSnapshot;
   const fileCandidatesRef = useRef(loadFileCandidates);
@@ -285,9 +267,6 @@ export function useWorkbenchSessionData({ activeId, activeIdRef, setActiveId, is
     const epoch = transportRef.current?.epochRef.current ?? null;
     const previous = transportSnapshotRef.current;
     if (previous?.id !== id || previous.epoch !== epoch) {
-      olderAbortRef.current?.abort();
-      olderRowsRef.current = null;
-      transcriptWindowRef.current = null;
       acceptedSnapshotRevision.current = null;
     }
     transportSnapshotRef.current = {id, epoch, value: parsed};

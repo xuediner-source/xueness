@@ -211,7 +211,7 @@ export function BrowserSettings({ enabled, onEnabledChange, disabled = false }: 
             {([
               ["headed", tr("显示可视化浏览器窗口（有头模式）"), tr("弹出真实的 Chrome/Edge 窗口，方便直观观察或手动登录；关闭时使用后台无头模式。")],
               ["allowLocalhost", tr("允许访问本机开发服务（localhost / 127.0.0.1）"), tr("放行本机回环地址，便于在本地调试和验收 Web 应用；其他内网/私网 IP 仍保持禁止。")],
-              ["allowProxyFakeIp", tr("兼容系统代理 FakeIP（198.18.0.0/15）"), tr("使用 TUN/FakeIP 代理模式时允许解析到 198.18.x.x 及代理 HTTP 目标；常规环境保持关闭。")],
+              ["allowProxyFakeIp", tr("兼容系统代理 FakeIP（198.18.0.0/15）"), tr("https 网页在 FakeIP 代理下本来就能打开，不用开这个。打开以后，没有加密的 http 网页和内网名字也放行。")],
               ["allowEvaluate", tr("允许页面脚本执行（browser_evaluate）"), tr("仅调试复杂页面状态时开启；默认拒绝模型执行任意页面脚本。")],
             ] as const).map(([key, title, desc]) => (
               <div className="xn-browser-settings__row" key={key}>

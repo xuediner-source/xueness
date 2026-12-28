@@ -3,7 +3,7 @@
   "id": "geodesic",
   "name": "测地线",
   "description": "说一句想做的事，它就在你眼前的窗口里动手：看着画面，一行一行地点、按、输入，模型边写它边做，浏览器里也行。付款、发送、删除、登录之前一定先问你，密码永远由你自己输。换成「教我」它就只讲解、在画面上圈出来，不碰你的电脑。常见的话（向下滚动、打开某个程序）不用模型，立刻就做。",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "defaultEnabled": false,
   "installPackage": "xueness-geodesic",
   "dependencies": [
@@ -28,7 +28,7 @@
   "panels": [
     "geodesic"
   ],
-  "modules": ["pytext", "pyregex", "keys", "tlds", "links", "draw", "lines", "instant-zh", "instant", "words-risk", "words-names", "words-shell", "words-power", "risk", "shell", "asks", "power", "gate", "types", "screen", "prompt", "act", "run", "service", "http", "index"],
+  "modules": ["pytext", "pyregex", "keys", "tlds", "links", "names", "draw", "lines", "instant-zh", "instant", "words-risk", "words-names", "words-shell", "words-power", "risk", "shell", "asks", "power", "gate", "types", "screen", "sight", "prompt", "act", "run", "service", "http", "index"],
   "frontendModules": [],
   "backendAssets": [],
   "dataFiles": [
@@ -38,9 +38,12 @@
     { "id": "geodesic.work", "name": "说一句话就动手：看着眼前的窗口，把要做的事写成一行行命令，写完一行就做一行，做完再看结果", "nameEn": "Works from a sentence: looks at the window in front, writes what to do as short lines, carries each out as soon as it is written and looks at the result" },
     { "id": "geodesic.browser", "name": "能操作浏览器窗口：这是只给测地线的许可，对话里的电脑控制仍然不碰浏览器", "nameEn": "Works browser windows: a permission for Geodesic alone; computer use in conversations still leaves browsers alone" },
     { "id": "geodesic.gate", "name": "付款、发送、删除、登录、签名之前一定先问你，没有关掉这道门的开关；密码不替你输；危险命令不打", "nameEn": "Asks before every payment, sending, deletion, sign-in and signature, with no switch to turn that off; never types passwords or dangerous commands" },
-    { "id": "geodesic.instant", "name": "常见的话不用模型：滚动、翻页、返回、打开程序或网址，中文英文都行", "nameEn": "Common requests need no model: scrolling, paging, going back, opening an app or an address, in Chinese and English" },
+    { "id": "geodesic.instant", "name": "常见的话不用模型：滚动、翻页、返回、打开程序或网址，中文英文都行；「你能帮我打开浏览器吗」这样客气地问也听得懂", "nameEn": "Common requests need no model: scrolling, paging, going back, opening an app or an address, in Chinese and English, also when asked politely" },
+    { "id": "geodesic.targets", "name": "名字落到真东西：「浏览器」就是你默认的浏览器，「b站」就是哔哩哔哩的网址，「记事本」在英文系统里就是 Notepad；打不开就换一个具体目标，同一步画面没变不会重复做", "nameEn": "Names land on real things: “browser” is your default browser, “b站” is Bilibili's address, 记事本 is Notepad on an English system; when something does not open it tries another, and a step that changed nothing is not repeated" },
     { "id": "geodesic.teach", "name": "教我：只讲步骤，在画面上指出来、圈出来，不点也不输入", "nameEn": "Teach me: explains the steps and points them out on the picture without clicking or typing" },
     { "id": "geodesic.steer", "name": "做的时候可以随时补充一句或者叫停；屏幕上方的提示条也能停、也能回答", "nameEn": "Add a word or stop at any time; the notice at the top of the screen stops it and takes answers too" },
-    { "id": "geodesic.names", "name": "模型看不了图时只读窗口里控件的名字，也能干活；也可以自己选只发名字、不发画面", "nameEn": "With a model that takes no pictures it works from the names of the controls; you can also choose to send names only" }
+    { "id": "geodesic.voice", "name": "边说边做：打开实时语音就一直听着，一开口它就停手，说完照新的意思重新来；说「停」就停。允许付款、发送和删除仍然要你点", "nameEn": "Speak while it works: with live voice on it keeps listening, rests its hands as soon as you speak and plans again with what you said; “stop” stops it. Allowing a payment, sending or deletion still takes a click" },
+    { "id": "geodesic.names", "name": "模型看不了图时只读窗口里控件的名字，也能干活；也可以自己选只发名字、不发画面", "nameEn": "With a model that takes no pictures it works from the names of the controls; you can also choose to send names only" },
+    { "id": "geodesic.sight", "name": "按模型决定怎么看画面：坐标按像素、按 0–1000 网格，或者看不准就只读控件的名字；没见过的模型先让它指五个色块试一次，你也可以自己定", "nameEn": "How each model is shown the window: places in pixels, on a 0–1000 grid, or names of controls only when it misses; a model not known yet is tested once with five coloured squares, and you can decide yourself" }
   ]
 }

@@ -96,6 +96,8 @@ Windows 10/11 上同一个 **OS Computer Use** 插件提供同样的工具（`os
   - 使用期间屏幕四边亮起一圈光，顶部的胶囊写明正在查看还是控制，并可随时停止，见[控制电脑时](xueness-workspace-panels.md#控制电脑时)。
   - 密码框由 Windows 自己判断（2026-12-27）：`native/windows-ax-guard.mjs` 和 `windows-ax-guard.ps1` 用 UI Automation 的 `IsPassword` 与窗口样式 `ES_PASSWORD` 查询，输入文字、单个字符按键和粘贴之前都会问；问不到答案就不输入（`os_cua_secure_unknown`）。以前原生读取器从不报告密码框，「不往密码框输入」在 0.2.11 及之前用原生读取器的 Windows 版本里实际不起作用。
   - 浏览器窗口仍然不点、不输入。唯一的例外是可选插件「测地线」：范围 `browserInput` 只在宿主建立适配器时给出，会话里的 `os_*` 工具拿不到。
+  - 开始菜单、搜索或通知中心挡在前面时，原生引擎先按一次 Esc 关掉它，再把要操作的窗口叫到前面（2026-12-27）。以前这时每一步都会报 `os_cua_window_not_focused`。
+  - 麦克风只给工作台自己的页面，用于[实时语音](xueness-voice.md)；摄像头和嵌在里面的网页都拿不到（`desktop/src/security.cjs`）。
   - `os_control` 提供统一急停/恢复、权限/后端探测与显示器/光标位置读取（`stop` / `resume` / `access` / `displays` / `cursor`）；同时通过会话级控制器锁（`ControllerSessionGuard`）阻止另一并发会话抢占操控（`controller_busy`）。
   - `os_snapshot` 增强控件能力位（`actions[]`，如 `invoke`/`toggle`/`select`/`expand`/`set_value`/`paste`/`select_text`）、焦点标记（`focused: true`）、`TextPattern` 值读取、基于双基线的差异计算（`diff`），以及按需附带截图并下发 `frameId`（`includeScreenshot` + 稳定结算校验）。
   - `os_input` 新增：`mouse_move`、`mouse_down`、`mouse_up`（细粒度悬停与跨步按放）、`wait`（0.05–20 秒有序等待，不要求绑定窗口）、`paste`（Windows STA 剪贴板写入并恢复原剪贴板内容，支持 `text`/`md`/`html`，密码框拒绝）、`select_text`（通过 UIA `TextPattern` / `EM_SETSEL` 与前后缀消歧精确选区，找不到或多处重复返回 `not_selectable`）、`perform_action`（直接触发控件语义动作，不支持则返回 `action_unavailable`）、带物理按住时长的按键（`holdSeconds`）、基于 UIA `ScrollPattern` 优先与方向/页数的智能滚动（`direction`/`pages`）；无 UI 变化时自动标注 `effect_evidence: unchanged`，会话内工具卡片由 `OsCuaToolStep` 直观渲染。

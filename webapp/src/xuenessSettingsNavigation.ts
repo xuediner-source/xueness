@@ -25,7 +25,7 @@ const definitions: readonly SectionDefinition[] = [
   ['general', '常规', '语言、对话显示与日常操作。', 'basics', 'settings'],
   ['appearance', '外观', '主题、字体与文件内容显示。', 'basics', 'settings'],
   ['providers', '模型设置', '管理模型连接、附件能力和思考强度；扫描本机，看适合部署哪个模型。', 'basics', 'providers'],
-  ['helpers', '辅助模型与搜索', '工具调用判定、图片识别和网络搜索：主模型的三个帮手，各自选模型，或填自己的接口和密钥。', 'basics', ['tool_judge', 'vision', 'network']],
+  ['helpers', '辅助模型与搜索', '工具调用判定、图片识别、网络搜索和实时语音：各自选模型，或填自己的接口和密钥。', 'basics', ['tool_judge', 'vision', 'network', 'voice']],
   ['browser', '浏览器控制', '配置新任务的浏览器工具。', 'basics', 'browser'],
   ['shortcuts', '键盘快捷键', '自定义工作台快捷键。', 'basics', 'settings'],
   ['memory', '记忆之海', '跨会话记忆星图、自动召回与记忆轨道。', 'agentCapabilities', 'memory'],

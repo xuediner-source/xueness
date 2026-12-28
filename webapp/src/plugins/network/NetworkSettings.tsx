@@ -29,7 +29,7 @@ export type NetworkDiagnostic = {
   operation: "dns" | "search";
   host?: string;
   addressCount?: number;
-  dnsSource?: "system" | "configured_doh";
+  dnsSource?: "system" | "configured_doh" | "proxy";
   sourceType?: "search_service" | "search_model";
   message?: string;
   error?: string;
@@ -224,8 +224,6 @@ export function NetworkSettings({ enabled, disabled = false, onSaved }: Props): 
     try {
       const checked = await diagnoseNetwork(operation);
       setResult(checked);
-      // The way out of a FakeIP answer is the resolver field, which is folded away.
-      if (checked.error_code === "fakeip_dns_blocked") setMore(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -311,7 +309,7 @@ export function NetworkSettings({ enabled, disabled = false, onSaved }: Props): 
                   <span>{tr("VPN 环境的域名解析地址（可选）", "Resolver for VPN setups (optional)")}</span>
                   <input type="url" maxLength={2048} value={dohEndpoint} disabled={locked}
                     onChange={event => setDohEndpoint(event.currentTarget.value)} placeholder="https://cloudflare-dns.com/dns-query" />
-                  <small>{tr("只在系统 DNS 全部返回 198.18.x.x（FakeIP）时才用它查真实地址；内网地址仍会被拦下。要填公开、支持 application/dns-json 的服务。", "Used only when every system DNS answer is 198.18.x.x (FakeIP); private addresses stay blocked. It must be public and support application/dns-json.")}</small>
+                  <small>{tr("用 FakeIP 代理时不填也能用，网址由代理去连。填了以后，系统 DNS 全部返回 198.18.x.x 时会改用它查真实地址。要填公开、支持 application/dns-json 的服务。", "With a FakeIP proxy it works without this, the proxy connects. If set, it looks up the real address whenever every system DNS answer is 198.18.x.x. It must be public and support application/dns-json.")}</small>
                 </label>
               </div>
             </details>
@@ -330,7 +328,7 @@ export function NetworkSettings({ enabled, disabled = false, onSaved }: Props): 
                 {diagnostic === "dns" ? tr("正在检查…", "Checking…") : tr("检查域名解析", "Check DNS")}</button>
             </div>
             {result ? <p role={result.ok ? "status" : "alert"} data-ok={result.ok}>{result.ok ? result.message : result.user_reason || result.error}
-              {result.ok && <> · {result.operation === "dns" && <>{result.host} · {result.addressCount} {tr("个公网地址", "public address(es)")} · </>}{result.dnsSource === "configured_doh" ? "DoH" : tr("系统 DNS", "system DNS")}{result.sourceType === "search_model" && ` · ${tr("没法确认它真的联网", "web access unverified")}`}</>}</p>
+              {result.ok && <> · {result.operation === "dns" && <>{result.host}{result.dnsSource !== "proxy" && <> · {result.addressCount} {tr("个公网地址", "public address(es)")}</>} · </>}{result.dnsSource === "configured_doh" ? "DoH" : result.dnsSource === "proxy" ? tr("由代理连接（FakeIP）", "connected by the proxy (FakeIP)") : tr("系统 DNS", "system DNS")}{result.sourceType === "search_model" && ` · ${tr("没法确认它真的联网", "web access unverified")}`}</>}</p>
               : <p>{unsavedSelection ? tr("先保存，再试。", "Save first, then try.") : !searchReady ? tr("填好密钥才能试搜。", "Add a key to try a search.") : tr("试搜会发出一次真实的搜索，可能按服务商规则计费。", "This sends one real search; the provider may charge for it.")}</p>}
           </div>
         </form>

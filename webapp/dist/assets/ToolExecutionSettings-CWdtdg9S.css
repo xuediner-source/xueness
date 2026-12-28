@@ -1,0 +1,1 @@
+@layer plugins{.xn-tool-budget{width:min(100% - var(--space-8),var(--workbench-content-width));margin:8px auto;color:var(--fg-muted);font-size:var(--text-sm)}.xn-tool-budget-limit p{max-width:180px;font-size:var(--text-sm)}}

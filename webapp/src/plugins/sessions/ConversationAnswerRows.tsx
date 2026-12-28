@@ -11,6 +11,9 @@ import { useDisclosure } from './conversationDisclosure';
 import { rowData, streamingMarkdown, settledMarkdown, visibleAssistantText } from './conversationRows';
 import type { Assistant, Completion } from './conversationTypes';
 
+/** The service keeps this much of one reply's thinking (REASONING_CODEPOINT_LIMIT). */
+const KEPT_THINKING = 32_000;
+
 export function Reasoning({ row, activityPhase, findActive = false, compact = false }: { row: Assistant; activityPhase?: string; findActive?: boolean; compact?: boolean }) {
   const disclosure = useDisclosure(`reasoning:${row.messageId ?? row.messageIndex ?? row.seq}`);
   const open = disclosure.open || findActive;
@@ -29,7 +32,8 @@ export function Reasoning({ row, activityPhase, findActive = false, compact = fa
     <summary><Brain size={16} /><span className="xn-zc-kind">{label}</span>
       {!open && (!compact || active) && summary && <span className="xn-zc-reasoning-preview" title={summary}>{active ? summary.slice(-180) : summary.slice(0, 180)}</span>}
       <ChevronRight size={16} className="xn-zc-chevron" /></summary>
-    {open && <div className="xn-zc-reasoning-content"><MarkdownRenderOptionsContext.Provider value={row.streaming ? streamingMarkdown : settledMarkdown}><SimpleMarkdown text={row.reasoning ?? ''} /></MarkdownRenderOptionsContext.Provider></div>}
+    {open && <div className="xn-zc-reasoning-content"><MarkdownRenderOptionsContext.Provider value={row.streaming ? streamingMarkdown : settledMarkdown}><SimpleMarkdown text={row.reasoning ?? ''} /></MarkdownRenderOptionsContext.Provider>
+      {(row.reasoning?.length ?? 0) >= KEPT_THINKING && <p className="xn-zc-reasoning-cut" role="note">{tr('这段思考太长，只保留了前面 3.2 万字。')}</p>}</div>}
   </details>;
 }
 

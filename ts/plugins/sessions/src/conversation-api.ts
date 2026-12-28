@@ -26,16 +26,19 @@ function attachSidecars(options: SessionsApiOptions, s: Session, journal: Row): 
   if (rows.length) journal.message_subagents = rows;
 }
 async function paged(options: SessionsApiOptions, s: Session, rows: DisplayRow[], start: number, end: number, revision: string, project: (s: Session) => Promise<Row> | Row): Promise<Row> {
-  const display: unknown[] = [], indexes: (number | null)[] = [], annotations: Row = {}, reasoning: Row[] = [], timing: Row[] = [], local = new Map<number, number>();
+  const display: unknown[] = [], indexes: (number | null)[] = [], annotations: Row = {}, reasoning: Row[] = [], timing: Row[] = [], local = new Map<number, number>(), archived = new Map<string, number>();
   const savedAnnotations = isDict(s.message_annotations) ? s.message_annotations : {};
   for (const [index, [original, activeIndex]] of rows.slice(start, end).entries()) {
     const message = pyDeepCopy(original); if (isDict(message) && !Object.hasOwn(message, "_message_id")) message._message_id = messageIdentity(String(s.id), start + index, message);
     display.push(message); indexes.push(activeIndex);
+    if (activeIndex === null && isDict(message)) archived.set(String(message._message_id), index);
     if (activeIndex !== null) { local.set(activeIndex, index); const value = savedAnnotations[String(activeIndex)]; if (value != null) annotations[String(index)] = pyDeepCopy(value); }
   }
-  for (const r of Array.isArray(s.reasoning_history) ? s.reasoning_history : []) if (isDict(r) && isPyIntValue(r.message_index) && local.has(Number(r.message_index)) && typeof r.text === "string") reasoning.push({ message_index: local.get(Number(r.message_index)), text: r.text });
-  for (const r of Array.isArray(s.reasoning_timing) ? s.reasoning_timing : []) if (isDict(r) && isPyIntValue(r.message_index) && local.has(Number(r.message_index)) && typeof r.started_at === "string" && r.started_at && typeof r.ended_at === "string" && r.ended_at) timing.push({ message_index: local.get(Number(r.message_index)), started_at: pySlice(r.started_at, 40), ended_at: pySlice(r.ended_at, 40) });
-  const window = { start, end, total: rows.length, hasOlder: start > 0, olderCursor: start > 0 ? start : null, messageRevision: revision, historyRevision: s.history_revision ?? 0 }, turns = new Set(display.flatMap((m) => isDict(m) && typeof m._turn_id === "string" ? [m._turn_id] : []));
+  /** Where the row's message stands on this page: by its place while it is active, by its id once it is archived. */
+  const place = (r: Row): number | undefined => isPyIntValue(r.message_index) ? local.get(Number(r.message_index)) : typeof r.message_id === "string" ? archived.get(r.message_id) : undefined;
+  for (const r of Array.isArray(s.reasoning_history) ? s.reasoning_history : []) if (isDict(r) && place(r) !== undefined && typeof r.text === "string") reasoning.push({ message_index: place(r), text: r.text });
+  for (const r of Array.isArray(s.reasoning_timing) ? s.reasoning_timing : []) if (isDict(r) && place(r) !== undefined && typeof r.started_at === "string" && r.started_at && typeof r.ended_at === "string" && r.ended_at) timing.push({ message_index: place(r), started_at: pySlice(r.started_at, 40), ended_at: pySlice(r.ended_at, 40) });
+  const window = { start, end, total: rows.length, hasOlder: start > 0, olderCursor: start > 0 ? start : null, olderId: start > 0 ? messageIdentity(String(s.id), start - 1, rows[start - 1]![0]) : null, messageRevision: revision, historyRevision: s.history_revision ?? 0 }, turns = new Set(display.flatMap((m) => isDict(m) && typeof m._turn_id === "string" ? [m._turn_id] : []));
   const ids = callIds(rows.slice(start, end)), journal: Row = { id: s.id, status: s.status ?? null, task: s.task ?? null, messages: display, message_revision: revision, history_revision: s.history_revision ?? 0, message_window: { ...window, messageIndices: indexes }, message_annotations: annotations, reasoning_history: reasoning, reasoning_timing: timing, completion_history: (Array.isArray(s.completion_history) ? s.completion_history : []).filter((r) => isDict(r) && turns.has(String(r.turn_id))).map(pyDeepCopy), results: Object.fromEntries(Object.entries(isDict(s.results) ? s.results : {}).filter(([id]) => ids.has(id))) };
   if (isDict(s.completion) && turns.has(String(s.completion.turn_id))) journal.completion = pyDeepCopy(s.completion);
   // Display-only verdicts the tool_judge plugin recorded for this window's calls (shown on tool cards while it is effective).

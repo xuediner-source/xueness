@@ -21,9 +21,9 @@ Brave 默认地址为 `https://api.search.brave.com/res/v1/web/search`。SearchM
 
 ### FakeIP 代理
 
-如果代理使用 FakeIP，系统 DNS 可能把公网域名映射到 `198.18.0.0/15`。只有系统 DNS 的所有结果都在该 FakeIP 段、且你在设置中明确填写公开 DoH HTTPS DNS JSON 服务地址时，网络工具才会通过该服务解析目标域名。DoH 端点不能带凭据、查询参数或片段，必须返回 `application/dns-json`，并且连接超时最多 5 秒。
+代理使用 FakeIP 时，系统 DNS 会把公网域名都映射到 `198.18.0.0/15`。从 2026-12-27 起不用任何设置就能用：请求交给代理去连，TLS 证书仍必须属于这个域名；内网名字（`.local`、`.lan`、`.internal`、`.corp` 等，或没有点的名字）照样停下，因为看不出背后是谁。如果想用真实地址，可以在设置里填写公开 DoH HTTPS DNS JSON 服务地址；系统 DNS 的所有结果都在 FakeIP 段时，网络工具会改用它解析目标域名。DoH 端点不能带凭据、查询参数或片段，必须返回 `application/dns-json`，并且连接超时最多 5 秒。
 
-系统 DNS 返回的私网地址、私网和公网混合结果、FakeIP 和公网混合结果，以及其它非公网地址都会被阻止；DoH 应答也会执行相同的全记录公网检查。工具会固定连接到经检查的 IP，并仍按网址主机名验证 TLS 证书。WebFetch GET 可逐跳重新校验并跟随 HTTPS 重定向；搜索 POST 与 DoH 不跟随重定向。
+系统 DNS 返回的私网地址、私网和公网混合结果、FakeIP 和其它地址的混合结果，以及其它非公网地址都会被阻止；DoH 应答也会执行相同的全记录公网检查。工具会固定连接到经检查的 IP，并仍按网址主机名验证 TLS 证书。WebFetch GET 可逐跳重新校验并跟随 HTTPS 重定向；搜索 POST 与 DoH 不跟随重定向。
 
 ### 常见错误
 
@@ -31,7 +31,7 @@ Brave 默认地址为 `https://api.search.brave.com/res/v1/web/search`。SearchM
 | --- | --- |
 | `search_key_missing` | 在设置中保存服务密钥，或配置 `XUENESS_SEARCH_KEY`。 |
 | `search_endpoint_invalid` | 填写公开 HTTPS 搜索地址；检查端口、查询参数及 URL 凭据。 |
-| `fakeip_dns_blocked` | 检查代理 DNS 模式；只有确认使用 FakeIP 时才填写公开 DoH 地址。 |
+| `fakeip_dns_blocked` | 网址像是内网名字，而代理的 FakeIP 答案看不出背后是谁。请改用公开网站。 |
 | `ssrf_blocked` | 使用公开网站地址，检查域名是否解析到私网或混合地址。 |
 | `http_temporary` | 服务返回限流、超时或临时错误，可稍后重试。 |
 | `http_permanent` | 检查地址、服务请求格式或服务商权限；搜索 POST 重定向不会自动跟随。 |

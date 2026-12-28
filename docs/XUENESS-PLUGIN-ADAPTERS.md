@@ -1,6 +1,6 @@
 # 本机插件适配与安装状态（0.2.5）
 
-当前目录包含 38 个插件声明（35 个随应用内置的 bundled plugins + 3 个可从扩展市场按需下载的官方可选插件描述）与 12 项内置技能（4 项文档技能 `docx`/`pdf`/`pptx`/`xlsx`、可视化技能 `visualize`、6 项 Seagull 研究技能，以及 `ask-user-question`）。
+当前目录包含 45 个插件声明（38 个随应用内置的 bundled plugins + 7 个可从扩展市场按需下载的官方可选插件描述）与 12 项内置技能（4 项文档技能 `docx`/`pdf`/`pptx`/`xlsx`、可视化技能 `visualize`、6 项 Seagull 研究技能，以及 `ask-user-question`）。
 
 - **上下文透镜**（`context_lens`）：原生适配 dsh-context 0.77.0，默认启用，依赖 `sessions`/`providers`。侧栏“上下文透镜”或会话 `/context` 打开面板，设置 → 插件可关闭。它复用上游估算与文件活动算法，接入 Xueness 会话、真实供应商用量及请求生命周期；不需要另装 DeepSeek Harness/Cordis。具体能力、历史记录限制及来源见 [权限与插件说明](xueness-permission-modes.md) 和 [上游对照](../ts/plugins/context_lens/UPSTREAM.md)。
 

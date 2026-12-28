@@ -15,8 +15,9 @@ import type { WorkbenchPanel } from "../../xuenessPluginRegistry";
 import { DeliveryUnconfirmedError } from './submissionTransport';
 import { guideCurrentTurn, reserveQueuedMessageNow } from './steeringApi';
 import type { InputDelivery } from './CurrentTurnInput';
-import { actionableTurn, canAdmitSessionMutation, canAdmitSessionFollowup, queryOriginalPaneReceipts, sessionFollowupProof } from './CommandReceiptRecovery';
+import { actionableTurn, canAdmitSessionFollowup, queryOriginalPaneReceipts, sessionFollowupProof } from './CommandReceiptRecovery';
 import { manualCompactNotice, parseCompactCommand, requestManualCompact } from './manualCompact';
+import { launchReserved } from './startReserved';
 import { NOTICE_MS, SETTLE_MS, followupMessage, turnEndedMeanwhile, waitUntil } from './afterTurn';
 import { trackSessionId, type SessionActivity } from "./workbenchSessionState";
 import type { WorkbenchSessionData } from "./useWorkbenchSessionData";
@@ -115,8 +116,16 @@ export function useSessionSend({ activeId, activeIdRef, setActiveId, setPanel, i
         setQueueSubmittingSessions(new Set(queueSubmittingSessionsRef.current));
         setQueueError(previous => previous?.sessionId === targetSessionId ? null : previous);
         try {
-          const selected = getRunChoices();
-      if (input?.capabilities?.includes("browser.composer_operation") && isPluginEffective("browser")) selected.browser = true;
+          let selected = getRunChoices();
+          if (input?.capabilities?.includes("browser.composer_operation") && isPluginEffective("browser")) selected.browser = true;
+          if (selectedDelivery === 'startNow') {
+            // It starts a turn of its own, so its settings are confirmed before the old one is asked to stop.
+            const confirmed = await runPermission.ensure(selected, latest()?.permission_mode);
+            if (!confirmed || !here()) return false;
+            selected = confirmed;
+            setRunChoices(confirmed);
+            setChoices(confirmed);
+          }
           const prepared = await prepareComposer(text, input && { ...input, remote: selected.remote }, {
             session_id: targetSessionId,
             provider_id: selected.provider_id,
@@ -147,12 +156,11 @@ export function useSessionSend({ activeId, activeIdRef, setActiveId, setPanel, i
             if (!turnId) {
               setQueueError({ sessionId: targetSessionId, message: tr('无法立即发送：当前轮次已结束。消息已保留在队列中。') });
             } else {
-              const reserved = await reserveQueuedMessageNow(targetSessionId, queued.value.id, turnId, undefined, () => canAdmitSessionMutation(sessionCommands, targetSessionId, () => pluginEffectiveRef.current('sessions')));
-              if (!reserved.ok) {
-                setQueueError({ sessionId: targetSessionId, message: reserved.error });
-              } else {
-                setQueueError({ sessionId: targetSessionId, message: tr('消息已排到最前，并将在当前轮停止后启动。') });
-              }
+              // The turn to be replaced is often this page's own command, still without its answer: it does not stand in the way.
+              const reserved = await reserveQueuedMessageNow(targetSessionId, queued.value.id, turnId, undefined, () => canAdmitSessionFollowup(sessionCommands, targetSessionId, proof, followupCurrent));
+              if (!reserved.ok) setQueueError({ sessionId: targetSessionId, message: reserved.error });
+              // Not awaited: it lasts as long as the new turn, and the composer is free again now.
+              else void launchReserved({ sessionId: targetSessionId, queueId: queued.value.id, requestId: reserved.value.request_id, choices: selected, here: () => mountedRef.current && activeIdRef.current === targetSessionId }, activity, data);
             }
           }
           await loadActive(targetSessionId, false);

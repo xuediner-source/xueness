@@ -238,6 +238,9 @@ function isBlockedInternalTarget(url, host) {
   });
 }
 
+/** Names that only exist inside a home or a company. */
+const PRIVATE_NAME = /(?:^|\.)(?:local|localhost|localdomain|lan|home|internal|intranet|corp|private|home\.arpa)$/;
+
 async function allowedUrl(urlValue, { allowWs = false } = {}) {
   if (!allowWs && urlValue === 'about:blank') return true;
   const url = new URL(urlValue);
@@ -265,7 +268,8 @@ async function allowedUrl(urlValue, { allowWs = false } = {}) {
   const addresses = await lookup(host, { all: true });
   const allFakeIp = addresses.length > 0 && addresses.every(({ address }) => isIP(address) === 4 && inCidr4(address, ['198.18.0.0', 15]));
   if (allFakeIp) {
-    if (allowProxyFakeIp) return true;
+    // The address is the proxy's own and says nothing about the host. With https the certificate still has to belong to the name.
+    if (allowProxyFakeIp || secure && host.includes('.') && !PRIVATE_NAME.test(host)) return true;
     throw new Error('fakeip DNS answer blocked');
   }
   return addresses.length > 0 && addresses.every(({ address }) => {

@@ -1,4 +1,5 @@
 import type { ToolRendererId, ToolRow } from './toolRenderers';
+import { toolFacts } from './toolDetails';
 
 export const NATIVE_CARD_CHAR_LIMIT = 12_000;
 export const NATIVE_CARD_ITEM_LIMIT = 80;
@@ -22,7 +23,7 @@ export function safeNativeToolUrl(value: unknown): string | undefined {
  * child transcripts, credentials, arbitrary output objects or remote images. */
 export function nativeToolPayload(kind: ToolRendererId, row: ToolRow): NativeToolPayload {
   const result: NativeToolPayload = { fields: [], lines: [], truncated: false };
-  const output = record(row.output), input = record(row.input);
+  const output = toolFacts(row.output), input = record(row.input);
   let budget = NATIVE_CARD_CHAR_LIMIT;
   const text = (v: unknown, limit = 1200): string => {
     if (typeof v !== 'string') return '';
@@ -33,7 +34,7 @@ export function nativeToolPayload(kind: ToolRendererId, row: ToolRow): NativeToo
     return clipped;
   };
   const field = (label: string, v: unknown) => { const value = text(typeof v === 'number' && number(v) !== undefined ? String(v) : v); if (value) result.fields.push({ label, value }); };
-  const line = (v: unknown) => { const value = text(v, 4000); if (value) result.lines.push(value); };
+  const line = (v: unknown, limit = 4000) => { const value = text(v, limit); if (value) result.lines.push(value); };
   const status = (v: unknown) => typeof v === 'string' && statuses.has(v) ? v : undefined;
   const list = (v: unknown): unknown[] => {
     if (!Array.isArray(v)) return [];
@@ -53,6 +54,8 @@ export function nativeToolPayload(kind: ToolRendererId, row: ToolRow): NativeToo
     field('路径', output.path ?? input.path);
     field('搜索', output.pattern ?? input.pattern);
     field('结果数', number(output.count));
+    // The search tools answer with the text the model reads; older conversations hold a list.
+    line(output.output, NATIVE_CARD_CHAR_LIMIT);
     for (const entry of list(output.output)) {
       if (typeof entry === 'string') line(entry);
       else {
@@ -95,6 +98,7 @@ export function nativeToolPayload(kind: ToolRendererId, row: ToolRow): NativeToo
     if (row.name === 'background_logs') line(output.output ?? output.text ?? output.stdout);
     const saved = Array.isArray(output.saved) ? output.saved : output.saved ? [output.saved] : [];
     for (const raw of list(saved)) { const item = record(raw); line(item.name); }
+    if (!result.fields.length && !result.lines.length) line(output.output, NATIVE_CARD_CHAR_LIMIT);
   } else if (kind === 'task') {
     // Launch success means the call returned, never that the child completed.
     field('任务 ID', output.task_id ?? input.task_id);

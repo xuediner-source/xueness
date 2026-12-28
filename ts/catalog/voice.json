@@ -1,0 +1,31 @@
+{
+  "id": "voice",
+  "name": "实时语音",
+  "description": "一条麦克风通道，给要听吩咐的地方共用：测地线和系综的机器人。打开一次就一直听，说完停一下就算一句；录音一句一句发给你填的转写服务，Xueness 不保存。没填服务之前不录也不发。",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "defaultEnabled": true,
+  "dependencies": ["sessions"],
+  "tools": [],
+  "commands": [],
+  "panels": [],
+  "resources": [],
+  "capabilities": [],
+  "httpFamilies": ["voice"],
+  "modules": ["voice_settings", "voice_transcribe", "voice_api"],
+  "features": [
+    { "id": "voice.live", "name": "实时语音：麦克风打开一次就一直听着，自己分辨你说完没有，不用再点听写和发送", "nameEn": "Live voice: switched on once it keeps listening and tells by itself when you have finished; nothing to press before or after a sentence" },
+    { "id": "voice.partial", "name": "边说边出字，可关闭", "nameEn": "Words appear while you are still speaking; can be switched off" },
+    { "id": "voice.interrupt", "name": "你一开口，正在做事的测地线就停手；说完的话会打断它或机器人还没做完的那一轮", "nameEn": "Geodesic rests its hands as soon as you speak, and what you said interrupts its round, or the bot's, that is not finished" },
+    { "id": "voice.service", "name": "转写服务由你填（地址、密钥、模型名），本机的也行；可以先试接口", "nameEn": "You enter the transcription service (address, key, model name), one on this computer too, and can try it first" }
+  ],
+  "frontendModules": [
+    "plugins/voice/speech.ts",
+    "plugins/voice/microphone.ts",
+    "plugins/voice/voiceApi.ts",
+    "plugins/voice/LiveVoice.tsx",
+    "plugins/voice/voiceFor.tsx",
+    "plugins/voice/BotVoice.tsx",
+    "plugins/voice/VoiceSettings.tsx"
+  ]
+}

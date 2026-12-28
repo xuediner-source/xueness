@@ -3,16 +3,23 @@
  * and the model files; the host only lends it what it already has: a bounded, tool-free request to a text model the
  * user configured, the list of those models, and its look at the hardware. Without real model calls (`text` absent)
  * the plugin still draws from prompts the user writes.
+ *
+ * A caller that wants to look on hands over a `watch`: it hears the model's thinking and its answer piece by piece, and
+ * its signal ends the request at the provider. `streams` tells the plugin that this host does so.
  */
 import type { AgentProvider, Row } from "@xueness/agent";
 import { createOptionalHttpPort, createOptionalSlot, optionalInstalled, type OptionalHttpPort, type PluginSwitchBus } from "@xueness/kernel";
-import { auxiliaryModelAdmission, effectiveDefault, probeLocalHardware, requestAuxiliaryText, type ProfileStore } from "@xueness/plugin-providers";
+import { isDict } from "@xueness/contracts";
+import { auxiliaryModelAdmission, cloneHandoffProvider, effectiveDefault, probeLocalHardware, requestAuxiliaryText, runWithModelAdmission, type ProfileStore } from "@xueness/plugin-providers";
 import { hostModels } from "./model-catalog.ts";
 
 type Selection = { providerId: string | null; model: string | null };
 type TextModelRow = { providerId: string; model: string | null; name: string; source?: string };
+/** Told what the model thinks and writes while it does, and able to stop it. */
+interface Watch { signal: AbortSignal; onThinking(piece: string): void; onText(piece: string): void }
 interface ComfyuiPorts {
-  text?(model: Selection | null, messages: Row[], maxOutputTokens: number): Promise<string | null>;
+  text?(model: Selection | null, messages: Row[], maxOutputTokens: number, watch?: Watch): Promise<string | null>;
+  streams: true;
   textModels(): TextModelRow[];
   hardware(): ReturnType<typeof probeLocalHardware>;
 }
@@ -47,14 +54,34 @@ function textModels(profiles: ProfileStore): TextModelRow[] {
   return at > 0 ? [rows[at]!, ...rows.slice(0, at), ...rows.slice(at + 1)] : rows;
 }
 
+const TIMEOUT_MS = 300_000, MOST_CHARS = 60_000;
+/** The same bounded request as `requestAuxiliaryText`, with somebody looking on. Null for anything but a finished answer. */
+async function watchedText(provider: AgentProvider, messages: Row[], stateDir: string, maxOutputTokens: number, shutdown: AbortSignal, watch: Watch): Promise<string | null> {
+  const window = provider.contextWindow && Number.isInteger(provider.contextWindow) && provider.contextWindow > 0 ? Math.floor(provider.contextWindow / 2) : maxOutputTokens;
+  const client = cloneHandoffProvider(provider, Math.max(128, Math.min(maxOutputTokens, provider.maxOutputTokens || maxOutputTokens, window)));
+  client.requestDeadline = performance.now() / 1000 + TIMEOUT_MS / 1000;
+  let text = "";
+  const onDelta = (piece: unknown): void => { if (typeof piece !== "string" || !piece) return; text += piece; if (text.length > MOST_CHARS) throw new Error("auxiliary output exceeds bound"); watch.onText(piece); };
+  const onReasoningDelta = (piece: unknown): void => { if (typeof piece === "string" && piece) watch.onThinking(piece); };
+  const call = { signal: AbortSignal.any([shutdown, watch.signal, AbortSignal.timeout(TIMEOUT_MS)]), omitEmptyTools: true };
+  const answer = await runWithModelAdmission(auxiliaryModelAdmission(stateDir), provider, call.signal, async () => client.stream ? await client.stream(messages, [], { onDelta, onReasoningDelta }, call) : await client.complete(messages, [], call));
+  if (!isDict(answer) || Array.isArray(answer.tool_calls) && answer.tool_calls.length || answer._finish_reason != null && answer._finish_reason !== "stop") return null;
+  const whole = typeof answer.content === "string" && answer.content.trim() ? answer.content : text;
+  // A model that does not stream says everything at the end.
+  if (!text && whole) watch.onText(whole);
+  return whole && whole.length <= MOST_CHARS ? whole : null;
+}
+
 export function createOptionalComfyui(o: OptionalComfyuiOptions): OptionalHttpPort {
   const shutdown = new AbortController();
   const ports: ComfyuiPorts = {
     textModels: () => textModels(o.profiles),
     hardware: () => probeLocalHardware({ diskPath: o.stateDir }),
-    ...(o.resolveProvider ? { text: async (model, messages, maxOutputTokens) => {
+    streams: true,
+    ...(o.resolveProvider ? { text: async (model, messages, maxOutputTokens, watch) => {
       const provider = await o.resolveProvider!({ providerId: model?.providerId ?? null, model: model?.model ?? null, reasoningEffort: null }, "comfyui") as AgentProvider;
-      return requestAuxiliaryText(provider, messages, shutdown.signal, { admission: auxiliaryModelAdmission(o.stateDir), maxOutputTokens, timeoutMs: 300_000, maxChars: 60_000 });
+      if (watch) return watchedText(provider, messages, o.stateDir, maxOutputTokens, shutdown.signal, watch);
+      return requestAuxiliaryText(provider, messages, shutdown.signal, { admission: auxiliaryModelAdmission(o.stateDir), maxOutputTokens, timeoutMs: TIMEOUT_MS, maxChars: MOST_CHARS });
     } } : {}),
   };
   const slot = createOptionalSlot<ComfyuiModule, ReturnType<ComfyuiModule["createComfyui"]>>(o, "comfyui", (mod) => mod.createComfyui({

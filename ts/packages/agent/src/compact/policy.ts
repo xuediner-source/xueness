@@ -46,9 +46,18 @@ function positiveInt(value: number | undefined | null): number | undefined {
   return Math.floor(value);
 }
 
+/**
+ * ZCode's reserves are made for windows of 200K. Of a small window they leave less than the instructions and tools alone
+ * take (about 18K): of 48K only 14K, of 32K nothing, so every turn was condensed at once until the run stopped. Here
+ * the answer gets at most a quarter of the window and the buffer a tenth; from 128K on nothing differs from ZCode.
+ */
+function share(config: AutoCompactPolicyConfig, tokens: number, part: number): number {
+  const window = positiveInt(config.contextWindow) ?? DEFAULT_COMPACT_CONTEXT_WINDOW;
+  return window >= 128_000 ? tokens : Math.min(tokens, Math.floor(window / part));
+}
 export function getAutoCompactOutputReserveTokens(config: AutoCompactPolicyConfig = {}): number {
   const maxOutputTokens = positiveInt(config.maxOutputTokens);
-  return Math.min(maxOutputTokens ?? DEFAULT_AUTOCOMPACT_OUTPUT_RESERVE_TOKENS, PREFLIGHT_AUTOCOMPACT_OUTPUT_RESERVE_TOKENS);
+  return share(config, Math.min(maxOutputTokens ?? DEFAULT_AUTOCOMPACT_OUTPUT_RESERVE_TOKENS, PREFLIGHT_AUTOCOMPACT_OUTPUT_RESERVE_TOKENS), 4);
 }
 
 /** The provider window is shared by input and output; only the input side can be compacted. */
@@ -59,7 +68,7 @@ export function getEffectiveContextWindowSize(config: AutoCompactPolicyConfig = 
 }
 
 export function getAutoCompactThreshold(config: AutoCompactPolicyConfig = {}): number {
-  const buffer = positiveInt(config.bufferTokens) ?? AUTOCOMPACT_BUFFER_TOKENS;
+  const buffer = positiveInt(config.bufferTokens) ?? share(config, AUTOCOMPACT_BUFFER_TOKENS, 10);
   return Math.max(0, getEffectiveContextWindowSize(config) - buffer);
 }
 

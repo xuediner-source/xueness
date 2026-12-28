@@ -56,10 +56,14 @@ export function windowRequest(query: Row): WindowRequest | null {
 export function windowBounds(rows: DisplayRow[], request: WindowRequest): [number, number] {
   const end = request.tail ? rows.length : request.before;
   if (end > rows.length) throw new PyValueError("invalid conversation window");
-  const target = Math.max(0, end - request.limit);
+  let target = Math.max(0, end - request.limit);
   if (!target || target >= end) return [target, end];
-  let aligned = -1; for (let i = target; i < end; i++) { const message = rows[i]![0]; if (isDict(message) && message.role === "user") { aligned = i; break; } }
-  return [aligned >= 0 && aligned - target <= request.limit ? aligned : target, end];
+  const role = (i: number): unknown => { const message = rows[i]![0]; return isDict(message) ? message.role : null; };
+  // A turn is better begun with its request, if that is near. Waiting for one further on would leave out most of the page:
+  // right after a new message, everything but that message.
+  for (let i = target; i < end && i - target <= request.limit / 4; i++) if (role(i) === "user") return [i, end];
+  while (target > 0 && role(target) === "tool") target--;
+  return [target, end];
 }
 export function messageIdentity(sid: string, index: number, message: unknown): string {
   if (isDict(message) && typeof message._message_id === "string" && message._message_id) return message._message_id;

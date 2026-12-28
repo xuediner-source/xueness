@@ -60,7 +60,7 @@ function pruneSuffix(session: Row, messages: Row[], removed: Set<string>): void 
   else session.results = Object.fromEntries(Object.entries(session.results).filter(([id]) => calls.has(id)));
   if (isDict(session.message_annotations)) session.message_annotations = Object.fromEntries(Object.entries(session.message_annotations).filter(([index]) => /^\d+$/u.test(index) && Number(index) < messages.length));
   for (const key of ['reasoning_history', 'reasoning_timing'] as const) if (Array.isArray(session[key])) {
-    session[key] = (session[key] as unknown[]).filter((row) => isDict(row) && isPyIntValue(row.message_index) && Number(row.message_index) < messages.length && !(typeof row.message_id === 'string' && removed.has(row.message_id)));
+    session[key] = (session[key] as unknown[]).filter((row) => isDict(row) && (isPyIntValue(row.message_index) ? Number(row.message_index) < messages.length : typeof row.message_id === 'string') && !(typeof row.message_id === 'string' && removed.has(row.message_id)));
   }
   for (const key of ['completion_history', 'runtime_turn_history', 'runtime_activity_history', 'stream_history', 'tool_timings'] as const) if (Array.isArray(session[key])) {
     session[key] = (session[key] as unknown[]).filter((row) => {

@@ -1,0 +1,19 @@
+@layer plugins {
+.xn-voice { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--fg-subtle); font: 13px/1.4 var(--font-sans); }
+.xn-voice__button { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--fg-subtle); cursor: pointer; }
+.xn-voice__button:hover { background: var(--bg-hover); color: var(--fg); }
+.xn-voice__button:focus-visible { outline: 2px solid var(--focus-ring, var(--primary)); outline-offset: 1px; }
+.xn-voice__button:disabled { opacity: .45; cursor: default; }
+/* The workbench greys every pressed button inside a pane; this one has to stand out while the microphone is on. */
+.xn-voice .xn-voice__button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.xn-voice__line { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: min(46vw, 420px); }
+.xn-voice__line > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xn-voice__line[role="alert"] > span { white-space: normal; }
+.xn-voice[data-state="speaking"] .xn-voice__line { color: var(--fg); }
+.xn-voice__wave { flex: none; overflow: visible; }
+.xn-voice__wave polyline { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; }
+.xn-voice__wave circle { fill: currentColor; }
+.xn-voice__link { padding: 0; border: 0; background: none; color: var(--fg); font: inherit; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; cursor: pointer; }
+/* In a bar with other buttons the words get a line of their own on a narrow page. */
+@media (max-width: 640px) { .xn-voice__line { max-width: 60vw; } .xn-voice__wave { width: 48px; } }
+}

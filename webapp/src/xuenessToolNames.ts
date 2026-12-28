@@ -12,7 +12,8 @@ export const MODEL_TOOL_NAMES: Readonly<Record<string, string>> = Object.freeze(
   apply_patch: "ApplyPatch", skill_read: "Skill", task: "Agent",
 });
 
-const INTERNAL_BY_MODEL: ReadonlyMap<string, string> = new Map(Object.entries(MODEL_TOOL_NAMES).map(([internal, model]) => [model, internal]));
+/** On Windows the model sees the command tool as `PowerShell`. */
+const INTERNAL_BY_MODEL: ReadonlyMap<string, string> = new Map([...Object.entries(MODEL_TOOL_NAMES).map(([internal, model]): [string, string] => [model, internal]), ["PowerShell", "exec"]]);
 
 /** The Xueness name for a ZCode model name; any other name unchanged. */
 export function internalToolName(name: string): string {

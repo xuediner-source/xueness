@@ -4,11 +4,12 @@
 
 ## 默认网络与隐私边界
 
-- 默认仅允许公网 `https://`（每个请求校验证书/端口与 DNS 解析，拒绝内网、回环及 `198.18.0.0/15` FakeIP）。
+- 默认仅允许公网 `https://`（每个请求校验证书/端口与 DNS 解析，拒绝内网与回环）。
+- **FakeIP 代理**（Clash 等的 TUN/FakeIP 模式）：系统 DNS 把所有域名都解析成代理自己的 `198.18.x.x`，真正的连接由代理去做。从 2026-12-27 起（项目所有者决定），公网域名的 https 网页在这种情况下直接能打开，不用改设置：证书仍必须属于这个域名。没有加密的 http、直接写 `198.18.x.x` 的网址，以及内网名字（`.local`、`.lan`、`.internal`、`.corp` 等，或没有点的名字）仍要先打开下面的开关。
 - **浏览器运行策略**（`设置 → 浏览器` -> `GET/POST /api/browser/settings`，按 `<stateDir>/browser-settings.json` 持久化，默认全关；桌面版自带的浏览器读同一个文件。0.2.9 和更早的桌面版去错了文件夹，这些设置都不起作用）：
   - `headed`：切换有头浏览器窗口或无头后台运行；
   - `allowLocalhost`：显式放行本机开发服务（`http://localhost`、`127.0.0.1`、`::1`）；其它私网/LAN IP 仍保持禁止；
-  - `allowProxyFakeIp`：在 TUN/FakeIP 代理下按需放行 `198.18.0.0/15` 及代理 HTTP 目标。没开启时，工具会说明这是 VPN/TUN 代理的 DNS 造成的、重试没有用，并给出两个由用户决定的办法：打开这个开关（命令行用户在状态目录的 `browser-settings.json` 里写 `"allowProxyFakeIp": true`），或让代理返回真实地址；
+  - `allowProxyFakeIp`：在 TUN/FakeIP 代理下再放行没有加密的 http 网页、内网名字和 `198.18.0.0/15` 的地址。没开启而碰到这几种时，工具会说明重试没有用，并给出两个由用户决定的办法：打开这个开关（命令行用户在状态目录的 `browser-settings.json` 里写 `"allowProxyFakeIp": true`），或让代理返回真实地址；
   - `allowEvaluate`：显式开启后才允许 `browser_evaluate` 在页面上下文执行受控 JS 表达式（默认拒绝）。
 
 ## 浏览器组件的位置

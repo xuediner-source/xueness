@@ -100,7 +100,8 @@ export async function reservePromotion(queue: MessageQueue, sid: string, id: str
   for (const row of record.items as Row[]) {
     const p = row.promotion; if (!isDict(p)) continue;
     if (p.id === requestId) { if (p.fingerprint !== fp) throw new QueueConflict("request_id already used for different promotion"); if (p.state === "released") throw new QueueConflict("previous send-now reservation was released; try again"); return [p.receipt as Row, true]; }
-    if (["reserved", "claimed"].includes(String(p.state))) throw new QueueConflict("a queued message is already being sent now");
+    // One that is running already is the turn to be replaced, not another one on its way.
+    if (["reserved", "claimed"].includes(String(p.state)) && row.status !== "running") throw new QueueConflict("a queued message is already being sent now");
   }
   checkRevision(record, revision); if (!["queued", "paused"].includes(item.status)) throw new QueueConflict("queued message is already claimed");
   const receipt = { id, request_id: requestId, delivery: "startNow", state: "reserved", targetTurnId: turnId };

@@ -1,8 +1,9 @@
 /**
  * `bundled_plugins/network/transport.py`: every connection goes to an address
  * that passed an all-record public-IP check, TLS still verifies the requested
- * host, a configured DoH resolver is used only when the system answer is
- * FakeIP (198.18.0.0/15) alone, nothing follows redirects, bodies are capped.
+ * host, nothing follows redirects, bodies are capped. When the system answer is
+ * FakeIP (198.18.0.0/15) alone, a configured DoH resolver is asked; without one
+ * the proxy that gave the answer makes the connection.
  */
 import { pyDecodeUtf8, pyJsonDumps, pyJsonLoads, pySlice, isDict, isPyIntValue, pyLen } from "@xueness/contracts";
 import { NetworkError, type Row } from "./errors.ts";
@@ -48,7 +49,7 @@ export function checkedPublic(addresses: readonly unknown[]): string[] {
   for (const raw of addresses) {
     const address = parseIp(raw);
     if (!address) throw err("dns_answer_invalid", false, "目标 DNS 返回了无法识别的地址，已停止连接。");
-    if (!isGlobal(address)) throw err("ssrf_blocked", false, "目标解析到非公网地址，已按 SSRF 安全规则阻止请求。请改用公开网站；只有确认代理使用 FakeIP 时，才配置公开 DoH 解析服务。");
+    if (!isGlobal(address)) throw err("ssrf_blocked", false, "目标解析到非公网地址，已按 SSRF 安全规则阻止请求。请改用公开网站。");
     parsed.push(ipText(address));
   }
   return [...new Set(parsed)].sort();
@@ -107,11 +108,20 @@ async function dohAddresses(net: Net, host: string, endpoint: string, signal?: A
   }
 }
 
-/** `resolve_public`: the validated address set and where it came from. */
-export async function resolvePublic(net: Net, host: string, dohEndpoint = "", signal?: AbortSignal): Promise<[string[], "system" | "configured_doh"]> {
+/** Names that only exist inside a home or a company. */
+const PRIVATE_NAME = /(?:^|\.)(?:local|localhost|localdomain|lan|home|internal|intranet|corp|private|home\.arpa)\.?$/iu;
+export type AddressSource = "system" | "configured_doh" | "proxy";
+/**
+ * `resolve_public`: the validated address set and where it came from.
+ * A proxy in TUN or FakeIP mode answers every name with an address of its own and connects to the real host itself; the
+ * answer says nothing about the host. It is accepted for public names because everything here is https, whose certificate
+ * has to belong to the name.
+ */
+export async function resolvePublic(net: Net, host: string, dohEndpoint = "", signal?: AbortSignal): Promise<[string[], AddressSource]> {
   const addresses = await systemAddresses(net, host);
   if (fakeIpOnly(addresses)) {
-    if (!dohEndpoint) throw err("fakeip_dns_blocked", false, "系统 DNS 返回了 FakeIP 地址，已阻止请求。若代理使用 FakeIP，可在网络工具设置中明确填写公开 DoH HTTPS 解析服务；否则请调整代理的 DNS 模式。");
+    if (PRIVATE_NAME.test(host) || !host.includes(".")) throw err("fakeip_dns_blocked", false, "这个网址像是内网地址，而系统 DNS 返回的是代理的 FakeIP 地址，看不出背后是谁，已停止请求。");
+    if (!dohEndpoint) return [addresses, "proxy"];
     return [await dohAddresses(net, host, dohEndpoint, signal), "configured_doh"];
   }
   return [checkedPublic(addresses), "system"];
@@ -207,7 +217,7 @@ export async function fetchPage(net: Net, url: unknown, options: { headers?: Rec
       const { host, path, url: hopUrl } = current;
       reportHop("started", host, redirects);
       let response: HttpResponse | null = null;
-      let source: "system" | "configured_doh", raw: Buffer, kind: string;
+      let source: AddressSource, raw: Buffer, kind: string;
       try {
         const [addresses, resolvedBy] = await budget.wait(() => resolvePublic(net, host, options.dohEndpoint ?? "", budget.signal));
         source = resolvedBy;

@@ -7,7 +7,7 @@ import { internalToolName } from "../../xuenessToolNames";
 /** Stable renderer identities owned by the sessions feature.  The registry is
  * deliberately data-first: plugin state can select a renderer, but it cannot
  * inject executable code into the conversation. */
-export type ToolRendererId = "read" | "edit" | "exec" | "files" | "browser" | "os_cua" | "workflow" | "task" | "fallback";
+export type ToolRendererId = "read" | "edit" | "exec" | "files" | "browser" | "os_cua" | "workflow" | "task" | "plain" | "fallback";
 export type ToolRow = Extract<TimelineRow, { kind: "tool" }>;
 
 export type ToolRenderer = Readonly<{
@@ -66,11 +66,14 @@ const OS_CUA_RENDERER: ToolRenderer = Object.freeze({ id: 'os_cua', requiredPlug
 const WORKFLOW_RENDERER: ToolRenderer = Object.freeze({ id: 'workflow', requiredPlugins: required('sessions', 'workflows', 'files', 'shell'), matches: exact(NATIVE_TOOL_IDENTITIES.workflow), safeLabel: '工作流详情不可用' });
 const TASK_RENDERER: ToolRenderer = Object.freeze({ id: 'task', requiredPlugins: required('sessions', 'subagents', 'files'), matches: exact(NATIVE_TOOL_IDENTITIES.task), safeLabel: '子任务详情不可用' });
 
+/** Every tool without a card of its own: its input and what it answered, as text. */
+const PLAIN_RENDERER: ToolRenderer = Object.freeze({ id: "plain", requiredPlugins: required("sessions"), matches: () => true, safeLabel: "工具详情不可用" });
+/** The plugin that the step belongs to is switched off. */
 const FALLBACK_RENDERER: ToolRenderer = Object.freeze({
   id: "fallback",
   requiredPlugins: required(),
   matches: () => true,
-  safeLabel: "工具详情不可用",
+  safeLabel: "这一步所属的插件现在没有启用，打开它以后才能看详情。",
 });
 
 export const TOOL_RENDERER_ORDER: readonly ToolRenderer[] = Object.freeze([
@@ -78,7 +81,7 @@ export const TOOL_RENDERER_ORDER: readonly ToolRenderer[] = Object.freeze([
   EDIT_RENDERER,
   EXEC_RENDERER,
   FILES_RENDERER, BROWSER_RENDERER, OS_CUA_RENDERER, WORKFLOW_RENDERER, TASK_RENDERER,
-  FALLBACK_RENDERER,
+  PLAIN_RENDERER,
 ]);
 
 function dependenciesEffective(renderer: ToolRenderer, effectivePluginIds?: ReadonlySet<string>): boolean {
@@ -91,7 +94,7 @@ function dependenciesEffective(renderer: ToolRenderer, effectivePluginIds?: Read
 /** Resolve by stable tool identity and then enforce dependency effectiveness. */
 export function resolveToolRenderer(name: string, effectivePluginIds?: ReadonlySet<string>): ToolRenderer {
   const internal = internalToolName(name); // a ZCode name (Bash, Read…) picks the Xueness tool's renderer
-  const candidate = TOOL_RENDERER_ORDER.find(renderer => renderer.id !== "fallback" && renderer.matches(internal)) ?? FALLBACK_RENDERER;
+  const candidate = TOOL_RENDERER_ORDER.find(renderer => renderer.matches(internal)) ?? PLAIN_RENDERER;
   return dependenciesEffective(candidate, effectivePluginIds) ? candidate : FALLBACK_RENDERER;
 }
 

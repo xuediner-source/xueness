@@ -65,9 +65,9 @@ export async function loadConversationSnapshot(id: string, signal?: AbortSignal,
   } catch (error) { return {ok: false, error: toErrorMessage(error)}; }
 }
 
-export async function loadOlderConversationPage(id: string, before: number, revision: string,
+export async function loadOlderConversationPage(id: string, before: number, revision: string | undefined,
   signal?: AbortSignal, limit = 80): Promise<Result<ConversationSnapshot>> {
-  return loadConversationSnapshot(id, signal, {before, limit, revision});
+  return loadConversationSnapshot(id, signal, {before, limit, ...(revision ? {revision} : {})});
 }
 
 export async function loadFiles(id: string, signal?: AbortSignal): Promise<Result<WorkspaceListing>> {

@@ -15,6 +15,7 @@ import { loadShellConfig } from "@xueness/plugin-shell";
 import { readSwarmSettings } from "@xueness/plugin-swarm";
 import { readJudgeSettings } from "@xueness/plugin-tool_judge";
 import { readVisionSettings } from "@xueness/plugin-vision";
+import { readVoiceSettings } from "@xueness/plugin-voice";
 import { jsonEntries, noteUnreadable, readJsonObject } from "@xueness/sessions";
 
 /** Kinds of `<state>/resources` a person sets up by hand and would miss. */
@@ -23,7 +24,7 @@ const WATCHED = ["mcp", "hooks", "subagents", "commands"] as const;
 export function checkStateFiles(stateDir: string, profiles: ProfileStore): void {
   const owners: (() => unknown)[] = [
     () => switchesInForce(stateDir), () => loadSettings(stateDir), () => readRuntimeConfigUserPatch(stateDir), () => loadShellConfig(stateDir),
-    () => readBrowserPolicy(stateDir), () => readSwarmSettings(stateDir), () => readJudgeSettings(stateDir), () => readVisionSettings(stateDir),
+    () => readBrowserPolicy(stateDir), () => readSwarmSettings(stateDir), () => readJudgeSettings(stateDir), () => readVisionSettings(stateDir), () => readVoiceSettings(stateDir),
     () => networkSettings(stateDir, process.env),
     () => new Automations(stateDir).list(), () => new OffPeakQueue(stateDir).overview(), () => oceanStoreFor(stateDir).read(),
     () => { for (const name of jsonEntries(join(stateDir, "providers"))) if (profiles.read(name.slice(0, -5)) === null) noteUnreadable(stateDir, `providers/${name}`); },

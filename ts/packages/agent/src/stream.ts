@@ -1,7 +1,7 @@
 import { isDict, uuid4Hex } from "@xueness/contracts";
 import type { StreamObservers, ToolSnapshot } from "@xueness/providers";
 import { ProviderCancelled } from "@xueness/providers";
-import { settleReasoningTiming } from "@xueness/sessions";
+import { boundReasoning, settleReasoningTiming } from "@xueness/sessions";
 import type { AcceptedCallLike, DiscardedFragment } from "./accepted-call-ledger.ts";
 import type { AgentContext, Row } from "./types.ts";
 
@@ -42,6 +42,8 @@ export function archiveStream(context: AgentContext, record: Row): void {
 
 /** A new reply shows up on disk quickly; after that a snapshot a second is enough. Viewers in this process read the live session. */
 const FIRST_PROGRESS_MS = 200, PROGRESS_MS = 1000;
+/** How long a tool's input is written before it is shown without any text ahead of it. */
+const PRELUDE_SHOWN_MS = 700;
 
 /** One request's bounded progress; its snapshots are serialized and coalesced, and only its end is a logged revision. */
 export class RequestStream {
@@ -61,6 +63,7 @@ export class RequestStream {
   #closed = false;
   #committed = false;
   #toolPrelude = new Map<string, ToolSnapshot>();
+  #preludeSince: number | null = null;
   #acceptedCalls: AcceptedCallLike[] = [];
   #discardedFragments: DiscardedFragment[] = [];
   readonly #observerStarted = performance.now();
@@ -155,8 +158,11 @@ export class RequestStream {
       onToolDelta: (snapshot) => {
         if (this.#closed || this.#context.signal.aborted || this.#context.options.shouldStop?.()) return;
         this.#diagnostics.toolSnapshots = Number(this.#diagnostics.toolSnapshots) + 1;
-        if (this.#committed) this.#deliverTool(snapshot);
-        else this.#toolPrelude.set(this.#toolKey(snapshot), snapshot);
+        if (this.#committed) { this.#deliverTool(snapshot); return; }
+        this.#toolPrelude.set(this.#toolKey(snapshot), snapshot);
+        // Many models write the input of a tool without a word before it. What lasts is shown; a request that fails at once is tried again unseen.
+        this.#preludeSince ??= performance.now();
+        if (performance.now() - this.#preludeSince >= PRELUDE_SHOWN_MS) for (const held of this.#toolPrelude.values()) this.#deliverTool(held);
       },
       onDelta: (chunk) => {
         if (typeof chunk !== "string" || !chunk || this.#closed) return;
@@ -233,7 +239,7 @@ export class RequestStream {
       if (!Array.isArray(this.#context.session.reasoning_history)) this.#context.session.reasoning_history = [];
       const history = this.#context.session.reasoning_history as Row[];
       history.push({ message_index: messageIndex, text: sliceCodepoints(this.record.reasoning, REASONING_CODEPOINT_LIMIT).text });
-      history.splice(0, Math.max(0, history.length - 20));
+      boundReasoning(this.#context.session);
     }
     delete this.#context.session.streaming; settleReasoningTiming(this.#context.session); await this.#context.save();
   }

@@ -1,5 +1,5 @@
 /**
- * What the main model borrows, on one page: a judge for tool calls, eyes for pictures and web search.
+ * What the main model borrows, on one page: a judge for tool calls, eyes for pictures, web search and ears.
  * Each card shows what is in use right now and opens that helper's own settings below. The settings
  * belong to their plugins; this page only reads their state and mounts them. A part that was opened
  * stays mounted, so half-typed values survive a look at the next card.
@@ -10,16 +10,18 @@ import { FeatureUnavailable } from "../shared";
 import { hostOf, type SourceValue } from "../providers/ModelSource";
 import { readJudgeSettings } from "../tool_judge/toolJudgeApi";
 import { readVisionSettings } from "../vision/visionApi";
+import { readVoiceSettings } from "../voice/voiceApi";
 import "./helper-settings.css";
 
 const ToolJudgeSettings = lazy(() => import("../tool_judge/ToolJudgeSettings").then(module => ({ default: module.ToolJudgeSettings })));
 const VisionSettings = lazy(() => import("../vision/VisionSettings").then(module => ({ default: module.VisionSettings })));
+const VoiceSettings = lazy(() => import("../voice/VoiceSettings").then(module => ({ default: module.VoiceSettings })));
 const NetworkSettings = lazy(() => import("../network/NetworkSettings").then(module => ({ default: module.NetworkSettings })));
 
-export type HelperId = "tool_judge" | "vision" | "network";
+export type HelperId = "tool_judge" | "vision" | "network" | "voice";
 /** `part`: something is missing, or only the model-free half works. */
 export type HelperState = { level: "on" | "part" | "off"; text: string };
-const HELPERS: readonly { id: HelperId; title: string }[] = [{ id: "tool_judge", title: "工具调用判定" }, { id: "vision", title: "图片识别" }, { id: "network", title: "网络搜索" }];
+const HELPERS: readonly { id: HelperId; title: string }[] = [{ id: "tool_judge", title: "工具调用判定" }, { id: "vision", title: "图片识别" }, { id: "network", title: "网络搜索" }, { id: "voice", title: "实时语音" }];
 const SERVICES: Record<string, string> = { tavily: "Tavily", brave: "Brave Search", searxng: "SearXNG" };
 
 function modelText({ source, profile, endpoint }: SourceValue): string {
@@ -41,20 +43,27 @@ export async function readHelperState(id: HelperId): Promise<HelperState> {
     const text = modelText(await readVisionSettings());
     return text ? { level: "on", text } : { level: "off", text: tr("还没选模型") };
   }
+  if (id === "voice") {
+    const { endpoint } = await readVoiceSettings();
+    return endpoint ? { level: "on", text: `${endpoint.model} · ${hostOf(endpoint.baseUrl)}` } : { level: "off", text: tr("还没填转写服务") };
+  }
   const judge = await readJudgeSettings(), text = modelText(judge);
   return text ? { level: "on", text } : judge.preflightEnabled ? { level: "part", text: tr("只做前置检查") } : { level: "off", text: tr("已关闭") };
 }
 
-/** A gate with a gap, a lens with its focus, waves reaching three stations. */
+/** A gate with a gap, a lens with its focus, waves reaching three stations, a string that swings between two ends. */
 function Figure({ id }: { id: HelperId }): React.JSX.Element {
   return <svg className="xn-helper-card__figure" viewBox="0 0 64 36" aria-hidden="true">
     {id === "tool_judge" ? <><path d="M2 18h60" strokeDasharray="2 4" /><path d="M24 3v10M24 23v10M42 3v10M42 23v10" data-strong="" /><circle cx="9" cy="18" r="3" data-dot="" /></>
       : id === "vision" ? <><path d="M2 8h26L56 18M2 28h26L56 18M2 18h54" /><path d="M28 3c5 9 5 21 0 30c-5-9-5-21 0-30z" data-strong="" /><circle cx="56" cy="18" r="3" data-dot="" /></>
+        : id === "voice" ? <><path d="M4 18C14 2 20 2 32 18S50 34 60 18" data-strong="" /><path d="M4 18C14 10 20 10 32 18S50 26 60 18M4 18h56" /><circle cx="4" cy="18" r="3" data-dot="" /><circle cx="60" cy="18" r="3" data-dot="" /></>
         : <><path d="M18 10a11 11 0 0 1 0 16M26 5a19 19 0 0 1 0 26M34 1a27 27 0 0 1 0 34" /><circle cx="10" cy="18" r="3" data-dot="" /><path d="M54 6h6M56 18h6M54 30h6" data-strong="" /></>}
   </svg>;
 }
 
 let lastOpen: HelperId | null = null;
+/** The next time this page opens it shows this helper. */
+export function showHelper(id: HelperId): void { lastOpen = id; }
 
 export function HelperSettings({ isPluginEffective, disabled, onManagePlugins }: { isPluginEffective(id: string): boolean; disabled: boolean; onManagePlugins(): void }): React.JSX.Element {
   useLocale();
@@ -71,7 +80,7 @@ export function HelperSettings({ isPluginEffective, disabled, onManagePlugins }:
     live.current = true;
     for (const { id } of HELPERS) if (isPluginEffective(id)) refresh(id);
     return () => { live.current = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `effective` is what `isPluginEffective` says for these three
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `effective` is what `isPluginEffective` says for these four
   }, [effective, refresh]);
   const select = (id: HelperId) => { lastOpen = id; setOpen(id); setVisited(current => current.includes(id) ? current : [...current, id]); };
   const move = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -84,7 +93,7 @@ export function HelperSettings({ isPluginEffective, disabled, onManagePlugins }:
   const body = (id: HelperId, title: string) => {
     if (!isPluginEffective(id)) return <FeatureUnavailable feature={title} onManage={onManagePlugins} />;
     const props = { enabled: true, disabled, onSaved: () => refresh(id) };
-    return id === "tool_judge" ? <ToolJudgeSettings {...props} /> : id === "vision" ? <VisionSettings {...props} /> : <NetworkSettings {...props} />;
+    return id === "tool_judge" ? <ToolJudgeSettings {...props} /> : id === "vision" ? <VisionSettings {...props} /> : id === "voice" ? <VoiceSettings {...props} /> : <NetworkSettings {...props} />;
   };
   return <div className="xn-helpers" data-testid="helper-settings">
     <div className="xn-helpers__cards" role="tablist" aria-label={tr("主模型的帮手")} onKeyDown={move}>

@@ -20,6 +20,8 @@ export interface DeliveryRequirement extends Row {
   unchecked?: string[];
 }
 const textList = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 100 && value.every((s) => typeof s === "string" && !!pyStrip(s) && pyLen(s) <= 300);
+/** Source links belong into texts people read. Asked of a code file, a model writes some address into a comment to pass its own check. */
+const CODE_FILE = /\.(?:[cm]?[jt]sx?|py|rs|go|java|kt|swift|c|cc|cpp|h|hpp|cs|rb|php|lua|sh|bash|ps1|bat|sql|s?css|less|json|ya?ml|toml|ini|svg|vue|svelte)$/iu;
 export function normalizeDelivery(items: unknown): DeliveryRequirement[] {
   if (!Array.isArray(items) || items.length < 1 || items.length > MAX_DELIVERY_ITEMS) throw new PyValueError("delivery requirements must contain 1..40 items");
   const out: DeliveryRequirement[] = [], ids = new Set<string>();
@@ -35,7 +37,7 @@ export function normalizeDelivery(items: unknown): DeliveryRequirement[] {
     if (!textList(headings)) throw new PyValueError("invalid delivery headings");
     if (!textList(unchecked)) throw new PyValueError("invalid unchecked delivery notes");
     if (path === null && !markers.length && !headings.length && !Number(links)) throw new PyValueError("delivery must specify a path, at least one required content marker, or min_links >= 1");
-    ids.add(id); out.push({ id, label: pyStrip(label), path, contains: (markers as string[]).map(pyStrip), min_links: Number(links),
+    ids.add(id); out.push({ id, label: pyStrip(label), path, contains: (markers as string[]).map(pyStrip), min_links: path !== null && CODE_FILE.test(path) ? 0 : Number(links),
       ...headings.length ? { headings: headings.map(pyStrip) } : {}, ...unchecked.length ? { unchecked: unchecked.map(pyStrip) } : {} });
   }
   return out;

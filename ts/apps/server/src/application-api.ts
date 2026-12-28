@@ -34,6 +34,7 @@ import { createNetworkHttp, fetchPage, nodeNet } from "@xueness/plugin-network";
 import { toolJudgeHttpFor } from "./tool-judge-host.ts";
 import { createVisionHttp } from "@xueness/plugin-vision";
 import { visionTester } from "./vision-host.ts";
+import { createVoiceHttp } from "@xueness/plugin-voice";
 import { createSwarmSessionApi, createSwarmSettingsHttp, memberSessionsDirectory, readSwarmSettings, swarmActivity, SwarmService } from "@xueness/plugin-swarm";
 import { commandRuleIssue, createSwarmMemberRunner } from "./swarm-members.ts";
 import { createExtensionsHttp, downloadIndex, textPackageStore } from "@xueness/plugin-extensions";
@@ -179,7 +180,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
     text: (provider, prompt, signal, maxOutputTokens) => requestAuxiliaryText(provider, prompt, signal, { admission: auxiliaryModelAdmission(options.stateDir), maxOutputTokens, timeoutMs: 180_000, maxChars: 40_000 }) } : {} });
   const computer = createComputerControl({ ...(options.desktopBridge ? { bridge: options.desktopBridge } : {}), waiting: (sid) => sid === GEODESIC_SESSION ? !!geodesic.working()?.question : agent.liveApprovals.waiting(sid).length > 0,
     question: (sid) => sid === GEODESIC_SESSION ? geodesic.working()?.question ?? null : null, answer: (_sid, id, yes) => geodesic.answer(id, yes), plugin: (sid) => sid === GEODESIC_SESSION ? "geodesic" : null,
-    title: async (sid) => { if (sid === GEODESIC_SESSION) return geodesic.working()?.title ?? ""; const session = await store.load(sid); return String(session.title || session.task || ""); },
+    title: async (sid) => { if (sid === GEODESIC_SESSION) { const work = geodesic.working(); return work ? [work.by, work.title].filter(Boolean).join("：") : ""; } const session = await store.load(sid); return String(session.title || session.task || ""); },
     // The same stop as in the conversation; then what is under way is broken off at once.
     stop: async (sid) => { if (sid === GEODESIC_SESSION) { geodesic.stop(); return; } await sessions.dispatch("POST", ["api", "sessions", sid, "stop"], {}, {}); agent.cancel(sid); } });
   const agent = createAgentService({ ...options.agent, switchBus, desktopControl: computer.control, extensions: () => [tavernRoleplay.afterViews], viewExtensions: (_session, _policy, tools) => [tavernRoleplay.beforeViews, ensemble.extension(tools)], sessionRules: (session, tools) => ensemble.rules(session, tools), afterRun: (session, provider) => { ensemble.ran(session); tavernRoleplay.afterRun(session as Record<string, unknown>, provider); }, store, stateDir: options.stateDir, configEnv: env, enabled, approvals, mediaStore: media, desktopComputerUse: !!options.desktopToken && !!options.desktopBridge, allowModelRequests: options.allowReal, taskRegistry, workflowLauncher: workflowsAutomation.launcher, dynamicWorkflows, swarms, swarmModels: listSwarmModels, judgeProvider, visionProvider: judgeProvider, configuredModels: () => configuredModelIds(providers.store),
@@ -198,7 +199,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const comfyui = createOptionalComfyui({ stateDir: options.stateDir, enabled, env, switchBus, profiles: providers.store, ...options.allowReal === true ? { resolveProvider: agent.resolveProvider } : {} });
   const geodesic = createOptionalGeodesic({ stateDir: options.stateDir, enabled, switchBus, profiles: providers.store, control: computer.control, ...options.desktopToken && options.desktopBridge ? { bridge: options.desktopBridge } : {}, ...options.allowReal === true ? { resolveProvider: agent.resolveProvider } : {} });
   const ensemble = createOptionalEnsemble({ stateDir: options.stateDir, webRuns: options.webRuns, enabled, switchBus, profiles: providers.store, store, allowReal: options.allowReal === true, running, sessions: (method, parts, data) => sessions.dispatch(method, parts, {}, data) as never, approvals: () => agent.liveApprovals.waiting(), cancel: (sid) => { agent.cancel(sid); },
-    agentSettings: () => { const section = loadSettings(options.stateDir).agent; return isDict(section) ? section : {}; }, folders: () => workspaces.offeredRoots(), permitted: (path) => workspaces.resolveAllowed(path, true, allowedRoots()), ...options.allowReal === true ? { resolveProvider: agent.resolveProvider } : {} });
+    agentSettings: () => { const section = loadSettings(options.stateDir).agent; return isDict(section) ? section : {}; }, folders: () => workspaces.offeredRoots(), permitted: (path) => workspaces.resolveAllowed(path, true, allowedRoots()), screen: () => geodesic.screen(), ...options.allowReal === true ? { resolveProvider: agent.resolveProvider } : {} });
   /** A task is running in this folder or below it. */
   const busyRoot = (root: string): boolean => [...running].some((sid) => { try { const at = store.readJournal(sid).root; return typeof at === "string" && within(resolve(at), resolve(root)); } catch { return false; } });
   const lifecycle: LifecycleOptions = { store, stateDir: options.stateDir, enabled, allowReal: options.allowReal === true,
@@ -350,7 +351,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
       dispatch: async (m, p, q, d) => { const r = await (enabled("settings") ? runtimeConfigApiForRequest() : runtimeConfigApi).dispatch(m, p, q, d); onConfigMutation(m); return r; },
     },
     { id: "shell", routes: shellHttp.routes, owns: shellHttp.owns, dispatch: async (m, p, q, d) => { const r = await shellHttp.dispatch(m, p, q, d); onConfigMutation(m); return r; } },
-    networkHttp, swarmSettingsHttp, toolJudgeHttp, visionHttp, memoryHttp, filesHttp,
+    networkHttp, swarmSettingsHttp, toolJudgeHttp, visionHttp, createVoiceHttp({ stateDir: options.stateDir, enabled, allowReal: options.allowReal === true }), memoryHttp, filesHttp,
     {
       id: "extensions", routes: extensionsHttp.routes, owns: extensionsHttp.owns, lossless: extensionsHttp.lossless,
       dispatch: async (m, p, q, d) => {
