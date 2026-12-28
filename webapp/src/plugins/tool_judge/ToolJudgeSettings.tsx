@@ -4,10 +4,13 @@ import { Select } from "../../ui/Select";
 import { useModelOptions } from "../providers/ModelField";
 import { errorText, failureText, ModelSource, SaveState, useSourceSettings } from "../providers/ModelSource";
 import { modelChoiceLabel, type ModelOption } from "../providers/modelOptions";
+import { protocolInfo, useProtocols } from "../providers/protocols";
 import { SettingsGroup, SettingsRow } from "../settings/SettingsPrimitives";
 import { judgeOn, readJudgeSettings, readJudgeStats, saveJudgeSettings, testJudge, type JudgePatch, type JudgeRange, type JudgeSettings, type JudgeStats, type JudgeTest } from "./toolJudgeApi";
 import "./tool-judge.css";
 
+/** Models that chat, and those that only decide. */
+const KINDS = ["chat", "decision"] as const;
 const RANGES: [JudgeRange, string][] = [["7d", "7天"], ["30d", "30天"], ["all", "全部"]];
 const TIMEOUTS = [3, 5, 10, 20, 30, 60], LENGTHS = [512, 1024, 2048];
 const withCurrent = (values: readonly number[], current: number): number[] => [...new Set([...values, current])].sort((a, b) => a - b);
@@ -80,10 +83,10 @@ function JudgeStatsCard({ enabled }: { enabled: boolean }): React.JSX.Element {
 }
 
 /** The way of a tool call through its two gates; a gate that is off lets everything through. */
-function JudgePath({ settings, options }: { settings: JudgeSettings; options: readonly ModelOption[] }): React.JSX.Element {
+function JudgePath({ settings, options, decides }: { settings: JudgeSettings; options: readonly ModelOption[]; decides: boolean }): React.JSX.Element {
   const on = judgeOn(settings);
   const model = settings.source === "endpoint" ? settings.endpoint?.model : settings.profile ? modelChoiceLabel(options, settings.profile.providerId, settings.profile.model) : "";
-  const act = settings.applyRepairs && settings.applyRejects ? tr("可以修正或拦下") : settings.applyRepairs ? tr("可以修正") : settings.applyRejects ? tr("可以拦下一次") : tr("只给建议");
+  const repairs = settings.applyRepairs && !decides, act = repairs && settings.applyRejects ? tr("可以修正或拦下") : repairs ? tr("可以修正") : settings.applyRejects ? tr("可以拦下一次") : tr("只给建议");
   return <ol className="xn-judge-path" aria-label={tr("一次工具调用经过的检查")}>
     <li data-kind="end" data-on=""><strong>{tr("发起调用")}</strong></li>
     <li data-kind="gate" data-on={settings.preflightEnabled || undefined}><strong>{tr("前置检查")}</strong><small>{settings.preflightEnabled ? tr("本机规则，不用模型") : tr("已关闭")}</small></li>
@@ -104,9 +107,12 @@ type Props = { enabled: boolean; disabled?: boolean; onSaved?(): void };
 
 export function ToolJudgeSettings({ enabled, disabled = false, onSaved }: Props): React.JSX.Element {
   useLocale();
-  const { options, setOptions, error: optionsError } = useModelOptions(enabled);
+  useProtocols(enabled);
+  const { options, setOptions, error: optionsError } = useModelOptions(enabled, KINDS);
   const { settings, saving, testing, tested, error, saved, save, test } = useSourceSettings<JudgeSettings, JudgePatch, JudgeTest>({ enabled,
     read: readJudgeSettings, save: saveJudgeSettings, test: testJudge, failed: text => ({ ok: false, error: text }), onSaved });
+  // One that only decides says right or wrong with a probability; it writes nothing, so it can not put arguments right.
+  const decides = (settings?.source === "endpoint" ? protocolInfo(settings.endpoint?.protocol).kind : options.find(option => option.providerId === settings?.profile?.providerId)?.kind) === "decision";
 
   if (!enabled) return <section className="xn-helper" data-testid="tool-judge-settings"><p>{tr("工具调用判定已关闭；保存的设置仍会保留。")}</p></section>;
   const locked = disabled || saving || testing, chosen = !!settings && judgeOn(settings), timeout = (settings?.timeoutMs ?? 10_000) / 1000;
@@ -116,12 +122,12 @@ export function ToolJudgeSettings({ enabled, disabled = false, onSaved }: Props)
     <p>{tr("高风险的工具调用在执行前先过两道检查。它不是权限闸门：判定慢了或不可用，调用照常执行。")}</p>
     {error && <p className="xn-helper__error" role="alert">{error}</p>}
     {!settings ? !error && <p role="status">{tr("正在读取判定设置…")}</p> : <>
-      <JudgePath settings={settings} options={options} />
+      <JudgePath settings={settings} options={options} decides={decides} />
       <SettingsGroup>
         <SettingsRow label={tr("前置检查")} description={tr("不用模型。执行前拦下无效参数、不存在的路径、过期的读取、PowerShell 不支持的写法和连续重复的失败。")} control={toggle(tr("前置检查"), "preflightEnabled")} />
       </SettingsGroup>
-      <ModelSource value={settings} label={tr("判定模型")} sourceLabel={tr("判定模型来自哪里")} offLabel={tr("未选择（只做前置检查）")} hint={tr("要快、要守格式，小模型就够用，本机的也可以。每一步最多问它一次。")}
-        modelPlaceholder={tr("填服务商文档里的模型名")} options={options} optionsError={optionsError} onOptions={setOptions} locked={locked} onSave={save}>
+      <ModelSource value={settings} label={tr("判定模型")} sourceLabel={tr("判定模型来自哪里")} offLabel={tr("未选择（只做前置检查）")} hint={tr("要快、要守格式，小模型就够用，本机的也可以。每一步最多问它一次。MOBIUS、Jev 这类决策模型最合适：只判对错，回得很快。")}
+        modelPlaceholder={tr("填服务商文档里的模型名")} options={options} optionsError={optionsError} onOptions={setOptions} kinds={KINDS} locked={locked} onSave={save}>
         <div className="xn-try">
           <button type="button" disabled={locked} onClick={() => void test()}>{testing ? tr("正在判定…") : tr("试判一条命令")}</button>
           <code>{TEST_COMMAND}</code>
@@ -129,12 +135,12 @@ export function ToolJudgeSettings({ enabled, disabled = false, onSaved }: Props)
         </div>
       </ModelSource>
       <SettingsGroup>
-        <SettingsRow label={tr("允许修正参数")} description={chosen ? tr("写错一点点的路径或参数，改好再执行。关闭时只提醒。") : tr("先选一个判定模型。")} control={toggle(tr("允许修正参数"), "applyRepairs", !chosen)} />
+        <SettingsRow label={tr("允许修正参数")} description={decides ? tr("决策模型只判对错，不会改参数，所以这一项用不上。") : chosen ? tr("写错一点点的路径或参数，改好再执行。关闭时只提醒。") : tr("先选一个判定模型。")} control={toggle(tr("允许修正参数"), "applyRepairs", !chosen || decides)} />
         <SettingsRow label={tr("允许拦下一次")} description={chosen ? tr("明显会失败的调用先拦一次；主模型原样再来一次就放行。关闭时只提醒。") : tr("先选一个判定模型。")} control={toggle(tr("允许拦下一次"), "applyRejects", !chosen)} />
         <SettingsRow label={tr("最多等多久")} description={tr("超过就不等了，调用照常执行。")} control={<Select aria-label={tr("最多等多久")} value={String(timeout)} disabled={locked || !chosen} onChange={event => void save({ timeoutMs: Number(event.target.value) * 1000 })}>
           {withCurrent(TIMEOUTS, timeout).map(value => <option key={value} value={String(value)}>{tf("{0} 秒", [value])}</option>)}</Select>} />
-        <SettingsRow label={tr("回答最长")} description={tr("会先思考的模型要留多一点，不然还没说出结论就断了。")} control={<Select aria-label={tr("回答最长")} value={String(settings.maxOutputTokens)} disabled={locked || !chosen} onChange={event => void save({ maxOutputTokens: Number(event.target.value) })}>
-          {withCurrent(LENGTHS, settings.maxOutputTokens).map(value => <option key={value} value={String(value)}>{tf("{0} 个 token", [value])}</option>)}</Select>} />
+        {!decides && <SettingsRow label={tr("回答最长")} description={tr("会先思考的模型要留多一点，不然还没说出结论就断了。")} control={<Select aria-label={tr("回答最长")} value={String(settings.maxOutputTokens)} disabled={locked || !chosen} onChange={event => void save({ maxOutputTokens: Number(event.target.value) })}>
+          {withCurrent(LENGTHS, settings.maxOutputTokens).map(value => <option key={value} value={String(value)}>{tf("{0} 个 token", [value])}</option>)}</Select>} />}
       </SettingsGroup>
       <SaveState saving={saving} saved={saved} />
       <JudgeStatsCard enabled={enabled} />

@@ -632,6 +632,7 @@
 .xn-provider-field {
   display: grid ;
   min-width: 0;
+  align-content: start;
   align-items: stretch ;
   gap: 6px ;
   color: var(--fg-subtle) ;
@@ -683,6 +684,7 @@
 }
 
 .xn-provider-field .xn-select {
+  justify-content: space-between;
   width: 100%;
   height: 35px;
   border-radius: 8px;

@@ -3,7 +3,7 @@
  * it is switched off, so that the sign of the system for "somebody listens" is always true.
  */
 import { Listener, RATE, resample, STEP, wav } from "./speech";
-import { readVoiceSettings, transcribe } from "./voiceApi";
+import { readVoiceSettings, transcribe, voiceReady } from "./voiceApi";
 
 export type VoiceState = "off" | "starting" | "listening" | "speaking" | "writing";
 /** `none`: no service was entered. `denied`: the microphone may not be used. `missing`: there is none. */
@@ -39,7 +39,7 @@ export async function start(owner: string, ear: () => VoiceEar): Promise<void> {
   stop(); set({ owner, state: "starting", heard: "", trouble: null });
   const mine = (): boolean => now.owner === owner && now.state !== "off", fail = (code: VoiceTrouble["code"], text = ""): void => { if (mine()) { stop(); set({ trouble: { code, text } }); } };
   let partial = true;
-  try { const settings = await readVoiceSettings(); partial = settings.partial; if (!settings.endpoint) { fail("none"); return; } } catch (error) { fail("service", words(error)); return; }
+  try { const settings = await readVoiceSettings(); partial = settings.partial; if (!voiceReady(settings)) { fail("none"); return; } } catch (error) { fail("service", words(error)); return; }
   if (!mine()) return;
   let stream: MediaStream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); }

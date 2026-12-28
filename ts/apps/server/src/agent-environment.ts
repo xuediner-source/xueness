@@ -19,11 +19,11 @@ import { createNetwork, network, type Net } from "@xueness/plugin-network";
 import { createOffice, office } from "@xueness/plugin-office";
 import { createOsCua, osCua, type DesktopControl } from "@xueness/plugin-os_cua";
 import { createPlanning, planning, type PlanModePort } from "@xueness/plugin-planning";
-import { createProviderResultTools, ProfileStore, providers } from "@xueness/plugin-providers";
+import { chatProfiles, createProviderResultTools, ProfileStore, providers } from "@xueness/plugin-providers";
 import { createRemote, remote } from "@xueness/plugin-remote";
 import { createSessions, normalizeQuestions, QUESTION_SCHEMA } from "@xueness/plugin-sessions";
 import type { RuntimeConfigPatch } from "@xueness/plugin-settings";
-import { createShell, shell, type ShellRuntimeBinding } from "@xueness/plugin-shell";
+import { createShell, shell, type LiveShellTasks, type ShellRuntimeBinding } from "@xueness/plugin-shell";
 import { BUNDLED_SKILLS_DIR, createSkills, skills } from "@xueness/plugin-skills";
 import { createSubagents, subagents, subagentsBinding, type SubagentsBinding } from "@xueness/plugin-subagents";
 import { createSwarm, swarm, type SwarmModelOption, type SwarmService } from "@xueness/plugin-swarm";
@@ -79,6 +79,8 @@ export interface AgentEnvironmentInput {
   swarms?: SwarmService | null;
   swarmModels?: () => readonly SwarmModelOption[];
   visionProvider?: VisionResolver;
+  /** Where this conversation's background commands are reported. */
+  shellTasks?: LiveShellTasks;
 }
 
 export function knownAgentTools(): string[] {
@@ -112,7 +114,7 @@ export async function createAgentEnvironment(input: AgentEnvironmentInput): Prom
   const desktopCua = createOsCua({ stateDir, desktop: { enabled: desktopCuaEnabled, session: () => current.session, ...(input.desktopControl ? { control: input.desktopControl } : {}) } });
   const host = new PluginHost(kernel, [
     files, desktop, desktopCua,
-    createShell(shellBinding, { stateDir }),
+    createShell(shellBinding, { stateDir, ...(input.shellTasks ? { live: input.shellTasks.of({ sessionId: sid }) } : {}) }),
     createProviderResultTools(() => current.session, {
       // F02.02: the search sees the live kernel catalog projected to identity and
       // exposure metadata (registered = enabled plugins), and the run's provider
@@ -148,7 +150,7 @@ export async function createAgentEnvironment(input: AgentEnvironmentInput): Prom
     createMemory({ stateDir }),
     createSwarm({
       service: () => input.swarms ?? null, commandIssue: commandRuleIssue, foldCase: process.platform === "win32",
-      listModels: input.swarmModels ?? (() => new ProfileStore(stateDir).list().map((p) => ({
+      listModels: input.swarmModels ?? (() => chatProfiles(new ProfileStore(stateDir).list()).map((p) => ({
         providerId: String(p.id),
         model: typeof p.model === "string" && p.model ? p.model : null,
         name: typeof p.name === "string" ? p.name : String(p.id),

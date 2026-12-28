@@ -12,6 +12,8 @@ import {
   ENVIRONMENT_KEY, errorText, NEW_PROVIDER_KEY, newProviderDraftChanged, providerDraftFromSummary, providerSavePayload, validateProviderDraft,
 } from './providerDraft';
 import type { ProviderDraft } from './providerDraft';
+import { protocolInfo } from './protocols';
+import { useForHelper as putToUse } from './helperUse';
 import '../../styles/operations.css';
 import '../../styles/provider-settings.css';
 
@@ -185,6 +187,12 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
     setError('');
   };
 
+  const chooseForHelper = async (provider: ProviderSummary) => {
+    setBusy(true); setNotice(''); setError('');
+    const said = await putToUse(provider).then(setNotice, reason => errorText(reason));
+    if (mountedRef.current) { setBusy(false); if (said) setError(said); }
+  };
+
   const runConnectionTest = async (id: string) => {
     setTestingProviderId(id);
     setConnectionTest({ id });
@@ -265,8 +273,8 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
   };
 
   const runModelDiscovery = async (id: string) => {
-    if (!currentProvider || currentProvider.id !== id || currentProvider.protocol === 'anthropic'
-      || draft.protocol !== 'openai' || currentDraftChanged || busy || testingProviderId) return;
+    if (!currentProvider || currentProvider.id !== id || !protocolInfo(currentProvider.protocol).lists
+      || currentDraftChanged || busy || testingProviderId) return;
     const requestId = ++discoveryRequest.current;
     setDiscoveringProviderId(id);
     setDiscovery({ id, models: [] });
@@ -278,11 +286,9 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
       const message = errorText(reason), told = modelFailureText((reason as { payload?: unknown } | null)?.payload);
       if (mountedRef.current && discoveryRequest.current === requestId) setDiscovery({ id, models: [], error: told ? told : message.includes('real model requests are disabled')
         ? tr('服务端已关闭模型请求。')
-        : message.includes('not supported for Anthropic')
-          ? tr('模型发现暂不支持 Anthropic 配置。')
-          : message.includes('details suppressed')
-            ? tr('发现模型失败，请检查 API 地址、密钥和服务商响应。')
-            : message });
+        : message.includes('details suppressed')
+          ? tr('发现模型失败，请检查 API 地址、密钥和服务商响应。')
+          : message });
     } finally {
       if (mountedRef.current && discoveryRequest.current === requestId) setDiscoveringProviderId('');
     }
@@ -400,7 +406,7 @@ export function ModelManager({ onSelect, runtimeMonitorEnabled = false, focusPro
           onDraftChange={setDraft}
           runtimeMonitorEnabled={runtimeMonitorEnabled}
           onSave={submit}
-          onUse={() => currentProvider && chooseForRun(currentProvider.id, currentProvider.name)}
+          onUse={() => { if (currentProvider?.kind) void chooseForHelper(currentProvider); else if (currentProvider) chooseForRun(currentProvider.id, currentProvider.name); }}
           onTest={() => currentProvider && void runConnectionTest(currentProvider.id)}
           onDiscover={() => currentProvider && void runModelDiscovery(currentProvider.id)}
           onSelectDiscoveredModel={model => setDraft(current => ({ ...current, model }))}

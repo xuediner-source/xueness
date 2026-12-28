@@ -1,6 +1,6 @@
 /** One piece of speech to the person's own transcription service, and the words that came back. Nothing of it is stored. */
-import { isDict } from "@xueness/contracts";
-import { ENDPOINT_KEY_MISSING, ENDPOINT_UNREACHABLE, ENDPOINT_UNREADABLE, isLoopbackHost, type ModelEndpoint } from "@xueness/sessions";
+import { protocolOf, serviceMessage, type ServiceTarget } from "@xueness/providers";
+import { ENDPOINT_KEY_MISSING, ENDPOINT_UNREACHABLE, ENDPOINT_UNREADABLE, isLoopbackHost } from "@xueness/sessions";
 import type { Language } from "./settings.ts";
 
 /** A minute of 16-bit mono speech at 16,000 samples a second, and its header. */
@@ -23,27 +23,24 @@ export function cleanWords(text: string): string {
 }
 
 const reasonOf = (value: unknown, key: string): string | null => {
-  const error = isDict(value) ? isDict(value.error) ? value.error.message : value.error ?? value.message : null;
-  if (typeof error !== "string" || !error.trim()) return null;
-  const line = error.replace(/\s+/gu, " ").trim();
-  return Array.from(key ? line.replaceAll(key, "…") : line).slice(0, 200).join("").replace(/\b(?:sk|key|token)-[A-Za-z0-9_-]{8,}/gu, "…");
+  const line = serviceMessage(value).replace(/\s+/gu, " ").trim();
+  return line ? Array.from(key ? line.replaceAll(key, "…") : line).slice(0, 200).join("").replace(/\b(?:sk|key|token)-[A-Za-z0-9_-]{8,}/gu, "…") : null;
 };
 const refused = (more: { status?: number; reason?: string | null; code?: string }): Error => Object.assign(new Error("the transcription service refused the request"), { status: null, reason: null, ...more });
 
-export async function transcribe(endpoint: ModelEndpoint, key: string, audio: Buffer, { language, signal, fetchImpl = fetch }: { language: Language; signal?: AbortSignal; fetchImpl?: typeof fetch }): Promise<string> {
-  if (!key && !isLoopbackHost(new URL(endpoint.baseUrl).hostname)) throw refused({ code: ENDPOINT_KEY_MISSING });
-  const form = new FormData();
-  form.set("file", new Blob([new Uint8Array(audio)], { type: "audio/wav" }), "speech.wav"); form.set("model", endpoint.model); form.set("response_format", "json");
-  if (language !== "auto") form.set("language", language);
-  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+export async function transcribe(target: ServiceTarget, audio: Buffer, { language, signal, fetchImpl = fetch }: { language: Language; signal?: AbortSignal; fetchImpl?: typeof fetch }): Promise<string> {
+  const wire = protocolOf(target.protocol)?.audio, { key } = target;
+  if (!wire) throw refused({ code: ENDPOINT_UNREADABLE });
+  if (!key && !isLoopbackHost(new URL(target.base).hostname)) throw refused({ code: ENDPOINT_KEY_MISSING });
+  const { url, headers, body: sent } = wire.request(target, { bytes: audio, mime: "audio/wav", filename: "speech.wav" }, language === "auto" ? null : language), timeout = AbortSignal.timeout(TIMEOUT_MS);
   let response: Response;
-  try { response = await fetchImpl(`${endpoint.baseUrl}/audio/transcriptions`, { method: "POST", redirect: "error", headers: key ? { authorization: `Bearer ${key}` } : {}, body: form, signal: signal ? AbortSignal.any([signal, timeout]) : timeout }); }
+  try { response = await fetchImpl(url, { method: "POST", redirect: "error", headers, body: new Uint8Array(sent), signal: signal ? AbortSignal.any([signal, timeout]) : timeout }); }
   catch (error) { if (signal?.aborted || (error as Error).name === "TimeoutError") throw error; throw refused({ code: ENDPOINT_UNREACHABLE }); }
   const body = (await response.text()).slice(0, MAX_REPLY);
   let value: unknown = null;
   try { value = JSON.parse(body); } catch { /* some answer with plain text */ }
   if (!response.ok) throw refused({ status: response.status, reason: reasonOf(value, key) });
-  if (isDict(value) && typeof value.text === "string") return cleanWords(value.text);
-  if (value === null && !/^\s*</u.test(body)) return cleanWords(body);
-  throw refused({ code: ENDPOINT_UNREADABLE });
+  const words = value === null ? /^\s*</u.test(body) ? null : body : wire.words(value);
+  if (words === null) throw refused({ code: ENDPOINT_UNREADABLE });
+  return cleanWords(words);
 }

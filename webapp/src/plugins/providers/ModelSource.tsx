@@ -7,26 +7,17 @@ import { getLocale, t as tr, tf } from "../../i18n";
 import { Select } from "../../ui/Select";
 import { ModelField } from "./ModelField";
 import type { ModelOption } from "./modelOptions";
+import { protocolOptions, ServiceChips } from "./ProtocolChoice";
+import { FIRST_OF, placeAfterMove, placeOf, protocolInfo, said, useProtocols, type ModelKind } from "./protocols";
 import "./model-source.css";
 
-export type OwnEndpoint = { protocol: "openai" | "anthropic"; baseUrl: string; model: string };
+export type OwnEndpoint = { protocol: string; baseUrl: string; model: string };
 /** The key itself never comes back; `hasKey` says one is stored for this address. */
 export type StoredEndpoint = OwnEndpoint & { hasKey: boolean };
 export type SourceValue = { source: "profile" | "endpoint"; profile: { providerId: string; model: string | null } | null; endpoint: StoredEndpoint | null };
 /** `apiKey`: text stores it, null removes it, left out keeps the stored one. */
 export type SourcePatch = Partial<Pick<SourceValue, "source" | "profile">> & { endpoint?: OwnEndpoint | null; apiKey?: string | null };
 
-/** Base addresses of services that speak the OpenAI protocol; the model name still comes from the service's own list. */
-export const SERVICE_ADDRESSES = [
-  { label: "阿里百炼", url: "https://dashscope.aliyuncs.com/compatible-mode/v1" },
-  { label: "智谱", url: "https://open.bigmodel.cn/api/paas/v4" },
-  { label: "硅基流动", url: "https://api.siliconflow.cn/v1" },
-  { label: "DeepSeek", url: "https://api.deepseek.com/v1" },
-  { label: "OpenAI", url: "https://api.openai.com/v1" },
-  { label: "Ollama", url: "http://127.0.0.1:11434/v1" },
-  { label: "LM Studio", url: "http://127.0.0.1:1234/v1" },
-] as const;
-const EMPTY: OwnEndpoint = { protocol: "openai", baseUrl: "", model: "" };
 export const errorText = (cause: unknown): string => cause instanceof Error ? cause.message : String(cause);
 export const hostOf = (address: string): string => { try { return new URL(address).host; } catch { return address; } };
 
@@ -45,6 +36,7 @@ export function failureText({ error, refusal }: FailedTest): string {
   return [tf(known, [refusal.status ?? ""]), refusal.pictures ? tr("这个模型可能不支持图片。") : "", refusal.reason ? tf("接口的说明：「{0}」", [refusal.reason]) : ""].filter(Boolean).join(getLocale() === "en" ? " " : "");
 }
 
+const CHAT: readonly ModelKind[] = ["chat"];
 /** Two or more choices as cards; exactly one is on. */
 export function ChoiceCards<T extends string>({ label, value, options, disabled, onChange }: {
   label: string; value: T; options: readonly { id: T; title: string; hint: string }[]; disabled?: boolean; onChange(next: T): void;
@@ -64,9 +56,10 @@ export function ChoiceCards<T extends string>({ label, value, options, disabled,
 }
 
 /** The user's own endpoint: saved together, because a half-filled one cannot answer. */
-function EndpointForm({ stored, locked, modelPlaceholder, onSave }: { stored: StoredEndpoint | null; locked: boolean; modelPlaceholder: string; onSave(patch: SourcePatch): Promise<boolean> }): React.JSX.Element {
-  const [draft, setDraft] = useState<OwnEndpoint>(stored ? { protocol: stored.protocol, baseUrl: stored.baseUrl, model: stored.model } : EMPTY);
+function EndpointForm({ stored, locked, kinds, modelPlaceholder, removable, onSave }: { stored: StoredEndpoint | null; locked: boolean; kinds: readonly ModelKind[]; modelPlaceholder: string; removable?: boolean; onSave(patch: SourcePatch): Promise<boolean> }): React.JSX.Element {
+  const [draft, setDraft] = useState<OwnEndpoint>(stored ? { protocol: stored.protocol, baseUrl: stored.baseUrl, model: stored.model } : { protocol: FIRST_OF[kinds[0]!], baseUrl: "", model: "" });
   const [key, setKey] = useState("");
+  const rows = useProtocols(), protocol = protocolInfo(draft.protocol), hint = said(protocol.hint);
   const set = (patch: Partial<OwnEndpoint>) => setDraft(current => ({ ...current, ...patch }));
   const unchanged = !!stored && stored.protocol === draft.protocol && stored.baseUrl === draft.baseUrl.trim() && stored.model === draft.model.trim() && !key;
   const submit = async (event: React.FormEvent) => {
@@ -74,16 +67,17 @@ function EndpointForm({ stored, locked, modelPlaceholder, onSave }: { stored: St
     if (await onSave({ source: "endpoint", endpoint: draft, ...(key.trim() ? { apiKey: key.trim() } : {}) })) setKey("");
   };
   return <form className="xn-fields" onSubmit={event => void submit(event)}>
+    <label><span>{tr("协议")}</span><Select aria-label={tr("协议")} value={draft.protocol} disabled={locked} onChange={event => { const id = event.target.value; set({ protocol: id, ...placeAfterMove(protocol, protocolInfo(id), draft) }); }}>{protocolOptions(rows, kinds)}</Select>
+      {hint && <small>{hint}</small>}</label>
     <label><span>{tr("接口地址")}</span><input type="text" inputMode="url" value={draft.baseUrl} disabled={locked} required autoComplete="off" spellCheck={false} placeholder="https://example.com/v1"
       onChange={event => set({ baseUrl: event.currentTarget.value })} /></label>
-    {draft.protocol === "openai" && <div className="xn-fields__chips" role="group" aria-label={tr("常用地址")}>{SERVICE_ADDRESSES.map(item => <button key={item.url} type="button" aria-pressed={draft.baseUrl === item.url} disabled={locked} onClick={() => set({ baseUrl: item.url })}>{tr(item.label)}</button>)}</div>}
+    <ServiceChips services={protocol.services} address={draft.baseUrl} disabled={locked} onPick={service => set(placeOf(protocol, service, draft.model))} />
     <label><span>{tr("模型名")}</span><input type="text" value={draft.model} disabled={locked} required autoComplete="off" spellCheck={false} placeholder={modelPlaceholder} onChange={event => set({ model: event.currentTarget.value })} /></label>
     <label><span>{tr("密钥")}</span><input type="password" value={key} disabled={locked} autoComplete="new-password" placeholder={stored?.hasKey ? tr("已保存，留空就不改") : tr("本机模型一般不用填")} onChange={event => setKey(event.currentTarget.value)} />
       <small>{tr("只存在这台电脑上，只发给上面这个地址，不会再显示出来。换了地址要重新填。")}</small></label>
-    <label><span>{tr("协议")}</span><Select aria-label={tr("协议")} value={draft.protocol} disabled={locked} onChange={event => set({ protocol: event.target.value as OwnEndpoint["protocol"] })}>
-      <option value="openai">{tr("OpenAI 兼容（多数服务和本机模型）")}</option><option value="anthropic">Anthropic</option></Select></label>
     <div className="xn-fields__actions"><button type="submit" disabled={locked || unchanged}>{tr("保存接口")}</button>
-      {stored?.hasKey && <button type="button" data-quiet="" disabled={locked} onClick={() => void onSave({ apiKey: null })}>{tr("删除密钥")}</button>}</div>
+      {stored?.hasKey && <button type="button" data-quiet="" disabled={locked} onClick={() => void onSave({ apiKey: null })}>{tr("删除密钥")}</button>}
+      {removable && stored && <button type="button" data-quiet="" disabled={locked} onClick={() => void onSave({ endpoint: null })}>{tr("不再使用")}</button>}</div>
   </form>;
 }
 
@@ -99,13 +93,17 @@ export type ModelSourceProps = {
   options: readonly ModelOption[];
   optionsError: string;
   onOptions(options: ModelOption[]): void;
+  /** What can do the job; without it only models that chat. */
+  kinds?: readonly ModelKind[];
+  /** The endpoint can be given up again. */
+  removable?: boolean;
   locked: boolean;
   onSave(patch: SourcePatch): Promise<boolean>;
   /** The try-it row; shown while the visible side is the one in use and is complete. */
   children?: React.ReactNode;
 };
 
-export function ModelSource({ value, label, sourceLabel, offLabel, hint, modelPlaceholder, options, optionsError, onOptions, locked, onSave, children }: ModelSourceProps): React.JSX.Element {
+export function ModelSource({ value, label, sourceLabel, offLabel, hint, modelPlaceholder, options, optionsError, onOptions, kinds = CHAT, removable, locked, onSave, children }: ModelSourceProps): React.JSX.Element {
   const [source, setSource] = useState(value.source);
   useEffect(() => { setSource(value.source); }, [value.source]);
   const choose = (next: SourceValue["source"]) => {
@@ -120,10 +118,10 @@ export function ModelSource({ value, label, sourceLabel, offLabel, hint, modelPl
       { id: "endpoint", title: tr("自己的接口"), hint: tr("填地址、密钥和模型名") },
     ]} />
     {source === "profile" ? <div className="xn-model-source__pick">
-      <ModelField aria-label={label} value={value.profile?.providerId ?? ""} model={value.profile?.model} options={options} loadError={optionsError} onOptions={onOptions}
+      <ModelField aria-label={label} value={value.profile?.providerId ?? ""} model={value.profile?.model} options={options} loadError={optionsError} kinds={kinds} onOptions={onOptions}
         disabled={locked} inheritLabel={offLabel} onChange={option => void onSave({ source: "profile", profile: option ? { providerId: option.providerId, model: option.model } : null })} />
       <small>{hint}</small>
-    </div> : <EndpointForm key={value.endpoint ? `${value.endpoint.protocol} ${value.endpoint.baseUrl} ${value.endpoint.model}` : "new"} stored={value.endpoint} locked={locked} modelPlaceholder={modelPlaceholder} onSave={onSave} />}
+    </div> : <EndpointForm key={value.endpoint ? `${value.endpoint.protocol} ${value.endpoint.baseUrl} ${value.endpoint.model}` : "new"} stored={value.endpoint} locked={locked} kinds={kinds} modelPlaceholder={modelPlaceholder} removable={removable} onSave={onSave} />}
     {ready && children}
   </div>;
 }

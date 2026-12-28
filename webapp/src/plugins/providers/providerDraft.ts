@@ -1,5 +1,6 @@
 import { tf } from '../../i18n';
 import type { ProviderCompatibilityTestMode, ProviderLightweightOptions, ProviderSummary } from '../../xuenessApi';
+import { placeAfterMove, placeOf, protocolInfo, said, type KnownService } from './protocols';
 
 export const ENVIRONMENT_KEY = '__environment__';
 export const NEW_PROVIDER_KEY = '__new_provider__';
@@ -29,7 +30,8 @@ export type ProviderDraft = {
   baseUrl: string;
   model: string;
   apiKey: string;
-  protocol: 'openai' | 'anthropic';
+  /** A row of the server's table (protocols.ts). */
+  protocol: string;
   capabilities: string[];
   reasoningLevels: string[];
   runtimeProfile?: 'standard' | 'lightweight';
@@ -110,6 +112,8 @@ export function validateProviderDraft(draft: ProviderDraft): string | null {
   if (reach === 'computer' && !draft.allowLoopbackHttp) return '要用 HTTP 连接本机，请先勾选「本机 HTTP 安全授权」。';
   if (reach === 'network' && !draft.allowLanHttp) return '这个地址用的是未加密 HTTP。如果这台机器在你自己的网络里，请勾选「局域网 HTTP 授权」；否则请改用 https。';
   if (reach === 'internet') return '公网地址必须用 https，否则密钥和对话会明文传输。';
+  // What does not chat has none of a conversation's settings.
+  if (protocolInfo(draft.protocol).kind !== 'chat') return null;
   const profile = draft.runtimeProfile ?? 'standard';
   if (draft.runtimeProfile !== undefined && !['standard', 'lightweight'].includes(draft.runtimeProfile)) return '运行配置无效。';
   if (draft.contextWindow !== undefined && (!Number.isInteger(draft.contextWindow) || draft.contextWindow < MIN_CONTEXT_WINDOW || draft.contextWindow > MAX_CONTEXT_WINDOW)) {
@@ -186,20 +190,21 @@ function validateLightweightOptions(draft: ProviderDraft): string | null {
   return null;
 }
 
-/** Keep API keys outbound-only and omit OpenAI-only reasoning fields for Anthropic. */
+/** Keep API keys outbound-only and leave out what the protocol has no use for. */
 export function providerSavePayload(draft: ProviderDraft): Record<string, unknown> {
-  const payload: Record<string, unknown> = {
+  const protocol = protocolInfo(draft.protocol), payload: Record<string, unknown> = {
     id: draft.id.trim(),
     name: draft.name.trim(),
     baseUrl: draft.baseUrl.trim(),
     model: draft.model.trim(),
     protocol: draft.protocol,
-    capabilities: [...draft.capabilities],
     allowLoopbackHttp: draft.allowLoopbackHttp === true,
     allowLanHttp: draft.allowLanHttp === true,
-    ...(draft.protocol === 'openai' ? { reasoningLevels: [...draft.reasoningLevels] } : {}),
     ...(draft.apiKey ? { apiKey: draft.apiKey } : {}),
   };
+  if (protocol.kind !== 'chat') return payload;
+  payload.capabilities = [...draft.capabilities];
+  if (protocol.effort) payload.reasoningLevels = [...draft.reasoningLevels];
   const profile = draft.runtimeProfile ?? 'standard';
   if (profile === 'lightweight') {
     payload.runtimeProfile = 'lightweight';
@@ -216,7 +221,7 @@ export function providerSavePayload(draft: ProviderDraft): Record<string, unknow
   }
   if (profile === 'lightweight' || draft.lightweightOptions !== undefined) {
     const lightweightOptions = { ...(draft.lightweightOptions ?? {}) };
-    if (draft.protocol === 'anthropic') {
+    if (!protocol.sampling) {
       delete lightweightOptions.temperature;
       delete lightweightOptions.topP;
       delete lightweightOptions.seed;
@@ -225,7 +230,7 @@ export function providerSavePayload(draft: ProviderDraft): Record<string, unknow
   }
   if (draft.protocol === 'openai' && draft.compatibility !== undefined) {
     payload.compatibility = { ...draft.compatibility };
-  } else if (draft.protocol === 'anthropic' && draft.compatibility !== undefined) {
+  } else if (draft.compatibility !== undefined) {
     // Switching protocols must explicitly clear OpenAI-only compatibility data.
     payload.compatibility = {};
   }
@@ -274,7 +279,7 @@ export function draftsEqual(left: ProviderDraft, right: ProviderDraft): boolean 
 }
 
 export function canTestProviderCompatibility(draft: ProviderDraft, original: ProviderSummary | null): boolean {
-  if (!original || original.protocol === 'anthropic' || draft.protocol !== 'openai' || draft.apiKey) return false;
+  if (!original || (original.protocol ?? 'openai') !== 'openai' || draft.protocol !== 'openai' || draft.apiKey) return false;
   const savedDraft = providerDraftFromSummary(original);
   return draftsEqual({ ...draft, compatibility: savedDraft.compatibility }, savedDraft);
 }
@@ -357,4 +362,20 @@ export function providerDraftWithEndpoint(draft: ProviderDraft, baseUrl: string)
     allowLoopbackHttp: reach === 'computer' && (before === 'computer' ? draft.allowLoopbackHttp : true),
     allowLanHttp: reach === 'network' && draft.allowLanHttp,
   };
+}
+
+/** Another protocol: what only the old one understood goes, and with it an address or model that came from its services. */
+export function providerDraftWithProtocol(draft: ProviderDraft, id: string): ProviderDraft {
+  const { baseUrl, model } = placeAfterMove(protocolInfo(draft.protocol), protocolInfo(id), draft);
+  return {
+    ...(baseUrl === draft.baseUrl ? draft : providerDraftWithEndpoint(draft, baseUrl)), model, protocol: id, reasoningLevels: [],
+    ...(id !== 'openai' && draft.toolCalling === 'json' ? { toolCalling: 'native' as const } : {}),
+  };
+}
+
+/** A service from the list: its address, its model unless one was typed, and its name while the profile has none. */
+export function providerDraftWithService(draft: ProviderDraft, service: KnownService): ProviderDraft {
+  const protocol = protocolInfo(draft.protocol), { baseUrl, model } = placeOf(protocol, service, draft.model), name = draft.name.trim();
+  const own = name && !protocol.services.some(item => item.label.zh === name || item.label.en === name);
+  return { ...providerDraftWithEndpoint(draft, baseUrl), model, name: own ? draft.name : said(service.label) };
 }

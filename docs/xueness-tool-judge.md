@@ -1,12 +1,12 @@
 # 工具调用判定（决策模型）
 
-更新于 2026-12-24。归属 `tool_judge` 插件，后端位于 `ts/plugins/tool_judge/src/`，宿主绑定位于 `ts/apps/server/src/tool-judge-host.ts`，界面位于 `webapp/src/plugins/tool_judge/`，目录登记见 `ts/catalog/tool_judge.json`。
+更新于 2026-12-28。归属 `tool_judge` 插件，后端位于 `ts/plugins/tool_judge/src/`，宿主绑定位于 `ts/apps/server/src/tool-judge-host.ts`，界面位于 `webapp/src/plugins/tool_judge/`，目录登记见 `ts/catalog/tool_judge.json`。
 
 ## 做什么
 
 可选的判定模型在高风险工具调用执行前看一眼，减少失败调用浪费的时间。判定模型有两种来源，在「设置 → 辅助模型与搜索 → 工具调用判定」里选：
 
-- **已有的模型**：任意已保存的模型配置，也可以是 Magpie 或 Colab 插件提供的模型。
+- **已有的模型**：任意已保存的对话模型，也可以是 Magpie 或 Colab 插件提供的模型；或者**决策模型**（System One 协议：MOBIUS、Jev、Gemini Decision，见「[模型协议](xueness-model-protocols.md)」）。决策模型不写字，只给概率：每个调用问一道选择题「接下来会怎样」，很有把握会出错时拦下，比较有把握时建议，其余通过；给不出修正后的参数，所以没有「修正」。
 - **自己的接口**：直接填地址、密钥、模型名和协议，和图片识别的设置方式一样。地址要用 https，本机可以用 http 而且不用填密钥。密钥单独存在状态目录的 `tool_judge/endpoint-key.json`，只发给填写时的那个地址，不再显示，也不和图片识别共用。两边的选择都会保留，可以来回切换。
 
 选好后点「试判一条命令」：让它看一条在 PowerShell 5.1 里一定会报错的命令，页面显示它的结论、用时，以及是否比你设的最长等待还慢。接口报错时显示接口自己给的原因；回答不合格式时会直接说明，因为实际使用时这样的回答等于没有判定。会先思考的模型可能在说出结论前就用完了回答长度，这时会提示调大「回答最长」（512、1024 或 2048 个 token，新安装默认 1024）。

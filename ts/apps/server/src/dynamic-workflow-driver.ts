@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { appendUserTurn, answerSession, type AgentProvider, type Row } from '@xueness/agent';
 import { formatSchemaIssues, validateSchema } from '@xueness/contracts';
 import { createToolEnv, decodeText, detectEncoding, globTool, NodeWorkspaceFileSystem, runTool } from '@xueness/engine-tools';
-import { ProfileStore } from '@xueness/plugin-providers';
+import { chatProfiles, ProfileStore } from '@xueness/plugin-providers';
 import { createSessionsStore } from '@xueness/plugin-sessions';
 import type {
   DynamicActorRecord, DynamicAskRequest, DynamicNode, DynamicTrajectoryEntry, DynamicTrajectoryFilter,
@@ -51,7 +51,7 @@ function discoverModels(stateDir: string, listModels?: () => readonly ModelCatal
     try { return [...listModels()]; } catch { /* fall back to saved profiles */ }
   }
   const out: ModelCatalogEntry[] = [];
-  for (const p of new ProfileStore(stateDir).list()) {
+  for (const p of chatProfiles(new ProfileStore(stateDir).list())) {
     const providerId = typeof p.id === 'string' ? p.id : '';
     if (!providerId) continue;
     const name = typeof p.name === 'string' && p.name ? p.name : providerId;

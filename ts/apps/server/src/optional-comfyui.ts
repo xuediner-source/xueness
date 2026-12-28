@@ -4,13 +4,16 @@
  * user configured, the list of those models, and its look at the hardware. Without real model calls (`text` absent)
  * the plugin still draws from prompts the user writes.
  *
+ * `local` lets the two share one graphics card: a text model on this computer is opened when it is asked and lets go of
+ * the card's memory before anything is drawn.
+ *
  * A caller that wants to look on hands over a `watch`: it hears the model's thinking and its answer piece by piece, and
  * its signal ends the request at the provider. `streams` tells the plugin that this host does so.
  */
 import type { AgentProvider, Row } from "@xueness/agent";
 import { createOptionalHttpPort, createOptionalSlot, optionalInstalled, type OptionalHttpPort, type PluginSwitchBus } from "@xueness/kernel";
 import { isDict } from "@xueness/contracts";
-import { auxiliaryModelAdmission, cloneHandoffProvider, effectiveDefault, probeLocalHardware, requestAuxiliaryText, runWithModelAdmission, type ProfileStore } from "@xueness/plugin-providers";
+import { auxiliaryModelAdmission, cloneHandoffProvider, createLocalRoom, effectiveDefault, probeLocalHardware, requestAuxiliaryText, runWithModelAdmission, type LocalRoom, type ProfileStore } from "@xueness/plugin-providers";
 import { hostModels } from "./model-catalog.ts";
 
 type Selection = { providerId: string | null; model: string | null };
@@ -22,6 +25,7 @@ interface ComfyuiPorts {
   streams: true;
   textModels(): TextModelRow[];
   hardware(): ReturnType<typeof probeLocalHardware>;
+  local: Omit<LocalRoom, "close">;
 }
 type ComfyuiModule = {
   createComfyui(options: ComfyuiPorts & { stateDir: string; enabled(): boolean; installed(): boolean; env: NodeJS.ProcessEnv }): { http: OptionalHttpPort; close(): Promise<void> };
@@ -73,8 +77,9 @@ async function watchedText(provider: AgentProvider, messages: Row[], stateDir: s
 }
 
 export function createOptionalComfyui(o: OptionalComfyuiOptions): OptionalHttpPort {
-  const shutdown = new AbortController();
+  const shutdown = new AbortController(), local = createLocalRoom({ profiles: o.profiles, env: o.env });
   const ports: ComfyuiPorts = {
+    local,
     textModels: () => textModels(o.profiles),
     hardware: () => probeLocalHardware({ diskPath: o.stateDir }),
     streams: true,
@@ -92,5 +97,5 @@ export function createOptionalComfyui(o: OptionalComfyuiOptions): OptionalHttpPo
   const open = (): void => { try { slot.get(); } catch { /* a damaged package reports itself when it is used */ } };
   const unsubscribe = o.switchBus?.subscribe(open);
   setImmediate(open);
-  return createOptionalHttpPort("comfyui", COMFYUI_ROUTES, () => slot.get(), { close: async () => { unsubscribe?.(); shutdown.abort(); await slot.close(); } });
+  return createOptionalHttpPort("comfyui", COMFYUI_ROUTES, () => slot.get(), { close: async () => { unsubscribe?.(); shutdown.abort(); await slot.close(); local.close(); } });
 }

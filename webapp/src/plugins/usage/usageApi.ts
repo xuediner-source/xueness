@@ -18,7 +18,7 @@ export type UsageToolOutcomes = {
 type UsageGaps = {missingInput?: number; missingOutput?: number; missingTotal?: number};
 export type UsageModelSummary = UsageGaps & {
   model: string | null;
-  protocol: "openai" | "anthropic" | null;
+  protocol: string | null;
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;

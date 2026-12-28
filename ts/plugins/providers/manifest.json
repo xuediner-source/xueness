@@ -3,13 +3,16 @@
   "id": "providers",
   "name": "模型供应商",
   "description": "保存模型配置，发现 OpenAI 兼容服务模型，设置轻量参数并诊断本地接口兼容性。",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "defaultEnabled": true,
   "capabilities": {
     "exec": [
       "nvidia-smi",
       "powershell.exe",
-      "sysctl"
+      "sysctl",
+      "ollama",
+      "lms",
+      "taskkill"
     ],
     "fs": {
       "read": [
@@ -34,6 +37,7 @@
     {"id": "providers.profiles", "name": "模型配置", "nameEn": "Model profiles"},
     {"id": "providers.connection_test", "name": "连接测试", "nameEn": "Connection tests"},
     {"id": "providers.local_runtime_probe", "name": "本地推理服务探测：实际上下文窗口与原生工具支持", "nameEn": "Local runtime probe: actual context window and native tool support"},
+    {"id": "providers.local_room", "name": "本机模型让出显存：画图前请 Ollama、LM Studio、llama.cpp、vLLM 卸载模型，用到时自动打开", "nameEn": "Room on the graphics card: local model servers let go before pictures are drawn and are opened when they are asked"},
     {"id": "providers.model_discovery", "name": "模型发现", "nameEn": "Model discovery"},
     {"id": "providers.compatibility", "name": "兼容性诊断", "nameEn": "Compatibility diagnostics"},
     {"id": "providers.model_field", "name": "共用模型选单：自动化、蜂群成员、子代理与工具判定按来源分组选择模型，含 Magpie 与 Colab", "nameEn": "Shared model picker for automation, swarm members, sub-agents and the tool judge, grouped by source, Magpie and Colab included"},
@@ -59,7 +63,7 @@
     {"id": "providers.budget_feedback", "name": "实际用量校准与缓存容量计入", "nameEn": "Measured budget calibration including cached context"},
     {"id": "providers.checkpoints", "name": "用户要求保留与可追溯历史摘要", "nameEn": "Preserved human requirements and traceable history checkpoints"},
     {"id": "providers.loopback_http", "name": "本机环回地址的显式 HTTP 授权", "nameEn": "Explicit HTTP permission for local loopback endpoints"},
-    {"id": "providers.protocols", "name": "OpenAI 兼容与 Anthropic 协议", "nameEn": "OpenAI-compatible and Anthropic protocols"},
+    {"id": "providers.protocols", "name": "模型协议：对话（OpenAI 兼容、Responses、Anthropic、Gemini、Ollama、Bedrock）、决策（System One）与语音转文字（Deepgram、OpenAI 式、ElevenLabs）", "nameEn": "Model protocols: chat (OpenAI-compatible, Responses, Anthropic, Gemini, Ollama, Bedrock), decisions (System One) and speech to text (Deepgram, OpenAI-style, ElevenLabs)"},
     {"id": "providers.discovery", "name": "显式模型发现", "nameEn": "Explicit model discovery"},
     {"id": "providers.lightweight_layout", "name": "轻量档极简工作台布局", "nameEn": "Lightweight minimal workbench layout"},
     {"id": "providers.lightweight_compact_timeline", "name": "轻量紧凑时间线与极简输入状态", "nameEn": "Lightweight compact timeline and minimal input status"},
@@ -95,6 +99,11 @@
     "plugins/providers/providerApi.ts",
     "plugins/providers/providerDraft.ts",
     "plugins/providers/modelProblem.ts",
+    "plugins/providers/protocols.ts",
+    "plugins/providers/protocolEnglish.ts",
+    "plugins/providers/ProtocolChoice.tsx",
+    "plugins/providers/ProviderConnection.tsx",
+    "plugins/providers/helperUse.ts",
     "plugins/providers/ProviderPanels.tsx",
     "plugins/providers/ModelField.tsx",
     "plugins/providers/ModelSource.tsx",

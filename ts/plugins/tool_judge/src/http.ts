@@ -6,6 +6,7 @@
  */
 import { isDict } from "@xueness/contracts";
 import { EndpointSettingsError, refusalFacts, refusalOf, refusalText } from "@xueness/sessions";
+import { judgeQuestions, verdictsFrom, type AskDecision } from "./decision-questions.ts";
 import { COUNTERS, type Totals } from "./stats.ts";
 import { judgeTarget, publicJudgeSettings, readJudgeSettings, writeJudgeSettings, type JudgeTarget } from "./settings.ts";
 import { judgeMessages, parseVerdicts, VERDICTS } from "./verdicts.ts";
@@ -22,6 +23,8 @@ export interface ToolJudgeHttpOptions {
   now?: () => number;
   /** Sends the judge's request to the target; absent where real model calls are not allowed. */
   ask?(target: JudgeTarget, messages: Row[], options: { timeoutSeconds: number; outputTokens: number }): Promise<Row>;
+  /** The same for a decision model; null when the target is a chat model. */
+  decision?(target: JudgeTarget): AskDecision | null;
 }
 export interface ToolJudgeHttp {
   routes: readonly string[];
@@ -40,11 +43,14 @@ async function testJudge(options: ToolJudgeHttpOptions): Promise<[number, Row]> 
   if (!options.ask) return [403, { error: "当前运行方式不允许调用真实模型。" }];
   const began = performance.now();
   let answer: Row;
-  try { answer = await options.ask(target, judgeMessages([{ ...TEST_CALL }], "Run the tests of this project.", [], TEST_PLATFORM), { timeoutSeconds: TEST_SECONDS, outputTokens: settings.maxOutputTokens }); }
+  try {
+    const calls = [{ ...TEST_CALL }], goal = "Run the tests of this project.", decide = options.decision?.(target);
+    answer = decide ? verdictsFrom(await decide(judgeQuestions({ calls, goal, recent: [], platform: TEST_PLATFORM }), { timeoutSeconds: TEST_SECONDS }), 1) : await options.ask(target, judgeMessages(calls, goal, [], TEST_PLATFORM), { timeoutSeconds: TEST_SECONDS, outputTokens: settings.maxOutputTokens });
+  }
   catch (error) {
     if (error instanceof Error && /did not finish/iu.test(error.message)) return [200, { ok: false, error: `它还没说出结论，${settings.maxOutputTokens} 个 token 就用完了，多半是会先思考的模型。把「回答最长」调大，或换一个不思考的小模型。`, refusal: { kind: "unfinished", status: settings.maxOutputTokens, reason: null } }];
     // The service answered, but not with the one JSON object a verdict is.
-    if (error instanceof Error && error.name !== "TimeoutError" && refusalOf(error).status === null && /JSON|handoff|SyntaxError/iu.test(`${error.name} ${error.message}`)) return [200, UNREADABLE];
+    if (error instanceof Error && error.name !== "TimeoutError" && refusalOf(error).status === null && /JSON|handoff|SyntaxError|decision response/iu.test(`${error.name} ${error.message}`)) return [200, UNREADABLE];
     return [200, { ok: false, error: refusalText(error), refusal: refusalFacts(error) }];
   }
   const seconds = Math.round((performance.now() - began) / 100) / 10;

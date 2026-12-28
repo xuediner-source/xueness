@@ -20,7 +20,7 @@ export type Applied = "none" | "note" | "repaired" | "rejected";
 const RISKY_GATES = new Set(["exec", "write", "edit", "mcp", "web_fetch"]);
 const RISKY_TOOLS = new Set(["task", "task_resume", "task_send_message", "swarm_start", "swarm_post", "board_post"]);
 export const MAX_JUDGED_CALLS = 8;
-const GOAL_CHARS = 600, RESULT_CHARS = 160, REASON_CHARS = 300, ARGS_CHARS = 2_000;
+export const GOAL_CHARS = 600, RESULT_CHARS = 160, REASON_CHARS = 300, ARGS_CHARS = 2_000;
 
 export function riskyCall(name: string, gate: string | null): boolean {
   return RISKY_TOOLS.has(name) || (gate !== null && RISKY_GATES.has(gate));
@@ -40,8 +40,10 @@ export const JUDGE_SYSTEM = [
 export interface JudgedCall { name: string; input: Row; schema: Row | null }
 export interface RecentResult { name: string; ok: boolean; code: string | null; text: string }
 
-const clip = (text: string, max: number): string => (Array.from(text).length <= max ? text : Array.from(text).slice(0, max - 1).join("") + "…");
+export const clip = (text: string, max: number): string => (Array.from(text).length <= max ? text : Array.from(text).slice(0, max - 1).join("") + "…");
 
+/** What there is to judge in one step, before it takes the form the model wants. */
+export interface JudgeRequest { calls: readonly JudgedCall[]; goal: string; recent: readonly RecentResult[]; platform: string }
 /** The judge request: fixed system message, then the step's schemas, goal, recent results and calls. */
 export function judgeMessages(calls: readonly JudgedCall[], goal: string, recent: readonly RecentResult[], platform: string): Row[] {
   const schemas = new Map<string, Row>();

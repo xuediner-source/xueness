@@ -1,25 +1,31 @@
 /**
- * Live voice settings, `<state>/voice/settings.json`: the service that turns speech into text. Nothing is recorded or sent
- * before one is entered here and the person switches the microphone on in the page. The key is kept apart in
+ * Live voice settings, `<state>/voice/settings.json`: what turns speech into text. That is a transcription model from the
+ * model settings (`profile`), or a service typed in here (`endpoint`). Nothing is recorded or sent before one is chosen
+ * and the person switches the microphone on in the page. The key of a service typed in is kept apart in
  * `endpoint-key.json`, bound to the address it was entered for, and never shown again.
  */
 import { join } from "node:path";
 import { isDict } from "@xueness/contracts";
+import { protocolIds } from "@xueness/providers";
 import { checkEndpointKey, endpointKey, EndpointSettingsError, guardedSettings, normalizeBaseUrl, publicEndpoint, saveEndpointKey, writeSettingsFile, type ModelEndpoint } from "@xueness/sessions";
 
 /** Languages a service can be told; without one it finds out by itself. */
 export const LANGUAGES = ["auto", "zh", "en", "ms", "ta", "ja", "ko", "yue", "fr", "de", "es", "pt", "ru", "id", "th", "vi"] as const;
 export type Language = (typeof LANGUAGES)[number];
+/** The first one was the only one until 0.2.13; settings from then say nothing or `openai`. */
+export const VOICE_PROTOCOLS = protocolIds("transcription"), FIRST_PROTOCOL = "openai-audio";
+export interface VoiceSelection { providerId: string; model: string | null }
 export interface VoiceSettings {
   v: 1;
-  /** Speaks the OpenAI transcription interface: `<address>/audio/transcriptions`. */
+  source: "profile" | "endpoint";
+  profile: VoiceSelection | null;
   endpoint: ModelEndpoint | null;
   language: Language;
   /** Show the words while they are still being spoken; that asks the service about once a second. */
   partial: boolean;
 }
-export const DEFAULT_VOICE_SETTINGS: Readonly<VoiceSettings> = Object.freeze({ v: 1, endpoint: null, language: "auto", partial: true });
-const KEYS = new Set(["v", "endpoint", "language", "partial"]);
+export const DEFAULT_VOICE_SETTINGS: Readonly<VoiceSettings> = Object.freeze({ v: 1, source: "endpoint", profile: null, endpoint: null, language: "auto", partial: true });
+const KEYS = new Set(["v", "source", "profile", "endpoint", "language", "partial"]), PROFILE_ID = /^[A-Za-z0-9._-]{1,64}$/u;
 
 export class VoiceSettingsError extends EndpointSettingsError { override name = "VoiceSettingsError"; }
 export const voiceDirectory = (stateDir: string): string => join(stateDir, "voice");
@@ -29,16 +35,25 @@ function endpointOf(value: unknown): ModelEndpoint | null {
   if (value === null || value === undefined) return null;
   if (!isDict(value)) throw new VoiceSettingsError("endpoint must be an object or null");
   if (typeof value.model !== "string" || !value.model.trim() || value.model.length > 200) throw new VoiceSettingsError("请填写模型名。");
+  const protocol = value.protocol === undefined || value.protocol === "openai" ? FIRST_PROTOCOL : value.protocol;
+  if (typeof protocol !== "string" || !VOICE_PROTOCOLS.includes(protocol)) throw new VoiceSettingsError(`endpoint.protocol must be one of ${VOICE_PROTOCOLS.join(", ")}`);
   // The whole request address is understood too.
-  return { protocol: "openai", baseUrl: normalizeBaseUrl(typeof value.baseUrl === "string" ? value.baseUrl.trim().replace(/\/audio\/transcriptions\/?$/u, "") : value.baseUrl), model: value.model.trim() };
+  return { protocol, baseUrl: normalizeBaseUrl(typeof value.baseUrl === "string" ? value.baseUrl.trim().replace(/\/(?:audio\/transcriptions|listen|speech-to-text)\/?$/u, "") : value.baseUrl), model: value.model.trim() };
+}
+function selectionOf(value: unknown): VoiceSelection | null {
+  if (value === null || value === undefined) return null;
+  const { providerId, model = null } = isDict(value) ? value : {};
+  if (typeof providerId !== "string" || !PROFILE_ID.test(providerId) || model !== null && (typeof model !== "string" || model.length > 200)) throw new VoiceSettingsError("profile must name a saved model profile");
+  return { providerId, model: typeof model === "string" && model.trim() ? model.trim() : null };
 }
 export function normalizeVoiceSettings(value: unknown, base: Readonly<VoiceSettings> = DEFAULT_VOICE_SETTINGS): VoiceSettings {
   if (!isDict(value)) throw new VoiceSettingsError("settings must be an object");
   for (const key of Object.keys(value)) if (!KEYS.has(key)) throw new VoiceSettingsError(`unknown setting ${key}`);
   const merged = { ...base, ...value } as Record<string, unknown>;
   if (typeof merged.partial !== "boolean") throw new VoiceSettingsError("partial must be true or false");
+  if (merged.source !== "profile" && merged.source !== "endpoint") throw new VoiceSettingsError("source must be profile or endpoint");
   if (!(LANGUAGES as readonly unknown[]).includes(merged.language)) throw new VoiceSettingsError("language is not one of the known ones");
-  return { v: 1, endpoint: endpointOf(merged.endpoint), language: merged.language as Language, partial: merged.partial };
+  return { v: 1, source: merged.source, profile: selectionOf(merged.profile), endpoint: endpointOf(merged.endpoint), language: merged.language as Language, partial: merged.partial };
 }
 /** A damaged file gives way to its last good copy; a missing one is the defaults. */
 export function readVoiceSettings(stateDir: string): VoiceSettings { return guardedSettings(stateDir, "voice/settings.json", KEYS, normalizeVoiceSettings) ?? { ...DEFAULT_VOICE_SETTINGS }; }

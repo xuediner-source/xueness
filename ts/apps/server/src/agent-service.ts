@@ -16,6 +16,7 @@ import { documentReader } from "./document-reader.ts";
 import { visionAllowRules, visionPlanTools, visionReady, type VisionResolver } from "./vision-host.ts";
 import { bindMediaPrompt, captureShutdownApprovals, createAutoTitleWorker, loadProjectPermissionRules, recordApproval, restoreShutdownApprovals, switchableProvider, type ApprovalBuckets, type MediaArtifactStore, type PermissionControl, type RunPolicy, type RuntimeSelection, type SwitchableAgentProvider } from "@xueness/plugin-sessions";
 import type { RuntimeConfigPatch } from "@xueness/plugin-settings";
+import type { LiveShellTasks } from "@xueness/plugin-shell";
 import { TaskCoordinator, type TaskRegistry } from "@xueness/plugin-subagents";
 import type { SwarmModelOption, SwarmService } from "@xueness/plugin-swarm";
 import type { DynamicWorkflowService, WorkerLauncher } from "@xueness/plugin-workflows";
@@ -60,6 +61,8 @@ export interface AgentServiceOptions {
   judgeProvider?: ToolJudgeHostOptions["resolveProvider"];
   /** Resolves the image model the vision plugin's settings name (plugin-supplied models included). */
   visionProvider?: VisionResolver;
+  /** The background commands of all conversations; one that still has some running keeps its environment. */
+  shellTasks?: LiveShellTasks;
   /** Shared with session task HTTP so list/cancel see this process's foreground children. */
   taskRegistry?: TaskRegistry;
   extensions?: (session: Session, policy: RunPolicy) => readonly AgentExtension[];
@@ -110,7 +113,7 @@ export function createAgentService(options: AgentServiceOptions) {
   /** Settings → 记忆 can switch memory off without disabling the plugin; its tools follow that switch too. */
   const memoryAllowed = (): boolean => { const general = settings().general; return !isDict(general) || general.memoryEnabled !== false; };
   const configurationFor = (root: string) => loadAgentRuntimeConfig({ stateDir: options.stateDir, root, enabled, env: options.configEnv, pluginConfig: options.pluginConfig?.() });
-  const evictIdle = (now = Date.now()): void => evictIdleEnvironments(environments, (sid) => active.has(sid) || pendingSessions.has(sid), now);
+  const evictIdle = (now = Date.now()): void => evictIdleEnvironments(environments, (sid) => active.has(sid) || pendingSessions.has(sid) || options.shellTasks?.runs(sid) === true, now);
   const reconcile = async (environment: AgentEnvironment): Promise<void> => {
     if (environment.reconcileInFlight) { environment.reconcileDirty = true; await environment.reconcileInFlight; return; }
     const run = (async () => {
@@ -154,7 +157,7 @@ export function createAgentService(options: AgentServiceOptions) {
       session, stateDir: options.stateDir, store: options.store, enabled, desktopCuaEnabled, desktopControl: options.desktopControl, memoryAllowed,
       configurationFor, allowModelRequests: options.allowModelRequests, networkNet: options.networkNet,
       workflowLauncher: options.workflowLauncher, dynamicWorkflows: options.dynamicWorkflows,
-      swarms: options.swarms, swarmModels: options.swarmModels, visionProvider: options.visionProvider,
+      swarms: options.swarms, swarmModels: options.swarmModels, visionProvider: options.visionProvider, shellTasks: options.shellTasks,
     });
     const entry = { promise: created, lastUsed: now };
     environments.set(sid, entry);

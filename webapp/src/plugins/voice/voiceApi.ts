@@ -1,10 +1,11 @@
 import { get, post } from "../../xuenessApi";
-import type { FailedTest } from "../providers/ModelSource";
+import type { FailedTest, SourcePatch, SourceValue } from "../providers/ModelSource";
 
 export type VoiceLanguage = "auto" | "zh" | "en" | "ms" | "ta" | "ja" | "ko" | "yue" | "fr" | "de" | "es" | "pt" | "ru" | "id" | "th" | "vi";
-export type VoiceSettings = { v: 1; endpoint: { protocol: "openai"; baseUrl: string; model: string; hasKey: boolean } | null; language: VoiceLanguage; partial: boolean };
-/** `apiKey`: text stores it, null removes it, left out keeps the stored one. */
-export type VoicePatch = Partial<Pick<VoiceSettings, "language" | "partial">> & { endpoint?: { baseUrl: string; model: string } | null; apiKey?: string | null };
+export type VoiceSettings = SourceValue & { v: 1; language: VoiceLanguage; partial: boolean };
+export type VoicePatch = SourcePatch & Partial<Pick<VoiceSettings, "language" | "partial">>;
+/** Something that writes down speech is chosen. */
+export const voiceReady = (settings: SourceValue): boolean => !!(settings.source === "profile" ? settings.profile : settings.endpoint);
 export type VoiceTest = { ok: true; seconds: number } | FailedTest;
 
 export const readVoiceSettings = async (): Promise<VoiceSettings> => (await get<{ settings: VoiceSettings }>("/api/voice/settings")).settings;

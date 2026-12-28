@@ -23,6 +23,13 @@ export function PrismMark({ state, active, size = 16 }: { state: string; active:
   </svg>;
 }
 
+/** A string between two ends, swinging while something runs behind the conversation. */
+export function StringMark({ running, size = 16 }: { running: boolean; size?: number }) {
+  return <svg className="xn-run__string" data-running={running || undefined} width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" aria-hidden="true">
+    <path d="M1.6 8h12.8" opacity=".3" /><path d="M1.6 8C3.7 2.6 5.9 2.6 8 8s4.3 5.4 6.4 0" /><circle cx="1.6" cy="8" r="1.1" fill="currentColor" stroke="none" /><circle cx="14.4" cy="8" r="1.1" fill="currentColor" stroke="none" />
+  </svg>;
+}
+
 /** The pointer with an electron on its way round it: the computer is being worked. */
 export function ControlMark({ size = 16 }: { size?: number }) {
   return <svg className="xn-run__control" width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.1" aria-hidden="true">

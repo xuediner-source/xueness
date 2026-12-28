@@ -57,7 +57,7 @@ Xueness 是面向本机工作空间的开源 Agent 应用，提供**桌面、浏
 <tr>
 <td width="50%" valign="top">
 <h4>按你的方式运行</h4>
-连接 OpenAI 兼容接口或 Anthropic 接口，选择模型与推理档位。会话、记忆和配置都留在本机，数据位置由你决定。
+连接 OpenAI 兼容、Responses、Anthropic、Gemini、Ollama 或 Amazon Bedrock 接口，选择模型与推理档位；决策模型和语音转文字也有[各自的协议](docs/xueness-model-protocols.md)。会话、记忆和配置都留在本机，数据位置由你决定。
 </td>
 <td width="50%" valign="top">
 <h4>看得见过程</h4>

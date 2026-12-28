@@ -3,6 +3,7 @@ import { ChevronRight, Cpu, LoaderCircle, Plus, Route, Server, ShieldCheck } fro
 import type { ProviderSummary } from '../../xuenessApi';
 import { t as tr, tf } from '../../i18n';
 import { ENVIRONMENT_KEY } from './providerDraft';
+import { KIND_NAMES } from './protocols';
 
 /** Display name of a plugin that supplies model profiles (`source: "subscription"`); its id when unknown. */
 export function externalSourceName(subscriptionId: string | undefined): string {
@@ -67,7 +68,7 @@ export function ModelProviderNavigation({
         <Cpu size={16} aria-hidden="true" />
         <span className="xn-provider-nav__provider-copy">
           <span className="xn-provider-nav__label">{provider.name}</span>
-          <span className="xn-provider-nav__model">{provider.model}</span>
+          <span className="xn-provider-nav__model">{provider.kind ? `${tr(KIND_NAMES[provider.kind])} · ` : ''}{provider.model}</span>
         </span>
         <span className="xn-provider-nav__key-indicator" data-configured={provider.hasKey} aria-label={provider.hasKey ? tr('已配置密钥') : tr('未配置密钥')} title={provider.hasKey ? tr('已配置密钥') : tr('未配置密钥')} />
       </button>)}

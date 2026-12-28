@@ -44,8 +44,8 @@ export async function readHelperState(id: HelperId): Promise<HelperState> {
     return text ? { level: "on", text } : { level: "off", text: tr("还没选模型") };
   }
   if (id === "voice") {
-    const { endpoint } = await readVoiceSettings();
-    return endpoint ? { level: "on", text: `${endpoint.model} · ${hostOf(endpoint.baseUrl)}` } : { level: "off", text: tr("还没填转写服务") };
+    const text = modelText(await readVoiceSettings());
+    return text ? { level: "on", text } : { level: "off", text: tr("还没填转写服务") };
   }
   const judge = await readJudgeSettings(), text = modelText(judge);
   return text ? { level: "on", text } : judge.preflightEnabled ? { level: "part", text: tr("只做前置检查") } : { level: "off", text: tr("已关闭") };

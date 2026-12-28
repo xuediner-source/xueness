@@ -32,7 +32,7 @@ export type ProviderSummary = {
   baseUrl: string;
   model: string;
   hasKey: boolean;
-  protocol?: "openai" | "anthropic";
+  protocol?: string;
   capabilities?: string[];
   reasoningLevels?: string[];
 };

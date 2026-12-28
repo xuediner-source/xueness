@@ -7,11 +7,11 @@ import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { isDict, pyJsonLoads } from "@xueness/contracts";
 import { HOST_VERSION } from "@xueness/kernel";
-import { httpReach, OpenAICompatible, pyUrlSplit } from "@xueness/providers";
+import { httpReach, protocolIds, protocolOf, pyUrlSplit } from "@xueness/providers";
 import { stateRepairs } from "@xueness/sessions";
 import { doctor } from "@xueness/plugin-diagnostics";
 import { dispatchClone } from "@xueness/plugin-git";
-import { configurationError, discoverModels, loadDefault, ProfileStore, resolveSavedProvider } from "@xueness/plugin-providers";
+import { chatProfiles, configurationError, isOwnProvider, listChatModels, loadDefault, ProfileStore, resolveSavedProvider } from "@xueness/plugin-providers";
 import { SECTION_IDS } from "@xueness/plugin-settings";
 import { apply, check } from "@xueness/plugin-updates";
 import type { Parser } from "./argparse.ts";
@@ -53,9 +53,9 @@ export function register(sub: Sub): void {
   providers.add("list");
   const save = providers.add("save");
   save.add("id").add("--name").add("--base-url", { required: true }).add("--model", { required: true });
-  save.add("--protocol", { choices: ["openai", "anthropic"], default: null, help: "messages protocol; defaults to the existing profile or OpenAI-compatible" });
+  save.add("--protocol", { choices: protocolIds(), default: null, help: "how the service is spoken to; defaults to the existing profile or OpenAI-compatible. systemone is for decision models, deepgram, openai-audio and elevenlabs for speech to text" });
   save.add("--capabilities", { default: null, metavar: "LIST", help: "optional comma-separated model input capabilities: image,pdf,video" });
-  save.add("--reasoning-levels", { default: null, metavar: "LIST", help: "optional comma-separated OpenAI reasoning levels: none,minimal,low,medium,high,xhigh" });
+  save.add("--reasoning-levels", { default: null, metavar: "LIST", help: "optional comma-separated reasoning levels: none,minimal,low,medium,high,xhigh,max" });
   save.add("--runtime-profile", { choices: ["standard", "lightweight"], default: null, help: "runtime resource profile; lightweight is intended for local/small models" });
   save.add("--context-window", { type: "int", default: null, help: "model context window in tokens (16384..262144; lightweight default 16384)" });
   save.add("--max-output-tokens", { type: "int", default: null, help: "maximum generated tokens (128..32768, at most half the context window)" });
@@ -64,7 +64,7 @@ export function register(sub: Sub): void {
   save.add("--no-stream-usage", { action: "store_true", help: "omit stream_options.include_usage for compatibility" });
   save.add("--allow-lan-http", { action: "store_true", help: "allow plain HTTP to a server in your own network, such as http://192.168.1.20:8080/v1" });
   save.add("--key-env", { help: "environment variable holding the API key; omit to keep existing key" });
-  providers.add("discover", "explicitly list model IDs exposed by a saved OpenAI-compatible profile").add("id");
+  providers.add("discover", "explicitly list the model IDs the service of a saved profile has").add("id");
   const doctorCommand = sub.add("doctor", "read-only health report: plugins, storage, model configuration");
   doctorCommand.add("--root", { default: null, help: "workspace directory to probe (default: current directory)" });
   doctorCommand.add("--ping", { action: "store_true", help: "explicitly send one bounded model-discovery request to the configured provider (the default report sends no request)" });
@@ -74,7 +74,7 @@ export function register(sub: Sub): void {
   update.add("apply", "fast-forward a clean checkout after explicit authorization").add("--allow-update", { action: "store_true", help: "authorize fetching and fast-forwarding this source checkout" });
   const wizard = sub.add("onboarding", "configure the first local model profile");
   for (const flag of ["--id", "--name", "--base-url", "--model"]) wizard.add(flag, { default: null });
-  wizard.add("--protocol", { choices: ["openai", "anthropic"], default: null });
+  wizard.add("--protocol", { choices: protocolIds("chat"), default: null });
   wizard.add("--capabilities", { default: null, help: "optional comma-separated image,pdf,video input capabilities" });
   wizard.add("--allow-lan-http", { action: "store_true", help: "allow plain HTTP to a server in your own network" });
   wizard.add("--api-key-env", { default: null, help: "read the key from this environment variable instead of a hidden prompt" });
@@ -222,20 +222,21 @@ async function doctorReport(cli: Cli): Promise<number> {
   } else {
     const store = new ProfileStore(cli.state);
     try { profiles = store.listAll(); } catch { profiles = []; }
+    const chats = chatProfiles(profiles);
     model.profiles = profiles.map((item) => ({ id: item.id ?? null, model: item.model ?? null, protocol: item.protocol ?? "openai", hasKey: Boolean(item.hasKey) }));
     try {
       const selection = loadDefault(store);
       model.default = Object.keys(selection).length ? selection : null;
-      if (Object.keys(selection).length || (!profiles.length && envConfigured)) provider = resolveSavedProvider(store);
-      else if (profiles.length) provider = resolveSavedProvider(store, { providerId: String(profiles[0]!.id) });
+      if (Object.keys(selection).length || (!chats.length && envConfigured)) provider = resolveSavedProvider(store);
+      else if (chats.length) provider = resolveSavedProvider(store, { providerId: String(chats[0]!.id) });
       else throw new Error("XUENESS_MODEL and XUENESS_API_KEY must be set");
       Object.assign(model, { resolvable: true, error: null });
     } catch (error) { provider = null; Object.assign(model, { resolvable: false, error: configurationError(error) }); }
   }
   if (a.ping) model.ping = !providersEnabled ? { ok: false, error: "providers plugin is disabled" }
     : provider === null ? { ok: false, error: model.error }
-      : !(provider instanceof OpenAICompatible) ? { ok: false, error: "model discovery is not supported for this protocol" }
-        : await discoverModels(provider, 5).then((models) => ({ ok: true, models: Array.isArray(models) ? models.length : null }), () => ({ ok: false, error: "provider model discovery failed (details suppressed)" }));
+      : !isOwnProvider(provider) || !protocolOf(provider.protocol)?.list ? { ok: false, error: "model discovery is not supported for this protocol" }
+        : await listChatModels(protocolOf(provider.protocol)!, provider).then((models) => ({ ok: true, models: Array.isArray(models) ? models.length : null }), () => ({ ok: false, error: "provider model discovery failed (details suppressed)" }));
   let document: Row;
   try { document = await doctor({ stateDir: cli.state, version: HOST_VERSION, ...(a.root != null ? { workspace: String(a.root) } : {}) }); }
   catch (error) { err("ERROR: " + message(error)); return 1; }
@@ -275,8 +276,8 @@ async function onboarding(cli: Cli): Promise<number> {
     if (!tty && ["id", "name", "protocol", "base_url", "model"].some((name) => a[name] == null)) throw new Error("interactive configuration needs a terminal; supply all profile flags");
     const id = await value(a.id, en ? "Profile id" : "配置 ID", "default");
     const existing: Row = new ProfileStore(cli.state).listAll().find((item) => item.id === id) ?? {};
-    const protocol = await value(a.protocol, en ? "Protocol (openai/anthropic)" : "协议 (openai/anthropic)", existing.protocol ?? "openai");
-    const defaultUrl = existing.baseUrl || (protocol === "anthropic" ? "https://api.anthropic.com/v1" : "https://api.openai.com/v1");
+    const choices = protocolIds("chat").join("/"), protocol = await value(a.protocol, en ? `Protocol (${choices})` : `协议 (${choices})`, existing.protocol ?? "openai");
+    const defaultUrl = existing.baseUrl || (protocolOf(protocol)?.services[0]?.baseUrl ?? "https://api.openai.com/v1");
     const data: Row = { id, name: await value(a.name, en ? "Display name" : "显示名称", existing.name ?? "Default provider"), protocol,
       baseUrl: await value(a.base_url, en ? "API base URL" : "API 地址", defaultUrl), model: await value(a.model, en ? "Model name" : "模型名称", existing.model) };
     if (a.capabilities != null) data.capabilities = String(a.capabilities).split(",").map((item) => item.trim()).filter(Boolean);

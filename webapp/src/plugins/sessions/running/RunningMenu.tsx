@@ -1,15 +1,16 @@
 /**
- * The mark in the bar above a conversation. Quiet while nothing runs; when sub-agents, a swarm or a workflow are at work it
- * says so and how many. Opened, it lists them with the time each has taken, below the folder and the model.
+ * The mark in the bar above a conversation. Quiet while nothing runs; when sub-agents, a swarm, a workflow or background
+ * tasks are at work it says so and how many. Opened, it lists them with the time each has taken, below the folder and the model.
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, Folder, Gauge, Settings } from 'lucide-react';
 import { t as tr, tf } from '../../../i18n';
 import type { SessionSummary, WorkbenchSession } from '../../../xuenessWorkbench';
 import type { WorkbenchPanel } from '../../../xuenessPluginRegistry';
 import type { ComposerModel } from '../../../xuenessComposer';
 import { BAR_MENU, chooseFromMenu, menuDismissal } from '../SplitMenu';
-import { byTask, isRunning, useActivity, type Activity, type Counts } from './activityStore';
+import { byTask, isRunning, takeWanted, useActivity, type Activity, type Counts } from './activityStore';
+import { BackgroundRow } from './BackgroundRow';
 import { AgentMark, AtomMark, ControlMark, duration, Elapsed, GatewayChip, gatewayWords, PrismMark } from './RunningMarks';
 import { gatewayName } from './activityNotes';
 
@@ -25,17 +26,19 @@ const ENDED: Record<string, string> = { completed: '完成', failed: '没做成'
 const SHOWN = 8;
 
 export function runningWords(counts: Counts): string {
-  return [counts.control && tr(counts.control === 'act' ? '正在控制电脑' : '正在查看屏幕'), counts.subagents && tf('子智能体 {0}', [counts.subagents]), counts.swarms && tf('蜂群 {0}', [counts.swarms]), counts.workflows && tf('工作流 {0}', [counts.workflows])].filter(Boolean).join(' · ');
+  return [counts.control && tr(counts.control === 'act' ? '正在控制电脑' : '正在查看屏幕'), counts.subagents && tf('子智能体 {0}', [counts.subagents]), counts.swarms && tf('蜂群 {0}', [counts.swarms]), counts.workflows && tf('工作流 {0}', [counts.workflows]), counts.background && tf('后台任务 {0}', [counts.background])].filter(Boolean).join(' · ');
 }
 
 export function RunningMenu(props: RunningMenuProps) {
   const activity = useActivity(), [open, setOpen] = useState(false), { session, model, isPluginEffective, setPanel } = props, own = byTask(activity, session?.id ?? null);
-  const worked = own.control ?? own.plugin, counts = { control: worked?.phase ?? null, subagents: own.subagents.filter(isRunning).length, swarms: own.swarms.filter(isRunning).length, workflows: own.workflows.filter(isRunning).length }, words = runningWords(counts), elsewhere = own.others.size;
+  const worked = own.control ?? own.plugin, counts = { control: worked?.phase ?? null, subagents: own.subagents.filter(isRunning).length, swarms: own.swarms.filter(isRunning).length, workflows: own.workflows.filter(isRunning).length, background: own.background.filter(isRunning).length }, words = runningWords(counts), elsewhere = own.others.size + own.loose.length, box = useRef<HTMLDetailsElement>(null), sid = session?.id ?? null;
+  // Somebody pressed "show" on a note about one of these.
+  useEffect(() => { const show = () => { if (box.current && takeWanted(sid)) box.current.open = true; }; show(); window.addEventListener('xueness:running', show); return () => window.removeEventListener('xueness:running', show); }, [sid]);
   const through = gatewayOf(model), gateway = isPluginEffective('magpie') ? activity?.gateways.find(item => item.id === through) ?? activity?.gateways.find(item => item.active > 0) : undefined;
   return <>
     {gateway && <GatewayChip gateway={gateway} onOpen={() => setPanel('magpie')} />}
-    {(!props.quiet || open || words || elsewhere > 0) && <details name={BAR_MENU} className="xn-run-menu" data-testid="running-menu" {...menuDismissal} onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary aria-label={words ? tf('正在运行：{0}', [words]) : elsewhere ? tf('运行情况，另有 {0} 个任务在用子智能体', [elsewhere]) : tr('运行情况')} data-tip={words ? undefined : tr('运行情况')} data-running={words ? '' : undefined}>
+    {(!props.quiet || open || words || elsewhere > 0) && <details ref={box} name={BAR_MENU} className="xn-run-menu" data-testid="running-menu" {...menuDismissal} onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary aria-label={words ? tf('正在运行：{0}', [words]) : elsewhere ? tf('运行情况，另有 {0} 个任务在忙', [elsewhere]) : tr('运行情况')} data-tip={words ? undefined : tr('运行情况')} data-running={words ? '' : undefined}>
         {worked ? <ControlMark /> : <AtomMark running={!!words || elsewhere > 0} />}{words && <span>{words}</span>}{!words && elsewhere > 0 && <b aria-hidden="true">{elsewhere}</b>}
       </summary>
       {open && <RunningPanel {...props} activity={activity} own={own} />}
@@ -71,10 +74,14 @@ function RunningPanel({ session, sessions, model, isPluginEffective, setPanel, s
       <ul>{own.workflows.map(item => <li key={item.id}><button type="button" onClick={go('workflows')} title={item.title} data-status={item.status}><AtomMark running={isRunning(item)} size={18} /><strong>{item.title}</strong>
         <span>{isRunning(item) ? tf('{0} / {1} 步', [item.done, item.total]) : tr(ENDED[item.status] ?? '已停止')}{' · '}<Elapsed from={item.startedAt} to={item.endedAt} skew={skew} /></span><ChevronRight size={14} aria-hidden="true" /></button></li>)}</ul>
     </section>}
-    {own.others.size > 0 && <section aria-label={tr('其他任务')}><h3>{tr('其他任务')}</h3>
-      <ul>{[...own.others].map(([id, counts]) => { const other = sessions.find(item => item.id === id); return <li key={id}><button type="button" disabled={!other} onClick={event => chooseFromMenu(event, () => selectSession(id))}><AtomMark running size={18} /><strong>{other?.title || other?.task || tr('另一个任务')}</strong><span>{runningWords(counts)}</span><ChevronRight size={14} aria-hidden="true" /></button></li>; })}</ul>
+    {own.background.length > 0 && <section aria-label={tr('后台任务')} data-testid="running-background"><h3>{tr('后台任务')}<b>{own.background.length}</b></h3>
+      <ul>{own.background.slice(0, SHOWN).map(item => <BackgroundRow key={item.id} item={item} skew={skew} onJobs={go('workflows')} />)}</ul>
+      {own.background.length > SHOWN && <p className="xn-run-menu__calm">{tf('还有 {0} 个', [own.background.length - SHOWN])}</p>}
     </section>}
-    {!own.control && !own.plugin && !own.subagents.length && !own.swarms.length && !own.workflows.length && !own.others.size && <p className="xn-run-menu__calm">{tr('现在没有子智能体、蜂群或工作流在运行。')}</p>}
+    {(own.others.size > 0 || own.loose.length > 0) && <section aria-label={tr('其他任务')}><h3>{tr('其他任务')}</h3>
+      <ul>{own.loose.map(item => <BackgroundRow key={item.id} item={item} skew={skew} onJobs={go('workflows')} />)}{[...own.others].map(([id, counts]) => { const other = sessions.find(item => item.id === id); return <li key={id}><button type="button" disabled={!other} onClick={event => chooseFromMenu(event, () => selectSession(id))}><AtomMark running size={18} /><strong>{other?.title || other?.task || tr('另一个任务')}</strong><span>{runningWords(counts)}</span><ChevronRight size={14} aria-hidden="true" /></button></li>; })}</ul>
+    </section>}
+    {!own.control && !own.plugin && !own.subagents.length && !own.swarms.length && !own.workflows.length && !own.background.length && !own.loose.length && !own.others.size && <p className="xn-run-menu__calm">{tr('现在没有子智能体、蜂群、工作流或后台任务在运行。')}</p>}
   </div>;
 }
 export { duration };

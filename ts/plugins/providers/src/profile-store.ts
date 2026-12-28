@@ -2,7 +2,7 @@
 import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { isDict, pyDecodeUtf8, pyJsonDumps, pyJsonLoads, pyStrip, PyValueError, uuid4Hex } from "@xueness/contracts";
-import { knownReasoningLevels, publicRuntimeOptions, pyUrlSplit, resolveRuntimeOptions, validateCompatibility, validateOptions, type ChatProvider } from "@xueness/providers";
+import { knownReasoningLevels, protocolIds, protocolOf, publicRuntimeOptions, pyUrlSplit, resolveRuntimeOptions, validateCompatibility, validateOptions, type ChatProvider, type ModelKind } from "@xueness/providers";
 import { isLink, mkstemp, protectPrivateFile, pyCodeCompare, readRegularBytes, realish, replaceFile, writeAll } from "@xueness/sessions";
 import { publicDiagnostics } from "./verification.ts";
 
@@ -35,7 +35,10 @@ export function publicProfile(record: Dict): Dict {
   const result: Dict = { id: record.id ?? "", name: record.name ?? "", baseUrl: publicBaseUrl(record.baseUrl), model: record.model ?? "", hasKey: !!record.apiKey };
   if (record.allowLoopbackHttp === true) result.allowLoopbackHttp = true;
   if (record.allowLanHttp === true) result.allowLanHttp = true;
-  if (record.protocol === "anthropic") result.protocol = "anthropic";
+  const spec = protocolOf(record.protocol);
+  if (spec && spec.id !== "openai") result.protocol = spec.id;
+  // Only what is no chat model says what it is; lists of chat models leave it out by that.
+  if (spec && spec.kind !== "chat") return Object.assign(result, { kind: spec.kind });
   if (Array.isArray(record.capabilities) && record.capabilities.length) result.capabilities = [...record.capabilities];
   let levels: unknown = record.reasoningLevels;
   const declared = Object.hasOwn(record, "reasoningLevels");
@@ -44,6 +47,9 @@ export function publicProfile(record: Dict): Dict {
   if (Array.isArray(levels) && (declared || levels.length)) result.reasoningLevels = [...levels];
   return Object.assign(result, publicRuntimeOptions(record), publicDiagnostics(record));
 }
+/** What a listed profile is good for. */
+export const profileKind = (profile: Dict): ModelKind => profile.kind === "decision" || profile.kind === "transcription" ? profile.kind : "chat";
+export const chatProfiles = (profiles: readonly Dict[]): Dict[] => profiles.filter((profile) => profileKind(profile) === "chat");
 /** Saved-profile view another provider plugin owns (Python `profile_record` falls back to subscriptions). */
 export interface ExternalProfiles {
   list(): Dict[];
@@ -83,7 +89,8 @@ export class ProfileStore {
     try {
       const record = pyJsonLoads(pyDecodeUtf8(readRegularBytes(path)));
       if (!isDict(record) || ["allowLoopbackHttp", "allowLanHttp"].some((field) => Object.hasOwn(record, field) && typeof record[field] !== "boolean")) return null;
-      resolveRuntimeOptions(record, String(record.protocol ?? "openai"));
+      const spec = protocolOf(record.protocol);
+      if (spec?.kind === "chat") resolveRuntimeOptions(record, spec.id);
       return record;
     } catch { return null; }
   }
@@ -126,44 +133,53 @@ export class ProfileStore {
     const allowLan = merged("allowLanHttp", false);
     if (typeof allowLan !== "boolean") return [400, { error: "allowLanHttp must be a boolean" }];
     const protocol = merged("protocol", "openai");
-    if (protocol !== "openai" && protocol !== "anthropic") return [400, { error: "protocol must be openai or anthropic" }];
-    const runtime: Dict = { protocol };
+    const spec = typeof protocol === "string" ? protocolOf(protocol) : null;
+    if (!spec) return [400, { error: `protocol must be one of ${protocolIds().join(", ")}` }];
+    if (spec.kind !== "chat") return this.#saveService(id, { ...values, protocol: spec.id }, data, existing, allow, allowLan);
+    // Settings another protocol had no use for go when the protocol changes; what is sent along still counts.
+    const moved = existing !== null && (protocolOf(existing.protocol)?.id ?? null) !== spec.id, kept = moved && existing ? Object.fromEntries(Object.entries(existing).filter(([field]) => field !== "compatibility" && field !== "reasoningLevels")) : existing;
+    const runtime: Dict = { protocol: spec.id };
     for (const field of ["runtimeProfile", "contextWindow", "maxOutputTokens", "toolCalling", "compatibility", "lightweightOptions"]) {
       if (Object.hasOwn(data, field)) runtime[field] = data[field];
-      else if (existing && Object.hasOwn(existing, field)) runtime[field] = existing[field];
+      else if (kept && Object.hasOwn(kept, field)) runtime[field] = kept[field];
     }
     try {
       if (Object.hasOwn(data, "compatibility")) {
         const submitted = validateCompatibility(data.compatibility);
-        runtime.compatibility = Object.keys(submitted).length && isDict(existing?.compatibility) ? { ...validateCompatibility(existing.compatibility), ...submitted } : submitted;
+        runtime.compatibility = Object.keys(submitted).length && isDict(kept?.compatibility) ? { ...validateCompatibility(kept.compatibility), ...submitted } : submitted;
       }
-      if (Object.hasOwn(data, "lightweightOptions")) runtime.lightweightOptions = validateOptions(data.lightweightOptions, protocol);
-      resolveRuntimeOptions(runtime, protocol, true);
+      if (Object.hasOwn(data, "lightweightOptions")) runtime.lightweightOptions = validateOptions(data.lightweightOptions, spec.id);
+      resolveRuntimeOptions(runtime, spec.id, true);
     } catch (error) { return [400, { error: (error as Error).message }]; }
     const capabilities = merged("capabilities", null);
     if (capabilities !== null && (!Array.isArray(capabilities) || capabilities.length > 3 || capabilities.some((v) => !["image", "pdf", "video"].includes(v)) || new Set(capabilities).size !== capabilities.length)) return [400, { error: "capabilities must be unique image/pdf/video values" }];
-    let levels = merged("reasoningLevels", null);
-    if (protocol === "anthropic") {
-      if (Object.hasOwn(data, "reasoningLevels") && data.reasoningLevels !== null) return [400, { error: "reasoningLevels are supported only for OpenAI-compatible providers" }];
+    let levels = Object.hasOwn(data, "reasoningLevels") ? data.reasoningLevels : kept?.reasoningLevels ?? null;
+    if (!spec.effort) {
+      if (Object.hasOwn(data, "reasoningLevels") && data.reasoningLevels !== null) return [400, { error: `reasoningLevels are not supported for ${spec.name.en} providers` }];
       levels = null;
     }
     if (levels !== null && (!Array.isArray(levels) || levels.length > REASONING_LEVELS.length || levels.some((v) => !REASONING_LEVELS.includes(v)) || new Set(levels).size !== levels.length)) return [400, { error: "reasoningLevels must contain unique supported reasoning values" }];
+    const record: Dict = { id, ...values };
+    for (const [field, value] of Object.entries(runtime)) if (field !== "protocol") record[field] = value;
+    if (spec.id !== "openai") record.protocol = spec.id;
+    if (Array.isArray(capabilities) && capabilities.length) record.capabilities = [...capabilities].sort();
+    if (levels !== null) record.reasoningLevels = [...levels as string[]];
+    return this.#keep(id, record, data, existing, allow, allowLan);
+  }
+  /** A model that does not chat has an address, a name and a key, and nothing of a conversation's settings. */
+  #saveService(id: string, values: Dict, data: Dict, existing: Dict | null, allow: boolean, allowLan: boolean): Reply { return this.#keep(id, { id, ...values }, data, existing, allow, allowLan); }
+  /** What every profile has: a sound address, its permissions and its key. */
+  #keep(id: string, record: Dict, data: Dict, existing: Dict | null, allow: boolean, allowLan: boolean): Reply {
     try {
-      const u = pyUrlSplit(String(values.baseUrl));
+      const u = pyUrlSplit(String(record.baseUrl));
       if (!["http", "https"].includes(u.scheme) || !u.hostname || !u.netloc || u.username !== null || u.password !== null || u.query || u.fragment) throw new Error();
     } catch { return [400, { error: "baseUrl must start with http:// or https://" }]; }
     if (!this.pathFor(id)) return [400, { error: "invalid id" }];
-    let key = Object.hasOwn(data, "apiKey") ? data.apiKey : existing?.apiKey ?? "";
+    const key = Object.hasOwn(data, "apiKey") ? data.apiKey : existing?.apiKey ?? "";
     if (Object.hasOwn(data, "apiKey") && typeof key !== "string") return [400, { error: "apiKey must be a string" }];
-    if (typeof key !== "string") key = "";
-    const record: Dict = { id, ...values };
-    for (const [field, value] of Object.entries(runtime)) if (field !== "protocol") record[field] = value;
-    if (protocol === "anthropic") record.protocol = protocol;
     if (allow) record.allowLoopbackHttp = true;
     if (allowLan) record.allowLanHttp = true;
-    if (Array.isArray(capabilities) && capabilities.length) record.capabilities = [...capabilities].sort();
-    if (levels !== null) record.reasoningLevels = [...levels as string[]];
-    if (key) record.apiKey = key;
+    if (typeof key === "string" && key) record.apiKey = key;
     record._profileRevision = uuid4Hex();
     try { this.write(id, record); } catch (error) { return [400, { error: `could not persist provider: ${(error as NodeJS.ErrnoException).code ?? (error as Error).name}` }]; }
     return [200, { provider: publicProfile(record) }];

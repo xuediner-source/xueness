@@ -4,10 +4,10 @@ import { X } from 'lucide-react';
 import { t as tr } from '../../../i18n';
 import type { WorkbenchPanel } from '../../../xuenessPluginRegistry';
 import { activityNotes, mergeNote, type RunNote } from './activityNotes';
-import { useActivity, type Activity } from './activityStore';
-import { AgentMark, AtomMark, ControlMark, PrismMark } from './RunningMarks';
+import { showRunning, useActivity, type Activity } from './activityStore';
+import { AgentMark, AtomMark, ControlMark, PrismMark, StringMark } from './RunningMarks';
 
-const PANEL: Record<RunNote['kind'], WorkbenchPanel> = { subagents: 'subagents', swarm: 'swarm', workflow: 'workflows', gateway: 'magpie', control: 'chat' };
+const PANEL: Record<RunNote['kind'], WorkbenchPanel> = { subagents: 'subagents', swarm: 'swarm', workflow: 'workflows', background: 'chat', gateway: 'magpie', control: 'chat' };
 const STAY = { start: 6000, end: 8000, failed: 14_000 };
 
 function Note({ note, onClose, onOpen }: { note: RunNote; onClose: () => void; onOpen: () => void }) {
@@ -15,7 +15,7 @@ function Note({ note, onClose, onOpen }: { note: RunNote; onClose: () => void; o
   useEffect(() => { if (held) return; const timer = setTimeout(() => close.current(), STAY[note.phase]); return () => clearTimeout(timer); }, [held, note]);
   const running = note.phase === 'start';
   return <div className="xn-run-note" data-phase={note.phase} data-testid="run-note" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}>
-    <span className="xn-run-note__marks">{note.kind === 'subagents' ? note.ids.slice(0, 3).map(id => <AgentMark key={id} id={id} status={running ? 'running' : note.phase === 'failed' ? 'failed' : 'completed'} />) : note.kind === 'gateway' ? <PrismMark state={note.phase === 'failed' ? 'failed' : 'running'} active={running} size={22} /> : note.kind === 'control' && running ? <ControlMark size={22} /> : <AtomMark running={running} size={22} />}</span>
+    <span className="xn-run-note__marks">{note.kind === 'subagents' ? note.ids.slice(0, 3).map(id => <AgentMark key={id} id={id} status={running ? 'running' : note.phase === 'failed' ? 'failed' : 'completed'} />) : note.kind === 'gateway' ? <PrismMark state={note.phase === 'failed' ? 'failed' : 'running'} active={running} size={22} /> : note.kind === 'background' ? <StringMark running={running} size={22} /> : note.kind === 'control' && running ? <ControlMark size={22} /> : <AtomMark running={running} size={22} />}</span>
     <p><strong>{note.title}</strong>{note.detail && <span title={note.detail}>{note.detail}</span>}</p>
     <button type="button" onClick={onOpen}>{tr('查看')}</button>
     <button type="button" aria-label={tr('关闭提示')} onClick={onClose}><X size={14} aria-hidden="true" /></button>
@@ -36,5 +36,6 @@ export function RunningNoteStack({ enabled, activeId, panel: shownPanel, setPane
     if (note.sessionId && note.sessionId !== activeId) selectSession(note.sessionId);
     const panel = note.panel ?? PANEL[note.kind];
     setPanel(canShow(panel) ? panel : 'chat');
+    if (note.kind === 'background' && !note.panel && note.sessionId) showRunning(note.sessionId);
   }} />)}</div>;
 }

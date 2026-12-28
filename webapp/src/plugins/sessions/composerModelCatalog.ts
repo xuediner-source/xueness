@@ -2,6 +2,7 @@ import React from "react";
 import { t as tr, tf } from "../../i18n";
 import type { ComposerModel } from "../../xuenessComposer";
 import { isImeComposingEvent } from "../../xuenessShortcutDisplay";
+import { protocolInfo, said } from "../providers/protocols";
 export function groupComposerModels(models: ComposerModel[], locale: 'zh' | 'en' = 'zh') {
   const groups = new Map<string, { id: string; name: string; models: ComposerModel[] }>();
   for (const model of models) {
@@ -143,7 +144,7 @@ export function modelDetailSentence(model: ComposerModel): string | null {
   const authored = typeof model.description === "string" ? model.description.trim() : "";
   if (authored) return authored;
   const parts: string[] = [];
-  parts.push(tr(model.protocol === "anthropic" ? "Anthropic 协议" : "OpenAI 兼容协议"));
+  parts.push(model.protocol === "anthropic" ? tr("Anthropic 协议") : model.protocol === "openai" ? tr("OpenAI 兼容协议") : tf("{0} 协议", [said(protocolInfo(model.protocol).name)]));
   const context = formatContextWindow(model.contextWindow);
   if (context) parts.push(tf("上下文 {0}", [context]));
   const levels = (model.reasoningLevels ?? []).filter(level => typeof level === "string" && level.length > 0);

@@ -3,6 +3,7 @@ import type { ProviderLightweightOptions } from '../../xuenessApi';
 import { Select } from '../../ui/Select';
 import { t as tr, tf } from '../../i18n';
 import { LocalRuntimeMonitor } from './LocalRuntimeMonitor';
+import { protocolInfo } from './protocols';
 import { discoveryDefaults, lightweightBudgetPreview } from './providerDraft';
 import type { NumericLightweightOptionKey, ProviderDraft } from './providerDraft';
 
@@ -31,7 +32,7 @@ export function ProviderLightweightAdvanced({ draft, locked, runtimeProfile, adv
     hint: string,
   ) => {
     const value = draft.lightweightOptions?.[field];
-    const unsupportedSampling = draft.protocol !== 'openai' && ['temperature', 'topP', 'seed'].includes(field);
+    const unsupportedSampling = !protocolInfo(draft.protocol).sampling && ['temperature', 'topP', 'seed'].includes(field);
     return <label className="xn-provider-field" key={field}>
       <span>{tr(label)}</span>
       <input type="number" inputMode={step === 'any' || step < 1 ? 'decimal' : 'numeric'} min={minimum} max={maximum} step={step} disabled={locked || unsupportedSampling}
@@ -95,7 +96,7 @@ export function ProviderLightweightAdvanced({ draft, locked, runtimeProfile, adv
         </section>
         <section className="xn-provider-advanced__group">
           <h5>{tr('采样参数')}</h5>
-          {draft.protocol !== 'openai' && <p className="xn-provider-hint">{tr('Anthropic Messages 不接受本产品的温度、top_p 或 seed 采样参数。')}</p>}
+          {!protocolInfo(draft.protocol).sampling && <p className="xn-provider-hint">{tr('Anthropic Messages 不接受本产品的温度、top_p 或 seed 采样参数。')}</p>}
           <div className="xn-provider-fields">
             {lightweightNumberField('temperature', 'temperature', 0, 2, 'any', '服务默认', '允许范围 0–2；留空使用服务默认。')}
             {lightweightNumberField('topP', 'top_p', 0, 1, 'any', '服务默认', '允许范围大于 0 且不超过 1；留空使用服务默认。')}

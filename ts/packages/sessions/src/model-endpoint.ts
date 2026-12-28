@@ -11,8 +11,9 @@ import { isDict, pyJsonDumps, pyJsonLoads } from "@xueness/contracts";
 import { protectPrivateFile } from "./journal-fs.ts";
 import { guardedRead, settingsText } from "./state-guard.ts";
 
-export const MODEL_PROTOCOLS = ["openai", "anthropic"] as const;
-export interface ModelEndpoint { protocol: (typeof MODEL_PROTOCOLS)[number]; baseUrl: string; model: string }
+/** Spoken by every feature that asks a chat model; a feature that knows more names them itself. */
+export const MODEL_PROTOCOLS: readonly string[] = ["openai", "anthropic"];
+export interface ModelEndpoint { protocol: string; baseUrl: string; model: string }
 /** A settings value the user or the page has to correct; features derive their own error from it. */
 export class EndpointSettingsError extends Error { override name = "EndpointSettingsError"; }
 
@@ -32,13 +33,13 @@ export function normalizeBaseUrl(value: unknown): string {
   return (url.origin + url.pathname).replace(/\/+$/u, "").replace(/\/(?:chat\/completions|messages)$/u, "");
 }
 
-export function normalizeEndpoint(value: unknown): ModelEndpoint | null {
+export function normalizeEndpoint(value: unknown, protocols: readonly string[] = MODEL_PROTOCOLS): ModelEndpoint | null {
   if (value === null || value === undefined) return null;
   if (!isDict(value)) throw new EndpointSettingsError("endpoint must be an object or null");
   const protocol = value.protocol ?? "openai";
-  if (!(MODEL_PROTOCOLS as readonly unknown[]).includes(protocol)) throw new EndpointSettingsError("endpoint.protocol must be openai or anthropic");
+  if (typeof protocol !== "string" || !protocols.includes(protocol)) throw new EndpointSettingsError(`endpoint.protocol must be one of ${protocols.join(", ")}`);
   if (typeof value.model !== "string" || !value.model.trim() || value.model.length > 200) throw new EndpointSettingsError("请填写模型名。");
-  return { protocol: protocol as ModelEndpoint["protocol"], baseUrl: normalizeBaseUrl(value.baseUrl), model: value.model.trim() };
+  return { protocol, baseUrl: normalizeBaseUrl(value.baseUrl), model: value.model.trim() };
 }
 
 /** A small settings file, or null when it does not exist. A link or an oversized file is refused. */

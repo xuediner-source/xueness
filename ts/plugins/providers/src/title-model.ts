@@ -1,11 +1,12 @@
 /** Provider-owned bounded background transport (titles, a plugin's background text), using only the completed run's adapter. */
 import { isDict, pyLen } from "@xueness/contracts";
 import type { AgentProvider, Row } from "@xueness/agent";
-import { AnthropicMessages, OpenAICompatible, type ModelRequestAdmission } from "@xueness/providers";
+import type { ModelRequestAdmission } from "@xueness/providers";
 import { runWithModelAdmission } from "./aux-admission.ts";
+import { isOwnProvider } from "./provider-config.ts";
 import { cloneHandoffProvider } from "./semantic-model.ts";
 function bound(provider: AgentProvider): AgentProvider { const fn = (provider as AgentProvider & { boundProvider?: () => AgentProvider }).boundProvider; return typeof fn === "function" ? fn() : provider; }
-export function titleProviderSupported(provider: AgentProvider): boolean { const client = bound(provider); return client instanceof OpenAICompatible || client instanceof AnthropicMessages || (client as { hostAdapter?: unknown }).hostAdapter === true; }
+export function titleProviderSupported(provider: AgentProvider): boolean { const client = bound(provider); return isOwnProvider(client) || (client as { hostAdapter?: unknown }).hostAdapter === true; }
 export interface TitleModelOptions { admission?: ModelRequestAdmission }
 export interface AuxiliaryTextOptions extends TitleModelOptions { maxOutputTokens: number; timeoutMs: number; maxChars: number }
 /** One tool-free request with the run's own model: bounded output, a deadline, and null for anything but a finished text. */

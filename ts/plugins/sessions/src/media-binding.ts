@@ -5,6 +5,8 @@ import { IMAGE_MIMES, MAX_IMAGE_BYTES, MAX_SELECTION, MAX_SELECTION_BYTES, type 
 import { Owner } from "./media-owner.ts";
 import { MediaArtifactStore } from "./media-store.ts";
 type Dict = Record<string, unknown>;
+/** Private fields the adapter needs: thinking a service signed goes back to that service with its calls. Every other one stays here. */
+const FOR_THE_ADAPTER = new Set(["_reasoning_blocks", "_reasoning_origin"]);
 
 /** Prepare journal messages, or the request view's own copies of them; any other clone never conveys attachment authority. */
 export async function bindMediaPrompt(store: MediaArtifactStore, session: Session, selected: readonly Dict[], enabled: (id: string) => boolean,
@@ -18,7 +20,7 @@ export async function bindMediaPrompt(store: MediaArtifactStore, session: Sessio
   const release = async () => { live = false; const closing = pins.splice(0); for (const pin of closing.reverse()) await pin.release(); bindings.clear(); };
   try {
     for (const source of selected) {
-      const item = Object.fromEntries(Object.entries(source).filter(([key]) => !key.startsWith("_")));
+      const item = Object.fromEntries(Object.entries(source).filter(([key]) => !key.startsWith("_") || FOR_THE_ADAPTER.has(key)));
       messages.push(item); transferToolMedia(source, item);
       if (!source._media_refs || Array.isArray(source._media_refs) && source._media_refs.length === 0) continue;
       const member = journalMessage(source);

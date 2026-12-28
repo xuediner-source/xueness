@@ -12,10 +12,11 @@ export function RunningStrip({ model, sessions, isPluginEffective, setPanel, sel
   const activity = useActivity(), { others } = byTask(activity, null), through = gatewayOf(model);
   // A gateway that is off is only worth a word when the chosen model needs it.
   const gateways = (activity?.gateways ?? []).filter(item => isPluginEffective(item.id) && (item.id === through || item.state !== 'stopped' || item.active > 0));
-  if (!gateways.length && !others.size) return null;
+  const elsewhere = [...others].flatMap(([id, counts]) => { const other = sessions.find(item => item.id === id); return other ? [{ id, counts, title: other.title || other.task }] : []; }).slice(0, 4);
+  if (!gateways.length && !elsewhere.length) return null;
   return <div className="xn-run-strip" role="group" aria-label={tr('正在运行')} data-testid="running-strip">
     {gateways.map(item => <button type="button" key={item.id} data-state={item.state} data-active={item.active > 0 || undefined} onClick={() => setPanel('magpie')}>
       <PrismMark state={item.state} active={item.active > 0} size={20} /><strong>{tf('{0} 网关', [gatewayName(item.id)])}</strong><span>{gatewayWords(item)}{item.active > 0 && item.models[0] ? ` · ${item.models.join('、')}` : item.id === through && model ? ` · ${tf('当前模型 {0}', [model.name.replace(/^Magpie\s*·\s*/iu, '')])}` : ''}</span></button>)}
-    {[...others].slice(0, 4).map(([id, counts]) => { const other = sessions.find(item => item.id === id); return other && <button type="button" key={id} data-active="" onClick={() => selectSession(id)}><AtomMark running size={20} /><strong>{other.title || other.task}</strong><span>{runningWords(counts)}</span></button>; })}
+    {elsewhere.map(({ id, counts, title }) => <button type="button" key={id} data-active="" onClick={() => selectSession(id)}><AtomMark running size={20} /><strong>{title}</strong><span>{runningWords(counts)}</span></button>)}
   </div>;
 }

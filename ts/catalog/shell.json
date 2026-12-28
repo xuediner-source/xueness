@@ -2,7 +2,7 @@
   "id": "shell",
   "name": "命令执行",
   "description": "经审批的模型命令工具，含后台任务。",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": 1,
   "defaultEnabled": true,
   "dependencies": [],
@@ -23,11 +23,13 @@
     "shell_provider",
     "shell_snapshot",
     "startup_script",
-    "config_api"
+    "config_api",
+    "live_tasks"
   ],
   "features": [
     {"id": "shell.exec", "name": "批准后的 argv 命令执行", "nameEn": "Approved argv command execution"},
     {"id": "shell.background", "name": "后台命令任务", "nameEn": "Background command tasks"},
+    {"id": "shell.tasks_view", "name": "后台命令列在会话右上角：看输出、停止；还有命令在跑的会话不会被清理", "nameEn": "Background commands are listed at the top right of the conversation, with their output and a stop button; a conversation with one still running is not cleaned up"},
     {"id": "shell.background_notifications", "name": "后台任务状态与完成通知", "nameEn": "Background task state and completion notices"},
     {"id": "shell.execution_adapter", "name": "通用命令调用适配", "nameEn": "Generic command invocation adapter"},
     {"id": "shell.bash_provider", "name": "Bash 与 Git Bash 选择", "nameEn": "Bash and Git Bash selection"},
@@ -37,6 +39,7 @@
   ],
   "frontendModules": [],
   "httpFamilies": [
-    "shell/settings"
+    "shell/settings",
+    "shell/tasks"
   ]
 }

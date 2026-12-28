@@ -44,7 +44,7 @@ function readSavedProviders(stateDir: string): { profiles: Array<{ id: string; m
       }
       const id = typeof parsed.id === "string" && parsed.id ? parsed.id : name.slice(0, -5);
       const model = typeof parsed.model === "string" && parsed.model.trim() ? parsed.model.trim() : null;
-      const protocol = parsed.protocol === "anthropic" ? "anthropic" : "openai";
+      const protocol = typeof parsed.protocol === "string" && /^[a-z][a-z0-9-]{0,31}$/u.test(parsed.protocol) ? parsed.protocol : "openai";
       if (model) profiles.push({ id, model, protocol });
     } catch { /* skip unreadable profile */ }
   }

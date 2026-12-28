@@ -16,7 +16,8 @@
 import { isDict, pyJsonDumps, pyJsonLoads } from "@xueness/contracts";
 import type { AdapterContext, AgentContext, AgentExtension, AgentProvider, ModelRequest } from "@xueness/agent";
 import { contractFor, internalToolName } from "@xueness/agent";
-import { decide, judgeMessages, MAX_JUDGED_CALLS, parseVerdicts, riskyCall, signature, verdictNote, type JudgedCall, type RecentResult } from "./verdicts.ts";
+import { judgeQuestions, verdictsFrom, type AskDecision } from "./decision-questions.ts";
+import { decide, judgeMessages, MAX_JUDGED_CALLS, parseVerdicts, riskyCall, signature, verdictNote, type JudgedCall, type JudgeRequest, type RecentResult } from "./verdicts.ts";
 import { JudgeStatsRecorder, markRejected, recordVerdict, rejectState, verdictFor, type VerdictRecord } from "./stats.ts";
 import { targetLabel, type JudgeSettings, type JudgeTarget } from "./settings.ts";
 import { checkInputSchema, RepeatedFailureTracker, runPreflight, type PreflightPorts } from "./preflight.ts";
@@ -32,6 +33,8 @@ export interface JudgePorts {
   provider(selection: JudgeTarget): AgentProvider;
   /** One bounded, tool-free JSON request under model admission (`handoffModelJson`). */
   ask(provider: AgentProvider, messages: Row[], options: { timeoutSeconds: number; outputTokens: number; signal: AbortSignal }): Promise<[Row, Row]>;
+  /** How a decision model is asked; null when the chosen one is a chat model. */
+  decision?(selection: JudgeTarget): AskDecision | null;
   /** A registered tool's gate kind, by internal name. */
   gateOf(name: string): string | null;
   /** Whether a finished result failed, and whether the failure was avoidable (tool outcomes). */
@@ -127,9 +130,9 @@ export function toolJudgeExtension(ports: JudgePorts): AgentExtension {
       const started = performance.now();
       let answer: Row;
       try {
-        const provider = ports.provider(selection);
-        [answer] = await ports.ask(provider, judgeMessages(calls, goalOf(session), recentResults(session), ports.platform()),
-          { timeoutSeconds: settings.timeoutMs / 1000, outputTokens: settings.maxOutputTokens, signal: context.signal });
+        const request: JudgeRequest = { calls, goal: goalOf(session), recent: recentResults(session), platform: ports.platform() }, timeoutSeconds = settings.timeoutMs / 1000, ask = ports.decision?.(selection);
+        answer = ask ? verdictsFrom(await ask(judgeQuestions(request), { timeoutSeconds, signal: context.signal }), calls.length)
+          : (await ports.ask(ports.provider(selection), judgeMessages(calls, request.goal, request.recent, request.platform), { timeoutSeconds, outputTokens: settings.maxOutputTokens, signal: context.signal }))[0];
       } catch {
         const ms = performance.now() - started;
         stats.request(session, model, pending.length, ms, false);
