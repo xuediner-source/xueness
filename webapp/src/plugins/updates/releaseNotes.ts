@@ -7,13 +7,13 @@ export type NewThing = { title: string; detail: string; /** The view it lives in
  * its id with each release: a new id is what brings the notice back once.
  */
 export const WHATS_NEW: { id: string; items: readonly NewThing[] } = {
-  id: "2026-12-27",
+  id: "2026-12-28",
   items: [
-    { title: "系综：自己的一组机器人", detail: "每个机器人管一件事，有自己的记忆和定时任务。它们排在侧栏最上面，点一下就接着聊。到插件市场安装。", view: "marketplace" },
-    { title: "测地线：替你操作眼前的窗口", detail: "说一句话，它就在那个窗口里点和输入，也能教你怎么做。付款、发送、删除和登录之前一定先问。到插件市场安装。", view: "marketplace" },
-    { title: "控制电脑时看得见", detail: "屏幕四周会发光，顶上写着正在做什么，随时可以停。" },
-    { title: "不会往密码框里输入", detail: "以前在 Windows 上，控制电脑时可能认不出密码框。现在由 Windows 自己判断，认不准就不输入。" },
-    { title: "文件和图片点开就能看", detail: "对话里的文件和图片都能直接打开。右键有菜单：复制、另存、在文件夹中显示、引用到输入框。" },
-    { title: "谁在运行，一眼看到", detail: "子代理、蜂群、工作流和模型网关运行时都有标识，做完会提醒你。" },
+    { title: "画室大改版", detail: "工作流看得见、改得动，有带出处的工作流建议；换页面不会丢掉文本模型写到一半的内容，市场里能看到的 LoRA 也多了。到插件市场把画室更新到 1.2.0。", view: "marketplace" },
+    { title: "直接说话吩咐", detail: "测地线和机器人能听你说话，中途改口也行。要先在「设置 → 辅助模型与搜索」填一个转写服务，再到插件市场更新这两个插件。", view: "marketplace" },
+    { title: "历史消息不再不见", detail: "长对话往上翻，早一点的消息都能看到，分屏和手机上也一样。" },
+    { title: "每一步点开都有内容", detail: "查找、执行命令、写文件这些步骤，点开能看到做了什么、结果怎样；还在写的时候就能看到。" },
+    { title: "思考过程留得住", detail: "长对话整理以后，前面的思考内容还在。" },
+    { title: "用代理时能打开网页", detail: "代理开了 FakeIP 时，公开的 https 网页默认就能打开；局域网和本机地址仍然不行。" },
   ],
 };

@@ -4,7 +4,7 @@
 
 <div align="center">
 
-# Xueness 0.2.12
+# Xueness 0.2.13
 
 </div>
 
@@ -109,6 +109,7 @@ Skills, hooks, MCP connectors and collaborating agents are built in. The **Magpi
 | :-- | :-- |
 | Skills | Seven starter skills, each with its own switch; create new ones or add a folder with its scripts, references and attachments |
 | MCP | Connect external tools, resources and services, and see connection state and request results |
+| Live voice | Tell Geodesic and your bots what to do by speaking, and correct them halfway; you enter the transcription service |
 | Workflows and collaboration | Split tasks, configure hooks, and follow progress and results |
 | Magpie model gateway · optional | The original [magpie](https://github.com/yetone/magpie) local gateway: API keys, subscription sign-ins and routing groups, quotas and usage, with its models in your conversations |
 | Returned-model monitor · optional | Passively compare the requested model with the one a response reports; sends no probe requests |
@@ -130,7 +131,7 @@ The guides are written in Chinese.
 | Models and runtime | [Lightweight mode](docs/xueness-local-lightweight-mode.md) · [Permission modes](docs/xueness-permission-modes.md) · [Reliability and updates](docs/xueness-reliability-and-updates.md) |
 | Conversations and context | [Persistent mode and task list](docs/xueness-persistent-mode.md) · [Conversation experience](docs/xueness-conversation-experience.md) · [Composer capabilities](docs/xueness-composer-capabilities.md) · [Goals and compaction](docs/session-goals-and-context-compaction.md) · [Message queue](docs/xueness-message-queue.md) · [Resume and cancel](docs/sessions-resume-cancel.md) · [Event protocol v1](docs/xueness-event-protocol-v1.md) |
 | Memory and collaboration | [Memory Ocean](docs/xueness-memory-ocean.md) · [Swarm](docs/xueness-swarm.md) · [Sub-agent coordination](docs/xueness-subagent-coordination.md) |
-| Tools and channels | [Reading images](docs/xueness-image-reading.md) · [Tool-call judge](docs/xueness-tool-judge.md) · [Tool outcomes](docs/xueness-tool-outcomes.md) · [Network tools](docs/xueness-network-tools.md) · [Browser tools](docs/xueness-browser-tools.md) · [Browser profiles](docs/xueness-browser-profiles.md) · [Connectors and hooks](docs/xueness-connectors-and-hooks.md) · [Channel inbox (bots)](docs/xueness-bots.md) |
+| Tools and channels | [Reading images](docs/xueness-image-reading.md) · [Tool-call judge](docs/xueness-tool-judge.md) · [Tool outcomes](docs/xueness-tool-outcomes.md) · [Network tools](docs/xueness-network-tools.md) · [Live voice](docs/xueness-voice.md) · [Browser tools](docs/xueness-browser-tools.md) · [Browser profiles](docs/xueness-browser-profiles.md) · [Connectors and hooks](docs/xueness-connectors-and-hooks.md) · [Channel inbox (bots)](docs/xueness-bots.md) |
 | Plugins and extensions | [Plugin architecture](docs/xueness-plugin-architecture.md) · [Plugin SDK](docs/xueness-plugin-sdk.md) · [Plugins and skills](docs/optional-plugins-and-folder-skills.md) · [Plugin adapters](docs/XUENESS-PLUGIN-ADAPTERS.md) · [Seagull skills](docs/SEAGULL-SKILLS.md) · [DeepSeek Harness guide](docs/DEEPSEEK-HARNESS-GUIDE.md) |
 | Remote and protocol | [Another computer over SSH](docs/xueness-ssh-workspaces.md) · [Remote handshake](docs/remote-handshake.md) · [Host capability](docs/host-capability.md) |
 | Interface | [UI design](docs/xueness-ui-design.md) · [Settings and workspaces](docs/xueness-settings-workspaces.md) · [Start interface](docs/xueness-start-interface.md) |
