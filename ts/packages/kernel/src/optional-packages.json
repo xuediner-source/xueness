@@ -1501,9 +1501,9 @@
     "id": "geodesic",
     "packageId": "xueness-geodesic",
     "version": "1.1.0",
-    "sha256": "2255698689c4a6eeb89f33e232ad8f30f7c58b312a1e30833a50b3d4632b77ab",
+    "sha256": "cf3dda6f78a044f3db2b6f0fd0340c61e51543e18e59e446bb1b4c40e3aebe34",
     "bytes": 469024,
-    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-geodesic-1.1.0-2255698689c4a6ee.json.gz",
+    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-geodesic-1.1.0-cf3dda6f78a044f3.json.gz",
     "files": [
       {
         "path": "backend/assets/NOTICE.md",
@@ -1520,7 +1520,7 @@
       {
         "path": "backend/package.json",
         "bytes": 246,
-        "sha256": "e708a61aaf6ae3321e8c40ff2c9487915c530b5f21a3899b7dd5f1fb035dbd2e",
+        "sha256": "614b568cbba4fa8c85c2edd2963964c9f4afe02f14084abb1a79e34b83f44d56",
         "executable": false
       },
       {
@@ -1709,9 +1709,9 @@
     "id": "ensemble",
     "packageId": "xueness-ensemble",
     "version": "1.1.0",
-    "sha256": "4ee7c82270ba3fb41c2830819eada192e6aeeb6a5d8ee4db59a1a204cd8d0349",
+    "sha256": "af108cd915c699104a2e0a9f89f1f16b1314a534b11d4357b0795fbedf9a4173",
     "bytes": 282406,
-    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-ensemble-1.1.0-4ee7c82270ba3fb4.json.gz",
+    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-ensemble-1.1.0-af108cd915c69910.json.gz",
     "files": [
       {
         "path": "backend/assets/NOTICE.md",
@@ -1728,7 +1728,7 @@
       {
         "path": "backend/package.json",
         "bytes": 246,
-        "sha256": "de3b7e4972a8dd770598f7bf036c5705d91c80828d6a9e14bb627f646f2f977c",
+        "sha256": "e078921713fd1e1f686b02386543a3ea1d44438910b6ff332a99caf8588438b0",
         "executable": false
       },
       {
