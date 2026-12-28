@@ -4,7 +4,7 @@
 
 <div align="center">
 
-# Xueness 0.2.13
+# Xueness 0.2.14
 
 </div>
 
@@ -63,7 +63,7 @@ A <a href="docs/xueness-swarm.md">swarm</a> hands separable work to a coordinato
 <tr>
 <td width="50%" valign="top">
 <h4>Run it your way</h4>
-Connect an OpenAI-compatible or Anthropic endpoint and choose the model and reasoning level. Conversations, memories and settings stay on your machine, where you choose to keep them.
+Connect an OpenAI-compatible, Responses, Anthropic, Gemini, Ollama or Amazon Bedrock endpoint and choose the model and reasoning level; decision models and speech to text have [protocols of their own](docs/xueness-model-protocols.md). Conversations, memories and settings stay on your machine, where you choose to keep them.
 </td>
 <td width="50%" valign="top">
 <h4>See the work</h4>
