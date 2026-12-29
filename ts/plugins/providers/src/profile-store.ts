@@ -47,6 +47,10 @@ export function publicProfile(record: Dict): Dict {
   if (Array.isArray(levels) && (declared || levels.length)) result.reasoningLevels = [...levels];
   return Object.assign(result, publicRuntimeOptions(record), publicDiagnostics(record));
 }
+/** Scheme, host and port: what a key was entered for. */
+export function originOf(address: unknown): string | null {
+  try { return new URL(String(address)).origin; } catch { return null; }
+}
 /** What a listed profile is good for. */
 export const profileKind = (profile: Dict): ModelKind => profile.kind === "decision" || profile.kind === "transcription" ? profile.kind : "chat";
 export const chatProfiles = (profiles: readonly Dict[]): Dict[] => profiles.filter((profile) => profileKind(profile) === "chat");
@@ -175,7 +179,9 @@ export class ProfileStore {
       if (!["http", "https"].includes(u.scheme) || !u.hostname || !u.netloc || u.username !== null || u.password !== null || u.query || u.fragment) throw new Error();
     } catch { return [400, { error: "baseUrl must start with http:// or https://" }]; }
     if (!this.pathFor(id)) return [400, { error: "invalid id" }];
-    const key = Object.hasOwn(data, "apiKey") ? data.apiKey : existing?.apiKey ?? "";
+    // A saved key goes to the server it was entered for and to no other; a new address asks for its own.
+    const sameServer = existing !== null && originOf(existing.baseUrl) === originOf(record.baseUrl);
+    const key = Object.hasOwn(data, "apiKey") ? data.apiKey : sameServer ? existing.apiKey ?? "" : "";
     if (Object.hasOwn(data, "apiKey") && typeof key !== "string") return [400, { error: "apiKey must be a string" }];
     if (allow) record.allowLoopbackHttp = true;
     if (allowLan) record.allowLanHttp = true;

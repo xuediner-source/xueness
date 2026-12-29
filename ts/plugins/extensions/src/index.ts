@@ -27,7 +27,7 @@ import { contributionIssues } from "./contribution.ts";
 import { dispatchImports, IMPORT_ROUTES, nativeImporter, ownsImports, type PackageImporter } from "./imports.ts";
 import type { ResourceWriter } from "./activation.ts";
 
-export { loadManifests as loadDataManifests } from "./sdk.ts";
+export { claimsOfficial, loadManifests as loadDataManifests } from "./sdk.ts";
 export { switchesInForce, type SwitchState } from "./runtime.ts";
 export { downloadIndex, refreshOfficialIndex } from "./official-install.ts";
 export { IMPORT_ROUTES, manifestDocument, nativeImporter, type PackageImporter, type PackagePreview, type PackageView } from "./imports.ts";

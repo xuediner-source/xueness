@@ -71,7 +71,6 @@
     {"id": "browser.desktop_import", "name": "桌面 Chrome 资料选择、确认导入与持久浏览器环境检测", "nameEn": "Desktop Chrome profile selection, confirmed import and persistent browser runtime detection"},
     {"id": "browser.composer_operation", "name": "添加菜单浏览器操作工作流", "nameEn": "Add-menu browser operation workflow"},
     {"id": "browser.side_tabs", "name": "独立浏览器标签与逐操作审批预览", "nameEn": "Independent browser tabs with per-action approved preview"},
-    {"id": "browser.remote_tabs", "name": "远程连接作用域浏览器标签与逐次操作授权", "nameEn": "Remote connection-scoped browser tabs and per-action authorization"},
     {"id": "browser.form_actions", "name": "按元素 ref 批量填表、下拉选择与按键", "nameEn": "Ref-based form filling, option selection and key presses"},
     {"id": "browser.settle_readback", "name": "动作后等待页面稳定并回读带 ref 的快照", "nameEn": "Wait for the page to settle after each action and read back a snapshot with refs"},
     {"id": "browser.find_wait", "name": "整页查找元素与等待文字出现或消失", "nameEn": "Whole-page element search and waiting for text to appear or disappear"},

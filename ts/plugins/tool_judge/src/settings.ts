@@ -24,12 +24,12 @@ export interface JudgeSettings {
   applyRepairs: boolean;
   applyRejects: boolean;
   timeoutMs: number;
-  /** A model that thinks first spends part of this before the verdict: at 512 one never got to it, at 1024 it did (2026-12-24). */
+  /** A model that thinks first spends part of this before the verdict: at 512 one never got to it, at 1024 two of twenty did not either (2026-12-29). It is a limit, not what a verdict costs. */
   maxOutputTokens: number;
 }
-export const DEFAULT_JUDGE_SETTINGS: Readonly<JudgeSettings> = Object.freeze({ v: 1, source: "profile", profile: null, endpoint: null, preflightEnabled: true, applyRepairs: false, applyRejects: false, timeoutMs: 10_000, maxOutputTokens: 1_024 });
+export const DEFAULT_JUDGE_SETTINGS: Readonly<JudgeSettings> = Object.freeze({ v: 1, source: "profile", profile: null, endpoint: null, preflightEnabled: true, applyRepairs: false, applyRejects: false, timeoutMs: 10_000, maxOutputTokens: 2_048 });
 export const TIMEOUT_RANGE = [1_000, 60_000] as const;
-export const OUTPUT_RANGE = [128, 2_048] as const;
+export const OUTPUT_RANGE = [128, 4_096] as const;
 const PROFILE_ID = /^[A-Za-z0-9._-]{1,64}$/;
 const KEYS = new Set(["v", "source", "profile", "endpoint", "preflightEnabled", "applyRepairs", "applyRejects", "timeoutMs", "maxOutputTokens"]);
 

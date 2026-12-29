@@ -1,5 +1,6 @@
 /** Fixed shell profiles. Arbitrary command text is never accepted as a shell. */
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
+import { userInfo } from "node:os";
 import { delimiter, join, basename } from "node:path";
 
 const POSIX = ["/bin", "/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"].flatMap((dir) => ["sh", "bash", "zsh", "fish"].map((name) => join(dir, name)));
@@ -22,9 +23,17 @@ function which(name: string): string | null {
   return null;
 }
 
+function loginShell(): string | null {
+  let path = process.env.SHELL;
+  try { path ||= userInfo().shell ?? undefined; } catch { /* an account without an entry */ }
+  return path ? executable(path) : null;
+}
+
+/** The first one is what a terminal starts unless another was chosen. */
 export function shellPaths(): readonly string[] {
   if (process.platform === "win32") return [...new Set([which("pwsh.exe"), which("powershell.exe"), which("cmd.exe")].filter((item): item is string => item !== null))];
-  return POSIX.map((path) => executable(path)).filter((item): item is string => item !== null);
+  const found = [...new Set(POSIX.map((path) => executable(path)).filter((item): item is string => item !== null))], own = loginShell();
+  return own && found.includes(own) ? [own, ...found.filter((path) => path !== own)] : found;
 }
 
 export function availableShells(): { id: string; label: string }[] {

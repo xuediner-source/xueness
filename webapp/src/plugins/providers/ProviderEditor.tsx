@@ -10,7 +10,7 @@ import { ProviderLightweightAdvanced } from './ProviderLightweightAdvanced';
 import { ProviderSetupGuide } from './ProviderPanels';
 import { protocolInfo, useProtocols, type ModelKind } from './protocols';
 import {
-  adjustedLightweightOutput, CAPABILITIES, draftsEqual, LIGHTWEIGHT_DEFAULT_CONTEXT, plainHttpReach,
+  adjustedLightweightOutput, originOf, CAPABILITIES, draftsEqual, LIGHTWEIGHT_DEFAULT_CONTEXT, plainHttpReach,
   LIGHTWEIGHT_DEFAULT_OUTPUT, MAX_CONTEXT_WINDOW, MIN_CONTEXT_WINDOW, newProviderDraftChanged, providerDraftFromSummary,
   REASONING_LEVELS, UNSAVED_ACTIONS_HELP_ID, validateProviderDraft,
 } from './providerDraft';
@@ -101,6 +101,8 @@ export function ProviderEditor({
   const protocol = protocolInfo(draft.protocol), chat = protocol.kind === 'chat', words = BY_KIND[protocol.kind];
   const validationError = validateProviderDraft(draft);
   const isNew = original === null;
+  // A saved key stays with the server it was entered for.
+  const moved = original !== null && originOf(original.baseUrl) !== originOf(draft.baseUrl);
   const changed = isNew ? newProviderDraftChanged(draft) : !draftsEqual(draft, providerDraftFromSummary(original));
   const locked = busy || testing || compatibilityTesting || adoptingCompatibility;
   const canSave = !locked && changed && !validationError;
@@ -191,7 +193,7 @@ export function ProviderEditor({
 
     <section className="xn-provider-section">
       <div className="xn-provider-section__heading xn-provider-section__heading--split">
-        <div><h4>{tr('API 密钥')}</h4><p>{tr('留空保留已有密钥；服务器不会返回或回显密钥。')}</p></div>
+        <div><h4>{tr('API 密钥')}</h4><p>{tr(moved && hasKey ? '已保存的密钥只给原来那个地址用。换了地址，要重新填。' : '留空保留已有密钥；服务器不会返回或回显密钥。')}</p></div>
         <span className="xn-provider-key-status" data-configured={hasKey}>
           <span aria-hidden="true" />{hasKey ? tr('已配置密钥') : tr('未配置密钥')}
         </span>
@@ -203,7 +205,7 @@ export function ProviderEditor({
           type={keyVisible ? 'text' : 'password'}
           value={draft.apiKey}
           onChange={event => update('apiKey', event.currentTarget.value)}
-          placeholder={tr(isNew ? '粘贴服务商提供的 API 密钥' : '留空保留已有密钥')}
+          placeholder={tr(isNew ? '粘贴服务商提供的 API 密钥' : moved ? '换了地址，请填这个地址的密钥' : '留空保留已有密钥')}
           aria-label={tr('API 密钥')}
           spellCheck={false}
         />

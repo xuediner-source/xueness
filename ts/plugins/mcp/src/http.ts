@@ -56,8 +56,8 @@ export function shownUrl(url: string): string {
 async function usableUrl(server: Row): Promise<string> {
   const url = checkedUrl(server), { scheme, hostname } = pyUrlSplit(url);
   if (scheme === "https" || !hostname || isIpLiteral(hostname)) return url;
-  const rows = await lookup(hostname, { all: true }).catch(() => []), own = isThisComputer(hostname);
-  if (rows.some(({ address }) => !isLoopbackLiteral(address) && (own || !isPrivateAddress(address)))) throw new McpTransportError("invalid MCP URL", "http_internet");
+  const own = isThisComputer(hostname), rows = await lookup(hostname, { all: true }).catch((error: unknown) => { throw new McpTransportError("HTTP MCP request failed (remote details suppressed)", networkProblem(error)); });
+  if (!rows.length || rows.some(({ address }) => !isLoopbackLiteral(address) && (own || !isPrivateAddress(address)))) throw new McpTransportError("invalid MCP URL", "http_internet");
   return url;
 }
 
@@ -170,7 +170,7 @@ export class HttpTransport implements Transport {
     const channel = this.channel;
     const requestSignal = AbortSignal.any([AbortSignal.timeout(transportTimeoutMs(this.#server, this.#timeoutMs, message)), ...(signal ? [signal] : [])]);
     const known = this.#sessionId;
-    const response = await this.#ctx.fetch(checkedUrl(this.#server), {
+    const response = await this.#ctx.fetch(await usableUrl(this.#server), {
       method: "POST", headers: await this.headers(), body: JSON.stringify(message), redirect: "error", signal: requestSignal,
     }).catch((error: unknown) => { throw new McpTransportError("HTTP MCP request failed (remote details suppressed)", networkProblem(error)); });
     try {
@@ -262,6 +262,8 @@ export class SseTransport implements Transport {
   async #post(message: Row, signal?: AbortSignal): Promise<void> {
     if (!this.#endpoint || this.channel.closed) throw new McpTransportError("SSE MCP disconnected");
     const requestSignal = AbortSignal.any([AbortSignal.timeout(transportTimeoutMs(this.#server, this.#timeoutMs, message)), ...(signal ? [signal] : [])]);
+    // The endpoint has the address's host; what that name stands for may have changed since.
+    await usableUrl(this.#server);
     const response = await this.#ctx.fetch(this.#endpoint, { method: "POST", headers: await this.#headers("application/json, text/event-stream"), body: JSON.stringify(message), redirect: "error", signal: requestSignal })
       .catch((error: unknown) => { throw new McpTransportError("SSE MCP request failed (details suppressed)", networkProblem(error)); });
     await response.body?.cancel().catch(() => {});

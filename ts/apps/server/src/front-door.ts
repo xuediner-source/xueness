@@ -9,7 +9,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { createServer as createNetServer, type Server as NetServer, type Socket } from "node:net";
 import { createServer as createTlsServer } from "node:tls";
 import { bodyLimitFor, pyStrip } from "@xueness/contracts";
-import { isSharePagePath, SHARE_PAGE_ROUTE } from "@xueness/plugin-sessions";
+import { isSharedConversation, isSharePagePath, SHARE_PAGE_ROUTE } from "@xueness/plugin-sessions";
 import { checkPhoneRequest, checkRequest, tokenMatches, type GuardFailure } from "./guards.ts";
 import {
   applyHeadLimits, expireHead, frontSocketHead, HEADER_DEADLINE_MS, HEADER_IDLE_MS, headReceived, isHeadTimeout, trackHeadLimits,
@@ -183,7 +183,9 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
         return;
       }
     } else {
-      const failure = checkRequest(req.headersDistinct, { desktopToken: settings.desktopToken,
+      // The link of a share is made for a browser, which has no desktop key: the page, its files and that one share are readable without.
+      const shared = req.method === "GET" && (sharePage || path.startsWith("/assets/") || isSharedConversation(location.parts));
+      const failure = checkRequest(req.headersDistinct, { desktopToken: shared ? null : settings.desktopToken,
         ...(mutation && options.api ? { csrfToken: options.api.csrfToken } : {}),
       });
       if (failure) {

@@ -228,7 +228,7 @@ function runs(words: readonly string[]): (readonly string[])[] {
     const i = rest[0] === "--" ? 1 : 0;
     return i < rest.length ? [rest.slice(i)] : [];
   }
-  if (["env", "sudo", "doas", "xargs", "nohup", "nice", "stdbuf", "timeout", "time", "setsid", "chroot", "flock", "watch", "parallel"].includes(head)) {
+  if (["env", "sudo", "doas", "xargs", "nohup", "nice", "stdbuf", "timeout", "time", "setsid", "chroot", "flock", "watch", "parallel", "noglob", "nocorrect", "repeat", "caffeinate", "arch"].includes(head)) {
     // Option values are not told apart from commands, so try every word that could start one.
     return rest.flatMap((word, index) => (word.startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(word) ? [] : [rest.slice(index)]));
   }

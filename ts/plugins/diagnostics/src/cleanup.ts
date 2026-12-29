@@ -42,7 +42,7 @@ export async function removeSettledLogs(stateDir: string, olderThanDays: number,
   for (const logName of names) {
     if (!logName.endsWith(".log")) continue;
     const dot = logName.indexOf(".");
-    if (dot !== 32 || logName.length < 37) continue;
+    if (dot !== 32) continue;
     const id = logName.slice(0, 32);
     if (!ID.test(id)) continue;
     const bucket = logsById.get(id);

@@ -22,6 +22,8 @@ export async function requestAuxiliaryText(provider: AgentProvider, prompt: Row[
   const text = typeof response.content === "string" && response.content.trim() ? response.content : chunks.join("");
   return text && pyLen(text) <= options.maxChars ? text : null;
 }
+/** Room for a model that thinks before it answers: 256 were gone before the title began. It is a limit, not what a title costs. */
+const TITLE_TOKENS = 2048, TITLE_MS = 60_000;
 export function requestConversationTitle(provider: AgentProvider, prompt: Row[], signal: AbortSignal, options: TitleModelOptions = {}): Promise<string | null> {
-  return requestAuxiliaryText(provider, prompt, signal, { ...options, maxOutputTokens: 256, timeoutMs: 20_000, maxChars: 2000 });
+  return requestAuxiliaryText(provider, prompt, signal, { ...options, maxOutputTokens: TITLE_TOKENS, timeoutMs: TITLE_MS, maxChars: 2000 });
 }
