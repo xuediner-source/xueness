@@ -71,6 +71,12 @@ export async function listSummaries(store: SessionStore): Promise<Dict[]> {
   }
   return result;
 }
+/** The newest ones for the list; `total` counts all there are. */
+export const ARCHIVE_PAGE = 200;
+export function archivedCount(store: SessionStore): number {
+  const dir = join(store.directory, "deleted-sessions");
+  return isLink(dir) || !existsSync(dir) ? 0 : readdirSync(dir).filter((n) => /^[a-f0-9]{32}\.json$/.test(n)).length;
+}
 export function listArchived(store: SessionStore): Dict[] {
   const dir = join(store.directory, "deleted-sessions");
   if (isLink(dir) || !existsSync(dir)) return [];
@@ -86,5 +92,5 @@ export function listArchived(store: SessionStore): Dict[] {
       result.push({ id: session.id, task: listedTask(session.task) ?? "", title: session.title || listedTask(session.task) || "", archivedAt, revision: createHash("sha256").update(raw).digest("hex") });
     } catch { /* Untrusted archive entries are omitted. */ }
   }
-  return result.sort((a, b) => String(b.archivedAt).localeCompare(String(a.archivedAt))).slice(0, 200);
+  return result.sort((a, b) => String(b.archivedAt).localeCompare(String(a.archivedAt))).slice(0, ARCHIVE_PAGE);
 }
