@@ -14,7 +14,7 @@
 - macOS Apple Silicon：arm64 DMG 与应用 ZIP。
 - macOS Intel：x64 DMG 与应用 ZIP。两个 Mac 版本分别构建，不能混用内置后端架构。
 
-打开 DMG 后将 Xueness 拖到 Applications。未签名的本地构建首次运行可能出现系统提示，Windows 也可能显示未验证发布者。正式发布的签名和公证要求见[运行维护与桌面发布](xueness-runtime-maintenance.md)。构建不关闭系统安全设置。
+打开 DMG 后将 Xueness 拖到 Applications。没有开发者证书时，Mac 安装包用本机签名封装（ad-hoc），内容完整可以核对，但系统仍会提示无法验证开发者。未签名的本地构建首次运行可能出现系统提示，Windows 也可能显示未验证发布者。正式发布的签名和公证要求见[运行维护与桌面发布](xueness-runtime-maintenance.md)。构建不关闭系统安全设置。
 
 首次启动在模型设置中填写自己的模型连接，可选择本地轻量档位。Git、SSH、ffmpeg 等外部工具仍按所用插件安装。浏览器插件内置 Playwright 驱动，并复用 Electron 的 Node 运行时；无需另装 Node/Playwright。浏览器自动化使用已安装的 Chrome/Edge，Windows 自动检测常见安装路径；也可通过 `XUENESS_BROWSER_EXECUTABLE` 指定 Chromium 浏览器。“内置运行时”不表示打包了每种外部开发工具。
 
@@ -24,12 +24,14 @@
 
 在 macOS 14 或更新版本的 Xueness 安装包中，打开「设置 → 插件 → 已安装功能插件」，启用 **OS Computer Use**。默认关闭，依赖「桌面端」插件。它用于本机桌面聊天。网页版、CLI、SSH 会话和后台任务使用各自的工具。
 
-在「系统设置 → 隐私与安全性」允许 Xueness 使用**辅助功能**，以便读取控件和输入。需要截图时，再允许**屏幕与系统音频录制**，并按系统提示重新打开 Xueness。两项授权可从 Xueness 的系统权限引导进入。应用在调用工具时检查系统权限。
+在「系统设置 → 隐私与安全性」允许 Xueness 使用**辅助功能**，以便读取控件和输入。需要截图时，再允许**屏幕与系统音频录制**，并按系统提示重新打开 Xueness。两项授权可从 Xueness 的系统权限引导进入。应用在调用工具时检查系统权限。macOS 只告诉程序「还不允许」，分不出是没问过还是被拒绝，所以引导里显示「未允许」；允许之后要重新打开 Xueness 才生效。
 
 - 让 Xueness 先列出窗口（`os_windows`），选择目标窗口，再执行操作。例如在计算器窗口输入一个算式并检查显示结果。
 - `os_snapshot` 读取选定窗口的辅助功能角色、标签和控件位置，可配合纯文本模型。它读取部分静态文本，跳过密码字段和可编辑字段的值。应用提供的界面内容属于外部数据。
 - `os_screenshot` 可以截取主屏或一个可见窗口。图像作为附件提供给支持图像输入的模型，随会话的工具媒体保存；涉及其他应用时可只截取目标窗口。窗口截图回传像素尺寸和原始窗口尺寸，便于换算 Retina 及缩放坐标。
-- `os_input` 每次只向指定窗口派发一个动作，支持单击、双击、右击、中键、滚动、常用组合键及 Unicode 文本。输入前重新确认窗口和焦点；窗口关闭或尺寸变化后重新列出窗口。指针位置被其他窗口遮挡时会拒绝执行。派发后再观察窗口，确认实际结果。
+- `os_input` 每次只向指定窗口派发一个动作，支持单击、连击、右击、中键、按住修饰键点击、拖动、上下左右滚动、移动指针、等待、组合键（含 F1–F12、按住和重复）、纯文本粘贴及 Unicode 文本。输入前重新确认窗口和焦点；窗口关闭或尺寸变化后重新列出窗口。指针位置被其他窗口遮挡时会拒绝执行。浏览器里读不到焦点在哪个输入框时不输入，免得把字打进密码框。派发后再观察窗口，确认实际结果。
+- 浏览器和 Electron 程序平时不向别的程序公开页面内容。读这类窗口时会先请它打开辅助功能，第一次可能要等一两秒。
+- 急停快捷键是 `⌃⌥Esc`，测地线是 `⌃⌥G`。
 
 常规模式会为每次操作显示具体的审批请求，计划模式按现有权限策略拦截执行。完全访问遵循会话的免审批设置，系统权限和窗口校验继续生效。取消会话或关闭插件会停止正在运行的辅助进程。每次成功交互回传目标和带时间的证据编号。
 
@@ -101,7 +103,7 @@ Windows 10/11 上同一个 **OS Computer Use** 插件提供同样的工具（`os
   - `os_control` 提供统一急停/恢复、权限/后端探测与显示器/光标位置读取（`stop` / `resume` / `access` / `displays` / `cursor`）；同时通过会话级控制器锁（`ControllerSessionGuard`）阻止另一并发会话抢占操控（`controller_busy`）。
   - `os_snapshot` 增强控件能力位（`actions[]`，如 `invoke`/`toggle`/`select`/`expand`/`set_value`/`paste`/`select_text`）、焦点标记（`focused: true`）、`TextPattern` 值读取、基于双基线的差异计算（`diff`），以及按需附带截图并下发 `frameId`（`includeScreenshot` + 稳定结算校验）。
   - `os_input` 新增：`mouse_move`、`mouse_down`、`mouse_up`（细粒度悬停与跨步按放）、`wait`（0.05–20 秒有序等待，不要求绑定窗口）、`paste`（Windows STA 剪贴板写入并恢复原剪贴板内容，支持 `text`/`md`/`html`，密码框拒绝）、`select_text`（通过 UIA `TextPattern` / `EM_SETSEL` 与前后缀消歧精确选区，找不到或多处重复返回 `not_selectable`）、`perform_action`（直接触发控件语义动作，不支持则返回 `action_unavailable`）、带物理按住时长的按键（`holdSeconds`）、基于 UIA `ScrollPattern` 优先与方向/页数的智能滚动（`direction`/`pages`）；无 UI 变化时自动标注 `effect_evidence: unchanged`，会话内工具卡片由 `OsCuaToolStep` 直观渲染。
-- **macOS**：支持 `os_control`、`os_windows`、`os_snapshot`、`os_screenshot`、`os_input` 与窗口/坐标交互，并在返回中标明当前支持与拒绝边界；暂不提供 `os_apps`、多显示器/区域截图（`displayId`/`region`）、细粒度指针与等待（`mouse_move`/`mouse_down`/`mouse_up`/`wait`）及 Windows 专用选区/剪贴板高级原语（均显式返回 `os_cua_unsupported`）。
+- **macOS**：支持 `os_control`（含权限、显示器和光标位置）、`os_apps`（列出和打开程序）、`os_windows`（含最小化的窗口）、`os_snapshot`（控件外框、焦点、选中状态、密码框标记）、`os_screenshot`（含指定显示器和区域）和 `os_input`。还没有的：`mouse_down`/`mouse_up`、`select_text`、`perform_action`、`set_value`、`select`、带格式的粘贴和 `strategy: "a11y"`，都明确返回 `os_cua_unsupported`。2026-12-29 按一次真机测试的结果改的；改完的部分在 GitHub 的 Mac 机器上编译过，还没有在真机上重新操作过。
 - **Windows 双引擎加固**：`os_snapshot(includeScreenshot: true)` 使用与工具媒体一致的附件占位符确保图像进入模型请求；`os_control(stop/resume)` 统一经 `admit` 与证据台账校验后再变更状态；PowerShell UIA 后端通过 `GetUserObjectInformationW` 对比线程桌面与输入桌面识别非交互工作站，检测 `PrintWindow` 纯色空白帧（交互桌面回退 `CopyFromScreen`，非交互桌面标注 `blankFrame`），并对 WinForms 按钮 `InvokePattern.Invoke()` 的 `InvalidOperationException` 区分未发出（`action_unavailable`）并在非 `a11y` 策略下回退 `BM_CLICK`；原生 N-API worker 同步修补窗口缓存清理、目标窗口激活核验、未带 `ref` 的密码框输入拦截、纯 JS `isBlankPng` 检测、`strategy: "a11y"` 全动作约束、终端主机护栏与动作后状态回读。
 
 ## 数据与升级
@@ -124,7 +126,7 @@ Windows 可在 `%APPDATA%\Xueness\desktop-data-directory.json` 保存 `{"apiVers
 
 两端使用相同的 40px 工作台标题栏与导航、帮助、终端和侧栏操作；可选的「Codex 风格」配色方案在宽窗口（≥901px）下改用 44px 标题栏，preload 在宽窗口时读取 `--xn-native-titlebar-height` / `--xn-native-titlebar-color`，Windows 原生按钮区高度与颜色、Mac 交通灯垂直位置随之同步，切回默认配色或窄窗口时恢复 40px。Mac 左侧为原生交通灯保留至少 78px；Windows 右侧为原生窗口按钮保留至少 148px，系统报告更大的安全区域时继续扩展。Windows 按钮区背景与文字、Mac 窗口背景均跟随工作台主题，Mac 交通灯由系统绘制。隔离 preload 仅读取主题 CSS token 并发送固定颜色消息，不向页面暴露 Electron API；主进程校验窗口、主 frame、私有后端 origin 和颜色格式，窗口关闭后移除监听。窗口配色属于 `desktop.window_chrome` 的宿主恢复基础设施，关闭业务插件后仍与工作台保持一致。
 
-快捷键操作保持一致，显示和录制使用同一平台判定：Mac 为 ⌘，Windows 为 Ctrl。界面语言同步到原生编辑/视图/窗口/退出菜单、项目目录选择和宿主错误，托盘/Dock 菜单同步中英文。系统权限页只列出当前平台实际支持的入口；Windows 不显示 Mac 的完全磁盘访问授权步骤。默认 Shell 按后端探测到的可用 Shell 顺序选择，载入失败不假定存在 `/bin/sh`，已有手动选择仍保留。
+快捷键操作保持一致，显示和录制使用同一平台判定：Mac 为 ⌘，Windows 为 Ctrl。界面语言同步到原生编辑/视图/窗口/退出菜单、项目目录选择和宿主错误，托盘/Dock 菜单同步中英文。系统权限页只列出当前平台实际支持的入口；Windows 不显示 Mac 的完全磁盘访问授权步骤。默认 Shell 按后端探测到的可用 Shell 顺序选择（Mac 和 Linux 先用你的登录 Shell），从 Dock 启动时会补上 Homebrew、nvm、pyenv 等常见位置，载入失败不假定存在 `/bin/sh`，已有手动选择仍保留。
 
 应用单实例运行，重复打开聚焦现有窗口。Windows 的 desktop 插件生效时提供系统托盘：关闭窗口隐藏工作台，后端与任务继续运行；点击托盘或再次打开快捷方式恢复窗口，托盘菜单「退出 Xueness」才结束应用。也可用 `Xueness.exe --quit` 请求现有实例正常退出。desktop 关闭或系统托盘不可用时，Windows 关闭窗口正常退出。Mac 关闭最后一个窗口保留后台和 Dock 图标；点击 Dock 图标重新创建安全工作台窗口，明确退出则结束应用。明确退出应用会停止后端与所属子进程，Windows 通过 Job Object 保证宿主结束时清理继承任务。POSIX 工作流跟踪宿主所属 worker，并在父进程丢失后取消命令；同一状态目录中由 CLI 启动的 worker 不属于桌面清理范围。POSIX 终端保持真实 PTY，Windows 使用真实 ConPTY 和固定 PowerShell/CMD 配置；插件关闭后服务清理沿用现有生命周期门禁。
 

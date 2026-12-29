@@ -20,13 +20,14 @@
 
 ## 守护执行会问什么
 
-守护执行自己读命令，PowerShell、命令提示符（cmd）和 Bash 都读得懂：别名（`rm`、`ri`、`iex`…）、参数的简写、嵌套的 `powershell -Command`、`cmd /c`、`bash -c`、`Invoke-Expression`、管道和脚本块里的命令都会看，编码过的 `-EncodedCommand` 先解码再看。下面这些会先问，卡片上用一句话说明为什么：
+守护执行自己读命令，PowerShell、命令提示符（cmd）和 Bash 都读得懂：别名（`rm`、`ri`、`iex`…）、参数的简写、嵌套的 `powershell -Command`、`cmd /c`、`bash -c`、`Invoke-Expression`、管道和脚本块里的命令都会看，编码过的 `-EncodedCommand` 先解码再看。写在前面的 `noglob`、`nocorrect`、`repeat`、`caffeinate`、`arch` 会先去掉，再看后面真正的命令，拒绝规则也一样。用 `echo`、`printf` 写进脚本文件的内容，也按命令来读。下面这些会先问，卡片上用一句话说明为什么：
 
 | 会问的 | 例子 |
 | --- | --- |
 | 删除整个文件夹或一批文件，一次清空多个文件 | `Remove-Item -Recurse`、`rd /s /q`、`rm -rf`、`find … -delete`、`robocopy /MIR`、`rsync --delete` |
 | 丢掉还没提交的改动 | `git reset --hard`、`git checkout .`、`git restore .`、`git clean -f`、`git stash drop` |
 | 覆盖或改写提交历史 | `git push --force`、`git branch -D`、`git filter-branch`、清理 reflog |
+| Mac 上抹掉磁盘、删除快照、改系统安全设置、用 AppleScript 删东西或关机 | `diskutil eraseDisk`、`tmutil deletelocalsnapshots`、`csrutil disable`、`osascript -e 'tell application "Finder" to empty trash'` |
 | 删除数据库、容器或远端的东西，公开发布 | `docker volume rm`、`gh repo delete`、`npm publish` |
 | 改动磁盘、分区、系统设置、大范围的文件权限 | `Format-Volume`、`diskpart`、`reg delete`、`chmod -R 777 /` |
 | 按名称结束程序、关机重启、用管理员权限运行 | `Stop-Process -Name`、`shutdown`、`Start-Process -Verb RunAs` |
