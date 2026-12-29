@@ -26,7 +26,29 @@ const container = when("data-drop", (args) => (["system", "volume", "container"]
   || (has(args, "down") && has(args, "-v", "--volumes")));
 const infrastructure = when("remote-delete", (args) => has(args, "delete", "destroy", "-destroy", "uninstall") && !has(args, "--dry-run", "--dry-run=client", "--dry-run=server"));
 
+/** AppleScript may shut the computer down, empty the trash and run command lines of its own. */
+const APPLE_POWER = /\b(?:shut\s*down|restart|log\s*out|sleep)\b/iu, APPLE_DELETE = /\b(?:empty\s+(?:the\s+)?trash|delete\s+(?:every|all|folder|items?|files?))\b/iu, APPLE_SHELL = /do\s+shell\s+script\s+"((?:[^"\\]|\\.)*)"/giu;
+function appleScript(words: readonly GuardedWord[], nested: Nested): GuardedCommandResult {
+  const text = words.filter((word, at) => words[at - 1]?.text === "-e").map((word) => word.text).join("\n");
+  if (!text) return NOT_MATCHED;
+  for (const [, line] of text.matchAll(APPLE_SHELL)) { const inside = nested.line(line!.replace(/\\(.)/gu, "$1"), "posix"); if (inside.status === "matched") return inside; }
+  return /do\s+shell\s+script\s+(?!")/iu.test(text) ? UNREADABLE : APPLE_POWER.test(text) ? MATCH("power") : APPLE_DELETE.test(text) ? MATCH("remove-tree") : NOT_MATCHED;
+}
+const DISK_LOOKS = new Set(["list", "info", "activity", "listfilesystems", "verifydisk", "verifyvolume", "mount", "mountdisk", "help"]);
+
 const RULES: Record<string, Rule> = {
+  // What only a Mac has.
+  diskutil: when("system-storage", (args) => { const verb = first(args); return !!verb && !DISK_LOOKS.has(verb) && !(["apfs", "cs", "corestorage", "appleraid", "ar"].includes(verb) && ["", "list", "listusers", "listcryptousers", "listsnapshots", "info"].includes(args.filter((arg) => !arg.startsWith("-"))[1] ?? "")); }),
+  hdiutil: when("system-storage", (args) => ["detach", "eject", "resize", "burn", "erasekeys"].includes(first(args))),
+  asr: when("system-storage", (args) => first(args) === "restore"), tmutil: when("system-storage", (args) => /^(?:delete|disable|removedestination|setdestination)/u.test(first(args))),
+  newfs_apfs: disk, newfs_hfs: disk, newfs_msdos: disk, newfs_exfat: disk, srm: () => "file-wipe",
+  pmset: when("power", (args) => has(args, "sleepnow", "displaysleepnow", "schedule", "repeat")),
+  launchctl: when("system-setting", (args) => ["bootout", "bootstrap", "load", "unload", "remove", "disable", "enable", "reboot"].includes(first(args))),
+  csrutil: when("system-setting", (args) => !["status", ""].includes(first(args))), spctl: when("system-setting", (args) => has(args, "--master-disable", "--global-disable", "--add", "--remove", "--disable")),
+  nvram: when("system-setting", (args) => has(args, "-c", "-d", "-f") || args.some((arg) => !arg.startsWith("-") && arg.includes("="))),
+  systemsetup: when("system-setting", (args) => args.some((arg) => arg.startsWith("-set"))), networksetup: when("system-setting", (args) => args.some((arg) => /^-(?:set|remove|delete|create|switch)/u.test(arg))),
+  dscl: when("system-setting", (args) => args.some((arg) => /^-?(?:delete|create|passwd|change|append|merge)$/u.test(arg))), sysadminctl: when("system-setting", (args) => args.some((arg) => /^-(?:delete|add|reset)/u.test(arg))),
+  defaults: when("system-setting", (args) => first(args) === "delete"), security: when("system-setting", (args) => /^(?:delete|dump|export|unlock|set)-/u.test(first(args))),
   npm: publishes, pnpm: publishes, yarn: publishes, bun: publishes, cargo: publishes, poetry: publishes,
   twine: when("publish", (args) => first(args) === "upload"),
   gem: when("publish", (args) => ["push", "yank"].includes(first(args))),
@@ -74,6 +96,7 @@ export function matchProgram(name: string, words: readonly GuardedWord[], nested
   if (name === "cmd") return commandPrompt(words, nested);
   if (name === "powershell" || name === "pwsh") return powerShell(name, words, nested);
   if (name === "wsl") return linux(words, nested);
+  if (name === "osascript") return appleScript(words, nested);
   const args = words.map((word) => word.text), lower = args.map((arg) => arg.toLowerCase());
   if (isInterpreter(name) && args.some((arg) => SCRIPT_DELETE.test(arg))) return MATCH("script-delete");
   const verbs = RUNNERS[name];

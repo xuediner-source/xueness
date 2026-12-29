@@ -42,11 +42,17 @@ const BASE_STYLE = `@layer base {
   .xn-conversation > .xn-plugin-home-entry { width: auto; margin: 8px 20px; }
 }`;
 
+/** The desktop application answers nobody but its own window; a browser that got the link of a share reads that one and nothing more. */
+const LINK_ONLY = /desktop host authentication/iu;
+function SharedOnly({ shareId }: { shareId: string }) {
+  return <Suspense fallback={null}><ConversationSharePage shareId={shareId} /></Suspense>;
+}
 function ShareRouteGate({ shareId }: { shareId: string }) {
   const { pluginCatalogReady, pluginCatalogLoading, pluginCatalogError, serviceUnavailable, refreshPluginCatalog, isPluginEffective } = usePluginCatalog();
   if (!pluginCatalogReady) {
     return <p role="status" className="xn-view-loading">{tr("正在加载界面…")}</p>;
   }
+  if (serviceUnavailable && LINK_ONLY.test(pluginCatalogError)) return <SharedOnly shareId={shareId} />;
   if (serviceUnavailable) return <ServiceUnavailable detail={pluginCatalogError} busy={pluginCatalogLoading} onRetry={() => void refreshPluginCatalog()} />;
   if (!isPluginEffective("sessions")) {
     return <FeatureUnavailable feature={tr("会话")} onManage={() => window.location.assign("/")} />;

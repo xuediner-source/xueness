@@ -1,6 +1,6 @@
 /** Host environment snapshot for the Environment and git-status sections (taken once per session, like ZCode). */
 import { execFile, execFileSync } from "node:child_process";
-import { basename } from "node:path";
+import { existsSync } from "node:fs";
 import { release, type } from "node:os";
 import { gitSafeArgs, gitSafeArgsSync } from "@xueness/sessions";
 import type { EnvInfo } from "./env-sections.ts";
@@ -46,8 +46,11 @@ function assembleGitInfo(
   };
 }
 
-export function collectEnvInfo(root: string, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): EnvInfo {
-  const shell = platform === "win32" ? "powershell" : basename(env.SHELL || "sh");
+/** What `exec` starts (engine-tools `defaultShell`). On a Mac the person logs in with zsh and commands still run in Bash. */
+const commandShell = (platform: NodeJS.Platform): string => platform === "win32" ? "powershell" : existsSync("/bin/bash") ? "bash" : "sh";
+
+export function collectEnvInfo(root: string, platform: NodeJS.Platform = process.platform): EnvInfo {
+  const shell = commandShell(platform);
   const info: EnvInfo = { cwd: root, platform, shell, osVersion: `${type()} ${release()}` };
   if (git(root, ["rev-parse", "--is-inside-work-tree"]) !== "true") return { ...info, isGitRepository: false, gitStatus: "not_repo" };
   const branch = git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
@@ -65,9 +68,8 @@ const rootInFlight = new Map<string, Promise<EnvInfo>>();
 export async function collectEnvInfoAsync(
   root: string,
   platform: NodeJS.Platform = process.platform,
-  env: NodeJS.ProcessEnv = process.env,
 ): Promise<EnvInfo> {
-  const shell = platform === "win32" ? "powershell" : basename(env.SHELL || "sh");
+  const shell = commandShell(platform);
   const rootKey = `${platform}\0${shell}\0${root}`;
   const now = Date.now();
   const cached = rootCache.get(rootKey);

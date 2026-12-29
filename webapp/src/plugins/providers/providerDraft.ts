@@ -263,6 +263,9 @@ function sameValues(left: string[], right: string[]): boolean {
   return [...left].sort().join('\0') === [...right].sort().join('\0');
 }
 
+/** Scheme, host and port: what a saved key was entered for. */
+export function originOf(address: string): string | null { try { return new URL(address.trim()).origin; } catch { return null; } }
+
 export function draftsEqual(left: ProviderDraft, right: ProviderDraft): boolean {
   return left.id === right.id && left.name === right.name && left.baseUrl === right.baseUrl
     && left.model === right.model && left.apiKey === right.apiKey && left.protocol === right.protocol

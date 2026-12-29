@@ -7,8 +7,9 @@
   "defaultEnabled": true,
   "dependencies": ["providers", "sessions"],
   "capabilities": {
+    "exec": ["sips"],
     "net": { "connect": ["*:443"] },
-    "fs": { "read": ["workspace", "state"], "write": ["state"] }
+    "fs": { "read": ["workspace", "state", "temp"], "write": ["state", "temp"] }
   },
   "tools": [
     { "name": "inspect_image", "gate": "web_fetch", "mutating": false, "concurrencySafe": false }

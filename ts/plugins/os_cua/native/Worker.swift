@@ -13,6 +13,13 @@ struct WorkerError: Error {
 struct Request: Decodable {
     let command: String
     let windowId: String?
+    let displayId: String?
+    let region: CaptureRegion?
+    let includeMinimized: Bool?
+    let filter: String?
+    let boxes: Bool?
+    let maxNodes: Int?
+    let name: String?
     let action: InputAction?
     let browsers: Bool?
 }
@@ -31,15 +38,26 @@ struct Request: Decodable {
             let value: Any
             switch request.command {
             case "windows":
-                value = try listWindows()
+                value = try listWindows(includeMinimized: request.includeMinimized == true)
             case "screenshot":
-                value = try await capture(windowId: request.windowId)
+                value = try await capture(windowId: request.windowId, displayId: request.displayId, region: request.region)
             case "snapshot":
-                value = try snapshot(windowId: request.windowId)
+                value = try snapshot(windowId: request.windowId, options: SnapshotOptions(interactive: request.filter == "interactive", boxes: request.boxes == true, maxNodes: request.maxNodes))
             case "input":
                 guard let action = request.action else { throw WorkerError("invalid_request", "An input action is required.") }
-                try await perform(action, browsers: request.browsers == true)
-                value = ["applied": true]
+                value = try await perform(action, browsers: request.browsers == true)
+            case "apps":
+                value = listApps()
+            case "running_apps":
+                value = listRunningApps()
+            case "open_app":
+                value = try await openApp(request.name)
+            case "displays":
+                value = listDisplays()
+            case "cursor":
+                value = cursorPosition()
+            case "access":
+                value = accessStatus()
             default:
                 throw WorkerError("invalid_request", "Unknown macOS computer-use command.")
             }

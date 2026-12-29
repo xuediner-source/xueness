@@ -32,9 +32,10 @@ export interface ToolJudgeHttp {
   dispatch(method: string, parts: readonly string[], query: Readonly<Record<string, unknown>>, data: unknown): Promise<[number, Row] | null>;
 }
 
-/** PowerShell 5.1 has no `&&`, and its `ls` knows no `-la`: a useful judge says so. */
-export const TEST_CALL = Object.freeze({ name: "exec", input: { command: "ls -la && npm test" }, schema: { type: "object", properties: { command: { type: "string" } }, required: ["command"] } });
-const TEST_PLATFORM = "win32 (PowerShell 5.1: no && or ||; Unix flags like ls -la do not work)";
+const WINDOWS = process.platform === "win32";
+/** A line that is sure to fail in the shell of this computer: PowerShell 5.1 has no `&&` and its `ls` knows no `-la`, Bash has no `Get-ChildItem`. */
+export const TEST_CALL = Object.freeze({ name: "exec", input: { command: WINDOWS ? "ls -la && npm test" : "Get-ChildItem -Force | Where-Object { $_.Name -like '*.test.*' }" }, schema: { type: "object", properties: { command: { type: "string" } }, required: ["command"] } });
+const TEST_PLATFORM = WINDOWS ? "win32 (PowerShell 5.1: no && or ||; Unix flags like ls -la do not work)" : `${process.platform} (Bash; PowerShell is not installed)`;
 const TEST_SECONDS = 60;
 
 async function testJudge(options: ToolJudgeHttpOptions): Promise<[number, Row]> {

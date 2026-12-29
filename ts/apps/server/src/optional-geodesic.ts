@@ -64,7 +64,7 @@ export function createOptionalGeodesic(o: OptionalGeodesicOptions) {
     const on = !!o.bridge && allowed();
     if (on === wanted || !o.bridge) return;
     wanted = on;
-    try { const held = (await o.bridge.request({ type: "desktop-hand", action: "shortcut", on }, HAND_SECONDS)).ok === true; if (wanted === on) shortcut = on && held ? "Ctrl+Alt+G" : null; } catch { wanted = null; }
+    try { const held = (await o.bridge.request({ type: "desktop-hand", action: "shortcut", on }, HAND_SECONDS)).ok === true; if (wanted === on) shortcut = on && held ? process.platform === "darwin" ? "⌃⌥G" : "Ctrl+Alt+G" : null; } catch { wanted = null; }
   };
   const unsubscribe = o.switchBus?.subscribe(() => { void keepShortcut(); });
   setImmediate(() => { void keepShortcut(); });

@@ -8,9 +8,11 @@
  * `web_fetch` kind unless the user switched the confirmation off. Only bytes
  * that really are an image are ever sent.
  */
-import { open } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdtemp, open, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { setTimeout as pause } from "node:timers/promises";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 import { findToolMedia } from "@xueness/agent";
 import { isDict, type JsonSchema } from "@xueness/contracts";
 import { detectImageMediaType, failure, prepareImageTiles, READ_IMAGE_MAX_INPUT_BYTES, resolveWorkspacePath, type PreparedImage, type ToolDefinition, type ToolEnv, type ToolResult } from "@xueness/engine-tools";
@@ -65,6 +67,18 @@ async function fromMedia(stateDir: string, env: ToolEnv, prefix: string, given: 
   return { name: given, bytes: found.data, mimeType: found.mimeType };
 }
 
+const HEIC = new Set(["heic", "heix", "heim", "heis", "hevc", "hevx", "mif1", "msf1"]);
+const isHeic = (bytes: Buffer): boolean => bytes.length > 12 && bytes.toString("latin1", 4, 8) === "ftyp" && HEIC.has(bytes.toString("latin1", 8, 12));
+/** With the converter every Mac has; null anywhere else. */
+async function heicToJpeg(path: string): Promise<Buffer | null> {
+  if (process.platform !== "darwin") return null;
+  const folder = await mkdtemp(join(tmpdir(), "xueness-heic-")), out = join(folder, "photo.jpg");
+  try {
+    await new Promise<void>((done, fail) => { execFile("/usr/bin/sips", ["-s", "format", "jpeg", "-s", "formatOptions", "85", path, "--out", out], { timeout: 20_000 }, (error) => { if (error) fail(error); else done(); }); });
+    return await readFile(out);
+  } catch { return null; } finally { await rm(folder, { recursive: true, force: true }); }
+}
+
 async function fromFile(ports: VisionPorts, env: ToolEnv, given: string): Promise<Source> {
   const { absolute, display } = await resolveWorkspacePath(given.replace(/^@/u, ""), env.cwd, env.roots);
   if (!ports.canRead(display)) return refused("permission_denied", `Reading ${display} is not allowed in this session.`);
@@ -77,6 +91,11 @@ async function fromFile(ports: VisionPorts, env: ToolEnv, given: string): Promis
     if (info.size > READ_IMAGE_MAX_INPUT_BYTES) return refused("file_too_large", `${display} is larger than ${READ_IMAGE_MAX_INPUT_BYTES / 1024 / 1024} MB.`);
     const bytes = await handle.readFile();
     const mimeType = detectImageMediaType(bytes);
+    if (!mimeType && isHeic(bytes)) {
+      const jpeg = await heicToJpeg(absolute);
+      if (jpeg) return { name: basename(absolute), bytes: jpeg, mimeType: "image/jpeg" };
+      return refused("not_an_image", `${display} is a HEIC photo, as an iPhone takes them, and this system can not convert it. Ask the user for a JPEG or PNG copy.`);
+    }
     if (!mimeType) return refused("not_an_image", `${display} is not a PNG, JPEG, GIF or WebP image, so it was not sent.`);
     return { name: basename(absolute), bytes, mimeType };
   } finally { await handle.close(); }

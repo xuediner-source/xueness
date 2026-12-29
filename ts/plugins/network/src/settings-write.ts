@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { isDict, pyJsonDumps, pyLen, pyStrip, pyTruthy } from "@xueness/contracts";
 import { protectPrivateDirectory, protectPrivateFile, withFileLockSync } from "@xueness/sessions";
 import type { Row } from "./errors.ts";
-import { DEFAULT_ENDPOINTS, getSettings, PROVIDERS, readSettings, SettingsValueError, validEndpoint, type Env, type Provider } from "./settings.ts";
+import { DEFAULT_ENDPOINTS, getSettings, originOf, PROVIDERS, readJson, readSettings, serviceEndpoint, SettingsValueError, validEndpoint, type Env, type Provider } from "./settings.ts";
 
 const MAX_KEY_LENGTH = 4096;
 const ALLOWED = new Set(["searchProvider", "searchEndpoint", "imageSearchEndpoint", "dohEndpoint", "searchMode", "searchKey", "clearSearchKey", "searchModelEndpoint", "searchModel", "searchModelKey", "clearSearchModelKey"]);
@@ -144,9 +144,18 @@ function removeSecret(path: string): void {
   try { unlinkSync(path); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
 }
 
-function storeSecret(path: string, apiKey: string): void {
+function storeSecret(path: string, apiKey: string, address: unknown): void {
   if (isLink(path)) throw new SettingsValueError("network credential path denied");
-  writeJson(path, { apiKey });
+  const origin = originOf(address);
+  writeJson(path, { apiKey, ...(origin ? { origin } : {}) });
+}
+
+/** The address changes and the key was saved before keys named theirs: it is written down for the old one, where it stays usable. */
+function bindSecret(path: string, address: unknown): void {
+  if (isLink(path) || !existsSync(path)) return;
+  let value: Row;
+  try { value = readJson(path); } catch { return; }
+  if (typeof value.apiKey === "string" && typeof value.origin !== "string") storeSecret(path, value.apiKey, address);
 }
 
 /** `update_settings`. `env` is Python's `os.environ` for the provider fallback. */
@@ -169,11 +178,14 @@ export function updateSettings(stateDir: string, data: unknown, env: Env = proce
     const chosen = endpoints[provider];
     settings.searchEndpoint = typeof chosen === "string" && chosen ? chosen : DEFAULT_ENDPOINTS[provider];
     for (const field of UPDATED) if (Object.hasOwn(data, field)) settings[field] = next[field];
+    const oldAddress = serviceEndpoint(current, provider, env);
+    if (provider !== "searxng" && originOf(oldAddress) !== originOf(settings.searchEndpoint)) bindSecret(join(directory, secretFile(provider)), oldAddress);
+    if (current.searchModelEndpoint && originOf(current.searchModelEndpoint) !== originOf(settings.searchModelEndpoint)) bindSecret(join(directory, "search-model-key.json"), current.searchModelEndpoint);
     writeJson(join(directory, "settings.json"), settings);
     if (data.clearSearchKey === true && provider !== "searxng") removeSecret(join(directory, secretFile(provider)));
-    else if (typeof data.searchKey === "string" && pyTruthy(data.searchKey) && provider !== "searxng") storeSecret(join(directory, secretFile(provider)), data.searchKey);
+    else if (typeof data.searchKey === "string" && pyTruthy(data.searchKey) && provider !== "searxng") storeSecret(join(directory, secretFile(provider)), data.searchKey, settings.searchEndpoint);
     if (data.clearSearchModelKey === true) removeSecret(join(directory, "search-model-key.json"));
-    else if (typeof data.searchModelKey === "string" && pyTruthy(data.searchModelKey)) storeSecret(join(directory, "search-model-key.json"), data.searchModelKey);
+    else if (typeof data.searchModelKey === "string" && pyTruthy(data.searchModelKey)) storeSecret(join(directory, "search-model-key.json"), data.searchModelKey, settings.searchModelEndpoint);
     return getSettings(stateDir, env);
   });
 }

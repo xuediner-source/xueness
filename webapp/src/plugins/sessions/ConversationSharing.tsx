@@ -233,7 +233,8 @@ export function ConversationShareDialog({
 
 export function ConversationSharePage({ shareId, onImported }: {
   shareId: string;
-  onImported: (sessionId: string) => void;
+  /** Absent where the page can only be read. */
+  onImported?: (sessionId: string) => void;
 }): React.JSX.Element {
   const [share, setShare] = useState<ConversationShare | null>(null);
   const [loading, setLoading] = useState(true);
@@ -263,18 +264,18 @@ export function ConversationSharePage({ shareId, onImported }: {
       return;
     }
     setNotice(tr('正在打开导入的任务…'));
-    onImported(result.value);
+    onImported?.(result.value);
   };
 
   return <main className="xn-share-page" data-testid="conversation-share-page">
     <header className="xn-share-page__header">
       <span className="xn-share-page__icon" aria-hidden="true"><Share2 size={18} /></span>
       <div><p>{tr('只读对话副本')}</p><h1>{share?.title ?? tr('分享的对话')}</h1></div>
-      {share && <button type="button" className="xn-share-page__import" disabled={busy} onClick={() => void importShare()}>
+      {share && onImported && <button type="button" className="xn-share-page__import" disabled={busy} onClick={() => void importShare()}>
         {busy ? <><LoaderCircle size={15} className="xn-share-dialog__spinner" />{tr('正在导入…')}</> : tr('导入为新任务')}
       </button>}
     </header>
-    <p className="xn-share-page__note">{tr('安全导入会创建一个暂停的新任务，不会自动调用模型。')}</p>
+    <p className="xn-share-page__note">{tr(onImported ? '安全导入会创建一个暂停的新任务，不会自动调用模型。' : '这里只能看，不能改，也不能继续这个对话。')}</p>
     {loading && <p className="xn-share-page__state" role="status">{tr('正在加载…')}</p>}
     {error && <p className="xn-share-page__error" role="alert">{error}</p>}
     {notice && <p className="xn-share-page__state" role="status">{notice}</p>}

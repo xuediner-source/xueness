@@ -1,8 +1,8 @@
 /** Local Git snapshots use a temporary index; restoration is scoped to the workspace. */
 import { spawn } from "node:child_process";
-import { closeSync, mkdtempSync, openSync, rmSync, unlinkSync } from "node:fs";
+import { closeSync, lstatSync, mkdtempSync, openSync, realpathSync, rmdirSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { gitSafeArgs, GIT_NULL_PATH } from "@xueness/sessions";
 import { pyDecodeUtf8, pyEncodeUtf8, pyLen, pyStrip, PyValueError, uuid4Hex } from "@xueness/contracts";
 export type Row = Record<string, any>;
@@ -103,10 +103,24 @@ async function refuseIgnoredOverlap(root: string, head: string, target: string):
   for (const p of await paths(root, ["ls-files", "--cached", "--ignored", "--exclude-standard", "-z", "--", "."])) ignored.add(p);
   if (hasPathOverlap(ignored, affected)) throw new GitError(409, "Ignored files overlap the checkpoint; move them before restoring");
 }
+/** Files of the recovery checkpoint that the older one does not know. Links are removed as links, and nothing behind a linked folder is touched. */
+async function removeLater(root: string, target: string, recovery: string): Promise<string[]> {
+  const later = await paths(root, ["diff", "--name-only", "--diff-filter=A", "--no-renames", "--relative", "-z", target, recovery, "--", "."]), home = realpathSync(root), removed: string[] = [];
+  for (const name of later) {
+    const path = join(root, name);
+    try {
+      const info = lstatSync(path), parent = relative(home, realpathSync(dirname(path)));
+      if (!info.isFile() && !info.isSymbolicLink() || parent === ".." || parent.startsWith(".." + sep)) continue;
+      unlinkSync(path); removed.push(name);
+      for (let folder = dirname(path); folder !== root && relative(root, folder) && !relative(root, folder).startsWith(".."); folder = dirname(folder)) rmdirSync(folder);
+    } catch { /* gone already, in use, or its folder still holds something */ }
+  }
+  return removed;
+}
 export async function restoreCheckpoint(root: string, id: string): Promise<Row> {
   if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id)) throw new PyValueError("invalid checkpoint");
   const hash = await gitCommand(root, ["rev-parse", "refs/xueness/checkpoints/" + id + "^{commit}"]), head = await gitCommand(root, ["rev-parse", "HEAD"]);
   await refuseIgnoredOverlap(root, head, hash); const recovery = await checkpoint(root, "Recovery before restoring " + id.slice(0, 8));
   await refuseIgnoredOverlap(root, head, hash); await gitCommand(root, ["restore", "--source=" + hash, "--worktree", "--", "."]);
-  return { restored: id, recovery };
+  return { restored: id, recovery, removed: (await removeLater(root, hash, String(recovery.hash))).length };
 }

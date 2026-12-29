@@ -1,0 +1,1 @@
+import{n as e,p as s}from"./reasoningLevels-DnSV3YPi.js";const o=t=>!!(t.source==="profile"?t.profile:t.endpoint),c=async()=>(await e("/api/voice/settings")).settings,n=async t=>(await s("/api/voice/settings",t)).settings,r=()=>s("/api/voice/test",{}),p=async(t,a)=>(await s("/api/voice/transcribe",{audio:t},a)).text;export{p as a,c as r,n as s,r as t,o as v};

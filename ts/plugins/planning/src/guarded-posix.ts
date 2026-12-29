@@ -20,6 +20,9 @@ function one(command: FlatCommand, line: string, loops: boolean, nested: Nested)
   const { words, redirects } = command;
   if (redirects.some((redirect) => redirect.op.includes(">") && RAW_DISK.test(redirect.target ?? ""))) return MATCH("system-storage");
   if (!words.length) return command.assignments.length || redirects.length ? UNSUPPORTED : NOT_MATCHED;
+  // A script written here and started later runs what its text says.
+  const written = writtenScript(words, redirects.filter((redirect) => redirect.op.includes(">")).map((redirect) => redirect.target ?? ""));
+  if (written) { const inside = nested.line(written, "posix"); if (inside.status === "matched") return inside; }
   const inner = unwrap(words);
   if (!inner) return UNSUPPORTED;
   const name = basename(inner[0]!), args = inner.slice(1), piped = basename(words[0]!) === "xargs";
@@ -39,6 +42,13 @@ function one(command: FlatCommand, line: string, loops: boolean, nested: Nested)
   return simple(inner, nested);
 }
 
+const SCRIPT_FILE = /\.(?:sh|bash|zsh|ksh|command|tool|scpt|applescript)$/iu;
+/** The text that `echo` or `printf` puts into a script file, one command a line. */
+function writtenScript(words: readonly string[], files: readonly string[]): string | null {
+  if (!["echo", "printf"].includes(basename(words[0] ?? "")) || !files.some((file) => SCRIPT_FILE.test(file))) return null;
+  return words.slice(1).join("\n").replaceAll("\\n", "\n");
+}
+
 /** One command after its wrappers are gone. */
 function simple(words: string[], nested: Nested): GuardedCommandResult {
   const inner = unwrap(words), name = basename(inner?.[0] ?? "");
@@ -52,14 +62,23 @@ function simple(words: string[], nested: Nested): GuardedCommandResult {
 
 const POSIX_WRAPPERS = new Set(["env", "command", "doas", "nohup", "time", "nice", "timeout", "stdbuf", "xargs"]);
 /** These start the command that follows them, without options of their own that matter here. */
-const PLAIN_WRAPPERS = new Set(["exec", "builtin", "busybox", "setsid"]);
+const PLAIN_WRAPPERS = new Set(["exec", "builtin", "busybox", "setsid", "noglob", "nocorrect", "arch", "caffeinate"]);
+/** Options of those that take a word of their own. */
+const PLAIN_VALUES: Record<string, readonly string[]> = { caffeinate: ["-t", "-w"], exec: ["-a"], arch: ["-e", "-d"] };
 
 /** Unwrap common, unambiguous wrapper commands (sudo, env, nice, timeout, stdbuf, xargs, etc.). */
 function unwrap(input: string[]): string[] | null {
   let words = [...input];
   for (let depth = 0; depth < 8; depth += 1) {
     const name = basename(words[0] ?? "");
-    if (PLAIN_WRAPPERS.has(name) && words.length > 1) { words = words.slice(1); while (words[0]?.startsWith("-")) words.shift(); if (!words.length) return null; continue; }
+    if (PLAIN_WRAPPERS.has(name) && words.length > 1) {
+      words = words.slice(1);
+      while (words[0]?.startsWith("-")) { const option = words.shift()!; if (PLAIN_VALUES[name]?.includes(option)) words.shift(); }
+      if (!words.length) return null;
+      continue;
+    }
+    // zsh: `repeat 3 rm …` runs what follows the number.
+    if (name === "repeat" && words.length > 2) { words = words.slice(2); continue; }
     if (name !== "sudo" && !POSIX_WRAPPERS.has(name)) return words;
     let i = 1;
     while (i < words.length && (words[i] ?? "").startsWith("-") && words[i] !== "--") {

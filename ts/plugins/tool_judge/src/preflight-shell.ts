@@ -40,6 +40,9 @@ const POSIX_BUILTINS = new Set([
   "wait", "while", "coproc", "select", "do", "done", "esac", "fi", "elif", "else", "in", "[[",
 ]);
 
+/** zsh has these built in; commands run in Bash, which does not. */
+const ZSH_ONLY = new Set(["print", "whence", "where", "autoload", "zstyle", "zmodload", "bindkey", "setopt", "unsetopt", "noglob", "nocorrect", "rehash", "vared", "zle", "compinit", "repeat"]);
+
 function dialectFail(message: string): ShellPreflightFailure {
   return {
     rule: "shell_dialect",
@@ -213,6 +216,12 @@ export function checkProgramOnPath(
   if (options.shell === "posix" && process.platform === "win32" && !Array.isArray(input.argv)) return null;
   const found = existsInPath(target, isWin, options.env);
   if (found !== false) return null;
+  if (!isWin && ZSH_ONLY.has(target)) return {
+    rule: "path_program",
+    code: "command_not_found",
+    message: `'${target}' is built into zsh, and commands run in Bash here. Use what Bash has (printf, type, shopt), or run it with: zsh -c '…'`,
+    userReason: `前置检查拦截：命令在 Bash 里运行，「${target}」只有 zsh 才有。`,
+  };
   return {
     rule: "path_program",
     code: "command_not_found",

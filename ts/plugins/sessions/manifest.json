@@ -39,7 +39,7 @@
     {"id": "sessions.manual_compact", "name": "手动压缩上下文", "nameEn": "Manual deterministic context compaction"},
     {"id": "sessions.lifecycle", "name": "会话创建、续行、停止与中断恢复", "nameEn": "Session creation, continuation, stopping and crash recovery"},
     {"id": "sessions.management", "name": "会话标题、置顶与归档", "nameEn": "Session titles pins and archives"},
-    {"id": "sessions.archived_delete", "name": "确认后永久删除归档", "nameEn": "Confirmed permanent archive deletion"},
+    {"id": "sessions.archived_delete", "name": "确认后永久删除归档：一个、选中的几个，或全部", "nameEn": "Confirmed permanent archive deletion: one, a selection, or all"},
     {"id": "sessions.portable", "name": "脱敏会话导入与导出", "nameEn": "Redacted session import and export"},
     {"id": "sessions.fork", "name": "安全历史边界分叉", "nameEn": "Forking at safe history boundaries"},
     {"id": "sessions.fork_from_checkpoint", "name": "从检查点前一轮分叉", "nameEn": "Forking before a checkpoint turn"},
@@ -150,6 +150,7 @@
   "frontendModules": [
     "plugins/sessions/ArchivedSessions.tsx",
     "plugins/sessions/archiveApi.ts",
+    "plugins/sessions/archiveEnglish.ts",
     "plugins/sessions/composerRecovery.ts",
     "plugins/sessions/composerAttachmentRef.ts",
     "plugins/sessions/messageEditAttachments.ts",

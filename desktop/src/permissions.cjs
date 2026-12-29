@@ -71,12 +71,13 @@ function getPermissionSnapshot({ platform = process.platform, systemPreferences 
     let accessibility = 'unknown';
     try {
       const trusted = systemPreferences?.isTrustedAccessibilityClient?.(false);
-      if (typeof trusted === 'boolean') accessibility = trusted ? 'granted' : 'not-determined';
+      // Without the permission macOS does not say whether it was ever asked for; "not allowed" is what is known.
+      if (typeof trusted === 'boolean') accessibility = trusted ? 'granted' : 'denied';
     } catch { /* The API does not expose a more precise status. */ }
     return {
       platform,
       permissions: [
-        row('accessibility', accessibility),
+        row('accessibility', accessibility, undefined, accessibility === 'denied' ? true : undefined),
         mediaPermissionRow(platform, 'screen', mediaStatus(systemPreferences, 'screen')),
         // Electron has no API for Full Disk Access. Never infer it from files.
         row('fullDisk', 'unknown', true),

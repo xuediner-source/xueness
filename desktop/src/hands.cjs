@@ -36,13 +36,25 @@ function folderOf(target, app, stat = statSync) {
   try { return stat(path).isDirectory() && !/\.(?:app|bundle|pkg)$/i.test(path) ? path : null; } catch { return null; }
 }
 
-function createHands({ app, shell, mainWindow, globalShortcut, showMain }) {
-  let held = false;
+const WAIT_MS = 30_000;
+function createHands({ app, shell, mainWindow, globalShortcut, showMain, ipcMain }) {
+  let held = false, waiting = null;
+  const live = () => { const window = mainWindow(); return window && !window.isDestroyed() ? window : null; };
+  const showPanel = window => window.webContents.send('xueness:desktop-command', { kind: 'panel', panel: 'geodesic' });
   const summon = () => {
+    const open = live(), ready = open && !(typeof open.webContents.isLoading === 'function' && open.webContents.isLoading());
     showMain();
-    const window = mainWindow();
-    if (window && !window.isDestroyed()) window.webContents.send('xueness:desktop-command', { kind: 'panel', panel: 'geodesic' });
+    if (ready) { waiting = null; showPanel(open); return; }
+    // The window was closed: its new page listens once it has reported its state for the first time.
+    waiting = Date.now() + WAIT_MS;
   };
+  const pageReady = (event, state) => {
+    const window = live();
+    if (waiting === null || !window || event.sender !== window.webContents || state?.sessionsEnabled !== true) return;
+    const inTime = Date.now() < waiting; waiting = null;
+    if (inTime) showPanel(window);
+  };
+  ipcMain?.on('xueness:desktop-tray-state', pageReady);
   const release = () => { if (held) { held = false; try { globalShortcut.unregister(SUMMON); } catch { /* the app is quitting */ } } };
   const handle = async message => {
     if (message.action === 'shortcut') {
@@ -65,7 +77,7 @@ function createHands({ app, shell, mainWindow, globalShortcut, showMain }) {
     const folder = folderOf(target, app);
     return folder ? await shell.openPath(folder) === '' : false;
   };
-  return { handle, dispose: release };
+  return { handle, dispose: () => { release(); waiting = null; ipcMain?.removeListener('xueness:desktop-tray-state', pageReady); } };
 }
 
 module.exports = { createHands, isHandMessage, folderOf, SUMMON };

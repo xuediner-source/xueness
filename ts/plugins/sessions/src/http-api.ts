@@ -5,7 +5,7 @@ import { isDict, pyInt, pyLen, pyStrip, PyValueError } from "@xueness/contracts"
 import { historyPage, isPyOSError, isPyValueError, MAX_MESSAGE_CHARS, MESSAGE_LENGTH_ERROR, pyExceptionName, realish, type Session, type SessionStore } from "@xueness/sessions";
 import { eventsPage, journalPage, oneQuery, sseBody, StaleJournalCursor } from "./journal-http.ts";
 import { importPortable, portablePayload } from "./portable.ts";
-import { listArchived, listSummaries, pinSession, renameSession, validateTitle } from "./session-management.ts";
+import { ARCHIVE_PAGE, archivedCount, listArchived, listSummaries, pinSession, renameSession, validateTitle } from "./session-management.ts";
 import { publicSessionPayload, type PublicSessionOptions } from "./public-session.ts";
 import { createSessionLifecycleApi } from "./lifecycle-api.ts";
 import type { LifecycleOptions } from "./lifecycle-types.ts";
@@ -150,7 +150,7 @@ export function createSessionsApi(options: SessionsApiOptions) {
         catch (e) { if (isPyOSError(e) || isPyValueError(e)) return [500, { error: "cannot list sessions" }]; throw e; }
       }
       if (method === "GET" && parts[2] === "archived") {
-        try { return [200, { sessions: listArchived(store) }]; }
+        try { const sessions = listArchived(store); return [200, { sessions, total: Math.max(sessions.length, sessions.length < ARCHIVE_PAGE ? 0 : archivedCount(store)) }]; }
         catch (e) { if (isPyOSError(e) || isPyValueError(e)) return [500, { error: "cannot list archived sessions" }]; throw e; }
       }
       if (method === "POST" && parts[2] === "import") {

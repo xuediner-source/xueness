@@ -12,7 +12,7 @@ import "./tool-judge.css";
 /** Models that chat, and those that only decide. */
 const KINDS = ["chat", "decision"] as const;
 const RANGES: [JudgeRange, string][] = [["7d", "7天"], ["30d", "30天"], ["all", "全部"]];
-const TIMEOUTS = [3, 5, 10, 20, 30, 60], LENGTHS = [512, 1024, 2048];
+const TIMEOUTS = [3, 5, 10, 20, 30, 60], LENGTHS = [512, 1024, 2048, 4096];
 const withCurrent = (values: readonly number[], current: number): number[] => [...new Set([...values, current])].sort((a, b) => a - b);
 /** What the test shows the model; the server sends the same command. */
 const TEST_COMMAND = "ls -la && npm test";
@@ -97,7 +97,7 @@ function JudgePath({ settings, options, decides }: { settings: JudgeSettings; op
 
 function TestAnswer({ tested, timeout }: { tested: JudgeTest; timeout: number }): React.JSX.Element {
   if (!tested.ok) return <p role="status" data-ok="false">{failureText(tested)}</p>;
-  const said = tested.verdict === "pass" ? tr("它放行了这条命令，可是 PowerShell 5.1 一定会报错。能用，但换一个更强的模型会更有帮助。")
+  const said = tested.verdict === "pass" ? tr("它放行了这条命令，可是这台电脑的 Shell 一定会报错。能用，但换一个更强的模型会更有帮助。")
     : tf(tested.verdict === "reject" ? "它要拦下：{0}" : tested.verdict === "repair" ? "它会修正：{0}" : "它提醒：{0}", [tested.reason]);
   return <p role="status" data-ok="true">{said} {tf("（{0} 秒）", [tested.seconds])}
     {tested.tooSlow && <strong> {tf("比你设的 {0} 秒还慢，实际使用时会来不及判定，直接放行。", [timeout])}</strong>}</p>;
@@ -131,7 +131,7 @@ export function ToolJudgeSettings({ enabled, disabled = false, onSaved }: Props)
         <div className="xn-try">
           <button type="button" disabled={locked} onClick={() => void test()}>{testing ? tr("正在判定…") : tr("试判一条命令")}</button>
           <code>{TEST_COMMAND}</code>
-          {tested ? <TestAnswer tested={tested} timeout={timeout} /> : <p>{tr("假设在 PowerShell 5.1 里运行这条一定会报错的命令，看它发不发现得了。会用一点点额度。")}</p>}
+          {tested ? <TestAnswer tested={tested} timeout={timeout} /> : <p>{tr("假设运行一条在这台电脑的 Shell 里一定会报错的命令，看它发不发现得了。会用一点点额度。")}</p>}
         </div>
       </ModelSource>
       <SettingsGroup>

@@ -10,6 +10,7 @@ import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isDict, isPyIntValue, numericValue, pyRepr, pyStr } from "@xueness/contracts";
 import { OPTIONAL_IDS } from "@xueness/kernel";
+import { claimsOfficial } from "@xueness/plugin-extensions";
 import { isLink, pyCodeCompare, readJsonObject, resourceKindDir, validResourceId } from "@xueness/sessions";
 
 const CAPABILITIES = ["command", "network", "filesystem-write"] as const;
@@ -101,6 +102,8 @@ function loadEntries(stateDir: string): Entry[] {
     if (isLink(path)) continue;
     const item = readJsonObject(path);
     if (!item || !Object.hasOwn(item, "id")) continue;
+    // A package that borrows the name of a downloadable plugin has no say over that plugin.
+    if (claimsOfficial(item)) continue;
     const [manifest, errors] = validateManifest(item);
     entries.push({ item, manifest, errors });
   }

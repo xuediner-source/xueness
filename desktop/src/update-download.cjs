@@ -97,7 +97,7 @@ class UpdateDownload extends MacUpdateSupport {
             version: this.latestVersion,
             percent: 100,
             reason: this.platform === 'darwin' && !this.signedMac
-              ? 'DMG 已下载。选择“打开安装器”后，请在 Finder 中手动替换应用。'
+              ? 'DMG 已下载。选择“打开安装器”，然后退出 Xueness，在 Finder 中替换应用。'
               : '更新已下载，可在确认后安装。',
           });
         } else {
@@ -248,7 +248,7 @@ class UpdateDownload extends MacUpdateSupport {
           phase: 'ready',
           version,
           percent: 100,
-          reason: 'DMG 已下载。选择“打开安装器”后，请在 Finder 中手动替换应用。',
+          reason: 'DMG 已下载。选择“打开安装器”，然后退出 Xueness，在 Finder 中替换应用。',
         });
       })
       .catch(error => {

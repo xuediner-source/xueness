@@ -17,6 +17,9 @@ import { atomicWriteJson, isDirectory } from "./io.ts";
 const API_VERSION = 1;
 const CAPABILITIES = ["command", "network", "filesystem-write"];
 const BUILTINS = new Set<string>(["skills", "hooks", "subagents", "mcp", ...OPTIONAL_IDS]);
+/** The one package that may speak for a downloadable plugin; it carries no components of its own. */
+const officialPackage = (id: string): string => `xueness-${id.replaceAll("_", "-")}`;
+export const claimsOfficial = (item: Record<string, unknown>): boolean => typeof item.builtin === "string" && (OPTIONAL_IDS as readonly string[]).includes(item.builtin) && (item.id !== officialPackage(item.builtin) || truthy(item.components));
 const VERSION = /^\d+\.\d+\.\d+$/;
 
 export interface DataManifest {
@@ -72,6 +75,7 @@ export function validateDataManifest(item: unknown): [DataManifest | null, strin
   if (typeof item.apiVersion === "boolean" || typeof item.apiVersion !== "number" || !Number.isInteger(item.apiVersion)) errors.push("apiVersion must be an integer");
   else if (item.apiVersion !== API_VERSION) errors.push("incompatible apiVersion");
   if (typeof item.builtin !== "string" || !BUILTINS.has(item.builtin)) errors.push("builtin must name a known capability");
+  else if (claimsOfficial(item)) errors.push(`${item.builtin} is an official plugin; a data package can not belong to it`);
   const caps: string[] = [];
   if (item.capabilities !== undefined) {
     if (!Array.isArray(item.capabilities)) errors.push("capabilities must be an array");

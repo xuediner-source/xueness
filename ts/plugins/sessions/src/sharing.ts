@@ -5,6 +5,7 @@ import { isDict, pyDecodeUtf8, pyEncodeUtf8, pyJsonDumps, pyJsonLoads, pySlice, 
 import { fsyncDirectory, isLink, isPyOSError, isPyValueError, protectPrivateDirectory, pyExceptionName, readRegularBeneath, realish, SYSTEM_PROMPT } from "@xueness/sessions";
 import { privateJson } from "./archive.ts";
 import { messageRevision } from "./journal-http.ts";
+import { redactText } from "./portable.ts";
 import { displayRows } from "./snapshot-rows.ts";
 import { validateTitle } from "./session-management.ts";
 import type { SessionReply, SessionsApiOptions } from "./http-api.ts";
@@ -25,6 +26,8 @@ export function shareIdFromPath(pathname: string): string | null {
 export function isSharePagePath(pathname: string): boolean {
   return shareIdFromPath(pathname) !== null;
 }
+/** The one address a share page reads. */
+export const isSharedConversation = (parts: readonly string[]): boolean => parts.length === 3 && parts[0] === "api" && parts[1] === "conversation_shares" && SHARE_ID_PATTERN.test(parts[2]!);
 function sharePath(o: SessionsApiOptions, id: string): string {
   if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id)) throw new PyValueError("invalid conversation share id");
   const directory = join(o.stateDir, "conversation_shares"); if (isLink(o.stateDir) || isLink(directory)) throw new PyValueError("invalid conversation share directory"); const path = join(directory, id + ".json"); if (isLink(path)) throw new PyValueError("invalid conversation share file"); return path;
@@ -36,7 +39,7 @@ function readShare(o: SessionsApiOptions, id: string): Row {
 const text = (value: unknown): string => typeof value === "string" ? value : Array.isArray(value) ? value.filter((v) => isDict(v) && v.type === "text" && typeof v.text === "string").map((v) => v.text).join("\n") : "";
 export function sharingRows(s: Row): Row[] {
   const rows: Row[] = []; let turn = 0;
-  for (const [index, [message]] of displayRows(s, false).entries()) { if (!isDict(message) || !["user", "assistant"].includes(String(message.role))) continue; if (message.role === "user" && message._input_kind !== "guide") turn++; const content = text(message.content); if (content) rows.push({ id: message._message_id || `message-${index}`, turnId: message._turn_id || `turn-${Math.max(1, turn)}`, role: message.role, text: content }); }
+  for (const [index, [message]] of displayRows(s, false).entries()) { if (!isDict(message) || !["user", "assistant"].includes(String(message.role))) continue; if (message.role === "user" && message._input_kind !== "guide") turn++; const content = redactText(text(message.content)); if (content) rows.push({ id: message._message_id || `message-${index}`, turnId: message._turn_id || `turn-${Math.max(1, turn)}`, role: message.role, text: content }); }
   return rows;
 }
 async function publish(o: SessionsApiOptions, sid: string, data: Row): Promise<SessionReply> {
@@ -45,7 +48,7 @@ async function publish(o: SessionsApiOptions, sid: string, data: Row): Promise<S
   let rows = sharingRows(s); const turns = data.turn_ids;
   if (turns != null) { const valid = new Set(rows.map((r) => r.turnId)); if (!Array.isArray(turns) || !turns.length || turns.length > 500 || turns.some((t) => typeof t !== "string" || !/^turn-[1-9][0-9]*$/.test(t) || !valid.has(t))) throw new PyValueError("invalid selected conversation turns"); const selected = new Set(turns); rows = rows.filter((r) => selected.has(r.turnId)); }
   if (!rows.length || rows.length > 2000) throw new PyValueError("select 1..2000 conversation messages");
-  const title = validateTitle(data.title || s.title || pySlice(String(s.task), 120)), id = uuid4Hex(), record = { schema: SCHEMA, id, title, rows, createdAt: pyUtcNow() };
+  const title = validateTitle(redactText(String(data.title || s.title || pySlice(String(s.task), 120)))), id = uuid4Hex(), record = { schema: SCHEMA, id, title, rows, createdAt: pyUtcNow() };
   if (pyEncodeUtf8(pyJsonDumps(record)).length > MAX_BYTES) throw new PyValueError("selected conversation is too large to share");
   const path = sharePath(o, id), directory = join(path, ".."); mkdirSync(directory, { recursive: true, mode: 0o700 }); protectPrivateDirectory(directory); privateJson(path, record, false); fsyncDirectory(directory);
   return [201, { id, url: "/share/" + id, title }];

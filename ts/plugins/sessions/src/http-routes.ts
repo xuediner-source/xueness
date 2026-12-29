@@ -6,7 +6,7 @@ export const SESSION_ROUTES = [
   "GET /api/sessions/:id/history", "GET /api/sessions/:id/export",
 ];
 export const SESSION_MANAGEMENT_ROUTES = [
-  "DELETE /api/sessions/:id", "DELETE /api/sessions/archived/:id", "POST /api/sessions/:id/restore",
+  "DELETE /api/sessions/:id", "DELETE /api/sessions/archived/:id", "POST /api/sessions/archived/delete", "POST /api/sessions/:id/restore",
 ];
 export const SESSION_LIFECYCLE_ROUTES = [
   "POST /api/sessions/:id/run", "POST /api/sessions/:id/stop", "POST /api/sessions/:id/messages",

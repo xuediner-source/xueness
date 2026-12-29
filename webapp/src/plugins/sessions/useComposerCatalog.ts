@@ -133,7 +133,8 @@ export function useComposerCatalog({ activeId, activeIdRef, session, executingSe
   const [staleSessionModel, setStaleSessionModel] = useState<{ sessionId: string; model: string } | null>(null);
   useEffect(() => {
     if (!session || session.id !== activeId || executingSessions.has(session.id) || loadedSessionChoices.current === session.id) return;
-    const selection = session.model_selection;
+    // A run with the usual model names none: nothing can be missing then.
+    const selection = session.model_selection?.provider_id || session.model_selection?.model ? session.model_selection : null;
     if (selection && composerCatalogLoading) return; // decide once the catalog is known
     loadedSessionChoices.current = session.id;
     // An empty catalog (not loaded, or failed) cannot judge: keep the old behaviour of reusing the session's model.

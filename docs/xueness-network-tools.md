@@ -8,14 +8,14 @@
 - **Brave**：保留 GET JSON 接口与 `X-Subscription-Token` 鉴权，旧配置继续兼容。
 - **SearXNG**：填写明确选择的公开 HTTPS 实例 `/search` 地址。无需 API 密钥，使用 `q` 与 `format=json`；实例必须允许 JSON 输出。本机和私网实例不属于当前公网网络工具的支持范围。
 
-各服务的地址和密钥分开保存。Brave 继续使用 `network/search-key.json`，Tavily 使用 `network/search-key-tavily.json`，接口只返回是否配置。切换服务、留空保存和删除密钥不影响另一服务的配置。图片搜索继续使用 Brave 兼容接口及 Brave 密钥，Tavily 密钥不会发往图片服务或 SearXNG。
+各服务的地址和密钥分开保存。Brave 继续使用 `network/search-key.json`，Tavily 使用 `network/search-key-tavily.json`，接口只返回是否配置。切换服务、留空保存和删除密钥不影响另一服务的配置。密钥只发给填它时的那个服务器：地址换到别的服务器后要重新填，换回来仍然能用；同一台服务器换路径不受影响。图片搜索继续使用 Brave 兼容接口及 Brave 密钥，Tavily 密钥不会发往图片服务或 SearXNG。
 
 可设置 `XUENESS_TAVILY_SEARCH_KEY`、`XUENESS_BRAVE_SEARCH_KEY`。旧通用密钥 `XUENESS_SEARCH_KEY` 绑定到 `XUENESS_SEARCH_PROVIDER` 指定的服务（默认 Brave），不会随界面切换发送给其他服务。
 更改服务或地址后需先保存再诊断。Tavily 的 432/433 额度上限返回 `search_quota_exhausted`，不会自动重试；401/403 返回 `search_access_denied`。保留插件开关、Gate 批准、公网 DNS、TLS 验证及搜索 POST 不跟随重定向的边界。
 
 Brave 默认地址为 `https://api.search.brave.com/res/v1/web/search`。SearchModel 使用 OpenAI-compatible Chat Completions：填写完整 HTTPS 接口地址、model ID 和独立 API 密钥。模型输出必须是包含 `sources` 数组的 JSON；自由文本不会作为搜索结果展示。模型生成的来源会注明 `urlsVerified:false` 与 `networkAccess:"unverified"`。来源 URL 只检查 HTTPS 结构和非私网 IP 字面量，不执行 DNS 查询或打开页面；Xueness 无法确认模型是否真正访问互联网。
 
-服务地址必须使用 HTTPS 和标准 443 端口，不能在 URL 中放用户名、密码、查询参数或片段。搜索模型目前只支持公开 HTTPS 服务，本机和私网模型地址会被阻止；同样不会通过 providers 插件改动主模型配置。填写密钥后会分别保存在本地状态目录的 network 子目录中；接口不会再次返回密钥。以后保存地址时把密钥留空即可保留现有密钥。删除本地服务密钥不会清除由管理员设置的 `XUENESS_SEARCH_KEY` 环境变量。环境配置也支持 `XUENESS_SEARCH_ENDPOINT`。
+服务地址必须使用 HTTPS 和标准 443 端口，不能在 URL 中放用户名、密码、查询参数或片段。搜索模型目前只支持公开 HTTPS 服务，本机和私网模型地址会被阻止；同样不会通过 providers 插件改动主模型配置。填写密钥后会分别保存在本地状态目录的 network 子目录中；接口不会再次返回密钥。以后保存地址时把密钥留空即可保留现有密钥，前提是还在同一台服务器。模型设置里的密钥也是同样的规矩。删除本地服务密钥不会清除由管理员设置的 `XUENESS_SEARCH_KEY` 环境变量。环境配置也支持 `XUENESS_SEARCH_ENDPOINT`。
 
 默认使用系统 DNS。读取设置不会发起外部请求；「检查搜索服务 DNS」会按需解析当前所选接口并检查地址，不连接服务。「发送一次测试搜索」会向当前搜索方式发出一条请求，服务商可能按自己的计划计费。对于 SearchModel，这只能证明接口返回了结构化响应，不能证明模型有联网能力。WebFetch 与 WebSearch 在 Agent 运行期间仍须逐调用批准。
 
