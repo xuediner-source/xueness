@@ -2,7 +2,7 @@
   "id": "geodesic",
   "name": "测地线",
   "description": "说一句想做的事，它就在你眼前的窗口里动手：看着画面，一行一行地点、按、输入，模型边写它边做，浏览器里也行。付款、发送、删除、登录之前一定先问你，密码永远由你自己输。换成「教我」它就只讲解、在画面上圈出来，不碰你的电脑。常见的话（向下滚动、打开某个程序）不用模型，立刻就做。",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "apiVersion": 1,
   "defaultEnabled": false,
   "installPackage": "xueness-geodesic",

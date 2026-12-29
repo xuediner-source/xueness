@@ -1542,10 +1542,10 @@
   "geodesic": {
     "id": "geodesic",
     "packageId": "xueness-geodesic",
-    "version": "1.1.0",
-    "sha256": "cf3dda6f78a044f3db2b6f0fd0340c61e51543e18e59e446bb1b4c40e3aebe34",
-    "bytes": 469024,
-    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-geodesic-1.1.0-cf3dda6f78a044f3.json.gz",
+    "version": "1.1.1",
+    "sha256": "efece99c514967a36590643728bfb62056c56c0a419fcac6dc5956c9bdd07dea",
+    "bytes": 474616,
+    "url": "https://raw.githubusercontent.com/xuediner-source/xueness-marketplace/main/packages/xueness-geodesic-1.1.1-efece99c514967a3.json.gz",
     "files": [
       {
         "path": "backend/assets/NOTICE.md",
@@ -1556,7 +1556,7 @@
       {
         "path": "backend/manifest.json",
         "bytes": 4798,
-        "sha256": "a37cdc5ff58a9b1f331f446807e798df9ddaa0e2ef089c341465903c580b26f2",
+        "sha256": "f15dc7bc1e48ae955a9eaff7ef7e196bc9eac8a701a3c28d7fcd575d0c390f9c",
         "executable": false
       },
       {
@@ -1585,8 +1585,8 @@
       },
       {
         "path": "backend/src/gate.ts",
-        "bytes": 18284,
-        "sha256": "b7ea340625c89c236563ddda5896f5487349e8daa69ce912bc2699aaf2c9b700",
+        "bytes": 18697,
+        "sha256": "5b01345e2e3d05b9b8d36ec4123c4fd933404d21c0e81ee5e8f3e390137d6df8",
         "executable": false
       },
       {
@@ -1633,8 +1633,8 @@
       },
       {
         "path": "backend/src/names.ts",
-        "bytes": 6270,
-        "sha256": "77eedd899dd03d963e3051c447320f9973201059c8ca5e1060a3b81217fadb79",
+        "bytes": 8259,
+        "sha256": "cb2e9b3d9bae78dcd3c58442bcc28270d6e121b680dddc7464a40a5642536688",
         "executable": false
       },
       {
@@ -1669,14 +1669,14 @@
       },
       {
         "path": "backend/src/run.ts",
-        "bytes": 33672,
-        "sha256": "d9dbdfcba3ae10fe0ad3d4c0d96bb0fa1e7d7bcfd3c5117475c5d86d32188eac",
+        "bytes": 34579,
+        "sha256": "2677edec2d97df4f9b9414064a211467a0785db096171282458a8c816f7b6c09",
         "executable": false
       },
       {
         "path": "backend/src/screen.ts",
-        "bytes": 12669,
-        "sha256": "3c7e682102bf1374cb9f2ea4005ca4f8937456600881eeb2bc684994945317eb",
+        "bytes": 13520,
+        "sha256": "69d1da5f7ca92b32ff2adc029faf2ac5296651477ba2b2a16504167427ede072",
         "executable": false
       },
       {
@@ -1741,8 +1741,8 @@
       },
       {
         "path": "frontend/optional-geodesic.js",
-        "bytes": 32351,
-        "sha256": "0ca4db50872e75ae6c82e750ae350215c70ca423c7dc9b1c75ebf74f25036d36",
+        "bytes": 32380,
+        "sha256": "00852ddded58090c49b5435d4817b9bfe9a957a62c560c8726dbab1ed02b1c5d",
         "executable": false
       }
     ]
