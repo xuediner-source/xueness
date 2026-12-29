@@ -35,7 +35,7 @@ function createComputerControlStrip({ BrowserWindow, screen, ipcMain, globalShor
   const alive = view => !view.window.isDestroyed();
   const capsule = () => views.find(view => view.page === 'computer-control.html' && alive(view));
   const snapshot = () => ({ phase: state.phase, waiting: state.waiting, startedAt: state.startedAt, title: state.title, stopping: stopping === state.sessionId, question: state.question && state.question.id !== answered ? state.question : null,
-    shortcut: shortcut ? 'Ctrl+Alt+Esc' : '', labels: getLabels() });
+    shortcut: shortcut ? platform === 'darwin' ? '⌃⌥Esc' : 'Ctrl+Alt+Esc' : '', labels: getLabels() });
   const publish = () => { for (const view of views) if (state && view.ready && alive(view)) view.window.webContents.send('xueness:computer-control', snapshot()); };
   const place = () => {
     const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());

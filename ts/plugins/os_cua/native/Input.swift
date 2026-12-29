@@ -1,16 +1,45 @@
 import AppKit
 import ApplicationServices
 
+struct InputBounds: Decodable {
+    let x: Double
+    let y: Double
+    let w: Double
+    let h: Double
+    var rect: CGRect { CGRect(x: x, y: y, width: w, height: h) }
+}
+
 struct InputAction: Decodable {
     let type: String
     let windowId: String?
     let x: Int?
     let y: Int?
+    let toX: Int?
+    let toY: Int?
     let button: String?
+    let count: Int?
     let deltaY: Int?
+    let deltaX: Int?
+    let direction: String?
+    let pages: Double?
     let key: String?
+    let times: Int?
+    let holdSeconds: Double?
+    let seconds: Double?
     let modifiers: [String]?
     let text: String?
+    /// Where the window stood when the points were taken from its picture.
+    let expect: InputBounds?
+
+    enum CodingKeys: String, CodingKey {
+        case type, windowId, x, y, toX, toY, button, count, deltaY, deltaX, direction, pages, key, times = "repeat", holdSeconds, seconds, modifiers, text, expect
+    }
+}
+
+/// One event, and how long to wait after it.
+private struct Step {
+    let event: CGEvent
+    var pause = 0
 }
 
 private let invalidInput = WorkerError("invalid_request", "Invalid macOS input action.")
@@ -42,11 +71,16 @@ private let terminalAppNames: Set<String> = [
     "kitty", "hyper", "tabby", "ghostty", "termius", "rio",
 ]
 
+private func isBrowser(_ target: DesktopWindow) -> Bool {
+    let bundleId = NSRunningApplication(processIdentifier: target.pid)?.bundleIdentifier?.lowercased() ?? ""
+    return browserBundleIds.contains(bundleId) || browserAppNames.contains(target.app.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+}
+
 /// `browsers`: the request comes from the one plugin the person allowed to work browser windows (platform.ts, AdapterScope).
 private func checkAppPolicy(_ target: DesktopWindow, keyboard: Bool, browsers: Bool) throws {
     let bundleId = NSRunningApplication(processIdentifier: target.pid)?.bundleIdentifier?.lowercased() ?? ""
     let appName = target.app.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    if !browsers && (browserBundleIds.contains(bundleId) || browserAppNames.contains(appName)) {
+    if !browsers && isBrowser(target) {
         throw WorkerError("app_restricted", "Browser windows are read-only for OS Computer Use. Use the browser tools for web pages.")
     }
     if keyboard && (terminalBundleIds.contains(bundleId) || terminalAppNames.contains(appName)) {
@@ -71,16 +105,19 @@ private func isSecureElement(_ element: AXUIElement) -> Bool {
     return subrole == kAXSecureTextFieldSubrole || role == "AXSecureTextField"
 }
 
-private func isFocusedSecureField(app: AXUIElement) -> Bool {
-    if let focused = axElement(attribute(app, kAXFocusedUIElementAttribute)), isSecureElement(focused) {
-        return true
-    }
+/// What has the keyboard, as the app says or else the system; nil when neither does.
+private func keyboardElement(app: AXUIElement) -> AXUIElement? {
+    if let focused = axElement(attribute(app, kAXFocusedUIElementAttribute)) { return focused }
     let system = AXUIElementCreateSystemWide()
     AXUIElementSetMessagingTimeout(system, 0.25)
-    if let focused = axElement(attribute(system, kAXFocusedUIElementAttribute)), isSecureElement(focused) {
-        return true
-    }
-    return false
+    return axElement(attribute(system, kAXFocusedUIElementAttribute))
+}
+
+private func isFocusedSecureField(app: AXUIElement) -> Bool {
+    if let focused = axElement(attribute(app, kAXFocusedUIElementAttribute)), isSecureElement(focused) { return true }
+    let system = AXUIElementCreateSystemWide()
+    AXUIElementSetMessagingTimeout(system, 0.25)
+    return axElement(attribute(system, kAXFocusedUIElementAttribute)).map(isSecureElement) == true
 }
 private let keyCodes: [String: CGKeyCode] = [
     "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,
@@ -90,8 +127,12 @@ private let keyCodes: [String: CGKeyCode] = [
     "i": 34, "p": 35, "enter": 36, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41,
     "\\": 42, ",": 43, "/": 44, "n": 45, "m": 46, ".": 47, "tab": 48, "space": 49,
     "`": 50, "backspace": 51, "esc": 53, "escape": 53, "home": 115, "pageup": 116,
-    "delete": 117, "end": 119, "pagedown": 121, "left": 123, "right": 124, "down": 125, "up": 126,
+    "delete": 117, "end": 119, "pagedown": 121, "left": 123, "right": 124, "down": 125, "up": 126, "insert": 114,
+    "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111,
 ]
+/// Signs that need Shift on the ANSI layout.
+private let shiftedKeys: [String: String] = ["+": "=", "_": "-", "?": "/", ":": ";", "\"": "'", "<": ",", ">": ".", "{": "[", "}": "]", "|": "\\", "~": "`",
+                                             "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7", "*": "8", "(": "9", ")": "0"]
 private let modifierFlags: [String: CGEventFlags] = ["cmd": .maskCommand, "ctrl": .maskControl, "alt": .maskAlternate, "shift": .maskShift]
 
 private func keyboardPair(source: CGEventSource, code: CGKeyCode, flags: CGEventFlags, text: [UInt16]? = nil) throws -> [CGEvent] {
@@ -103,19 +144,34 @@ private func keyboardPair(source: CGEventSource, code: CGKeyCode, flags: CGEvent
     }
 }
 
-private func keyboardEvents(_ action: InputAction, source: CGEventSource) throws -> [CGEvent] {
+private func eventFlags(_ modifiers: [String]?) throws -> CGEventFlags {
+    var flags = CGEventFlags()
+    let modifiers = modifiers ?? []
+    guard Set(modifiers).count == modifiers.count else { throw invalidInput }
+    for modifier in modifiers {
+        guard let flag = modifierFlags[modifier] else { throw invalidInput }
+        flags.insert(flag)
+    }
+    return flags
+}
+
+private func keyboardEvents(_ action: InputAction, source: CGEventSource) throws -> [Step] {
     if action.type == "key" {
-        guard let key = action.key, let code = keyCodes[key.lowercased()] else {
+        let key = (action.key ?? "").lowercased()
+        guard let code = keyCodes[shiftedKeys[key] ?? key] else {
             throw WorkerError("invalid_request", "Use a named or ANSI key for key input. Use text for Unicode characters.")
         }
-        var flags = CGEventFlags()
-        let modifiers = action.modifiers ?? []
-        guard Set(modifiers).count == modifiers.count else { throw invalidInput }
-        for modifier in modifiers {
-            guard let flag = modifierFlags[modifier] else { throw invalidInput }
-            flags.insert(flag)
+        var flags = try eventFlags(action.modifiers)
+        if shiftedKeys[key] != nil { flags.insert(.maskShift) }
+        let times = action.times ?? 1, hold = action.holdSeconds ?? 0
+        guard (1...50).contains(times), (0...8).contains(hold) else { throw invalidInput }
+        var steps = [Step]()
+        for _ in 0..<times {
+            let pair = try keyboardPair(source: source, code: code, flags: flags)
+            steps.append(Step(event: pair[0], pause: Int(hold * 1000)))
+            steps.append(Step(event: pair[1], pause: times > 1 ? 30 : 0))
         }
-        return try keyboardPair(source: source, code: code, flags: flags)
+        return steps
     }
 
     guard let text = action.text, !text.isEmpty, !text.contains("\0"), text.utf16.count <= 5000 else { throw invalidInput }
@@ -128,19 +184,58 @@ private func keyboardEvents(_ action: InputAction, source: CGEventSource) throws
         events += try keyboardPair(source: source, code: 0, flags: [], text: Array(utf16[start..<end]))
         start = end
     }
-    return events
+    return events.map { Step(event: $0) }
 }
 
-private func pointerEvents(_ action: InputAction, source: CGEventSource, point: CGPoint) throws -> [CGEvent] {
+/// How far to scroll, in points: down and right are positive.
+private func scrollDistance(_ action: InputAction, window: CGRect) throws -> (x: Int, y: Int) {
+    guard let direction = action.direction else { return (action.deltaX ?? 0, action.deltaY ?? 0) }
+    let pages = action.pages ?? 1
+    guard (0.1...20).contains(pages) else { throw invalidInput }
+    switch direction {
+    case "up": return (0, -Int(window.height * 0.8 * pages))
+    case "down": return (0, Int(window.height * 0.8 * pages))
+    case "left": return (-Int(window.width * 0.8 * pages), 0)
+    case "right": return (Int(window.width * 0.8 * pages), 0)
+    default: throw invalidInput
+    }
+}
+
+private func mouseEvent(_ type: CGEventType, at point: CGPoint, button: CGMouseButton, flags: CGEventFlags, clicks: Int = 1, source: CGEventSource) throws -> CGEvent {
+    guard let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: button) else { throw noEvent }
+    event.setIntegerValueField(.mouseEventClickState, value: Int64(clicks))
+    event.flags = flags
+    return event
+}
+
+private func pointerEvents(_ action: InputAction, source: CGEventSource, point: CGPoint, end: CGPoint?, window: CGRect) throws -> [Step] {
+    let flags = try eventFlags(action.modifiers)
     if action.type == "scroll" {
-        guard let delta = action.deltaY, (-10000...10000).contains(delta) else { throw invalidInput }
-        guard let event = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1,
-                                  wheel1: Int32(-delta), wheel2: 0, wheel3: 0) else { throw noEvent }
+        let distance = try scrollDistance(action, window: window)
+        guard distance.x != 0 || distance.y != 0, abs(distance.x) <= 40000, abs(distance.y) <= 40000 else { throw invalidInput }
+        guard let event = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2,
+                                  wheel1: Int32(-distance.y), wheel2: Int32(-distance.x), wheel3: 0) else { throw noEvent }
         event.location = point
-        event.flags = []
-        return [event]
+        event.flags = flags
+        return [Step(event: event)]
+    }
+    if action.type == "mouse_move" {
+        return [Step(event: try mouseEvent(.mouseMoved, at: point, button: .left, flags: flags, source: source))]
+    }
+    if action.type == "drag" {
+        guard let end else { throw invalidInput }
+        var steps = [Step(event: try mouseEvent(.leftMouseDown, at: point, button: .left, flags: flags, source: source), pause: 120)]
+        for part in 1...16 {
+            let way = CGFloat(part) / 16
+            let at = CGPoint(x: point.x + (end.x - point.x) * way, y: point.y + (end.y - point.y) * way)
+            steps.append(Step(event: try mouseEvent(.leftMouseDragged, at: at, button: .left, flags: flags, source: source), pause: part == 16 ? 120 : 15))
+        }
+        steps.append(Step(event: try mouseEvent(.leftMouseUp, at: end, button: .left, flags: flags, source: source)))
+        return steps
     }
     guard action.type == "click" || action.type == "double_click" else { throw invalidInput }
+    let clicks = action.type == "double_click" ? 2 : action.count ?? 1
+    guard (1...3).contains(clicks) else { throw invalidInput }
     let kinds: (CGMouseButton, CGEventType, CGEventType)
     switch action.button ?? "left" {
     case "left": kinds = (.left, .leftMouseDown, .leftMouseUp)
@@ -148,14 +243,21 @@ private func pointerEvents(_ action: InputAction, source: CGEventSource, point: 
     case "middle": kinds = (.center, .otherMouseDown, .otherMouseUp)
     default: throw invalidInput
     }
-    return try (1...(action.type == "double_click" ? 2 : 1)).flatMap { count in
+    return try (1...clicks).flatMap { count in
         try [kinds.1, kinds.2].map { kind in
-            guard let event = CGEvent(mouseEventSource: source, mouseType: kind, mouseCursorPosition: point, mouseButton: kinds.0) else { throw noEvent }
-            event.setIntegerValueField(.mouseEventClickState, value: Int64(count))
-            event.flags = []
-            return event
+            Step(event: try mouseEvent(kind, at: point, button: kinds.0, flags: flags, clicks: count, source: source))
         }
     }
+}
+
+/// The element that has the keyboard afterwards, by its name; what stands in it is never read.
+private func brief(_ element: AXUIElement) -> [String: Any] {
+    var row: [String: Any] = ["role": attribute(element, kAXRoleAttribute) as? String ?? "AXUnknown"]
+    for key in [kAXTitleAttribute, kAXDescriptionAttribute, "AXPlaceholderValue"] {
+        if let name = attribute(element, key) as? String, !name.isEmpty { row["label"] = String(name.prefix(160)); break }
+    }
+    if isSecureElement(element) { row["password"] = true }
+    return row
 }
 
 private func isFocused(pid: pid_t, app: AXUIElement, window: AXUIElement) -> Bool {
@@ -196,12 +298,18 @@ private func requireUncovered(_ point: CGPoint, window: AXUIElement) throws {
 }
 
 @MainActor
-func perform(_ action: InputAction, browsers: Bool = false) async throws {
+func perform(_ action: InputAction, browsers: Bool = false) async throws -> [String: Any] {
+    if action.type == "wait" {
+        try await Task.sleep(for: .milliseconds(Int(min(max(action.seconds ?? 1, 0.05), 8) * 1000)))
+        return ["applied": true, "path": "input"]
+    }
     try requireAccessibility()
     guard CGPreflightPostEventAccess() else {
         throw WorkerError("accessibility_permission", "macOS is blocking synthetic input. Check Accessibility for Xueness in Privacy & Security.")
     }
     let target = try targetWindow(action.windowId)
+    // The points belong to a picture of the window where it stood then.
+    if let expect = action.expect, !sameRect(expect.rect, target.bounds) { throw windowChanged }
     let keyboard = action.type == "key" || action.type == "text"
     try checkAppPolicy(target, keyboard: keyboard, browsers: browsers)
     guard let source = CGEventSource(stateID: .hidSystemState) else { throw noEvent }
@@ -210,26 +318,48 @@ func perform(_ action: InputAction, browsers: Bool = false) async throws {
         guard let x = action.x, let y = action.y, x >= 0, y >= 0, x < Int(target.bounds.width), y < Int(target.bounds.height) else {
             throw WorkerError("point_outside_window", "The pointer coordinates are outside the target window.")
         }
+        if action.type == "drag" {
+            guard let x = action.toX, let y = action.toY, x >= 0, y >= 0, x < Int(target.bounds.width), y < Int(target.bounds.height) else {
+                throw WorkerError("point_outside_window", "The end of the drag is outside the target window.")
+            }
+        }
     }
     let (app, window) = try accessibilityWindow(target)
     try await focus(target, app: app, window: window)
     let current = try targetWindow(action.windowId)
     try checkAppPolicy(current, keyboard: keyboard, browsers: browsers)
-    if keyboard && isSensitiveKeyboardAction(action) && isFocusedSecureField(app: app) {
-        throw WorkerError("secure_field", "The focused field is a password field. Ask the user to type it themselves.")
+    if keyboard && isSensitiveKeyboardAction(action) {
+        if browsers { wakeAccessibility(app, pid: current.pid) }
+        if isFocusedSecureField(app: app) {
+            throw WorkerError("secure_field", "The focused field is a password field. Ask the user to type it themselves.")
+        }
+        // A page has password fields: where nobody says what has the keyboard, nothing is typed into it.
+        if browsers && isBrowser(current) && keyboardElement(app: app) == nil {
+            throw WorkerError("focus_unknown", "Which field of the page has the keyboard could not be read, so nothing was typed. Click the field first.")
+        }
     }
     if !keyboard, let x = action.x, let y = action.y {
         let point = CGPoint(x: current.bounds.minX + CGFloat(x), y: current.bounds.minY + CGFloat(y))
         try requireUncovered(point, window: window)
-        events = try pointerEvents(action, source: source, point: point)
+        var end: CGPoint?
+        if action.type == "drag", let toX = action.toX, let toY = action.toY {
+            let to = CGPoint(x: current.bounds.minX + CGFloat(toX), y: current.bounds.minY + CGFloat(toY))
+            try requireUncovered(to, window: window)
+            end = to
+        }
+        events = try pointerEvents(action, source: source, point: point, end: end, window: current.bounds)
     }
     guard isFocused(pid: current.pid, app: app, window: window) else {
         throw WorkerError("window_not_focused", "The target window lost focus before input. Observe the desktop again.")
     }
-    for event in events {
-        if keyboard { event.postToPid(current.pid) }
-        else { event.post(tap: .cghidEventTap) }
+    for step in events {
+        if keyboard { step.event.postToPid(current.pid) }
+        else { step.event.post(tap: .cghidEventTap) }
+        if step.pause > 0 { try await Task.sleep(for: .milliseconds(step.pause)) }
     }
     // Let WindowServer drain the queued key or pointer pairs before this one-shot process exits.
     try await Task.sleep(for: .milliseconds(90))
+    var after: [String: Any] = ["targetInFront": isFocused(pid: current.pid, app: app, window: window)]
+    if let element = keyboardElement(app: app) { after["focused"] = brief(element) }
+    return ["applied": true, "path": "input", "after": after]
 }

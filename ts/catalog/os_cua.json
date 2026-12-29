@@ -114,23 +114,23 @@
     },
     {
       "id": "os_cua.apps",
-      "name": "按开始菜单名称列出与打开应用，并支持列出运行中桌面应用",
-      "nameEn": "List/open applications by Start-menu name and list running GUI apps"
+      "name": "按开始菜单或「应用程序」文件夹里的名称列出与打开应用，并支持列出运行中桌面应用",
+      "nameEn": "List/open applications by their name in the Start menu or the Applications folder and list running GUI apps"
     },
     {
       "id": "os_cua.clipboard_paste",
-      "name": "支持纯文本/Markdown/HTML 剪贴板粘贴并自动还原用户原有剪贴板",
-      "nameEn": "Clipboard paste with text/Markdown/HTML formats and automatic clipboard restoration"
+      "name": "Windows：支持纯文本/Markdown/HTML 剪贴板粘贴并自动还原用户原有剪贴板；macOS 上直接打字，不动剪贴板",
+      "nameEn": "Windows: clipboard paste with text/Markdown/HTML formats and automatic clipboard restoration; macOS types instead and leaves the clipboard alone"
     },
     {
       "id": "os_cua.text_selection",
-      "name": "按内容与前后缀精准选中文本或定位光标，歧义匹配自动拒绝",
+      "name": "按内容与前后缀精准选中文本或定位光标，歧义匹配自动拒绝（Windows）",
       "nameEn": "Disambiguated text selection and caret placement with prefix/suffix matching"
     },
     {
       "id": "os_cua.secondary_actions",
-      "name": "按控件声明的能力执行显式 UIA 次级动作与无障碍滚动",
-      "nameEn": "Execute advertised UIA secondary actions and accessibility scrolling"
+      "name": "按控件声明的能力执行显式 UIA 次级动作与无障碍滚动（Windows）",
+      "nameEn": "Execute advertised UIA secondary actions and accessibility scrolling (Windows)"
     },
     {
       "id": "os_cua.session_control",

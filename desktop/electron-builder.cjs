@@ -7,6 +7,8 @@ const backendNodeModules = (extraExcludes) => ({
   filter: ['**/*', '!**/*.map', '!**/*.pdb', ...extraExcludes],
 });
 
+const { execFileSync } = require('node:child_process');
+const { join } = require('node:path');
 const signed = process.env.XUENESS_SIGN_DESKTOP === '1';
 if (!signed && (process.env.CSC_LINK || process.env.WIN_CSC_LINK)) {
   throw new Error('Set XUENESS_SIGN_DESKTOP=1 when providing a desktop signing certificate.');
@@ -17,7 +19,20 @@ if (signed && process.platform === 'darwin' && !(
   process.env.APPLE_KEYCHAIN && process.env.APPLE_KEYCHAIN_PROFILE
 )) throw new Error('A signed Mac release requires notarization credentials.');
 
+/**
+ * Without a certificate Electron's own signature stayed in the package, naming "Electron" and sealing files that are no longer
+ * there: macOS called the application damaged and mixed up its permissions. An ad-hoc signature says nothing about who made
+ * it (Gatekeeper still asks), but it covers what is really in the package. The build stops when it does not hold.
+ */
+async function sealUnsignedMac({ electronPlatformName, appOutDir, packager }) {
+  if (signed || electronPlatformName !== 'darwin' || process.platform !== 'darwin') return;
+  const app = join(appOutDir, `${packager.appInfo.productFilename}.app`), run = (...args) => execFileSync('/usr/bin/codesign', args, { stdio: 'inherit' });
+  run('--force', '--deep', '--sign', '-', app);
+  run('--verify', '--deep', '--strict', '--verbose=2', app);
+}
+
 module.exports = {
+  afterPack: sealUnsignedMac,
   forceCodeSigning: signed,
   extraMetadata: { signedMac: signed && process.platform === 'darwin' },
   appId: 'app.xueness.desktop', productName: 'Xueness', asar: true,

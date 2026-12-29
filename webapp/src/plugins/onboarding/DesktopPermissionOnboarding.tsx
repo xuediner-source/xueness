@@ -295,8 +295,8 @@ export function DesktopPermissionOnboarding({ enabled, desktopEnabled, reopenSig
     const requestable = permission.canRequest && permission.status !== "granted" && permission.status !== "unsupported";
     return <article className="xn-desktop-permission__row" key={id} data-permission={id}>
       <div className="xn-desktop-permission__row-copy"><div className="xn-desktop-permission__row-title"><h3>{tr(title)}</h3><StatusLabel permission={permission} /></div><p>{tr(detail)}</p>
-        {permission.requiresRestart && <small>{tr(permission.id === "screen"
-          ? "若已在系统设置中开启屏幕录制，请先刷新状态；仍未生效时完全退出并重新打开 Xueness。"
+        {permission.requiresRestart && <small>{tr(permission.id === "screen" || permission.id === "accessibility"
+          ? "若系统设置里已经打开，请先刷新状态，再完全退出并重新打开 Xueness。更新以后仍不生效时，把 Xueness 从那张列表里移除，再重新加进去。"
           : "更改后可能需要重新启动应用。")}</small>}
       </div>
       {requestable && <button className="xn-desktop-permission__request" type="button" disabled={Boolean(requesting) || saving} onClick={() => void requestSystemPermission(id)}>

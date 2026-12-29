@@ -240,7 +240,7 @@ async function start() {
   controlStrip = createComputerControlStrip({ BrowserWindow, screen, ipcMain, globalShortcut, getLabels: () => getNativeLabels(desktopLocale).computerControl,
     showMain: showMainWindow, stop: sessionId => backend.reply({ type: 'computer-control-stop', sessionId }),
     answer: (sessionId, question, yes) => backend.reply({ type: 'computer-control-answer', sessionId, question, yes }) });
-  hands = createHands({ app, shell, mainWindow: () => window, globalShortcut, showMain: showMainWindow });
+  hands = createHands({ app, shell, mainWindow: () => window, globalShortcut, showMain: showMainWindow, ipcMain });
   backend.on('desktop-hand', message => { void hands.handle(message).then(done => backend.reply({ id: message.id, ...(typeof done === 'object' ? done : { ok: done }) }), () => backend.reply({ id: message.id, ok: false })); });
   // Answered at once: an input waits for the strip to let the pointer through, never for more.
   backend.on('computer-control', message => { try { controlStrip.update(message); } finally { backend.reply({ id: message.id, ok: true }); } });

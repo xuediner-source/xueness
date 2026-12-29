@@ -3,7 +3,7 @@ import { release } from "node:os";
 import { fileURLToPath } from "node:url";
 import type { Context } from "@xueness/kernel";
 import { runHelper, type HelperProcess, type HelperRequest } from "./helper.ts";
-import { unwiredAdapter, type AdapterInputAction, type AdapterScope, type OsAdapterPort, type OsInputOutcome, type OsSnapshot, type OsWindow, type ScreenCapture } from "./platform.ts";
+import { unwiredAdapter, type AdapterInputAction, type AdapterScope, type OsAccessStatus, type OsAdapterPort, type OsApp, type OsDisplay, type OsInputOutcome, type OsOpenedApp, type OsPoint, type OsRunningApp, type OsSnapshot, type OsWindow, type ScreenCapture } from "./platform.ts";
 
 const HELPER = fileURLToPath(new URL("../native/xueness-os-cua", import.meta.url));
 const PROCESS: HelperProcess = { command: HELPER, args: [], env: {}, label: "macOS", timeoutMs: 12_000 };
@@ -19,45 +19,37 @@ export function createMacOsAdapter(ctx: Context, enabled: () => boolean, scope: 
     platform: "darwin",
     available: true,
     listWindows: async (signal, options) => {
-      const list = await run<OsWindow[]>({ command: "windows" }, signal);
+      const list = await run<OsWindow[]>({ command: "windows", ...(options?.includeMinimized ? { includeMinimized: true } : {}) }, signal);
       if (!options?.app) return list;
       const needle = options.app.trim().toLowerCase();
       return list.filter((win) => win.app.toLowerCase().includes(needle));
     },
-    captureScreen: (options, signal) => {
-      if (options.displayId !== undefined) {
-        return Promise.reject(Object.assign(new Error("displayId screenshot selection is not available on macOS yet. Omit displayId or pass windowId."), { code: "os_cua_unsupported" }));
-      }
-      if (options.region !== undefined) {
-        return Promise.reject(Object.assign(new Error("region screenshot cropping is not available on macOS yet. Omit region to capture the full window or primary display."), { code: "os_cua_unsupported" }));
-      }
-      return run<ScreenCapture>({ command: "screenshot", ...(options.windowId !== undefined ? { windowId: options.windowId } : {}) }, signal);
-    },
-    inspectWindow: (windowId, signal) => run<OsSnapshot>({ command: "snapshot", windowId }, signal),
+    captureScreen: (options, signal) => run<ScreenCapture>({ command: "screenshot", ...options }, signal),
+    inspectWindow: (windowId, signal, options) => run<OsSnapshot>({ command: "snapshot", windowId, ...(options?.filter ? { filter: options.filter } : {}), ...(scope.boxes ? { boxes: true, maxNodes: scope.boxes } : {}) }, signal),
     // No element actions here: the plugin resolves refs to snapshot points before input reaches the Swift helper.
     performInput: (action, signal) => {
       const missing = unsupportedOnMacOs(action);
-      if (missing) return Promise.reject(Object.assign(new Error(`${missing} is not available on macOS yet. Use a plain click, double_click, scroll (deltaY), key or text.`), { code: "os_cua_unsupported" }));
-      return run<OsInputOutcome>({ command: "input", action, ...(scope.browserInput ? { browsers: true } : {}) }, signal);
+      if (missing) return Promise.reject(Object.assign(new Error(`${missing} is not available on macOS yet. Use click, double_click, drag, scroll, key or text.`), { code: "os_cua_unsupported" }));
+      // Plain text is typed: the clipboard stays as the person left it.
+      const sent: AdapterInputAction = action.type === "paste" ? { type: "text", text: action.text, ...(action.windowId !== undefined ? { windowId: action.windowId } : {}), ...(action.expect ? { expect: action.expect } : {}) } : action;
+      return run<OsInputOutcome>({ command: "input", action: sent, ...(scope.browserInput ? { browsers: true } : {}) }, signal);
     },
-    checkAccess: async () => ({
-      ready: true,
-      platform: "darwin",
-      accessibility: "unknown",
-      screenRecording: "unknown",
-      message: "macOS helper binary is present; System Settings Privacy & Security grants apply on each action.",
-    }),
+    listApps: (signal) => run<OsApp[]>({ command: "apps" }, signal),
+    listRunningApps: (signal) => run<OsRunningApp[]>({ command: "running_apps" }, signal),
+    openApp: (name, signal) => run<OsOpenedApp>({ command: "open_app", name }, signal),
+    listDisplays: (signal) => run<OsDisplay[]>({ command: "displays" }, signal),
+    cursorPosition: (signal) => run<OsPoint>({ command: "cursor" }, signal),
+    // Asked by the program that clicks and takes pictures: macOS may let Xueness do it and not that one.
+    checkAccess: (signal) => run<OsAccessStatus>({ command: "access" }, signal),
   };
 }
 
 /** Options the Swift helper does not implement; refused here rather than silently dropped (a ctrl+click must not become a click). */
 export function unsupportedOnMacOs(action: AdapterInputAction): string | null {
-  if (action.type === "drag") return "drag";
-  if (action.type === "paste" || action.type === "select_text" || action.type === "perform_action" || action.type === "set_value" || action.type === "select") return action.type;
-  if (action.type === "mouse_move" || action.type === "mouse_down" || action.type === "mouse_up" || action.type === "wait") return action.type;
+  if (action.type === "paste" && action.format === "html") return "Pasting HTML";
+  if (action.type === "select_text" || action.type === "perform_action" || action.type === "set_value" || action.type === "select") return action.type;
+  // A button that stays down between two programs would stay down when the second one never comes.
+  if (action.type === "mouse_down" || action.type === "mouse_up") return action.type;
   if (action.strategy === "a11y") return "strategy a11y";
-  if (action.type === "click" && (action.modifiers?.length || (action.count ?? 1) > 1)) return "A click with modifiers or a count";
-  if (action.type === "scroll" && (action.deltaX || action.direction)) return "Horizontal or directional scrolling";
-  if (action.type === "key" && ((action.repeat ?? 1) > 1 || action.holdSeconds)) return "Key repeat or hold";
   return null;
 }

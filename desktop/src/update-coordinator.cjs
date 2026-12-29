@@ -61,7 +61,7 @@ class UpdateCoordinator extends UpdateDownload {
           phase: 'opening-installer',
           version: normalized,
           percent: 100,
-          reason: '正在打开 DMG。请在 Finder 中手动替换应用。',
+          reason: '正在打开 DMG。请先退出 Xueness，再在 Finder 中替换应用。',
         }
       : {
           phase: 'installing',
@@ -90,7 +90,7 @@ class UpdateCoordinator extends UpdateDownload {
             phase: 'installer_opened',
             version: normalized,
             percent: 100,
-            reason: 'DMG 已在 Finder 中打开；请手动替换应用以完成更新。',
+            reason: 'DMG 已在 Finder 中打开。请先退出 Xueness（⌘Q），再把新的拖进「应用程序」替换，然后重新打开。',
           });
         }
       } else {

@@ -42,7 +42,7 @@ const UPDATE_IN_PROGRESS_PHASES = ['available', 'downloading', 'ready', 'install
 /** The authenticated host reports installation support; avoid guessing it from the browser OS. */
 export function UpdateInstallationHelp({ installMode }: { installMode?: string }) {
   const message = installMode === 'open-dmg'
-    ? '更新下载到客户端，打开 DMG 后请在 Finder 中将 Xueness 替换到应用程序文件夹。'
+    ? '更新下载到客户端。打开 DMG 后先退出 Xueness，再在 Finder 中把新的拖进应用程序文件夹替换。之后如果截图或控制电脑不能用，请到系统设置里把 Xueness 移除，再重新允许一次。'
     : installMode === 'restart'
       ? '更新下载到客户端，结束运行中的任务后点击“重启并更新”完成安装。会话和设置会保留。'
       : installMode === 'unsupported'

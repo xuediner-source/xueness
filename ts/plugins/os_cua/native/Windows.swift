@@ -43,8 +43,8 @@ private func clipped(_ value: String?, limit: Int = 160) -> String {
     String(decoding: (value ?? "").utf16.prefix(limit), as: UTF16.self)
 }
 
-func visibleWindows() throws -> [DesktopWindow] {
-    try windowInfo().compactMap { row in
+private func desktopWindows(_ rows: [[String: Any]]) -> [DesktopWindow] {
+    rows.compactMap { row in
         guard let layer = row[kCGWindowLayer as String] as? Int, layer == 0,
               let number = row[kCGWindowNumber as String] as? CGWindowID, number != kCGNullWindowID,
               let pid = row[kCGWindowOwnerPID as String] as? pid_t, pid > 0,
@@ -56,18 +56,40 @@ func visibleWindows() throws -> [DesktopWindow] {
     }
 }
 
+func visibleWindows() throws -> [DesktopWindow] { desktopWindows(try windowInfo()) }
+
+/// Windows in the Dock. Quartz still knows them; only Accessibility says which of the hidden windows they are.
+private func minimizedWindows(besides visible: [DesktopWindow]) -> [DesktopWindow] {
+    guard AXIsProcessTrusted(),
+          let rows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
+    let shown = Set(visible.map { $0.number })
+    var titles = [pid_t: Set<String>]()
+    return desktopWindows(rows).filter { window in
+        guard !shown.contains(window.number), !window.title.isEmpty, window.bounds.width > 60, window.bounds.height > 40 else { return false }
+        if titles[window.pid] == nil {
+            let app = AXUIElementCreateApplication(window.pid)
+            AXUIElementSetMessagingTimeout(app, 0.2)
+            let windows = attribute(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
+            titles[window.pid] = Set(windows.filter { attribute($0, kAXMinimizedAttribute) as? Bool == true }
+                .map { clipped(attribute($0, kAXTitleAttribute) as? String, limit: 300) })
+        }
+        return titles[window.pid]?.contains(window.title) == true
+    }
+}
+
 func targetWindow(_ id: String?) throws -> DesktopWindow {
     guard let id, !id.isEmpty else { throw WorkerError("invalid_request", "A windowId from os_windows is required.") }
     guard let window = try visibleWindows().first(where: { $0.id == id }) else { throw windowChanged }
     return window
 }
 
-func listWindows() throws -> [[String: Any]] {
+func listWindows(includeMinimized: Bool = false) throws -> [[String: Any]] {
     let windows = try visibleWindows()
     let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
     let focused = windows.first { $0.pid == front }?.id
     // Return one extra row so the tool can signal truncation.
-    return windows.prefix(65).map { $0.row(focused: $0.id == focused) }
+    let hidden = includeMinimized ? minimizedWindows(besides: windows).map { $0.row(focused: false).merging(["minimized": true]) { _, new in new } } : []
+    return Array((windows.map { $0.row(focused: $0.id == focused) } + hidden).prefix(65))
 }
 
 func requireAccessibility() throws {
@@ -125,43 +147,107 @@ private func children(_ element: AXUIElement, limit: Int, truncated: inout Bool)
     return values as? [AXUIElement] ?? []
 }
 
-func snapshot(windowId: String?) throws -> [String: Any] {
+/// Several attributes in one round trip; what an element does not have is left out.
+private func attributes(_ element: AXUIElement, _ names: [String]) -> [String: AnyObject] {
+    var values: CFArray?
+    guard AXUIElementCopyMultipleAttributeValues(element, names as CFArray, AXCopyMultipleAttributeOptions(), &values) == .success,
+          let list = values as? [AnyObject], list.count == names.count else { return [:] }
+    var found = [String: AnyObject]()
+    for (name, value) in zip(names, list) {
+        if CFGetTypeID(value) == CFNullGetTypeID() { continue }
+        if CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetType(value as! AXValue) == .axError { continue }
+        found[name] = value
+    }
+    return found
+}
+
+private func frame(_ found: [String: AnyObject]) -> CGRect? {
+    guard let position = found[kAXPositionAttribute], CFGetTypeID(position) == AXValueGetTypeID(),
+          let size = found[kAXSizeAttribute], CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+    var point = CGPoint.zero
+    var extent = CGSize.zero
+    guard AXValueGetValue(position as! AXValue, .cgPoint, &point), AXValueGetValue(size as! AXValue, .cgSize, &extent) else { return nil }
+    return CGRect(origin: point, size: extent)
+}
+
+private let chromiumBundleIds = ["com.google.chrome", "com.microsoft.edgemac", "com.brave.browser", "com.vivaldi.vivaldi", "com.operasoftware.opera", "org.chromium.chromium", "company.thebrowser.browser"]
+
+/// Chromium builds the tree of its pages only when somebody asks for it, and Electron apps have a switch of their own.
+func wakeAccessibility(_ app: AXUIElement, pid: pid_t) {
+    let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier?.lowercased() ?? ""
+    let name = chromiumBundleIds.contains(where: { bundle.hasPrefix($0) }) ? "AXEnhancedUserInterface" : "AXManualAccessibility"
+    if attribute(app, name) as? Bool == true { return }
+    if AXUIElementSetAttributeValue(app, name as CFString, kCFBooleanTrue) == .success { Thread.sleep(forTimeInterval: 0.4) }
+}
+
+private let nodeAttributes = [kAXRoleAttribute, kAXSubroleAttribute, kAXEnabledAttribute, kAXSelectedAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
+                              "AXPlaceholderValue", kAXPositionAttribute, kAXSizeAttribute]
+/// They only hold other things; without a name they tell a reader nothing.
+private let frames: Set<String> = ["AXGroup", "AXUnknown", "AXScrollArea", "AXSplitGroup", "AXSplitter", "AXLayoutArea", "AXLayoutItem", "AXScrollBar",
+                                   "AXValueIndicator", "AXRow", "AXColumn", "AXCell", "AXList", "AXOutline", "AXTable", "AXGrowArea", "AXMatte"]
+private let toggles: Set<String> = ["AXCheckBox", "AXRadioButton", "AXSwitch"]
+
+struct SnapshotOptions {
+    /// Leaves out frames without a name and what is scrolled out of the window.
+    var interactive = false
+    /// Frames of the elements, for a caller that has to know what lies at a point.
+    var boxes = false
+    var maxNodes: Int?
+}
+
+func snapshot(windowId: String?, options: SnapshotOptions = SnapshotOptions()) throws -> [String: Any] {
     try requireAccessibility()
     let target = try targetWindow(windowId)
     let (app, root) = try accessibilityWindow(target)
+    wakeAccessibility(app, pid: target.pid)
     let focused = NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid
         && axElement(attribute(app, kAXFocusedWindowAttribute)).map { CFEqual(root, $0) } == true
+    let keyboard = focused ? axElement(attribute(app, kAXFocusedUIElementAttribute)) : nil
     var pending = [(element: root, depth: 0)]
     var nodes = [[String: Any]]()
     var truncated = false
-    let limit = 100
+    var read = 0
+    let limit = min(max(options.maxNodes ?? 160, 20), 400)
     let deadline = ProcessInfo.processInfo.systemUptime + 4
 
     while let next = pending.popLast() {
-        guard nodes.count < limit, ProcessInfo.processInfo.systemUptime < deadline else { truncated = true; break }
+        guard nodes.count < limit, read < 6000, ProcessInfo.processInfo.systemUptime < deadline else { truncated = true; break }
+        read += 1
         let element = next.element
-        let role = clipped(attribute(element, kAXRoleAttribute) as? String)
-        let secure = attribute(element, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole
+        let found = attributes(element, nodeAttributes)
+        let role = clipped(found[kAXRoleAttribute] as? String)
+        // Said out loud: whoever decides about typing has to know, whatever the field is called.
+        let secure = role == "AXSecureTextField" || found[kAXSubroleAttribute] as? String == kAXSecureTextFieldSubrole
         var node: [String: Any] = ["depth": next.depth, "role": role.isEmpty ? "AXUnknown" : role]
-        if let enabled = attribute(element, kAXEnabledAttribute) as? Bool { node["enabled"] = enabled }
-        // Static text is useful to text-only models. Editable values, including password values, are never read.
-        if !secure {
-            let label = [kAXTitleAttribute, kAXDescriptionAttribute] + (role == kAXStaticTextRole ? [kAXValueAttribute] : [])
-            for key in label {
-                let value = clipped(attribute(element, key) as? String)
-                if !value.isEmpty { node["label"] = value; break }
+        if secure { node["password"] = true }
+        if let enabled = found[kAXEnabledAttribute] as? Bool { node["enabled"] = enabled }
+        if found[kAXSelectedAttribute] as? Bool == true { node["selected"] = true }
+        let hasKeyboard = keyboard.map { CFEqual(element, $0) } == true
+        if hasKeyboard { node["focused"] = true }
+        // Names, and the words of plain text. What stands in a field, a password above all, is never read.
+        for key in [kAXTitleAttribute, kAXDescriptionAttribute, "AXPlaceholderValue"] {
+            let value = clipped(found[key] as? String)
+            if !value.isEmpty { node["label"] = value; break }
+        }
+        if node["label"] == nil, role == kAXStaticTextRole {
+            let value = clipped(attribute(element, kAXValueAttribute) as? String)
+            if !value.isEmpty { node["label"] = value }
+        }
+        if toggles.contains(role), let value = attribute(element, kAXValueAttribute) as? Int { node["toggle"] = value == 0 ? "off" : value == 1 ? "on" : "mixed" }
+        var visible = false
+        if let bounds = frame(found) {
+            let shown = bounds.intersection(target.bounds)
+            if !shown.isEmpty {
+                visible = true
+                let x = shown.minX - target.bounds.minX, y = shown.minY - target.bounds.minY
+                node["point"] = ["x": Int(x + shown.width / 2), "y": Int(y + shown.height / 2)]
+                if options.boxes { node["box"] = ["x": Int(x), "y": Int(y), "w": Int(shown.width.rounded(.up)), "h": Int(shown.height.rounded(.up))] }
             }
         }
-        if let bounds = axBounds(element) {
-            let clippedBounds = bounds.intersection(target.bounds)
-            if !clippedBounds.isEmpty {
-                node["point"] = ["x": Int(clippedBounds.midX - target.bounds.minX), "y": Int(clippedBounds.midY - target.bounds.minY)]
-            }
-        }
-        nodes.append(node)
-        if !secure {
-            let room = next.depth < 12 ? max(0, limit - nodes.count - pending.count) : 0
-            let childNodes = children(element, limit: room, truncated: &truncated)
+        let telling = !frames.contains(role) || node["label"] != nil || hasKeyboard
+        if !options.interactive || secure || next.depth == 0 || (telling && visible) { nodes.append(node) }
+        if !secure && next.depth < 80 {
+            let childNodes = children(element, limit: 500, truncated: &truncated)
             pending.append(contentsOf: childNodes.reversed().map { ($0, next.depth + 1) })
         }
     }

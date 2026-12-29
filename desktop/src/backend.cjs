@@ -1,10 +1,12 @@
 const { spawn } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
+const { homedir } = require('node:os');
 const { EventEmitter } = require('node:events');
 const { readyOrigin } = require('./security.cjs');
 const { isPermissionsRequest } = require('./permissions.cjs');
 const { isControlMessage } = require('./computer-control.cjs');
 const { isHandMessage } = require('./hands.cjs');
+const { macPath } = require('./mac-path.cjs');
 
 const POSIX_GROUP_DRAIN_MS = 3000;
 const TASKKILL_TIMEOUT_MS = 3000;
@@ -82,7 +84,7 @@ class Backend extends EventEmitter {
       : {};
     this.child = spawn(executable, [...args, '--data', data, '--assets', assets], {
       cwd, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true,
-      env: { ...process.env, ...env, XUENESS_DESKTOP_TOKEN: this.token, XUENESS_DESKTOP_HOST: '1',
+      env: { ...process.env, ...(process.platform === 'darwin' ? { PATH: macPath({ path: process.env.PATH, home: homedir() }) } : {}), ...env, XUENESS_DESKTOP_TOKEN: this.token, XUENESS_DESKTOP_HOST: '1',
         XUENESS_DESKTOP_NODE: node, XUENESS_DESKTOP_PLAYWRIGHT: playwright, ...iabEnv },
     });
     this.child.stdin.on('error', () => {});

@@ -58,6 +58,6 @@
     "src/notifications.cjs",
     "src/project-explorer.cjs",
     "src/text-menu.cjs", "src/resilience.cjs",
-    "src/computer-control.cjs", "src/computer-control-preload.cjs", "src/computer-control.html", "src/computer-control-glow.html", "src/hands.cjs"
+    "src/computer-control.cjs", "src/computer-control-preload.cjs", "src/computer-control.html", "src/computer-control-glow.html", "src/hands.cjs", "src/mac-path.cjs"
   ]
 }
