@@ -1,8 +1,10 @@
 /**
- * The one microphone of the page. Whoever is spoken to listens to it; a second one takes it over, and when nobody listens
+ * The one microphone of Xueness. Whoever is spoken to listens to it; a second one takes it over, also from another window
+ * (the page and the talk bar would otherwise both do what was said once), and when nobody listens
  * it is switched off, so that the sign of the system for "somebody listens" is always true.
  */
-import { Listener, RATE, resample, STEP, wav } from "./speech";
+import { getLocale } from "../../i18n";
+import { Listener, RATE, resample, STEP, wav, type SpeechEvent } from "./speech";
 import { readVoiceSettings, transcribe, voiceReady } from "./voiceApi";
 
 export type VoiceState = "off" | "starting" | "listening" | "speaking" | "writing";
@@ -17,7 +19,7 @@ export interface VoiceEar {
 }
 
 const OFF: VoiceNow = { owner: null, state: "off", heard: "", trouble: null };
-let now = OFF, stopAll: (() => void) | null = null;
+let now = OFF, stopAll: (() => void) | null = null, finishNow: (() => void) | null = null, patient = false;
 const tells = new Set<() => void>(), levels = new Array<number>(48).fill(0);
 const set = (patch: Partial<VoiceNow>): void => { now = { ...now, ...patch }; for (const tell of tells) tell(); };
 export const subscribe = (tell: () => void): (() => void) => { tells.add(tell); return () => { tells.delete(tell); }; };
@@ -27,16 +29,25 @@ export const recent = (): readonly number[] => levels;
 
 /** Asked about every so often while somebody speaks; a request that is still under way is not doubled. */
 const PARTIAL_MS = 1100;
-const words = (error: unknown): string => { const data = (error as { data?: { error?: unknown } } | null)?.data; return typeof data?.error === "string" ? data.error : error instanceof Error ? error.message : String(error); };
+const words = (error: unknown): string => { const data = (error as { data?: { error?: unknown; errorEn?: unknown } } | null)?.data; if (getLocale() === "en" && typeof data?.errorEn === "string") return data.errorEn; return typeof data?.error === "string" ? data.error : error instanceof Error ? error.message : String(error); };
 
 export function stop(owner?: string, trouble: VoiceTrouble | null = null): void {
   if (owner !== undefined && now.owner !== owner) return;
-  const end = stopAll; stopAll = null; end?.();
+  const end = stopAll; stopAll = null; finishNow = null; end?.();
   levels.fill(0); set({ ...OFF, trouble });
 }
 
-export async function start(owner: string, ear: () => VoiceEar): Promise<void> {
-  stop(); set({ owner, state: "starting", heard: "", trouble: null });
+const windows = typeof BroadcastChannel === "function" ? new BroadcastChannel("xueness-microphone") : null;
+if (windows) { windows.onmessage = () => { if (now.owner !== null) stop(); }; (windows as { unref?(): void }).unref?.(); }
+
+/** What was said so far is the whole sentence, pause or not. When nothing was, the ear is told that nothing came. */
+export const finish = (): void => finishNow?.();
+/** `on`: only `finish` ends a sentence. */
+export const setPatient = (on: boolean): void => { patient = on; };
+
+export async function start(owner: string, ear: () => VoiceEar, { patient: waits = false }: { patient?: boolean } = {}): Promise<void> {
+  stop(); patient = waits; set({ owner, state: "starting", heard: "", trouble: null });
+  windows?.postMessage("taken");
   const mine = (): boolean => now.owner === owner && now.state !== "off", fail = (code: VoiceTrouble["code"], text = ""): void => { if (mine()) { stop(); set({ trouble: { code, text } }); } };
   let partial = true;
   try { const settings = await readVoiceSettings(); partial = settings.partial; if (!voiceReady(settings)) { fail("none"); return; } } catch (error) { fail("service", words(error)); return; }
@@ -66,16 +77,18 @@ export async function start(owner: string, ear: () => VoiceEar): Promise<void> {
       lost += 1; if (lost >= 2) fail("service", words(error)); else set({ state: "listening", heard: "", trouble: { code: "service", text: words(error) } });
     } finally { pending.delete(control); if (asking === control) asking = null; }
   };
+  const happen = (happened: SpeechEvent | null): void => {
+    if (happened?.kind === "start") { turn += 1; asked = performance.now(); set({ state: "speaking", heard: "", trouble: null }); ear().onSpeaking?.(true); }
+    if (happened?.kind === "nothing") { set({ state: "listening", heard: "" }); ear().onSpeaking?.(false); }
+    if (happened?.kind === "end") { asking?.abort(); set({ state: "writing" }); void write(wav(happened.samples), true, turn); }
+  };
+  finishNow = () => { if (mine() && now.state !== "writing") happen(listener.finish() ?? { kind: "nothing" }); };
   tap.onaudioprocess = (event) => {
     if (!mine()) return;
+    listener.patient = patient;
     const fresh = resample(event.inputBuffer.getChannelData(0), context.sampleRate), all = new Float32Array(rest.length + fresh.length); all.set(rest); all.set(fresh, rest.length);
     let at = 0;
-    for (; at + STEP <= all.length; at += STEP) {
-      const happened = listener.feed(all.subarray(at, at + STEP));
-      if (happened?.kind === "start") { turn += 1; asked = performance.now(); set({ state: "speaking", heard: "", trouble: null }); ear().onSpeaking?.(true); }
-      if (happened?.kind === "nothing") { set({ state: "listening", heard: "" }); ear().onSpeaking?.(false); }
-      if (happened?.kind === "end") { asking?.abort(); set({ state: "writing" }); void write(wav(happened.samples), true, turn); }
-    }
+    for (; at + STEP <= all.length; at += STEP) happen(listener.feed(all.subarray(at, at + STEP)));
     rest = all.slice(at);
     levels.push(listener.level); levels.shift(); for (const tell of tells) tell();
     if (partial && !asking && now.state === "speaking" && performance.now() - asked >= PARTIAL_MS) { const soFar = listener.soFar(); if (soFar) { asked = performance.now(); void write(wav(soFar), false, turn); } }

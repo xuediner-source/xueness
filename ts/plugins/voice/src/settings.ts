@@ -1,6 +1,6 @@
 /**
  * Live voice settings, `<state>/voice/settings.json`: what turns speech into text. That is a transcription model from the
- * model settings (`profile`), or a service typed in here (`endpoint`). Nothing is recorded or sent before one is chosen
+ * model settings (`profile`), a service typed in here (`endpoint`), or the recogniser of the Mac itself (`system`). Nothing is recorded or sent before one is chosen
  * and the person switches the microphone on in the page. The key of a service typed in is kept apart in
  * `endpoint-key.json`, bound to the address it was entered for, and never shown again.
  */
@@ -17,7 +17,7 @@ export const VOICE_PROTOCOLS = protocolIds("transcription"), FIRST_PROTOCOL = "o
 export interface VoiceSelection { providerId: string; model: string | null }
 export interface VoiceSettings {
   v: 1;
-  source: "profile" | "endpoint";
+  source: "profile" | "endpoint" | "system";
   profile: VoiceSelection | null;
   endpoint: ModelEndpoint | null;
   language: Language;
@@ -51,7 +51,7 @@ export function normalizeVoiceSettings(value: unknown, base: Readonly<VoiceSetti
   for (const key of Object.keys(value)) if (!KEYS.has(key)) throw new VoiceSettingsError(`unknown setting ${key}`);
   const merged = { ...base, ...value } as Record<string, unknown>;
   if (typeof merged.partial !== "boolean") throw new VoiceSettingsError("partial must be true or false");
-  if (merged.source !== "profile" && merged.source !== "endpoint") throw new VoiceSettingsError("source must be profile or endpoint");
+  if (merged.source !== "profile" && merged.source !== "endpoint" && merged.source !== "system") throw new VoiceSettingsError("source must be profile, endpoint or system");
   if (!(LANGUAGES as readonly unknown[]).includes(merged.language)) throw new VoiceSettingsError("language is not one of the known ones");
   return { v: 1, source: merged.source, profile: selectionOf(merged.profile), endpoint: endpointOf(merged.endpoint), language: merged.language as Language, partial: merged.partial };
 }
@@ -73,7 +73,9 @@ export function writeVoiceSettings(stateDir: string, patch: unknown): VoiceSetti
   writeSettingsFile(voiceDirectory(stateDir), settingsPath(stateDir), next);
   return next;
 }
-/** What the page may see: never the key, only whether one is stored for this address. */
-export function publicVoiceSettings(stateDir: string, settings = readVoiceSettings(stateDir)): Omit<VoiceSettings, "endpoint"> & { endpoint: (ModelEndpoint & { hasKey: boolean }) | null } {
-  return { ...settings, endpoint: publicEndpoint(voiceDirectory(stateDir), settings.endpoint) };
+/** The Mac's own recogniser is used where it is there and was chosen, or where nothing else was. */
+export const bySystem = ({ source, profile, endpoint }: VoiceSettings, available: boolean): boolean => available && (source === "system" || (source === "profile" ? !profile : !endpoint));
+/** What the page may see: never the key, only whether one is stored for this address. `system`: this computer can recognise by itself; `used`: and does. */
+export function publicVoiceSettings(stateDir: string, settings = readVoiceSettings(stateDir), available = false): Omit<VoiceSettings, "endpoint"> & { endpoint: (ModelEndpoint & { hasKey: boolean }) | null; system?: { available: true; used: boolean } } {
+  return { ...settings, ...(available ? { system: { available, used: bySystem(settings, available) } } : {}), endpoint: publicEndpoint(voiceDirectory(stateDir), settings.endpoint) };
 }

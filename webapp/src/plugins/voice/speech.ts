@@ -30,6 +30,8 @@ export class Listener {
   private steps = 0;
   /** The last step's loudness, 0 to 1, for the picture. */
   level = 0;
+  /** A pause ends nothing: the person says when they have finished, by letting a key go. */
+  patient = false;
 
   /** One step of samples; at most one thing happens in it. */
   feed(step: Float32Array): SpeechEvent | null {
@@ -53,7 +55,7 @@ export class Listener {
       return { kind: "start" };
     }
     if (over > STAY && loud > FLOOR) { this.quietMs = 0; this.voicedMs += STEP_MS; } else this.quietMs += STEP_MS;
-    if (this.quietMs < PAUSE_MS && this.kept.length * STEP_MS < MOST_MS) return null;
+    if ((this.patient || this.quietMs < PAUSE_MS) && this.kept.length * STEP_MS < MOST_MS) return null;
     return this.finish();
   }
   /** What was said so far, while it is still going on. */

@@ -9,5 +9,6 @@ import manifest from "../manifest.json" with { type: "json" };
 export * from "./settings.ts";
 export * from "./transcribe.ts";
 export * from "./http.ts";
+export * from "./system-speech.ts";
 
 export const voice: BundledPlugin = { manifest, plugin: definePlugin({ name: "voice", apply() {} }) };

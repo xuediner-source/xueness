@@ -4,9 +4,11 @@
  */
 import React, { useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { Mic, MicOff } from "lucide-react";
-import { t as tr, useLocale } from "../../i18n";
+import { registerLocaleLoader, t as tr, useLocale } from "../../i18n";
 import { current, recent, start, stop, subscribe, type VoiceEar, type VoiceNow } from "./microphone";
 import "./voice.css";
+
+registerLocaleLoader("voice.talk", () => import("./talkEnglish"));
 
 export interface LiveVoiceProps extends VoiceEar {
   /** What the button says when it is off; the thing that is spoken to. */

@@ -127,7 +127,7 @@ export function ModelSource({ value, label, sourceLabel, offLabel, hint, modelPl
 }
 
 /** Reading, saving and trying one helper's settings; `onSaved` lets the page around it refresh its overview. */
-export function useSourceSettings<S extends SourceValue, P, R>({ enabled, read, save: write, test: probe, failed, onSaved }: {
+export function useSourceSettings<S extends Pick<SourceValue, "profile" | "endpoint">, P, R>({ enabled, read, save: write, test: probe, failed, onSaved }: {
   enabled: boolean; read(): Promise<S>; save(patch: P): Promise<S>; test(): Promise<R>; failed(error: string): R; onSaved?(): void;
 }) {
   const [settings, setSettings] = useState<S | null>(null);
