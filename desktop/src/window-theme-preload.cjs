@@ -175,6 +175,9 @@ if (window.top === window) {
     },
   }));
 
+  // The button that lets the person say what the computer should do; the bar itself is a window of its own.
+  contextBridge.exposeInMainWorld('xuenessDesktopTalk', Object.freeze({ open() { ipcRenderer.send('xueness:talk-open'); } }));
+
   const hasNativeChrome = process.platform === 'win32' || process.platform === 'darwin';
   const observeTheme = () => {
     const root = document.documentElement;
@@ -254,7 +257,7 @@ if (window.top === window) {
     sync();
     const command = (_event, action) => {
       if (!action || typeof action !== 'object') return;
-      if (action.kind === 'panel' && action.panel === 'geodesic') window.dispatchEvent(new CustomEvent('xueness:desktop-command', { detail: { kind: 'panel', panel: 'geodesic' } }));
+      if (action.kind === 'panel' && ['geodesic', 'voice'].includes(action.panel)) window.dispatchEvent(new CustomEvent('xueness:desktop-command', { detail: { kind: 'panel', panel: action.panel } }));
       else if (action.kind === 'new' || (action.kind === 'session' && typeof action.id === 'string' && /^[a-f0-9]{32}$/.test(action.id))) {
         window.dispatchEvent(new CustomEvent('xueness:desktop-command', { detail: action.kind === 'new' ? { kind: 'new' } : { kind: 'session', id: action.id } }));
       }

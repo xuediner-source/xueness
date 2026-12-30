@@ -11,6 +11,8 @@ const HEX = /^[a-f0-9]{32}$/;
 const MARGIN = 10, HEIGHT = 38 + 2 * MARGIN;
 const LEAVE_MS = 170;
 const STOP_SHORTCUT = 'Control+Alt+Escape';
+/** The work that is asked for in the talk bar goes by this name (optional-geodesic.ts). */
+const TALKED = '67656f646573696367656f6465736963';
 
 function isControlMessage(message) {
   if (!message || message.type !== 'computer-control' || typeof message.id !== 'string' || !HEX.test(message.id) || typeof message.active !== 'boolean') return false;
@@ -29,7 +31,7 @@ function capsuleBounds(area, width) {
   return { width: whole, height: HEIGHT, x: Math.round(area.x + (area.width - whole) / 2), y: area.y + 4 };
 }
 
-function createComputerControlStrip({ BrowserWindow, screen, ipcMain, globalShortcut, getLabels, showMain, stop, answer = () => {}, platform = process.platform, leaveMs = LEAVE_MS }) {
+function createComputerControlStrip({ BrowserWindow, screen, ipcMain, globalShortcut, getLabels, showMain, stop, answer = () => {}, talk = null, platform = process.platform, leaveMs = LEAVE_MS }) {
   /** @type {{ window: any, ready: boolean, page: string }[]} */
   let views = [], state = null, stopping = null, answered = null, shortcut = false, disposed = false, width = 280;
   const alive = view => !view.window.isDestroyed();
@@ -82,6 +84,7 @@ function createComputerControlStrip({ BrowserWindow, screen, ipcMain, globalShor
   };
   const hide = () => {
     const leaving = views, last = state && snapshot();
+    talk?.through(false);
     state = null; stopping = null; answered = null; views = [];
     if (shortcut) { try { globalShortcut.unregister(STOP_SHORTCUT); } catch { /* the app is quitting */ } shortcut = false; }
     for (const view of leaving) if (alive(view)) {
@@ -99,8 +102,12 @@ function createComputerControlStrip({ BrowserWindow, screen, ipcMain, globalShor
       if (stopping && stopping !== message.sessionId) stopping = null;
       state = message;
       if (!shortcut) { try { shortcut = globalShortcut.register(STOP_SHORTCUT, askToStop) === true; } catch { shortcut = false; } }
-      if (!capsule()) views = [...views.filter(alive), ...(views.some(alive) ? [] : [create('computer-control-glow.html')]), create('computer-control.html')]; else place();
-      capsule().window.setIgnoreMouseEvents(message.acting);
+      // The talk bar says the same, stops it and takes the answers: with it on the screen a second capsule would be one too many.
+      const elsewhere = message.sessionId === TALKED && talk?.visible() === true, old = capsule();
+      if (elsewhere && old) { views = views.filter(view => view !== old); old.window.destroy(); }
+      if (elsewhere ? !views.some(alive) : !capsule()) views = [...views.filter(alive), ...(views.some(alive) ? [] : [create('computer-control-glow.html')]), ...(elsewhere ? [] : [create('computer-control.html')])]; else place();
+      capsule()?.window.setIgnoreMouseEvents(message.acting);
+      talk?.through(message.acting);
       publish();
     },
     hide,

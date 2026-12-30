@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { t as tr, tf, useLocale } from "../../i18n";
+import { registerLocaleLoader, t as tr, tf, useLocale } from "../../i18n";
 import { Select } from "../../ui/Select";
 import { useModelOptions } from "../providers/ModelField";
 import { errorText, failureText, ModelSource, SaveState, useSourceSettings } from "../providers/ModelSource";
@@ -8,6 +8,8 @@ import { protocolInfo, useProtocols } from "../providers/protocols";
 import { SettingsGroup, SettingsRow } from "../settings/SettingsPrimitives";
 import { judgeOn, readJudgeSettings, readJudgeStats, saveJudgeSettings, testJudge, type JudgePatch, type JudgeRange, type JudgeSettings, type JudgeStats, type JudgeTest } from "./toolJudgeApi";
 import "./tool-judge.css";
+
+registerLocaleLoader("settings.helpers", () => import("../settings/helperEnglish"));
 
 /** Models that chat, and those that only decide. */
 const KINDS = ["chat", "decision"] as const;

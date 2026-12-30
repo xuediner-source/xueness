@@ -3,13 +3,18 @@
  * the Electron title bar when running in desktop mode, plus the tray and
  * system notification bridges. Moved unchanged out of XuenessWorkbenchContainer.
  */
-import React from "react";
+import React, { lazy } from "react";
 import type { Locale } from "../../i18n";
 import type { WorkbenchPanel } from "../../xuenessPluginRegistry";
 import type { SessionSummary } from "../../xuenessWorkbench";
 import { DesktopNotificationsBridge } from "./DesktopNotificationsBridge";
 import { DesktopTitlebar } from "./DesktopTitlebar";
 import { DesktopTrayBridge } from "./DesktopTrayBridge";
+
+declare global { interface Window { xuenessDesktopTalk?: { open(): void } } }
+/** There is a talk bar to bring up: only in the desktop app, and in one that is new enough. The web page never loads the button. */
+export const canTalk = (): boolean => typeof window !== "undefined" && typeof window.xuenessDesktopTalk?.open === "function";
+export const TalkButton = lazy(() => import("./TalkButton").then(module => ({ default: module.TalkButton })));
 
 type DesktopWorkbenchBridgesProps = {
   isPluginEffective: (id: string) => boolean;
@@ -21,11 +26,13 @@ type DesktopWorkbenchBridgesProps = {
   onNew: () => void;
   onSession: (id: string) => void;
   onPanel?: (panel: 'geodesic') => void;
+  /** The talk bar has nothing that writes down speech. */
+  onVoiceSettings?: () => void;
 };
 
 /** Mount desktop tray and notification bridges; each bridge stays silent outside desktop mode. */
 export function DesktopWorkbenchBridges({
-  isPluginEffective, busy, activeId, locale, dark, sessions, onNew, onSession, onPanel,
+  isPluginEffective, busy, activeId, locale, dark, sessions, onNew, onSession, onPanel, onVoiceSettings,
 }: DesktopWorkbenchBridgesProps): React.JSX.Element {
   return (
     <>
@@ -39,6 +46,7 @@ export function DesktopWorkbenchBridges({
         onNew={onNew}
         onSession={onSession}
         onPanel={onPanel}
+        onVoiceSettings={onVoiceSettings}
       />
       <DesktopNotificationsBridge
         enabled={isPluginEffective('desktop')}

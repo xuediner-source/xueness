@@ -2,8 +2,8 @@
   "apiVersion": 2,
   "id": "geodesic",
   "name": "测地线",
-  "description": "说一句想做的事，它就在你眼前的窗口里动手：看着画面，一行一行地点、按、输入，模型边写它边做，浏览器里也行。付款、发送、删除、登录之前一定先问你，密码永远由你自己输。换成「教我」它就只讲解、在画面上圈出来，不碰你的电脑。常见的话（向下滚动、打开某个程序）不用模型，立刻就做。",
-  "version": "1.1.1",
+  "description": "说一句想做的事，它就在屏幕上动手：看着整个屏幕，一行一行地点、按、输入，模型边写它边做，浏览器里也行，不用先选窗口。在任何地方按住快捷键就能说，松开就做；也可以点一下按钮，让它一直听着。付款、发送、删除、登录之前一定先问你，密码永远由你自己输。换成「教我」它就只讲解、在画面上圈出来，不碰你的电脑。常见的话（向下滚动、打开某个程序）不用模型，立刻就做。",
+  "version": "1.2.0",
   "defaultEnabled": false,
   "installPackage": "xueness-geodesic",
   "dependencies": [
@@ -35,7 +35,9 @@
     "assets/NOTICE.md"
   ],
   "features": [
-    { "id": "geodesic.work", "name": "说一句话就动手：看着眼前的窗口，把要做的事写成一行行命令，写完一行就做一行，做完再看结果", "nameEn": "Works from a sentence: looks at the window in front, writes what to do as short lines, carries each out as soon as it is written and looks at the result" },
+    { "id": "geodesic.work", "name": "说一句话就动手：看着屏幕，把要做的事写成一行行命令，写完一行就做一行，做完再看结果", "nameEn": "Works from a sentence: looks at the screen, writes what to do as short lines, carries each out as soon as it is written and looks at the result" },
+    { "id": "geodesic.screen", "name": "看整个屏幕，不用先选窗口：可以从一个窗口做到另一个窗口，动手前先读那个窗口里的控件；也可以改成只看眼前的窗口", "nameEn": "Looks at the whole screen, so no window has to be chosen: it goes from one window to another and reads the controls there before it acts; it can also be limited to the window in front" },
+    { "id": "geodesic.talk", "name": "点一下就说：侧栏按钮或快捷键叫出屏幕下方的说话条，按住说、松开就做，或者点一下一直听着；要问你的、做到哪一步都在上面", "nameEn": "Press and speak: a button in the sidebar or the shortcut brings up a bar at the bottom of the screen; hold it to speak and let go, or press once and it keeps listening. Questions and progress are shown there" },
     { "id": "geodesic.browser", "name": "能操作浏览器窗口：这是只给测地线的许可，对话里的电脑控制仍然不碰浏览器", "nameEn": "Works browser windows: a permission for Geodesic alone; computer use in conversations still leaves browsers alone" },
     { "id": "geodesic.gate", "name": "付款、发送、删除、登录、签名之前一定先问你，没有关掉这道门的开关；密码不替你输；危险命令不打", "nameEn": "Asks before every payment, sending, deletion, sign-in and signature, with no switch to turn that off; never types passwords or dangerous commands" },
     { "id": "geodesic.instant", "name": "常见的话不用模型：滚动、翻页、返回、打开程序或网址，中文英文都行；「你能帮我打开浏览器吗」这样客气地问也听得懂", "nameEn": "Common requests need no model: scrolling, paging, going back, opening an app or an address, in Chinese and English, also when asked politely" },

@@ -58,7 +58,7 @@ import { usePanelHistory } from "./plugins/settings/usePanelHistory";
 import { useWorkbenchFiles } from "./plugins/files/useWorkbenchFiles";
 import { useDefaultModelSelection } from "./plugins/providers/useDefaultModelSelection";
 import { lightweightLayoutActive, useLightweightWorkbench } from "./plugins/providers/useLightweightWorkbench";
-import { buildDesktopTitlebar, DesktopWorkbenchBridges } from "./plugins/desktop/DesktopWorkbenchHost";
+import { buildDesktopTitlebar, canTalk, DesktopWorkbenchBridges, TalkButton } from "./plugins/desktop/DesktopWorkbenchHost";
 import { useTerminalLifecycle } from './plugins/terminal/terminalLifecycle';
 import { useBrowserLifecycle } from './plugins/browser/browserLifecycle';
 import { useComposerAttachmentLifecycle } from './plugins/sessions/composerAttachmentLifecycle';
@@ -223,7 +223,8 @@ export function XuenessWorkbenchContainer() {
         <DesktopPermissionOnboarding enabled={isPluginEffective('onboarding')} desktopEnabled={isPluginEffective('desktop')} />
       </Suspense>}
       <DesktopWorkbenchBridges isPluginEffective={isPluginEffective} busy={busy} activeId={activeId} locale={locale}
-        dark={settings.darkTheme} sessions={liveSessions} onNew={startNewTask} onSession={panes.selectTraySession} onPanel={setPanel} />
+        dark={settings.darkTheme} sessions={liveSessions} onNew={startNewTask} onSession={panes.selectTraySession} onPanel={setPanel}
+        onVoiceSettings={() => { void import('./plugins/settings/HelperSettings').then(({ showHelper }) => { showHelper('voice'); settings.setSettingsSection('helpers'); setPanel('settings'); }); }} />
       <Shell
         titlebar={buildDesktopTitlebar({ isPluginEffective, busy, historyPosition, navigateHistory, panel, tavernSpace, setSidebarToggleToken, setPanel,
           viewSwitcher: <WorkbenchViewSwitcher<WorkbenchPanel> layout="list" value={panel} onChange={setPanel} options={panelOptions(lightweightLayout)} /> })}
@@ -248,6 +249,7 @@ export function XuenessWorkbenchContainer() {
                 {isPluginEffective("workflows") && <button type="button" onClick={() => setPanel("workflows")}>{tr("工作流与后台任务")}</button>}
               </div>
             </details>
+            {isPluginEffective("geodesic") && isPluginEffective("desktop") && canTalk() && <Suspense fallback={null}><TalkButton /></Suspense>}
             {isPluginEffective("settings") && <button type="button" className="xn-sidebar-footer__action" aria-label={tr("打开设置")} title={tr("设置")} data-sidebar-navigate="true" onClick={() => setPanel("settings")}><IconGear size={16} /></button>}
           </>
         }

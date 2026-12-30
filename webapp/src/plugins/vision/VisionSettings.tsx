@@ -1,10 +1,12 @@
 import React from "react";
-import { t as tr, tf, useLocale } from "../../i18n";
+import { registerLocaleLoader, t as tr, tf, useLocale } from "../../i18n";
 import { SettingsGroup, SettingsRow } from "../settings/SettingsPrimitives";
 import { useModelOptions } from "../providers/ModelField";
 import { failureText, ModelSource, SaveState, useSourceSettings } from "../providers/ModelSource";
 import { readVisionSettings, saveVisionSettings, testVision, type VisionPatch, type VisionSettings as Settings, type VisionTest } from "./visionApi";
 import "./vision.css";
+
+registerLocaleLoader("settings.helpers", () => import("../settings/helperEnglish"));
 
 /** Choosing a model is what turns the feature on. */
 export function VisionSettings({ enabled, disabled = false, onSaved }: { enabled: boolean; disabled?: boolean; onSaved?(): void }): React.JSX.Element {

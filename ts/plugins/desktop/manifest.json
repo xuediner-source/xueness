@@ -16,6 +16,7 @@
     { "id": "desktop.window_chrome", "name": "原生窗口控件、工作台标题栏、双语菜单与主题同步", "nameEn": "Native window controls, integrated title bar, bilingual menus and theme sync" },
     { "id": "desktop.background", "name": "Windows 托盘与 macOS Dock 后台运行和窗口恢复", "nameEn": "Windows tray and macOS Dock background operation and window restoration" },
     { "id": "desktop.tray_navigation", "name": "托盘与 Dock 会话分组、快速打开、新建与反馈入口", "nameEn": "Tray and Dock chat groups, quick navigation, new chat and feedback" },
+    { "id": "desktop.talk_bar", "name": "说话条的窗口：侧栏按钮或快捷键叫出来，浮在所有窗口上面，按住说或点一下说，只有打字时才接管键盘", "nameEn": "The window of the talk bar: brought up by the sidebar button or the shortcut, above all windows, held or pressed to speak; it takes the keyboard only for typing" },
     { "id": "desktop.permissions", "name": "系统权限真实状态与受限原生授权入口", "nameEn": "Actual system permission status and fixed native authorization actions" },
     { "id": "desktop.host_capability", "name": "宿主平台与一次性能力票据（实验，默认关闭）", "nameEn": "Host platform probe and one-time capability ticket (experimental, off by default)" },
     { "id": "desktop.notifications", "name": "等待审批、提问与运行结果的系统通知", "nameEn": "System notifications for approvals, questions and run results" },
@@ -32,6 +33,8 @@
     "plugins/desktop/DesktopTrayBridge.tsx",
     "plugins/desktop/DesktopTrayMenu.tsx",
     "plugins/desktop/tray-main.tsx",
+    "plugins/desktop/talk-main.tsx",
+    "plugins/desktop/TalkButton.tsx",
     "plugins/desktop/DesktopNotificationsBridge.tsx",
     "plugins/desktop/DesktopNotificationSettings.tsx",
     "plugins/desktop/DesktopWorkbenchHost.tsx",
@@ -58,6 +61,6 @@
     "src/notifications.cjs",
     "src/project-explorer.cjs",
     "src/text-menu.cjs", "src/resilience.cjs",
-    "src/computer-control.cjs", "src/computer-control-preload.cjs", "src/computer-control.html", "src/computer-control-glow.html", "src/hands.cjs", "src/mac-path.cjs"
+    "src/computer-control.cjs", "src/computer-control-preload.cjs", "src/computer-control.html", "src/computer-control-glow.html", "src/hands.cjs", "src/talk.cjs", "src/talk-preload.cjs", "src/mac-path.cjs"
   ]
 }

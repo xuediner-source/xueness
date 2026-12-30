@@ -58,9 +58,11 @@ const DEFAULT_DESKTOP_CSP = [
   "frame-ancestors 'self'",
 ].join('; ');
 
-function isTrayPopupUrl(value, origin) {
+/** The small windows of the app itself: the tray menu and the talk bar. */
+const TALK_PAGE = '/api/desktop/talk', POPUP_PAGES = new Set(['/api/desktop/tray', TALK_PAGE]);
+function isPopupUrl(value, origin) {
   if (!isOwnedUrl(value, origin)) return false;
-  try { return new URL(value).pathname === '/api/desktop/tray'; }
+  try { return POPUP_PAGES.has(new URL(value).pathname); }
   catch { return false; }
 }
 
@@ -92,9 +94,9 @@ function shouldAttachDesktopToken(details, { ownerWebContentsId, origin }) {
     return !initiator || initiator === origin;
   }
 
-  // Allow only top-level requests belonging to the owned /api/desktop/tray popup.
-  if (details.resourceType === 'mainFrame' && isTrayPopupUrl(details.url, origin)) return true;
-  if (frame && isTrayPopupUrl(frame.url, origin)) return true;
+  // Allow only top-level requests belonging to the app's own small windows.
+  if (details.resourceType === 'mainFrame' && isPopupUrl(details.url, origin)) return true;
+  if (frame && isPopupUrl(frame.url, origin)) return true;
   return false;
 }
 
@@ -123,19 +125,20 @@ function applyResponseSecurityHeaders(responseHeaders, { url, origin, resourceTy
   return headers;
 }
 
-/** Live voice: sound only, never a camera, and only for the workbench's own page. It asks the person's button first. */
-function canListen({ webContents, ownerContents, permission, origin, requestingUrl, isMainFrame, kinds }) {
-  return permission === 'media' && webContents === ownerContents && isMainFrame === true && isOwnedUrl(requestingUrl, origin)
+/** Live voice: sound only, never a camera, and only for the workbench's own page and the talk bar. It asks the person's button first. */
+function canListen({ webContents, ownerContents, talkContents = null, permission, origin, requestingUrl, isMainFrame, kinds }) {
+  const mine = webContents === ownerContents && isOwnedUrl(requestingUrl, origin) || talkContents !== null && webContents === talkContents && isOwnedUrl(requestingUrl, origin);
+  return permission === 'media' && mine && isMainFrame === true
     && Array.isArray(kinds) && kinds.length > 0 && kinds.every(kind => kind === 'audio');
 }
 
-function installPermissionPolicy(session, ownerContents, origin) {
+function installPermissionPolicy(session, ownerContents, origin, talk = () => null) {
   session.setPermissionRequestHandler((webContents, permission, callback, details = {}) => {
-    const asked = { webContents, ownerContents, permission, origin, requestingUrl: details?.requestingUrl, isMainFrame: details?.isMainFrame };
+    const asked = { webContents, ownerContents, talkContents: talk(), permission, origin, requestingUrl: details?.requestingUrl, isMainFrame: details?.isMainFrame };
     callback(canWriteClipboard(asked) || canListen({ ...asked, kinds: details?.mediaTypes }));
   });
   session.setPermissionCheckHandler((webContents, permission, requestingOrigin, details = {}) => {
-    const asked = { webContents, ownerContents, permission, origin, requestingUrl: details?.requestingUrl || requestingOrigin, isMainFrame: details?.isMainFrame };
+    const asked = { webContents, ownerContents, talkContents: talk(), permission, origin, requestingUrl: details?.requestingUrl || requestingOrigin, isMainFrame: details?.isMainFrame };
     return canListen({ ...asked, kinds: [details?.mediaType] }) || canWriteClipboard({ webContents, ownerContents, permission, origin,
       requestingUrl: details?.requestingUrl || requestingOrigin, isMainFrame: details?.isMainFrame });
   });
