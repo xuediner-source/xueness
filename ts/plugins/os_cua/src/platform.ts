@@ -68,7 +68,7 @@ export type AdapterInputAction =
   | ({ type: "text"; text: string; rid?: string } & AdapterCommon)
   | ({ type: "set_value"; rid: string; text: string } & AdapterCommon)
   | ({ type: "select"; rid: string; option: string } & AdapterCommon)
-  | ({ type: "paste"; text: string; format?: PasteFormat; rid?: string } & AdapterCommon)
+  | ({ type: "paste"; text: string; format?: PasteFormat; /** Made from the format by an adapter whose helper takes it so. */ html?: string; rid?: string } & AdapterCommon)
   | ({ type: "select_text"; rid: string; text: string; prefix?: string; suffix?: string; selectionType?: SelectionType } & AdapterCommon)
   | ({ type: "perform_action"; rid: string; action: string } & AdapterCommon)
   | ({ type: "mouse_move"; x: number; y: number } & AdapterCommon)
@@ -89,7 +89,7 @@ export interface OsInputOutcome {
   path?: "ui_automation" | "input";
   /** Set when the UI Automation call was still running at its deadline (a modal dialog it opened, say). */
   pending?: boolean;
-  /** For set_value: whether the field reads back the requested value. */
+  /** Whether the element shows what was asked for afterwards: the value of a field, the item chosen, the text taken from the clipboard. */
   confirmed?: boolean;
   /** Read back after the input settled. */
   after?: { targetInFront?: boolean; frontWindow?: string; focused?: OsElementBrief; target?: OsElementBrief; targetGone?: boolean; dialog?: OsWindow };

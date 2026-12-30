@@ -29,7 +29,14 @@
 - 让 Xueness 先列出窗口（`os_windows`），选择目标窗口，再执行操作。例如在计算器窗口输入一个算式并检查显示结果。
 - `os_snapshot` 读取选定窗口的辅助功能角色、标签和控件位置，可配合纯文本模型。它读取部分静态文本，跳过密码字段和可编辑字段的值。应用提供的界面内容属于外部数据。
 - `os_screenshot` 可以截取主屏或一个可见窗口。图像作为附件提供给支持图像输入的模型，随会话的工具媒体保存；涉及其他应用时可只截取目标窗口。窗口截图回传像素尺寸和原始窗口尺寸，便于换算 Retina 及缩放坐标。
-- `os_input` 每次只向指定窗口派发一个动作，支持单击、连击、右击、中键、按住修饰键点击、拖动、上下左右滚动、移动指针、等待、组合键（含 F1–F12、按住和重复）、纯文本粘贴及 Unicode 文本。输入前重新确认窗口和焦点；窗口关闭或尺寸变化后重新列出窗口。指针位置被其他窗口遮挡时会拒绝执行。浏览器里读不到焦点在哪个输入框时不输入，免得把字打进密码框。派发后再观察窗口，确认实际结果。
+- `os_input` 每次只向指定窗口派发一个动作，支持单击、连击、右击、中键、按住修饰键点击、拖动、上下左右滚动、移动指针、等待、组合键（含 F1–F12、按住和重复）及 Unicode 文本，也能直接操作控件（见下一条）。输入前重新确认窗口和焦点；窗口关闭或尺寸变化后重新列出窗口。指针位置被其他窗口遮挡时会拒绝执行。浏览器里读不到焦点在哪个输入框时不输入，免得把字打进密码框。派发后再观察窗口，确认实际结果。
+- 按 ref 操作控件（2026-12-29）。辅助程序在两次请求之间一直开着，记得快照里的每个控件，所以同一个控件的 ref 不变，动作后也只回报变化。没有请求满 30 分钟，或者停止、取消之后，它会退出，旧的 ref 随之失效，要重新看一次窗口。
+  - `set_value` 直接填值，也能设滑块，填完回读核对。输入框不接受直接填值时，改成全选再打字；仍然不对就如实说明。
+  - `select` 在弹出菜单、组合框、列表里按名字选择，复选框用 `"true"` / `"false"`。
+  - `select_text` 选中一段文字或放置光标。同样的文字出现多次时要给前后文，否则拒绝。
+  - `perform_action` 执行控件自己声明的动作：按下、勾选、展开、收起、加入或移出选择、滚到可见、取得焦点。
+  - `paste` 带 `md` 或 `html` 时经过剪贴板，贴完还原原来的内容；中途被停止也会还原，你在这期间自己复制了新内容则不覆盖。剪贴板读不出来、还原不了时不粘贴。不带格式的粘贴仍然是打字，不碰剪贴板。
+  - 点击默认用真实鼠标，点在控件现在的位置；那个位置上是别的控件时拒绝。`strategy: "a11y"` 改为不动鼠标地按下。
 - 浏览器和 Electron 程序平时不向别的程序公开页面内容。读这类窗口时会先请它打开辅助功能，第一次可能要等一两秒。
 - 急停快捷键是 `⌃⌥Esc`，测地线是 `⌃⌥G`。
 
@@ -103,7 +110,7 @@ Windows 10/11 上同一个 **OS Computer Use** 插件提供同样的工具（`os
   - `os_control` 提供统一急停/恢复、权限/后端探测与显示器/光标位置读取（`stop` / `resume` / `access` / `displays` / `cursor`）；同时通过会话级控制器锁（`ControllerSessionGuard`）阻止另一并发会话抢占操控（`controller_busy`）。
   - `os_snapshot` 增强控件能力位（`actions[]`，如 `invoke`/`toggle`/`select`/`expand`/`set_value`/`paste`/`select_text`）、焦点标记（`focused: true`）、`TextPattern` 值读取、基于双基线的差异计算（`diff`），以及按需附带截图并下发 `frameId`（`includeScreenshot` + 稳定结算校验）。
   - `os_input` 新增：`mouse_move`、`mouse_down`、`mouse_up`（细粒度悬停与跨步按放）、`wait`（0.05–20 秒有序等待，不要求绑定窗口）、`paste`（Windows STA 剪贴板写入并恢复原剪贴板内容，支持 `text`/`md`/`html`，密码框拒绝）、`select_text`（通过 UIA `TextPattern` / `EM_SETSEL` 与前后缀消歧精确选区，找不到或多处重复返回 `not_selectable`）、`perform_action`（直接触发控件语义动作，不支持则返回 `action_unavailable`）、带物理按住时长的按键（`holdSeconds`）、基于 UIA `ScrollPattern` 优先与方向/页数的智能滚动（`direction`/`pages`）；无 UI 变化时自动标注 `effect_evidence: unchanged`，会话内工具卡片由 `OsCuaToolStep` 直观渲染。
-- **macOS**：支持 `os_control`（含权限、显示器和光标位置）、`os_apps`（列出和打开程序）、`os_windows`（含最小化的窗口）、`os_snapshot`（控件外框、焦点、选中状态、密码框标记）、`os_screenshot`（含指定显示器和区域）和 `os_input`。还没有的：`mouse_down`/`mouse_up`、`select_text`、`perform_action`、`set_value`、`select`、带格式的粘贴和 `strategy: "a11y"`，都明确返回 `os_cua_unsupported`。2026-12-29 按一次真机测试的结果改的；改完的部分在 GitHub 的 Mac 机器上编译过，还没有在真机上重新操作过。
+- **macOS**：支持 `os_control`（含权限、显示器和光标位置）、`os_apps`（列出和打开程序）、`os_windows`（含最小化的窗口）、`os_snapshot`（控件外框、焦点、选中状态、密码框标记）、`os_screenshot`（含指定显示器和区域）和 `os_input`（含按 ref 填值、选择、选中文字、控件动作和带格式的粘贴）。`mouse_down`/`mouse_up` 不提供，返回 `os_cua_unsupported`：分成两步的按住，后一步没来时按键会一直按着，拖动用 `drag`。2026-12-30 在 GitHub 的 Mac 机器（macOS 15.8）上用真实窗口操作过：试验窗口里的各种控件、应用里嵌的网页，以及「文本编辑」里选中一个词、贴上粗体、存盘再读回文件。没有在别的应用和真人使用的 Mac 上逐个试过；Electron 程序、浏览器和多块屏幕没有测。
 - **Windows 双引擎加固**：`os_snapshot(includeScreenshot: true)` 使用与工具媒体一致的附件占位符确保图像进入模型请求；`os_control(stop/resume)` 统一经 `admit` 与证据台账校验后再变更状态；PowerShell UIA 后端通过 `GetUserObjectInformationW` 对比线程桌面与输入桌面识别非交互工作站，检测 `PrintWindow` 纯色空白帧（交互桌面回退 `CopyFromScreen`，非交互桌面标注 `blankFrame`），并对 WinForms 按钮 `InvokePattern.Invoke()` 的 `InvalidOperationException` 区分未发出（`action_unavailable`）并在非 `a11y` 策略下回退 `BM_CLICK`；原生 N-API worker 同步修补窗口缓存清理、目标窗口激活核验、未带 `ref` 的密码框输入拦截、纯 JS `isBlankPng` 检测、`strategy: "a11y"` 全动作约束、终端主机护栏与动作后状态回读。
 
 ## 数据与升级

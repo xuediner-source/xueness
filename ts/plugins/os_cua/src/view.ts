@@ -108,7 +108,9 @@ export function inputText(action: OsInputAction, target: OsSnapshotNode | undefi
   const lines = [actionVerb(action, what) + "."];
   if (outcome.pending) lines.push("Receipt: accepted; the app is still handling it (it may have opened a dialog).");
   else lines.push(RECEIPT.accepted);
-  if (outcome.confirmed === false) lines.push("Warning: the field does not read back the value that was set; the app may not have taken it. Observe it before trying again, and try typing instead if it stays unchanged.");
+  if (outcome.confirmed === false) lines.push(action.type === "set_value" ? "Warning: the field does not read back the value that was set; the app may not have taken it. Observe it before trying again, and try typing instead if it stays unchanged."
+    : action.type === "paste" ? "Warning: the app never asked the clipboard for the text, so nothing was pasted. Check that an editable field has the keyboard, then try again."
+    : "Warning: the element does not show the expected state afterwards. Observe the window before trying again.");
   if (unchanged) lines.push("[effect_evidence: unchanged] The window UI appears identical after this action. Do not repeat the exact same input unchanged; try another control or keyboard shortcut.");
   const after = outcome.after;
   if (after) {

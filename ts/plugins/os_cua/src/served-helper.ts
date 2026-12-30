@@ -3,7 +3,7 @@
  * stdin line with one JSON line, so its interop layer is prepared once instead of on every action. The rules
  * match `runHelper`: one action at a time, a deadline per request, cancellation or plugin disable ends the
  * process, and once input may have reached the desktop any failure means "outcome unknown". Any fault, and
- * five idle minutes, end the process; the next request starts a fresh one. The process belongs to the
+ * a while without a request, end the process; the next request starts a fresh one. The process belongs to the
  * plugin's scope, so disabling the plugin ends it as well.
  */
 import { spawn, type ChildProcess } from "node:child_process";
@@ -138,7 +138,7 @@ export async function runServedHelper<T>(ctx: Context, helper: HelperProcess, re
     if (outcome === null) { stop(current); throw stopError(request, "os_cua_helper_failed", `The ${helper.label} helper stopped unexpectedly.`); }
     let reply: { ok?: unknown; value?: unknown; code?: unknown; message?: unknown };
     try { reply = JSON.parse(outcome); } catch { stop(current); throw stopError(request, "os_cua_helper_failed", `The ${helper.label} helper did not return a settled result.`); }
-    current.idle = setTimeout(() => stop(current), IDLE_MS);
+    current.idle = setTimeout(() => stop(current), helper.idleMs ?? IDLE_MS);
     current.idle.unref();
     if (reply.ok === true && reply.value !== undefined) return reply.value as T;
     if (reply.ok === false && typeof reply.code === "string" && /^os_cua_[a-z_]+$/.test(reply.code) && typeof reply.message === "string") throw helperError(reply.code, reply.message);

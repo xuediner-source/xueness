@@ -102,8 +102,8 @@
     },
     {
       "id": "os_cua.element_actions",
-      "name": "按 ref 经 UI Automation 点击（不抢前台）、设值（含滑块）与选择列表项（Windows）",
-      "nameEn": "Act on refs through UI Automation without taking the foreground, set values (sliders too) and select list items (Windows)"
+      "name": "按 ref 直接操作控件：设值（含滑块）、选择列表项和下拉选项；Windows 上按 ref 点击不抢前台",
+      "nameEn": "Act on controls by ref: set values (sliders too) and choose list and menu items; on Windows a click by ref does not take the foreground"
     },
     {
       "id": "os_cua.readback",
@@ -142,18 +142,18 @@
     },
     {
       "id": "os_cua.clipboard_paste",
-      "name": "Windows：支持纯文本/Markdown/HTML 剪贴板粘贴并自动还原用户原有剪贴板；macOS 上直接打字，不动剪贴板",
-      "nameEn": "Windows: clipboard paste with text/Markdown/HTML formats and automatic clipboard restoration; macOS types instead and leaves the clipboard alone"
+      "name": "带格式粘贴（Markdown/HTML），贴完还原原有剪贴板；macOS 上纯文本直接打字，不动剪贴板",
+      "nameEn": "Formatted paste (Markdown/HTML) with the clipboard put back afterwards; on macOS plain text is typed and the clipboard is left alone"
     },
     {
       "id": "os_cua.text_selection",
-      "name": "按内容与前后缀精准选中文本或定位光标，歧义匹配自动拒绝（Windows）",
+      "name": "按内容与前后缀精准选中文本或定位光标，歧义匹配自动拒绝",
       "nameEn": "Disambiguated text selection and caret placement with prefix/suffix matching"
     },
     {
       "id": "os_cua.secondary_actions",
-      "name": "按控件声明的能力执行显式 UIA 次级动作与无障碍滚动（Windows）",
-      "nameEn": "Execute advertised UIA secondary actions and accessibility scrolling (Windows)"
+      "name": "按控件声明的能力执行按下、勾选、展开、收起、滚到可见等动作",
+      "nameEn": "Run the actions a control offers: press, toggle, expand, collapse, scroll into view"
     },
     {
       "id": "os_cua.session_control",
@@ -189,6 +189,10 @@
     "native/build.mjs",
     "native/Worker.swift",
     "native/Windows.swift",
+    "native/Elements.swift",
+    "native/Actions.swift",
+    "native/Clipboard.swift",
+    "native/Apps.swift",
     "native/Screen.swift",
     "native/Input.swift",
     "native/windows-worker.ps1",

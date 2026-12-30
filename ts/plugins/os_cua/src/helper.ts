@@ -36,6 +36,8 @@ export interface HelperProcess {
   serveArgs?: readonly string[];
   /** Deadline for a long-lived helper to report ready. */
   startTimeoutMs?: number;
+  /** How long a long-lived helper may stay without a request (five minutes unless said otherwise). */
+  idleMs?: number;
 }
 
 let busy = false;
