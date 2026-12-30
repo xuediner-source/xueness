@@ -6,7 +6,7 @@ import { capabilityDispatch } from "./capability.ts";
 import { permissionDispatch } from "./permissions.ts";
 import type { PermissionBridge } from "./permissions.ts";
 
-export const DESKTOP_ROUTES = ["GET /api/desktop/status", "GET /api/desktop/tray", "GET /api/desktop/permissions", "POST /api/desktop/host-capability"] as const;
+export const DESKTOP_ROUTES = ["GET /api/desktop/status", "GET /api/desktop/tray", "GET /api/desktop/talk", "GET /api/desktop/permissions", "POST /api/desktop/host-capability"] as const;
 
 export interface DesktopHttpOptions {
   stateDir: string;
@@ -30,7 +30,7 @@ function enabled(options: DesktopHttpOptions): boolean {
 function owned(method: string, parts: readonly string[]): boolean {
   if (parts[0] !== "api" || parts[1] !== "desktop") return false;
   if (parts.length === 3 && parts[2] === "status") return method === "GET";
-  if (parts.length === 3 && (parts[2] === "tray" || parts[2] === "permissions" || parts[2] === "host-capability")) return true;
+  if (parts.length === 3 && (parts[2] === "tray" || parts[2] === "talk" || parts[2] === "permissions" || parts[2] === "host-capability")) return true;
   if (parts.length === 4 && parts[2] === "host-capability" && parts[3] === "consume") return true;
   if (parts.length === 4 && parts[2] === "permissions" && (parts[3] === "policy" || parts[3] === "request")) return true;
   return false;
@@ -63,12 +63,12 @@ export function createDesktopHttp(options: DesktopHttpOptions) {
       if (capability) return capability;
       const permissions = permissionDispatch(method, parts, data, { desktop: Boolean(options.desktopToken), bridge: options.permissionBridge });
       if (permissions) return permissions;
-      if (parts.length === 3 && parts[2] === "tray") {
+      if (parts.length === 3 && (parts[2] === "tray" || parts[2] === "talk")) {
         if (method !== "GET") return [405, { error: "method not allowed" }];
         if (!options.desktopToken) return [403, { error: "desktop host required" }];
         if (!options.webappDir) return [503, { error: "ui asset missing" }];
         const root = resolve(options.webappDir);
-        const page = join(root, "tray.html");
+        const page = join(root, `${parts[2]}.html`);
         if (resolve(page, "..") !== root || isLink(page)) return [404, { error: "not found" }];
         try { return [200, readFileSync(page), "text/html; charset=utf-8"]; }
         catch { return [503, { error: "ui asset missing" }]; }

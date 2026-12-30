@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isDict, pySlice } from "@xueness/contracts";
-import { createHttpRouter, createPluginSwitchBus, optionalAsset, type HttpRequestContext } from "@xueness/kernel";
+import { Context, createHttpRouter, createPluginSwitchBus, optionalAsset, type HttpRequestContext } from "@xueness/kernel";
 import { createSettingsApi, createRuntimeConfigApi, declaredWorkspaceRoots, loadSettings as loadUserSettings, nativePickerCapability, PickerFailed, within } from "@xueness/plugin-settings";
 import { auxiliaryModelAdmission, configurationError, createProvidersApi, declaredReasoningLevels, loadSettings, requestAuxiliaryText, savedService } from "@xueness/plugin-providers";
 import { appendAcceptedQueuedTurn, closeSqliteSessionLibraries, createAttachmentsApi, createSessionRuntimeApi, createSessionsApi, createSessionsStore, createSessionRuntimeEventLog, createSessionStorageApi, createRunningActivityApi, recoverInterruptedSessions, validateSessionWorkspace, messageRevision, MediaArtifactStore, type ApprovalBuckets, type LifecycleOptions } from "@xueness/plugin-sessions";
@@ -34,7 +34,7 @@ import { createNetworkHttp, fetchPage, nodeNet } from "@xueness/plugin-network";
 import { toolJudgeHttpFor } from "./tool-judge-host.ts";
 import { createVisionHttp } from "@xueness/plugin-vision";
 import { visionTester } from "./vision-host.ts";
-import { createVoiceHttp } from "@xueness/plugin-voice";
+import { createSystemSpeech, createVoiceHttp } from "@xueness/plugin-voice";
 import { createSwarmSessionApi, createSwarmSettingsHttp, memberSessionsDirectory, readSwarmSettings, swarmActivity, SwarmService } from "@xueness/plugin-swarm";
 import { commandRuleIssue, createSwarmMemberRunner } from "./swarm-members.ts";
 import { createExtensionsHttp, downloadIndex, textPackageStore } from "@xueness/plugin-extensions";
@@ -197,6 +197,8 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
     } });
   const auxText = createAuxText({ stateDir: options.stateDir, allowReal: options.allowReal === true, resolveProvider: agent.resolveProvider });
   const comfyui = createOptionalComfyui({ stateDir: options.stateDir, enabled, env, switchBus, profiles: providers.store, ...options.allowReal === true ? { resolveProvider: agent.resolveProvider } : {} });
+  // What the Mac's own speech recognition runs in; it ends with the server.
+  const speech = Context.create({ name: "voice", onError: () => undefined });
   const geodesic = createOptionalGeodesic({ stateDir: options.stateDir, enabled, switchBus, profiles: providers.store, control: computer.control, ...options.desktopToken && options.desktopBridge ? { bridge: options.desktopBridge } : {}, ...options.allowReal === true ? { resolveProvider: agent.resolveProvider } : {} });
   const ensemble = createOptionalEnsemble({ stateDir: options.stateDir, webRuns: options.webRuns, enabled, switchBus, profiles: providers.store, store, allowReal: options.allowReal === true, running, sessions: (method, parts, data) => sessions.dispatch(method, parts, {}, data) as never, approvals: () => agent.liveApprovals.waiting(), cancel: (sid) => { agent.cancel(sid); },
     agentSettings: () => { const section = loadSettings(options.stateDir).agent; return isDict(section) ? section : {}; }, folders: () => workspaces.offeredRoots(), permitted: (path) => workspaces.resolveAllowed(path, true, allowedRoots()), screen: () => geodesic.screen(), ...options.allowReal === true ? { resolveProvider: agent.resolveProvider } : {} });
@@ -351,7 +353,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
       dispatch: async (m, p, q, d) => { const r = await (enabled("settings") ? runtimeConfigApiForRequest() : runtimeConfigApi).dispatch(m, p, q, d); onConfigMutation(m); return r; },
     },
     { id: "shellTasks", ...shellTasksHttp }, { id: "shell", routes: shellHttp.routes, owns: shellHttp.owns, dispatch: async (m, p, q, d) => { const r = await shellHttp.dispatch(m, p, q, d); onConfigMutation(m); return r; } },
-    networkHttp, swarmSettingsHttp, toolJudgeHttp, visionHttp, createVoiceHttp({ stateDir: options.stateDir, enabled, allowReal: options.allowReal === true, saved: (selection) => savedService(providers.store, selection, "transcription") }), memoryHttp, filesHttp,
+    networkHttp, swarmSettingsHttp, toolJudgeHttp, visionHttp, createVoiceHttp({ stateDir: options.stateDir, enabled, system: createSystemSpeech(speech), readsIn: () => loadSettings(options.stateDir).language, allowReal: options.allowReal === true, saved: (selection) => savedService(providers.store, selection, "transcription") }), memoryHttp, filesHttp,
     {
       id: "extensions", routes: extensionsHttp.routes, owns: extensionsHttp.owns, lossless: extensionsHttp.lossless,
       dispatch: async (m, p, q, d) => {
@@ -393,6 +395,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
           Promise.resolve().then(() => integrations.close()),
           Promise.resolve().then(() => comfyui.close?.()),
           Promise.resolve().then(() => geodesic.http.close?.()),
+          Promise.resolve().then(() => speech.dispose()),
           Promise.resolve().then(() => ensemble.http.close?.()),
           Promise.resolve().then(() => memoryDreams.close()),
           Promise.resolve().then(() => oceanDreams.close()),

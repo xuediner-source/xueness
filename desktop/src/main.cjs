@@ -28,8 +28,9 @@ const { createInAppBrowser } = require('./in-app-browser.cjs');
 const { watchRenderer, offerRestart, confirmQuit } = require('./resilience.cjs');
 const { createComputerControlStrip } = require('./computer-control.cjs');
 const { createHands } = require('./hands.cjs');
+const { createTalkBar, keyWatcher } = require('./talk.cjs');
 
-let attachTextMenu, window, backend, updater, background, notifications, inAppBrowser, desktopStateStore, controlStrip, hands, quitting = false;
+let attachTextMenu, window, backend, updater, background, notifications, inAppBrowser, desktopStateStore, controlStrip, hands, talkBar, quitting = false;
 let quitConfirmed = false, askingToQuit = false;
 /** Quit without the question about running tasks: the installer asks for it, or there is nothing left to lose. */
 const quitNow = () => { quitConfirmed = true; app.quit(); };
@@ -67,7 +68,7 @@ else {
     try { desktopStateStore?.flushSync?.(); } catch {}
     background?.dispose();
     notifications?.dispose();
-    controlStrip?.dispose(); hands?.dispose();
+    controlStrip?.dispose(); hands?.dispose(); talkBar?.dispose();
     void updater?.dispose();
     if (!quitting && (backend || inAppBrowser)) {
       event.preventDefault(); quitting = true;
@@ -167,7 +168,7 @@ function installDesktopStateStorage(store) {
 function attachWindowSecurity(target, origin) {
   const targetSession = target.webContents.session;
   const ownerWebContentsId = target.webContents.id;
-  installPermissionPolicy(targetSession, target.webContents, origin);
+  installPermissionPolicy(targetSession, target.webContents, origin, () => talkBar?.contents() ?? null);
   targetSession.webRequest.onBeforeSendHeaders((details, callback) => {
     const headers = { ...details.requestHeaders };
     for (const key of Object.keys(headers)) {
@@ -237,10 +238,12 @@ async function start() {
     getOwnerWindow: () => window,
     getBackend: () => backend,
   });
-  controlStrip = createComputerControlStrip({ BrowserWindow, screen, ipcMain, globalShortcut, getLabels: () => getNativeLabels(desktopLocale).computerControl,
+  talkBar = createTalkBar({ BrowserWindow, screen, ipcMain, getBackend: () => backend, getLocale: () => desktopLocale, mainWindow: () => window, showPage: where => hands.showPage(where),
+    held: keyWatcher({ modules: app.isPackaged ? join(process.resourcesPath, 'backend-ts/node_modules') : join(root, 'ts/node_modules') }) });
+  controlStrip = createComputerControlStrip({ BrowserWindow, screen, ipcMain, globalShortcut, talk: talkBar, getLabels: () => getNativeLabels(desktopLocale).computerControl,
     showMain: showMainWindow, stop: sessionId => backend.reply({ type: 'computer-control-stop', sessionId }),
     answer: (sessionId, question, yes) => backend.reply({ type: 'computer-control-answer', sessionId, question, yes }) });
-  hands = createHands({ app, shell, mainWindow: () => window, globalShortcut, showMain: showMainWindow, ipcMain });
+  hands = createHands({ app, shell, mainWindow: () => window, globalShortcut, showMain: showMainWindow, ipcMain, talk: talkBar });
   backend.on('desktop-hand', message => { void hands.handle(message).then(done => backend.reply({ id: message.id, ...(typeof done === 'object' ? done : { ok: done }) }), () => backend.reply({ id: message.id, ok: false })); });
   // Answered at once: an input waits for the strip to let the pointer through, never for more.
   backend.on('computer-control', message => { try { controlStrip.update(message); } finally { backend.reply({ id: message.id, ok: true }); } });

@@ -58,7 +58,7 @@ export function createOptionalGeodesic(o: OptionalGeodesicOptions) {
   const computer = (): OsAdapterPort => adapter ??= createDesktopAdapter(root, allowed, { browserInput: true, boxes: MAX_ELEMENTS });
   const reach = async (action: "open" | "aside" | "browser", target?: string): Promise<Row> => { try { return await o.bridge!.request({ type: "desktop-hand", action, ...(target !== undefined ? { target } : {}) }, HAND_SECONDS); } catch { return {}; } };
   const hand = async (action: "open" | "aside", target?: string): Promise<boolean> => (await reach(action, target)).ok === true;
-  // Ctrl+Alt+G brings the page up from any window, while the plugin is on; null when another program has the shortcut.
+  // Ctrl+Alt+G brings the talk bar up from any window, while the plugin is on; null when another program has the shortcut.
   let shortcut: string | null = null, wanted: boolean | null = null;
   const keepShortcut = async (): Promise<void> => {
     const on = !!o.bridge && allowed();
@@ -78,7 +78,8 @@ export function createOptionalGeodesic(o: OptionalGeodesicOptions) {
     },
     windows: async (signal?: AbortSignal) => (await computer().listWindows(signal)).filter((win) => !own(win)),
     look: (windowId: string, signal?: AbortSignal) => computer().inspectWindow?.(windowId, signal, { filter: "interactive" }) ?? missing("Reading windows"),
-    picture: (options: { windowId: string; region?: { x: number; y: number; width: number; height: number } }, signal?: AbortSignal) => computer().captureScreen(options, signal),
+    displays: async (signal?: AbortSignal) => await computer().listDisplays?.(signal) ?? [],
+    picture: (options: { windowId?: string; displayId?: string; region?: { x: number; y: number; width: number; height: number } }, signal?: AbortSignal) => computer().captureScreen(options, signal),
     input: (action: AdapterInputAction, signal?: AbortSignal) => computer().performInput(action, signal),
     open: (app: string, signal?: AbortSignal) => computer().openApp?.(app, signal) ?? missing("Opening apps"),
     openLink: (target: string) => hand("open", target),

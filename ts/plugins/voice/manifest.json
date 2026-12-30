@@ -2,11 +2,12 @@
   "apiVersion": 2,
   "id": "voice",
   "name": "实时语音",
-  "description": "一条麦克风通道，给要听吩咐的地方共用：测地线和系综的机器人。打开一次就一直听，说完停一下就算一句；录音一句一句发给你填的转写服务，Xueness 不保存。没填服务之前不录也不发。",
+  "description": "一条麦克风通道，给要听吩咐的地方共用：测地线、屏幕下方的说话条和系综的机器人。打开一次就一直听，说完停一下就算一句；录音一句一句发给你填的转写服务，Mac 上没填时由系统在本机识别，Xueness 不保存。",
   "version": "1.1.0",
   "defaultEnabled": true,
   "dependencies": ["sessions"],
   "capabilities": {
+    "exec": ["xueness-speech"],
     "net": { "connect": ["*:443"] },
     "fs": { "read": ["state"], "write": ["state"] }
   },
@@ -16,15 +17,22 @@
     { "id": "voice.live", "name": "实时语音：麦克风打开一次就一直听着，自己分辨你说完没有，不用再点听写和发送", "nameEn": "Live voice: switched on once it keeps listening and tells by itself when you have finished; nothing to press before or after a sentence" },
     { "id": "voice.partial", "name": "边说边出字，可关闭", "nameEn": "Words appear while you are still speaking; can be switched off" },
     { "id": "voice.interrupt", "name": "你一开口，正在做事的测地线就停手；说完的话会打断它或机器人还没做完的那一轮", "nameEn": "Geodesic rests its hands as soon as you speak, and what you said interrupts its round, or the bot's, that is not finished" },
-    { "id": "voice.service", "name": "转写由你选：模型设置里保存的语音转文字模型，或自己填的服务；Deepgram、OpenAI 式和 ElevenLabs 都行，可以先试接口", "nameEn": "You choose what transcribes: a speech-to-text model saved in the model settings or a service entered here; Deepgram, OpenAI-style and ElevenLabs all work, and can be tried first" }
+    { "id": "voice.service", "name": "转写由你选：模型设置里保存的语音转文字模型，或自己填的服务；Deepgram、OpenAI 式和 ElevenLabs 都行，可以先试接口", "nameEn": "You choose what transcribes: a speech-to-text model saved in the model settings or a service entered here; Deepgram, OpenAI-style and ElevenLabs all work, and can be tried first" },
+    { "id": "voice.system", "name": "Mac 上不填服务也能用：用系统自带的识别在本机把话写成字，不联网、不用密钥", "nameEn": "Works on a Mac without a service: the system's own recognition writes down speech on the Mac itself, without the network and without a key" }
   ],
   "frontendModules": [
     "plugins/voice/speech.ts",
     "plugins/voice/microphone.ts",
     "plugins/voice/voiceApi.ts",
+    "plugins/voice/talkEnglish.ts",
     "plugins/voice/LiveVoice.tsx",
     "plugins/voice/voiceFor.tsx",
     "plugins/voice/BotVoice.tsx",
     "plugins/voice/VoiceSettings.tsx"
+  ],
+  "backendAssets": [
+    "native/build.mjs",
+    "native/Speech.swift",
+    "native/Info.plist"
   ]
 }

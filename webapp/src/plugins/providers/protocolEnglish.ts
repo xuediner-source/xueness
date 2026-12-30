@@ -25,5 +25,18 @@ const english: Record<string, string> = {
   '这里只列「模型设置」里保存的语音转文字模型，比如 Deepgram Nova-3。': 'Only speech-to-text models saved under Models are listed here, such as Deepgram Nova-3.',
   '要快、要守格式，小模型就够用，本机的也可以。每一步最多问它一次。MOBIUS、Jev 这类决策模型最合适：只判对错，回得很快。': 'It should be fast and keep to the form; a small model will do, also a local one. It is asked at most once per step. Decision models such as MOBIUS and Jev fit best: they only say right or wrong, and quickly.',
   '决策模型只判对错，不会改参数，所以这一项用不上。': 'A decision model only says right or wrong and cannot correct arguments, so this does not apply.',
+  // The form for a service of one's own (ModelSource.tsx).
+  "接口不接受这个请求（HTTP {0}）。": "The service did not accept the request (HTTP {0}).",
+  "接口出错了（HTTP {0}）。": "The service failed (HTTP {0}).",
+  "它还没说出结论，{0} 个 token 就用完了，多半是会先思考的模型。把「回答最长」调大，或换一个不思考的小模型。": "It used up {0} tokens before reaching a verdict; it probably thinks first. Raise “Longest answer”, or choose a small model that does not think.",
+  "这个模型可能不支持图片。": "This model may not accept images.",
+  "接口的说明：「{0}」": "The service says: “{0}”",
+  "本机模型一般不用填": "Usually not needed for a local model",
+  "只存在这台电脑上，只发给上面这个地址，不会再显示出来。换了地址要重新填。": "Kept on this computer, sent only to the address above and never shown again. Enter it again after changing the address.",
+  "保存接口": "Save endpoint",
+  "不再使用": "Stop using it",
+  "已有的模型": "A model I have",
+  "从「模型设置」和模型插件里选": "From Model settings and model plugins",
+  "已保存，下一次运行生效。": "Saved. The next run uses it.",
 };
 export default english;

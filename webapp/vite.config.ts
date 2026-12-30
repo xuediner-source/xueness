@@ -53,7 +53,7 @@ export default defineConfig({
     },
     transformIndexHtml(html, context) {
       const layers = { tag: 'style', children: layerOrder, injectTo: 'head-prepend' as const };
-      if (context.filename.endsWith('tray.html')) return [layers];
+      if (/(?:tray|talk)\.html$/.test(context.filename)) return [layers];
       const hrefs = Object.fromEntries(Object.entries(appearances).map(([palette, appearance]) =>
         [palette, context.server ? `/src/styles/${appearance.file}` : `/${appearance.asset}`]));
       const bootSrc = context.server ? '/assets/theme-boot.js' : `/${themeBootAsset.asset}`;
@@ -65,7 +65,7 @@ export default defineConfig({
     },
   }],
   build: { rollupOptions: {
-    input: { workbench: resolve(import.meta.dirname, 'index.html'), tray: resolve(import.meta.dirname, 'tray.html'), mobile: resolve(import.meta.dirname, 'mobile.html') },
+    input: { workbench: resolve(import.meta.dirname, 'index.html'), tray: resolve(import.meta.dirname, 'tray.html'), talk: resolve(import.meta.dirname, 'talk.html'), mobile: resolve(import.meta.dirname, 'mobile.html') },
     output: { onlyExplicitManualChunks: true, manualChunks(id) {
       // Give the shared React runtime a stable cache identity across plugin chunks.
       if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react-vendor';

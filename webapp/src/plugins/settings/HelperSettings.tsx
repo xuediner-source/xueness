@@ -5,13 +5,15 @@
  * stays mounted, so half-typed values survive a look at the next card.
  */
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { t as tr, tf, useLocale } from "../../i18n";
+import { registerLocaleLoader, t as tr, tf, useLocale } from "../../i18n";
 import { FeatureUnavailable } from "../shared";
 import { hostOf, type SourceValue } from "../providers/ModelSource";
 import { readJudgeSettings } from "../tool_judge/toolJudgeApi";
 import { readVisionSettings } from "../vision/visionApi";
 import { readVoiceSettings } from "../voice/voiceApi";
 import "./helper-settings.css";
+
+registerLocaleLoader("voice.talk", () => import("../voice/talkEnglish"));
 
 const ToolJudgeSettings = lazy(() => import("../tool_judge/ToolJudgeSettings").then(module => ({ default: module.ToolJudgeSettings })));
 const VisionSettings = lazy(() => import("../vision/VisionSettings").then(module => ({ default: module.VisionSettings })));
@@ -44,7 +46,7 @@ export async function readHelperState(id: HelperId): Promise<HelperState> {
     return text ? { level: "on", text } : { level: "off", text: tr("还没选模型") };
   }
   if (id === "voice") {
-    const text = modelText(await readVoiceSettings());
+    const voice = await readVoiceSettings(), text = voice.system?.used ? tr("这台 Mac 自己识别") : modelText({ ...voice, source: voice.source === "profile" ? "profile" : "endpoint" });
     return text ? { level: "on", text } : { level: "off", text: tr("还没填转写服务") };
   }
   const judge = await readJudgeSettings(), text = modelText(judge);

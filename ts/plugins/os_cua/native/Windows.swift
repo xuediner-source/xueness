@@ -3,12 +3,16 @@ import ApplicationServices
 
 let windowChanged = WorkerError("window_changed", "The window has closed, moved to another Space, or resized. Run os_windows again.")
 
+/// Where AppKit puts a dialog that holds up its whole app.
+private let modalLayer = Int(CGWindowLevelForKey(.modalPanelWindow))
+
 struct DesktopWindow {
     let number: CGWindowID
     let pid: pid_t
     let bounds: CGRect
     let title: String
     let app: String
+    let layer: Int
 
     // Bind the ID to the owning process and observed size. Moving the window is safe.
     var id: String { "\(pid):\(number):\(Int(bounds.width)):\(Int(bounds.height))" }
@@ -39,20 +43,20 @@ func infoBounds(_ row: [String: Any]) -> CGRect? {
     return CGRect(dictionaryRepresentation: raw as CFDictionary)
 }
 
-private func clipped(_ value: String?, limit: Int = 160) -> String {
+func clipped(_ value: String?, limit: Int = 160) -> String {
     String(decoding: (value ?? "").utf16.prefix(limit), as: UTF16.self)
 }
 
 private func desktopWindows(_ rows: [[String: Any]]) -> [DesktopWindow] {
     rows.compactMap { row in
-        guard let layer = row[kCGWindowLayer as String] as? Int, layer == 0,
+        guard let layer = row[kCGWindowLayer as String] as? Int, layer == 0 || layer == modalLayer,
               let number = row[kCGWindowNumber as String] as? CGWindowID, number != kCGNullWindowID,
               let pid = row[kCGWindowOwnerPID as String] as? pid_t, pid > 0,
               let bounds = infoBounds(row), bounds.width > 0, bounds.height > 0,
               let app = row[kCGWindowOwnerName as String] as? String, !app.isEmpty else { return nil }
         return DesktopWindow(number: number, pid: pid, bounds: bounds,
                              title: clipped(row[kCGWindowName as String] as? String, limit: 300),
-                             app: clipped(app, limit: 200))
+                             app: clipped(app, limit: 200), layer: layer)
     }
 }
 
@@ -83,6 +87,13 @@ func targetWindow(_ id: String?) throws -> DesktopWindow {
     return window
 }
 
+/// The dialog that takes all input of the window's app until it is answered.
+func dialogOver(_ window: DesktopWindow) -> DesktopWindow? {
+    guard window.layer == 0, let dialog = (try? visibleWindows())?.first(where: { $0.pid == window.pid && $0.layer == modalLayer }),
+          let found = try? accessibilityWindow(dialog), attribute(found.window, kAXModalAttribute) as? Bool == true else { return nil }
+    return dialog
+}
+
 func listWindows(includeMinimized: Bool = false) throws -> [[String: Any]] {
     let windows = try visibleWindows()
     let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -98,6 +109,11 @@ func requireAccessibility() throws {
     }
 }
 
+/// Asked of the app itself: NSWorkspace only knows what the run loop has told it so far, and this process lives on.
+func isFrontmost(_ app: AXUIElement, pid: pid_t) -> Bool {
+    attribute(app, kAXFrontmostAttribute) as? Bool ?? (NSWorkspace.shared.frontmostApplication?.processIdentifier == pid)
+}
+
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     var value: CFTypeRef?
     guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
@@ -109,12 +125,12 @@ func axElement(_ value: CFTypeRef?) -> AXUIElement? {
     return (value as! AXUIElement)
 }
 
-private func axValue(_ element: AXUIElement, _ name: String) -> AXValue? {
+func axValue(_ element: AXUIElement, _ name: String) -> AXValue? {
     guard let value = attribute(element, name), CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
     return (value as! AXValue)
 }
 
-private func axBounds(_ element: AXUIElement) -> CGRect? {
+func axBounds(_ element: AXUIElement) -> CGRect? {
     guard let position = axValue(element, kAXPositionAttribute), let size = axValue(element, kAXSizeAttribute) else { return nil }
     var point = CGPoint.zero
     var extent = CGSize.zero
@@ -161,6 +177,12 @@ private func attributes(_ element: AXUIElement, _ names: [String]) -> [String: A
     return found
 }
 
+/// WebKit answers "not expanded" for everything; only what lists the attribute can be opened.
+func hasAttribute(_ element: AXUIElement, _ name: String) -> Bool {
+    var names: CFArray?
+    return AXUIElementCopyAttributeNames(element, &names) == .success && (names as? [String] ?? []).contains(name)
+}
+
 private func frame(_ found: [String: AnyObject]) -> CGRect? {
     guard let position = found[kAXPositionAttribute], CFGetTypeID(position) == AXValueGetTypeID(),
           let size = found[kAXSizeAttribute], CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
@@ -181,11 +203,10 @@ func wakeAccessibility(_ app: AXUIElement, pid: pid_t) {
 }
 
 private let nodeAttributes = [kAXRoleAttribute, kAXSubroleAttribute, kAXEnabledAttribute, kAXSelectedAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
-                              "AXPlaceholderValue", kAXPositionAttribute, kAXSizeAttribute]
+                              "AXPlaceholderValue", kAXPositionAttribute, kAXSizeAttribute, kAXExpandedAttribute, kAXDisclosingAttribute]
 /// They only hold other things; without a name they tell a reader nothing.
 private let frames: Set<String> = ["AXGroup", "AXUnknown", "AXScrollArea", "AXSplitGroup", "AXSplitter", "AXLayoutArea", "AXLayoutItem", "AXScrollBar",
                                    "AXValueIndicator", "AXRow", "AXColumn", "AXCell", "AXList", "AXOutline", "AXTable", "AXGrowArea", "AXMatte"]
-private let toggles: Set<String> = ["AXCheckBox", "AXRadioButton", "AXSwitch"]
 
 struct SnapshotOptions {
     /// Leaves out frames without a name and what is scrolled out of the window.
@@ -195,20 +216,23 @@ struct SnapshotOptions {
     var maxNodes: Int?
 }
 
+@MainActor
 func snapshot(windowId: String?, options: SnapshotOptions = SnapshotOptions()) throws -> [String: Any] {
     try requireAccessibility()
     let target = try targetWindow(windowId)
     let (app, root) = try accessibilityWindow(target)
     wakeAccessibility(app, pid: target.pid)
-    let focused = NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid
+    let focused = isFrontmost(app, pid: target.pid)
         && axElement(attribute(app, kAXFocusedWindowAttribute)).map { CFEqual(root, $0) } == true
     let keyboard = focused ? axElement(attribute(app, kAXFocusedUIElementAttribute)) : nil
-    var pending = [(element: root, depth: 0)]
+    // `clip`: the part of the window its scroll areas leave to an element.
+    var pending = [(element: root, depth: 0, clip: target.bounds)]
     var nodes = [[String: Any]]()
     var truncated = false
     var read = 0
     let limit = min(max(options.maxNodes ?? 160, 20), 400)
     let deadline = ProcessInfo.processInfo.systemUptime + 4
+    Elements.beginRound()
 
     while let next = pending.popLast() {
         guard nodes.count < limit, read < 6000, ProcessInfo.processInfo.systemUptime < deadline else { truncated = true; break }
@@ -233,10 +257,10 @@ func snapshot(windowId: String?, options: SnapshotOptions = SnapshotOptions()) t
             let value = clipped(attribute(element, kAXValueAttribute) as? String)
             if !value.isEmpty { node["label"] = value }
         }
-        if toggles.contains(role), let value = attribute(element, kAXValueAttribute) as? Int { node["toggle"] = value == 0 ? "off" : value == 1 ? "on" : "mixed" }
-        var visible = false
+        var visible = false, clip = next.clip
         if let bounds = frame(found) {
-            let shown = bounds.intersection(target.bounds)
+            let shown = bounds.intersection(next.clip)
+            if role == "AXScrollArea" { clip = shown }
             if !shown.isEmpty {
                 visible = true
                 let x = shown.minX - target.bounds.minX, y = shown.minY - target.bounds.minY
@@ -245,11 +269,20 @@ func snapshot(windowId: String?, options: SnapshotOptions = SnapshotOptions()) t
             }
         }
         let telling = !frames.contains(role) || node["label"] != nil || hasKeyboard
-        if !options.interactive || secure || next.depth == 0 || (telling && visible) { nodes.append(node) }
+        if !options.interactive || secure || next.depth == 0 || (telling && visible) {
+            node["rid"] = Elements.id(of: element, role: node["role"] as? String ?? role, in: target)
+            let expandable = role == "AXDisclosureTriangle" || found[kAXDisclosingAttribute] is Bool || (found[kAXExpandedAttribute] is Bool && hasAttribute(element, kAXExpandedAttribute))
+            node.merge(stateOf(element, role: role, expandable: expandable)) { old, _ in old }
+            let actions = node["enabled"] as? Bool == false ? [] : offered(by: element, role: role, secure: secure, expandable: expandable)
+            if !actions.isEmpty { node["actions"] = actions }
+            nodes.append(node)
+        }
         if !secure && next.depth < 80 {
             let childNodes = children(element, limit: 500, truncated: &truncated)
-            pending.append(contentsOf: childNodes.reversed().map { ($0, next.depth + 1) })
+            pending.append(contentsOf: childNodes.reversed().map { ($0, next.depth + 1, clip) })
         }
     }
-    return ["window": target.row(focused: focused), "nodes": nodes, "truncated": truncated]
+    var result: [String: Any] = ["window": target.row(focused: focused), "nodes": nodes, "truncated": truncated]
+    if let dialog = dialogOver(target) { result["dialog"] = dialog.row(focused: isFrontmost(app, pid: target.pid)) }
+    return result
 }

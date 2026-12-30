@@ -11,7 +11,7 @@ if (process.platform === "darwin") {
   if (!existsSync(join(target, "Worker.swift"))) throw new Error("Build the TypeScript desktop runtime first");
   execFileSync("/usr/bin/xcrun", [
     "swiftc", "-target", arch + "-apple-macosx14.0", "-O", "-parse-as-library",
-    ...["Worker.swift", "Windows.swift", "Apps.swift", "Screen.swift", "Input.swift"].map((file) => join(native, file)),
+    ...["Worker.swift", "Windows.swift", "Elements.swift", "Actions.swift", "Clipboard.swift", "Apps.swift", "Screen.swift", "Input.swift"].map((file) => join(native, file)),
     "-o", join(target, "xueness-os-cua"),
   ], { stdio: "inherit" });
   for (const command of ["access", "displays", "apps"]) {
