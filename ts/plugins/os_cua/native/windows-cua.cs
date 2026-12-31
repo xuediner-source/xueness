@@ -52,6 +52,7 @@ public static class Cua {
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
   [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr hwnd);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int command);
   [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hwnd);
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint command);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int count);
@@ -354,6 +355,14 @@ public static class Cua {
     window = IsWindow(hwnd) ? Describe(hwnd, GetForegroundWindow(), false) : null;
     if (window == null) throw new CuaError("window_changed", "The window has closed, been minimised or hidden. Run os_windows again.");
     return hwnd;
+  }
+
+  /// The window as it is listed, and the dialog that takes its input, if there is one.
+  public static Hashtable Frame(string id) {
+    Hashtable window; IntPtr hwnd = Resolve(id, out window);
+    Hashtable frame = new Hashtable(); frame["window"] = window;
+    Hashtable dialog = ModalDialog(hwnd); if (dialog != null) frame["dialog"] = dialog;
+    return frame;
   }
 
   // A modal dialog the window owns: the window is disabled while the dialog (an enabled popup it owns) is up.
@@ -1659,6 +1668,34 @@ public static class Cua {
     Thread.Sleep(Math.Min(3000, Math.Max(250, value.Length * 20)));
     return Done(hwnd, target, "input");
   }
+
+  /// An open window of this program, by the name of its program or the end of its title ("Untitled - Notepad"), brought to the
+  /// front. Null: there is none, or it does not come.
+  public static Hashtable Raise(string name) {
+    Hashtable best = null;
+    foreach (object row in Windows(null, true)) {
+      Hashtable window = (Hashtable)row; string title = (string)window["title"];
+      if (!String.Equals((string)window["app"], name, StringComparison.OrdinalIgnoreCase) && !String.Equals(title, name, StringComparison.OrdinalIgnoreCase) && !title.EndsWith(" - " + name, StringComparison.OrdinalIgnoreCase)) continue;
+      if (best == null || (bool)window["focused"] || best.ContainsKey("minimized") && !window.ContainsKey("minimized")) best = window;
+    }
+    if (best == null) return null;
+    IntPtr hwnd = new IntPtr(Int64.Parse((string)best["id"]));
+    if (IsIconic(hwnd)) { ShowWindow(hwnd, 9); Thread.Sleep(200); }
+    try { Focus(hwnd); } catch (CuaError) { return null; }
+    return Describe(hwnd, GetForegroundWindow(), false);
+  }
+  /// A window that was there before and came to the front since `front` was: a program that runs only once does that.
+  public static object[] Came(string[] before, int timeoutMs, long front) {
+    HashSet<string> known = new HashSet<string>(before ?? new string[0]); Stopwatch clock = Stopwatch.StartNew(); List<object> found = new List<object>();
+    while (clock.ElapsedMilliseconds < timeoutMs && found.Count == 0) {
+      Thread.Sleep(150);
+      Hashtable came = null;
+      foreach (object row in Windows()) { Hashtable window = (Hashtable)row; if (!known.Contains((string)window["id"])) found.Add(window); else if ((bool)window["focused"] && (string)window["id"] != front.ToString()) came = window; }
+      if (found.Count == 0 && came != null && clock.ElapsedMilliseconds > 400) found.Add(came);
+    }
+    return found.ToArray();
+  }
+  public static long Front() { return GetForegroundWindow().ToInt64(); }
 
   // Windows that appeared after `before` (window ids), waiting up to `timeoutMs`; then a short settle so the
   // new window's tree is complete before it is read.

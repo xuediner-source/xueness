@@ -41,21 +41,28 @@ function Get-InstalledApps {
 
 # Open by exact name (case-insensitive) through Explorer, so the application is not a child of this helper, then
 # report the windows it brought up.
-function Open-InstalledApp([string]$name) {
+# `reuse`: a program that is open already is brought to the front instead of being started once more, and the list of names is
+# taken as it was for a while.
+$script:startMenu = $null; $script:startMenuAt = [DateTime]::MinValue
+function Open-InstalledApp([string]$name, [bool]$reuse) {
   $wanted = $name.Trim()
   if (-not $wanted -or $wanted.Length -gt 200) { throw (New-Object CuaError 'invalid_request', 'An application name is required.') }
-  $apps = Get-InstalledApps
+  if ($reuse) { $there = [Cua]::Raise($wanted); if ($null -ne $there) { return @{ name = $wanted; windows = @($there); already = $true } } }
+  $apps = if ($reuse -and $script:startMenuAt -gt [DateTime]::UtcNow.AddMinutes(-10)) { $script:startMenu } else { Get-InstalledApps }
   $match = @($apps | Where-Object { $_.name -ieq $wanted })
+  # Something may have been installed since the list was made.
+  if ($match.Count -eq 0 -and $script:startMenuAt -lt [DateTime]::UtcNow.AddSeconds(-5) -and $null -ne $script:startMenu) { $apps = Get-InstalledApps; $match = @($apps | Where-Object { $_.name -ieq $wanted }); $script:startMenuAt = [DateTime]::MinValue }
+  if (-not [object]::ReferenceEquals($apps, $script:startMenu)) { $script:startMenu = $apps; $script:startMenuAt = [DateTime]::UtcNow }
   if ($match.Count -eq 0) {
     $near = @($apps | Where-Object { $_.name -ilike ('*' + [WildcardPattern]::Escape($wanted) + '*') } | Select-Object -First 8 | ForEach-Object { '"' + $_.name + '"' })
     $hint = if ($near.Count) { ' Close names: ' + ($near -join ', ') + '.' } else { ' Use os_apps list to see the names.' }
     throw (New-Object CuaError 'app_not_found', ('No installed application is named "' + $wanted + '".' + $hint))
   }
   $app = $match[0]
-  $before = @([Cua]::Windows() | ForEach-Object { [string]$_['id'] })
+  $before = @([Cua]::Windows() | ForEach-Object { [string]$_['id'] }); $front = [Cua]::Front()
   $explorer = Join-Path $env:SystemRoot 'explorer.exe'
   Start-Process -FilePath $explorer -ArgumentList ('shell:AppsFolder\' + $app.id)
-  $windows = @([Cua]::NewWindows([string[]]$before, 10000))
+  $windows = @(if ($reuse) { [Cua]::Came([string[]]$before, 7000, $front) } else { [Cua]::NewWindows([string[]]$before, 10000) })
   return @{ name = $app.name; windows = $windows }
 }
 
@@ -94,6 +101,12 @@ function Get-Reply([string]$raw) {
         return (ConvertTo-Json -InputObject @{ ok = $true; value = @([Cua]::Windows($appFilter, $incMin)) } -Depth 8 -Compress)
       }
       'screenshot' {
+        if ($request.quick -eq $true -and $sight -and $null -eq $request.region) {
+          # For a model that is to act at once: off the screen and small.
+          $at = if ($request.windowId) { [Cua]::Frame([string]$request.windowId).window.bounds } else { @([Cua]::Screens() | Where-Object { if ($request.displayId) { $_.id -eq $request.displayId } else { $_.primary } })[0].bounds }
+          $seen = if ($null -ne $at) { [XnSight]::Picture([IntPtr][long]"0$($request.windowId)", $at.x, $at.y, $at.w, $at.h, 1440) } else { '' }
+          if ($seen -and $seen.Length -lt 1500000) { return '{"ok":true,"value":{"bounds":' + ($at | ConvertTo-Json -Compress) + ',' + $seen.Replace('"png":', '"pngBase64":') + '}}' }
+        }
         $did = if ($null -ne $request.displayId) { [string]$request.displayId } else { $null }
         $reg = $request.region
         $hasReg = $null -ne $reg
@@ -107,7 +120,16 @@ function Get-Reply([string]$raw) {
       'cursor' { $value = [Cua]::CursorPos() }
       'clipboard_read' { $value = [Cua]::ReadClipboard() }
       'clipboard_write' { $value = [Cua]::WriteClipboard([string]$request.text) }
-      'snapshot' { $value = [Cua]::Snapshot([string]$request.windowId, [string]$request.filter, ($request.boxes -eq $true)) }
+      'snapshot' {
+        # For the one that works windows for the person: all that can be seen, and nothing that cannot.
+        if ($request.boxes -eq $true -and $sight) {
+          $frame = [Cua]::Frame([string]$request.windowId); $at = $frame.window.bounds
+          $seen = [XnSight]::Read([IntPtr][long]$request.windowId, [int]$request.maxNodes, '.', $at.x, $at.y, $at.w, $at.h)
+          # "window":{...} and "dialog":{...} as they are, then the nodes.
+          if ($seen -match '"role":"(?!Window|Text|Image|Document)') { return '{"ok":true,"value":' + ($frame | ConvertTo-Json -Depth 4 -Compress).TrimEnd('}') + '},' + $seen + '}}' }
+        }
+        $value = [Cua]::Snapshot([string]$request.windowId, [string]$request.filter, ($request.boxes -eq $true))
+      }
       'input' {
         if ($null -eq $request.action) { throw (New-Object CuaError 'invalid_request', 'An input action is required.') }
         $action = ConvertTo-CuaAction $request.action
@@ -116,7 +138,7 @@ function Get-Reply([string]$raw) {
       }
       'apps' { return (ConvertTo-Json -InputObject @{ ok = $true; value = @(Get-InstalledApps | ForEach-Object { @{ name = $_.name } }) } -Depth 4 -Compress) }
       'running_apps' { return (ConvertTo-Json -InputObject @{ ok = $true; value = @([Cua]::RunningApps()) } -Depth 5 -Compress) }
-      'open_app' { $value = Open-InstalledApp ([string]$request.name) }
+      'open_app' { $value = Open-InstalledApp ([string]$request.name) ($request.reuse -eq $true) }
       'access' { $value = [Cua]::AccessStatus() }
       default { throw (New-Object CuaError 'invalid_request', 'Unknown Windows computer-use command.') }
     }
@@ -135,6 +157,12 @@ try {
   $source = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'windows-cua.cs'), $utf8)
   Add-Type -TypeDefinition $source -ReferencedAssemblies System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes, WindowsBase
   [Cua]::Init()
+  # Without it windows are read the old way, step by step.
+  $sight = $false
+  try {
+    Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'windows-sight.cs'), $utf8)) -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase, System.Drawing
+    $sight = $true
+  } catch { }
 } catch {
   [Console]::Out.Write((@{ ok = $false; code = 'os_cua_execution_failed'; message = 'The Windows helper could not prepare its interop layer.' } | ConvertTo-Json -Compress))
   exit 1

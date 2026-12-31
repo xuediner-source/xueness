@@ -11,12 +11,12 @@ const MAX_REPLY = MAX_PNG_BASE64 + 4096;
 
 export type HelperRequest =
   | { command: "windows"; app?: string; includeMinimized?: boolean; exe?: true }
-  | { command: "screenshot"; windowId?: string; displayId?: string; region?: OsRegion }
+  | { command: "screenshot"; windowId?: string; displayId?: string; region?: OsRegion; /** Small and at once, for a model that acts on it. */ quick?: true }
   | { command: "snapshot"; windowId?: string; filter?: SnapshotFilter; boxes?: true; maxNodes?: number }
   | { command: "input"; action: AdapterInputAction; browsers?: true }
   | { command: "apps" }
   | { command: "running_apps" }
-  | { command: "open_app"; name: string }
+  | { command: "open_app"; name: string; /** One that is open already is brought to the front. */ reuse?: true }
   | { command: "displays" }
   | { command: "cursor" }
   | { command: "clipboard_read" }

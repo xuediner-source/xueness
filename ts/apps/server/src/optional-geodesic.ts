@@ -9,16 +9,18 @@ import { basename } from "node:path";
 import type { AgentProvider } from "@xueness/agent";
 import { Context, createOptionalHttpPort, createOptionalSlot, optionalInstalled, type OptionalHttpPort, type PluginSwitchBus } from "@xueness/kernel";
 import { createDesktopAdapter, type AdapterInputAction, type DesktopControl, type OsAdapterPort, type OsWindow } from "@xueness/plugin-os_cua";
-import { auxiliaryModelAdmission, effectiveDefault, requestStreamedText, type ProfileStore, type StreamedMessage } from "@xueness/plugin-providers";
+import { auxiliaryModelAdmission, effectiveDefault, reasoningLevels, requestStreamedText, type ProfileStore, type StreamedMessage } from "@xueness/plugin-providers";
 import { hostModels } from "./model-catalog.ts";
 
 type Row = Record<string, unknown>;
 type Selection = { providerId: string | null; model: string | null };
 type ModelRow = { providerId: string; model: string | null; name: string; source?: string; image: boolean | null };
-interface AskOptions { signal: AbortSignal; maxOutputTokens: number; onText(text: string): void }
+interface AskOptions { signal: AbortSignal; maxOutputTokens: number; /** Think short, where the model lets one choose. */ quick?: boolean; onText(text: string): void }
 export interface GeodesicQuestion { id: number; why?: string; what: string }
 /** `by`: the bot that asked for it. */
-export interface GeodesicWork { title: string; by?: string; question: GeodesicQuestion | null }
+/** What it does this moment, and where on the screen. */
+export interface GeodesicStep { verb: string; name?: string; x?: number; y?: number }
+export interface GeodesicWork { title: string; by?: string; step?: GeodesicStep; question: GeodesicQuestion | null }
 /** Lent to the ensemble plugin: a bot the person allowed it to has something done on their screen. Every question of the gate still goes to the person. */
 export interface GeodesicScreen { work(text: string, by: string, signal: AbortSignal): Promise<{ ending: string; text: string }>; question(): GeodesicQuestion | null; answer(id: number, yes: boolean): void }
 interface GeodesicInstance { http: OptionalHttpPort; working(): GeodesicWork | null; work?: GeodesicScreen["work"]; answer(id: number, yes: boolean): void; stop(): void; close(): Promise<void> }
@@ -31,6 +33,13 @@ const ROUTES = [
 ] as const;
 /** Elements of one window: a web page has more than a dialog. */
 const MAX_ELEMENTS = 300;
+/** The first of these that a model offers when it is to think short. Without any thought at all it points badly, so that comes last. */
+const SHORT = ["low", "minimal", "medium", "none"];
+/** Only a level that this model says it has: one it does not know is an error of the whole request. */
+export function shortThinking(record: Row | null, model?: string | null): string | null {
+  const levels = reasoningLevels(model ?? record?.model, record?.baseUrl, record && Object.hasOwn(record, "reasoningLevels") ? record.reasoningLevels : undefined);
+  return SHORT.find((level) => levels.includes(level)) ?? null;
+}
 const ANSWER_MS = 120_000, HAND_SECONDS = 5, IMAGE_TTL_MS = 30_000;
 
 export interface OptionalGeodesicOptions {
@@ -111,10 +120,15 @@ export function createOptionalGeodesic(o: OptionalGeodesicOptions) {
     const chosen = effectiveDefault(o.profiles), at = rows.findIndex((row) => row.providerId === chosen.providerId && (chosen.model == null || row.model === chosen.model));
     return at > 0 ? [rows[at]!, ...rows.slice(0, at), ...rows.slice(at + 1)] : rows;
   };
+  const resolved = async (model: Selection | null, quick: boolean): Promise<AgentProvider> => {
+    const choice = { providerId: model?.providerId ?? null, model: model?.model ?? null }, reasoningEffort = quick ? shortThinking(model?.providerId ? o.profiles.record(model.providerId) : null, model?.model) : null;
+    if (reasoningEffort) try { return await o.resolveProvider!({ ...choice, reasoningEffort }, GEODESIC_SESSION) as AgentProvider; } catch { /* then as the model does by itself */ }
+    return await o.resolveProvider!({ ...choice, reasoningEffort: null }, GEODESIC_SESSION) as AgentProvider;
+  };
   const slot = createOptionalSlot<GeodesicModule, GeodesicInstance>(o, "geodesic", (mod) => mod.createGeodesic({
     stateDir: o.stateDir, enabled: () => o.enabled("geodesic"), installed: () => optionalInstalled(o.stateDir, "geodesic"), desktop: () => o.bridge || o.adapter ? desktop : null, models,
-    ...(o.resolveProvider ? { ask: async (model: Selection | null, messages: readonly StreamedMessage[], { signal, maxOutputTokens, onText }: AskOptions) => {
-      const provider = await o.resolveProvider!({ providerId: model?.providerId ?? null, model: model?.model ?? null, reasoningEffort: null }, GEODESIC_SESSION) as AgentProvider;
+    ...(o.resolveProvider ? { ask: async (model: Selection | null, messages: readonly StreamedMessage[], { signal, maxOutputTokens, quick, onText }: AskOptions) => {
+      const provider = await resolved(model, quick === true);
       return requestStreamedText(provider, messages, signal, { admission: auxiliaryModelAdmission(o.stateDir), maxOutputTokens, timeoutMs: ANSWER_MS, maxChars: 40_000, onText });
     } } : {}),
   }), { ...(o.switchBus ? { switchBus: o.switchBus } : {}), onError: () => undefined });

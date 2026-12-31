@@ -29,6 +29,8 @@ export const recent = (): readonly number[] => levels;
 
 /** Asked about every so often while somebody speaks; a request that is still under way is not doubled. */
 const PARTIAL_MS = 1100;
+/** So short a pause may be the end already: what was said is sent to be written down, and when the end is certain the words are there. */
+const AHEAD_MS = 224;
 const words = (error: unknown): string => { const data = (error as { data?: { error?: unknown; errorEn?: unknown } } | null)?.data; if (getLocale() === "en" && typeof data?.errorEn === "string") return data.errorEn; return typeof data?.error === "string" ? data.error : error instanceof Error ? error.message : String(error); };
 
 export function stop(owner?: string, trouble: VoiceTrouble | null = null): void {
@@ -60,10 +62,13 @@ export async function start(owner: string, ear: () => VoiceEar, { patient: waits
   const context = new AudioContext({ sampleRate: RATE }), source = context.createMediaStreamSource(stream), tap = context.createScriptProcessor(2048, 1, 1), listener = new Listener();
   let rest = new Float32Array(0), asked = 0, asking: AbortController | null = null, turn = 0, lost = 0;
   const pending = new Set<AbortController>();
-  const write = async (audio: string, whole: boolean, of: number): Promise<void> => {
-    const control = new AbortController(); pending.add(control); if (!whole) asking = control;
+  /** The sentence as it stood when the pause began, on its way to be written down. */
+  let ahead: { voice: number; control: AbortController; text: Promise<string> } | null = null;
+  const write = async (audio: string, whole: boolean, of: number, early: typeof ahead = null): Promise<void> => {
+    const control = early?.control ?? new AbortController(); pending.add(control); if (!whole) asking = control;
     try {
-      const text = await transcribe(audio, control.signal);
+      // What was sent early may have failed on its way; then it is asked once more.
+      const text = early ? await early.text.catch(() => control.signal.aborted ? "" : transcribe(audio, control.signal)) : await transcribe(audio, control.signal);
       lost = 0;
       if (!mine()) return;
       if (!whole) { if (of === turn && text && now.state === "speaking") set({ heard: text }); return; }
@@ -80,15 +85,28 @@ export async function start(owner: string, ear: () => VoiceEar, { patient: waits
   const happen = (happened: SpeechEvent | null): void => {
     if (happened?.kind === "start") { turn += 1; asked = performance.now(); set({ state: "speaking", heard: "", trouble: null }); ear().onSpeaking?.(true); }
     if (happened?.kind === "nothing") { set({ state: "listening", heard: "" }); ear().onSpeaking?.(false); }
-    if (happened?.kind === "end") { asking?.abort(); set({ state: "writing" }); void write(wav(happened.samples), true, turn); }
+    if (happened?.kind === "end") { asking?.abort(); const early = ahead?.voice === voice ? ahead : null; if (!early) ahead?.control.abort(); ahead = null; set({ state: "writing" }); void write(wav(happened.samples), true, turn, early); }
+    if (happened && happened.kind !== "end") { ahead?.control.abort(); ahead = null; }
   };
-  finishNow = () => { if (mine() && now.state !== "writing") happen(listener.finish() ?? { kind: "nothing" }); };
+  /** How much was said when the sentence last went on; asked before the listener forgets it. */
+  let voice = 0;
+  const sendAhead = (): void => {
+    if (!partial || now.state !== "speaking" || listener.pausedMs < AHEAD_MS || ahead?.voice === listener.voice) return;
+    const soFar = listener.soFar();
+    if (!soFar) return;
+    asking?.abort(); ahead?.control.abort();
+    const control = new AbortController(), text = transcribe(wav(soFar), control.signal), mineToo = ahead = { voice: listener.voice, control, text };
+    pending.add(control); asked = performance.now();
+    void text.then((words) => { if (mine() && ahead === mineToo && words && now.state === "speaking") set({ heard: words }); }, () => undefined).finally(() => pending.delete(control));
+  };
+  finishNow = () => { voice = listener.voice; if (mine() && now.state !== "writing") happen(listener.finish() ?? { kind: "nothing" }); };
   tap.onaudioprocess = (event) => {
     if (!mine()) return;
     listener.patient = patient;
     const fresh = resample(event.inputBuffer.getChannelData(0), context.sampleRate), all = new Float32Array(rest.length + fresh.length); all.set(rest); all.set(fresh, rest.length);
     let at = 0;
-    for (; at + STEP <= all.length; at += STEP) happen(listener.feed(all.subarray(at, at + STEP)));
+    for (; at + STEP <= all.length; at += STEP) { voice = listener.voice; happen(listener.feed(all.subarray(at, at + STEP))); }
+    sendAhead();
     rest = all.slice(at);
     levels.push(listener.level); levels.shift(); for (const tell of tells) tell();
     if (partial && !asking && now.state === "speaking" && performance.now() - asked >= PARTIAL_MS) { const soFar = listener.soFar(); if (soFar) { asked = performance.now(); void write(wav(soFar), false, turn); } }

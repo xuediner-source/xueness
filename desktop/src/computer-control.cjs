@@ -3,6 +3,8 @@
  * small capsule that says so, with a stop button. Neither may be in the way of that work: they never take the focus, the
  * light lets every click through and the capsule does while an input is being sent, they are tool windows (so they are in no
  * window list), and they are left out of screenshots. The stop button and the shortcut stop the conversation's run.
+ *
+ * Where somebody says what is done and where (Geodesic), the capsule says it too, and an electron flies to that place.
  */
 const { join } = require('node:path');
 
@@ -19,8 +21,10 @@ function isControlMessage(message) {
   if (!message.active) return true;
   return typeof message.sessionId === 'string' && HEX.test(message.sessionId) && ['look', 'act'].includes(message.phase)
     && typeof message.acting === 'boolean' && typeof message.waiting === 'boolean' && Number.isFinite(message.startedAt)
-    && typeof message.title === 'string' && message.title.length <= 200 && (message.question === undefined || isQuestion(message.question));
+    && typeof message.title === 'string' && message.title.length <= 200 && (message.question === undefined || isQuestion(message.question)) && (message.step === undefined || isStep(message.step));
 }
+const isPlace = value => value === undefined || Number.isInteger(value) && Math.abs(value) <= 100_000;
+const isStep = step => !!step && typeof step.verb === 'string' && step.verb.length <= 20 && typeof step.name === 'string' && step.name.length <= 200 && isPlace(step.x) && isPlace(step.y);
 /** Something the person can answer in the capsule itself. */
 const isQuestion = question => !!question && Number.isSafeInteger(question.id) && typeof question.why === 'string' && question.why.length <= 40
   && typeof question.what === 'string' && question.what.length <= 200;
@@ -33,14 +37,19 @@ function capsuleBounds(area, width) {
 
 function createComputerControlStrip({ BrowserWindow, screen, ipcMain, globalShortcut, getLabels, showMain, stop, answer = () => {}, talk = null, platform = process.platform, leaveMs = LEAVE_MS }) {
   /** @type {{ window: any, ready: boolean, page: string }[]} */
-  let views = [], state = null, stopping = null, answered = null, shortcut = false, disposed = false, width = 280;
+  let views = [], state = null, stopping = null, answered = null, shortcut = false, disposed = false, width = 280, mark = null, marks = 0;
   const alive = view => !view.window.isDestroyed();
   const capsule = () => views.find(view => view.page === 'computer-control.html' && alive(view));
   const snapshot = () => ({ phase: state.phase, waiting: state.waiting, startedAt: state.startedAt, title: state.title, stopping: stopping === state.sessionId, question: state.question && state.question.id !== answered ? state.question : null,
+    step: state.step ? { verb: state.step.verb, name: state.step.name } : null, mark: mark && { id: mark.id, x: Math.round(mark.x - lit().bounds.x), y: Math.round(mark.y - lit().bounds.y) },
     shortcut: shortcut ? platform === 'darwin' ? '⌃⌥Esc' : 'Ctrl+Alt+Esc' : '', labels: getLabels() });
+  /** The light is on the screen that is worked on: where the next step goes, else where the pointer is. */
+  const lit = () => screen.getDisplayNearestPoint(mark ? { x: mark.x, y: mark.y } : screen.getCursorScreenPoint());
+  /** Windows counts in pixels, Electron in points. */
+  const pointOf = step => { if (!step || step.x === undefined || step.y === undefined) return null; const at = { x: step.x, y: step.y }; return platform === 'win32' && typeof screen.screenToDipPoint === 'function' ? screen.screenToDipPoint(at) : at; };
   const publish = () => { for (const view of views) if (state && view.ready && alive(view)) view.window.webContents.send('xueness:computer-control', snapshot()); };
   const place = () => {
-    const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    const display = lit();
     for (const view of views) {
       if (!alive(view)) continue;
       const next = view.page === 'computer-control.html' ? capsuleBounds(display.workArea, width) : display.bounds, now = view.window.getBounds();
@@ -85,7 +94,7 @@ function createComputerControlStrip({ BrowserWindow, screen, ipcMain, globalShor
   const hide = () => {
     const leaving = views, last = state && snapshot();
     talk?.through(false);
-    state = null; stopping = null; answered = null; views = [];
+    state = null; stopping = null; answered = null; views = []; mark = null;
     if (shortcut) { try { globalShortcut.unregister(STOP_SHORTCUT); } catch { /* the app is quitting */ } shortcut = false; }
     for (const view of leaving) if (alive(view)) {
       // Out of the way at once, out of sight a moment later.
@@ -101,6 +110,8 @@ function createComputerControlStrip({ BrowserWindow, screen, ipcMain, globalShor
       if (!message.active) { hide(); return; }
       if (stopping && stopping !== message.sessionId) stopping = null;
       state = message;
+      const at = message.acting ? pointOf(message.step) : null;
+      if (at && (!mark || mark.x !== at.x || mark.y !== at.y || mark.verb !== message.step.verb)) mark = { ...at, verb: message.step.verb, id: ++marks };
       if (!shortcut) { try { shortcut = globalShortcut.register(STOP_SHORTCUT, askToStop) === true; } catch { shortcut = false; } }
       // The talk bar says the same, stops it and takes the answers: with it on the screen a second capsule would be one too many.
       const elsewhere = message.sessionId === TALKED && talk?.visible() === true, old = capsule();

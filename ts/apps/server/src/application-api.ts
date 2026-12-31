@@ -179,7 +179,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const tavernRoleplay = createOptionalTavernRoleplay({ stateDir: options.stateDir, enabled, env: process.env, ...options.allowReal === true ? {
     text: (provider, prompt, signal, maxOutputTokens) => requestAuxiliaryText(provider, prompt, signal, { admission: auxiliaryModelAdmission(options.stateDir), maxOutputTokens, timeoutMs: 180_000, maxChars: 40_000 }) } : {} });
   const computer = createComputerControl({ ...(options.desktopBridge ? { bridge: options.desktopBridge } : {}), waiting: (sid) => sid === GEODESIC_SESSION ? !!geodesic.working()?.question : agent.liveApprovals.waiting(sid).length > 0,
-    question: (sid) => sid === GEODESIC_SESSION ? geodesic.working()?.question ?? null : null, answer: (_sid, id, yes) => geodesic.answer(id, yes), plugin: (sid) => sid === GEODESIC_SESSION ? "geodesic" : null,
+    question: (sid) => sid === GEODESIC_SESSION ? geodesic.working()?.question ?? null : null, step: (sid) => sid === GEODESIC_SESSION ? geodesic.working()?.step ?? null : null, answer: (_sid, id, yes) => geodesic.answer(id, yes), plugin: (sid) => sid === GEODESIC_SESSION ? "geodesic" : null,
     title: async (sid) => { if (sid === GEODESIC_SESSION) { const work = geodesic.working(); return work ? [work.by, work.title].filter(Boolean).join("：") : ""; } const session = await store.load(sid); return String(session.title || session.task || ""); },
     // The same stop as in the conversation; then what is under way is broken off at once.
     stop: async (sid) => { if (sid === GEODESIC_SESSION) { geodesic.stop(); return; } await sessions.dispatch("POST", ["api", "sessions", sid, "stop"], {}, {}); agent.cancel(sid); } });

@@ -19,6 +19,10 @@ const MAX_PNG_BASE64 = 1_500_000;
 const MAX_NODES = 150;
 const MAX_LENT_NODES = 400;
 const MAX_WINDOWS = 64;
+/** The longer side of a quick picture. Models look at pictures in about this size, whatever they are sent. */
+const QUICK_SIDE = 1440;
+/** How long the names of the Start menu are taken as they were. */
+const START_MENU_MS = 10 * 60_000;
 const MAX_REFS_PER_WINDOW = 500;
 const MAX_TOTAL_REFS = 4000;
 
@@ -568,7 +572,7 @@ export function createAxWorker(native, deps = {}) {
       for (const w of wins) {
         if (!w || !w.window_id) continue;
         const b = boundsObj(w.bounds);
-        const minimized = w.onscreen === false || b.w <= 0 || b.h <= 0;
+        const minimized = w.onscreen === false || b.w <= 0 || b.h <= 0 || b.x <= -32000 && b.y <= -32000;
         const id = String(w.window_id);
         const row = {
           id,
@@ -672,10 +676,16 @@ export function createAxWorker(native, deps = {}) {
     throw cuaErr('os_cua_window_not_focused', 'The target window could not be focused. Check for a modal dialog or choose another visible window.');
   }
 
-  function isPasswordRef(rawRef, meta) {
+  /** Elements that the companion read are looked at, focused and pressed by it: the native library only knows its own. */
+  const sighted = (rawRef) => refMeta.get(rawRef)?.sight === true;
+  const readElement = async (rawRef) => sighted(rawRef) ? await guard.element(rawRef) : native.readElement?.(rawRef);
+  const focusElement = async (rawRef) => sighted(rawRef) ? await guard.focus(rawRef) : native.setFocused?.(rawRef);
+  const actOn = async (rawRef, action) => sighted(rawRef) ? action === 'AXPress' ? await guard.press(rawRef) : { ok: false, axError: 'unsupported' } : native.performAction(rawRef, action);
+
+  async function isPasswordRef(rawRef, meta) {
     if (meta?.password) return true;
     if (!rawRef) return false;
-    try { return isPasswordElement(native.readElement?.(rawRef)); } catch { return false; }
+    try { return isPasswordElement(await readElement(rawRef)); } catch { return false; }
   }
 
   /** The caret is where the text would go: this is asked right before any of it does. */
@@ -708,7 +718,7 @@ export function createAxWorker(native, deps = {}) {
     }
   }
 
-  function observeAfter(win, rawRef) {
+  async function observeAfter(win, rawRef) {
     if (!win) return undefined;
     let cur = null;
     try {
@@ -725,7 +735,7 @@ export function createAxWorker(native, deps = {}) {
     }
     if (rawRef) {
       try {
-        const el = native.readElement?.(rawRef);
+        const el = await readElement(rawRef);
         if (!el) after.targetGone = true;
         else {
           const brief = elementBrief(el);
@@ -805,6 +815,15 @@ export function createAxWorker(native, deps = {}) {
     }
     walk(elements, 0, 0);
     return { nodes, truncated };
+  }
+
+  /** What the companion saw, with refs that the native library finds again. */
+  function snapshotOfSight(seen, winEntry) {
+    return seen.nodes.map((node) => {
+      const ref = `rt:${winEntry.pid}:${node.rid}`;
+      rememberRef(ref, { windowId: winEntry.window.id, pid: winEntry.pid, role: node.role, password: node.password === true, label: node.label, sight: true });
+      return { ...node, rid: `${bootNonce}:${ref}` };
+    });
   }
 
   async function ensureWindowClass(win) {
@@ -936,6 +955,12 @@ export function createAxWorker(native, deps = {}) {
   }
 
   async function handleScreenshot(req) {
+    // For a model that is to act at once: off the screen and small. What does not lie open there is taken the thorough way.
+    if (req.quick === true && !req.region && guard?.picture) {
+      const win = req.windowId ? resolveWindow(req.windowId) : null, all = win ? [] : listDisplays(), shown = win ? win.window.bounds : (req.displayId ? all.find((d) => d.id === String(req.displayId)) : all.find((d) => d.primary) ?? all[0])?.bounds;
+      const seen = shown ? await guard.picture(win ? win.window.id : 0, shown, QUICK_SIDE) : null;
+      if (seen && seen.pngBase64.length <= MAX_PNG_BASE64) return seen;
+    }
     let pngBuf;
     let decoded = null;
     let bounds;
@@ -982,37 +1007,61 @@ export function createAxWorker(native, deps = {}) {
     return { pngBase64: fitted.pngBase64, width: fitted.width, height: fitted.height, bounds, ...(blankFrame ? { blankFrame: true } : {}) };
   }
 
+  /** The Start menu: name and the id Explorer opens it by. Asking takes a second, so the answer is kept for a while. */
+  let startMenu = null;
+  async function startApps(maxAgeMs = 0) {
+    if (startMenu && Date.now() - startMenu.at <= maxAgeMs) return startMenu.apps;
+    // Without this the names come in the code page of the system, and 微信 is no name any more.
+    const psScript = '[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-StartApps | ForEach-Object { $_.Name + [char]9 + $_.AppID }';
+    const { stdout } = await (deps.runPowerShell ?? ((script) => execFileAsync(psExecutable(),
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], { timeout: 10000, windowsHide: true, encoding: 'utf8' })))(psScript);
+    const apps = stdout.split(/\r?\n/).map((row) => row.split('\t')).map(([name = '', id = '']) => ({ name: name.trim(), id: id.trim() })).filter((app) => app.name && app.id);
+    startMenu = { at: Date.now(), apps };
+    return apps;
+  }
   async function handleStartApps() {
-    const psScript = 'Get-StartApps | ForEach-Object { $_.Name } | Sort-Object -Unique';
-    const { stdout } = await execFileAsync(psExecutable(),
-      ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', psScript], { timeout: 10000, windowsHide: true });
-    return stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).map((name) => ({ name }));
+    return [...new Set((await startApps()).map((app) => app.name))].sort().map((name) => ({ name }));
+  }
+  /** Through Explorer, so that the program is no child of this helper. Explorer says 1 when all went well. */
+  const launch = deps.launch ?? ((id) => new Promise((done, fail) => {
+    const child = spawn(join(process.env.SystemRoot ?? process.env.windir ?? 'C:\\Windows', 'explorer.exe'), [`shell:AppsFolder\\${id}`], { stdio: 'ignore', windowsHide: true, detached: true });
+    child.once('error', fail); child.once('spawn', () => { child.unref(); done(); });
+  }));
+  /** An open window of this program, by the name of its program or the end of its title ("Untitled - Notepad"). */
+  function openWindowOf(name) {
+    const wanted = name.toLowerCase(), titled = (title) => title.toLowerCase() === wanted || title.toLowerCase().endsWith(` - ${wanted}`) || title.toLowerCase().endsWith(` – ${wanted}`);
+    const rows = enumerateWindows({ includeMinimized: true }), fits = rows.filter((row) => row.app.toLowerCase() === wanted || windowCache.get(row.id)?.stem === wanted || titled(row.title));
+    return fits.find((row) => row.focused) ?? fits.find((row) => !row.minimized) ?? fits[0] ?? null;
   }
 
-  async function handleOpenApp(name) {
-    const beforeIds = new Set(enumerateWindows({ includeMinimized: true }).map((w) => w.id));
-    const wanted = String(name || '').trim();
+  /** `reuse`: a program that is open already is brought to the front instead of being started once more. */
+  async function handleOpenApp(name, reuse = false) {
+    const wanted = String(name || '').trim(), there = reuse && wanted ? openWindowOf(wanted) : null;
+    if (there) {
+      if (there.minimized && await guard?.restore?.(there.id)) await sleep(150);
+      try { native.activateWindow?.(Number(there.id)); } catch { /* the look below tells */ }
+      for (let i = 0; i < 20; i += 1) { const now = enumerateWindows().find((row) => row.id === there.id && row.focused); if (now) return { name: wanted, windows: [now], already: true }; await sleep(50); }
+      // It does not come by itself: starting it again brings most programs up.
+    }
+    const before = enumerateWindows({ includeMinimized: true }), beforeIds = new Set(before.filter((w) => !w.minimized).map((w) => w.id)), front = before.find((w) => w.focused)?.id;
     const alias = PACKAGED_ALIASES.get(wanted.toLowerCase()) || (/^[A-Za-z0-9._-]+![A-Za-z0-9._-]+$/.test(wanted) ? wanted : null);
     if (alias) {
       const pid = native.activateApplicationByAumid?.(alias);
       if (!pid) throw cuaErr('os_cua_app_not_found', `Could not launch application "${wanted}".`);
     } else {
-      const apps = await handleStartApps().catch(() => []);
-      const hit = apps.find((a) => a.name.toLowerCase() === wanted.toLowerCase());
-      if (hit) {
-        const psCmd = '$target = $env:XUENESS_OPEN_APP_NAME; $a = Get-StartApps | Where-Object { $_.Name -ieq $target } | Select-Object -First 1; if ($a) { Start-Process -FilePath (Join-Path $env:SystemRoot "explorer.exe") -ArgumentList ("shell:AppsFolder\\" + $a.AppID) }';
-        await execFileAsync(psExecutable(),
-          ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', psCmd],
-          { timeout: 10000, windowsHide: true, env: { ...process.env, XUENESS_OPEN_APP_NAME: hit.name } });
-      } else {
-        throw cuaErr('os_cua_app_not_found', `No installed application named "${wanted}".`);
-      }
+      const named = (apps) => apps.find((a) => a.name.toLowerCase() === wanted.toLowerCase());
+      // Something may have been installed since the list was made.
+      const hit = named(await startApps(START_MENU_MS).catch(() => [])) ?? named(await startApps(5_000).catch(() => []));
+      if (!hit) throw cuaErr('os_cua_app_not_found', `No installed application named "${wanted}".`);
+      await launch(hit.id);
     }
+    // A new window, or one that was there and came to the front: a program that runs only once does that.
     let found = [];
-    for (let i = 0; i < 16; i += 1) {
-      await sleep(400);
-      found = enumerateWindows().filter((w) => !beforeIds.has(w.id));
-      if (found.length) break;
+    for (let i = 0; i < 64; i += 1) {
+      await sleep(100);
+      const now = enumerateWindows(), came = now.find((w) => w.focused && w.id !== front);
+      found = now.filter((w) => !beforeIds.has(w.id));
+      if (found.length || came && reuse && i > 2) { if (!found.length) found = [came]; break; }
     }
     return { name: wanted, windows: found };
   }
@@ -1037,14 +1086,14 @@ export function createAxWorker(native, deps = {}) {
         const res = native.performAction(rawRef, 'AXPress');
         if (!res?.ok) throw cuaErr('os_cua_action_failed', `CheckBox toggle failed (${res?.axError ?? 'unsupported'}).`);
       }
-      return { applied: true, path: 'ui_automation', ...(win ? { after: observeAfter(win, rawRef) } : {}) };
+      return { applied: true, path: 'ui_automation', ...(win ? { after: await observeAfter(win, rawRef) } : {}) };
     }
     if (SELECTABLE_ROLES.has(role)) {
       const own = String(el?.title ?? meta?.label ?? el?.value ?? '').trim();
       if (own && own.toLowerCase().includes(option.toLowerCase())) {
         const res = native.performAction(rawRef, 'AXPress');
         if (!res?.ok) throw cuaErr('os_cua_action_failed', `Select failed (${res?.axError ?? 'unsupported'}).`);
-        return { applied: true, path: 'ui_automation', ...(win ? { after: observeAfter(win, rawRef) } : {}) };
+        return { applied: true, path: 'ui_automation', ...(win ? { after: await observeAfter(win, rawRef) } : {}) };
       }
       throw cuaErr('os_cua_option_not_found', `Selected element "${own || role}" does not match option "${option}".`);
     }
@@ -1070,7 +1119,7 @@ export function createAxWorker(native, deps = {}) {
     }
     const res = native.performAction(match.found.ref, 'AXPress');
     if (!res?.ok) throw cuaErr('os_cua_action_failed', `Select failed (${res?.axError ?? 'unsupported'}).`);
-    return { applied: true, path: 'ui_automation', after: observeAfter(win, rawRef) };
+    return { applied: true, path: 'ui_automation', after: await observeAfter(win, rawRef) };
   }
 
   async function handleInput(action, lent = false) {
@@ -1091,12 +1140,12 @@ export function createAxWorker(native, deps = {}) {
     const meta = rawRef ? refMeta.get(rawRef) : null;
     // What the caller judged by its name must still go by that name: a page may turn "Next" into "Pay" in between.
     if (rawRef && typeof action.label === 'string') {
-      const live = native.readElement?.(rawRef);
+      const live = await readElement(rawRef);
       if (!live) throw cuaErr('os_cua_element_changed', 'That element is no longer there. Read the window again.');
       if (typeof live.title === 'string' && live.title.trim().slice(0, 120) !== action.label) throw cuaErr('os_cua_element_changed', 'That element changed its name meanwhile. Read the window again.');
     }
-    const finish = (path, extra = {}) => {
-      const after = win ? observeAfter(win, rawRef) : undefined;
+    const finish = async (path, extra = {}) => {
+      const after = win ? await observeAfter(win, rawRef) : undefined;
       return { applied: true, path, ...extra, ...(after ? { after } : {}) };
     };
 
@@ -1106,7 +1155,7 @@ export function createAxWorker(native, deps = {}) {
       return finish('ui_automation');
     }
     if (action.type === 'set_value') {
-      if (isPasswordRef(rawRef, meta)) throw cuaErr('os_cua_secure_field', 'The target field is a password field. Ask the user to type it.');
+      if (await isPasswordRef(rawRef, meta)) throw cuaErr('os_cua_secure_field', 'The target field is a password field. Ask the user to type it.');
       const res = native.setValue(rawRef, action.text ?? '');
       if (!res?.ok) throw cuaErr('os_cua_action_failed', `setValue failed (${res?.axError ?? 'unknown'}).`);
       const live = native.readElement?.(rawRef);
@@ -1116,17 +1165,17 @@ export function createAxWorker(native, deps = {}) {
     if (action.type === 'perform_action') {
       const map = { invoke: 'AXPress', toggle: 'AXPress', select: 'AXPress', context_menu: 'AXShowMenu', expand: 'AXPress', collapse: 'AXPress' };
       if (action.action === 'focus') {
-        const res = native.setFocused(rawRef);
+        const res = await focusElement(rawRef);
         if (!res?.ok) throw cuaErr('os_cua_action_unavailable', `Element refused focus (${res?.axError ?? 'unsupported'}).`);
         return finish('ui_automation');
       }
       const axName = map[action.action] || action.action;
-      const res = native.performAction(rawRef, axName);
+      const res = await actOn(rawRef, axName);
       if (!res?.ok) throw cuaErr('os_cua_action_unavailable', `Element action '${action.action}' failed (${res?.axError ?? 'unsupported'}).`);
       return finish('ui_automation');
     }
     if (action.type === 'select_text') {
-      if (isPasswordRef(rawRef, meta)) throw cuaErr('os_cua_secure_field', 'Password fields cannot be selected.');
+      if (await isPasswordRef(rawRef, meta)) throw cuaErr('os_cua_secure_field', 'Password fields cannot be selected.');
       const el = native.readElement(rawRef);
       const fullText = el?.value ?? el?.title ?? null;
       if (typeof fullText !== 'string') throw cuaErr('os_cua_not_selectable', 'Element does not expose text for selection.');
@@ -1154,7 +1203,7 @@ export function createAxWorker(native, deps = {}) {
       const clicks = action.type === 'double_click' ? 2 : (action.count || 1);
       const mods = toModChord(action.modifiers);
       if (rawRef && button === 'left' && clicks === 1 && !mods && action.strategy !== 'event' && (!win || !CHROMIUM.has(win.stem))) {
-        const axRes = native.performAction(rawRef, 'AXPress');
+        const axRes = await actOn(rawRef, 'AXPress');
         if (axRes?.ok) return finish('ui_automation');
         if (action.strategy === 'a11y') throw cuaErr('os_cua_action_unavailable', `UIA AXPress failed (${axRes?.axError ?? 'unavailable'}).`);
       }
@@ -1218,12 +1267,12 @@ export function createAxWorker(native, deps = {}) {
     }
     if (action.type === 'key') {
       const sensitiveKey = isCharacterKey(action.key, action.modifiers) || isPasteShortcut(action.key, action.modifiers);
-      if (sensitiveKey && isPasswordRef(rawRef, meta)) {
+      if (sensitiveKey && await isPasswordRef(rawRef, meta)) {
         throw cuaErr('os_cua_secure_field', 'The target field is a password field. Ask the user to type it.');
       }
       if (win) await ensureWindowFocused(win);
       if (rawRef) {
-        const foc = native.setFocused?.(rawRef);
+        const foc = await focusElement(rawRef);
         if (!foc?.ok) throw cuaErr('os_cua_element_unfocusable', 'That element cannot take keyboard focus. Click it, then send this without a ref.');
         await sleep(60);
       }
@@ -1244,10 +1293,10 @@ export function createAxWorker(native, deps = {}) {
       return finish('input');
     }
     if (action.type === 'text') {
-      if (isPasswordRef(rawRef, meta)) throw cuaErr('os_cua_secure_field', 'The target field is a password field.');
+      if (await isPasswordRef(rawRef, meta)) throw cuaErr('os_cua_secure_field', 'The target field is a password field.');
       if (win) await ensureWindowFocused(win);
       if (rawRef) {
-        const foc = native.setFocused?.(rawRef);
+        const foc = await focusElement(rawRef);
         if (!foc?.ok) throw cuaErr('os_cua_element_unfocusable', 'That element cannot take keyboard focus. Click it, then type without a ref.');
         await sleep(60);
       }
@@ -1256,10 +1305,10 @@ export function createAxWorker(native, deps = {}) {
       return finish('input');
     }
     if (action.type === 'paste') {
-      if (isPasswordRef(rawRef, meta)) throw cuaErr('os_cua_secure_field', 'The target field is a password field.');
+      if (await isPasswordRef(rawRef, meta)) throw cuaErr('os_cua_secure_field', 'The target field is a password field.');
       if (win) await ensureWindowFocused(win);
       if (rawRef) {
-        const foc = native.setFocused?.(rawRef);
+        const foc = await focusElement(rawRef);
         if (!foc?.ok) throw cuaErr('os_cua_element_unfocusable', 'That element cannot take keyboard focus. Click it, then paste without a ref.');
         await sleep(60);
       }
@@ -1344,11 +1393,18 @@ export function createAxWorker(native, deps = {}) {
         return out.slice(0, MAX_WINDOWS);
       }
       case 'apps': return await handleStartApps();
-      case 'open_app': return await handleOpenApp(req.name);
+      case 'open_app': return await handleOpenApp(req.name, req.reuse === true);
       case 'snapshot': {
         const win = resolveWindow(req.windowId);
         if (native.isTargetElevated?.(win.pid)) throw cuaErr('os_cua_input_blocked', 'Elevated window cannot be inspected via UIA.');
         guard?.warm();
+        // For the one that works windows for the person: all that can be seen, and nothing that cannot.
+        const seen = req.boxes === true ? await guard?.sight?.(win.window.id, win.window.bounds, Math.min(MAX_LENT_NODES, Math.max(1, Number(req.maxNodes) || MAX_NODES))) : null;
+        if (seen && seen.nodes.some((node) => INTERACTIVE_ROLES.has(node.role) && node.role !== 'Window')) {
+          enumerateWindows();
+          const dialog = seen.dialog && seen.dialog !== win.window.id ? windowCache.get(seen.dialog)?.window : null;
+          return { window: { ...win.window, exe: win.stem }, nodes: snapshotOfSight(seen, win), truncated: seen.truncated, ...(dialog ? { dialog } : {}) };
+        }
         const snap = native.captureApp(win.pid, Number(win.window.id));
         if (snap && guard) await guard.mark(win.window.id, editableFields(snap.elements));
         if (!snap) throw cuaErr('os_cua_window_changed', 'UI Automation returned no tree for this window.');
