@@ -205,7 +205,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   /** A task is running in this folder or below it. */
   const busyRoot = (root: string): boolean => [...running].some((sid) => { try { const at = store.readJournal(sid).root; return typeof at === "string" && within(resolve(at), resolve(root)); } catch { return false; } });
   const lifecycle: LifecycleOptions = { store, stateDir: options.stateDir, enabled, allowReal: options.allowReal === true,
-    approvals, liveApprovals: agent.liveApprovals, running, activeContext, resolveProvider: agent.resolveProvider, createRunner: agent.createRunner, knownTools: agent.knownTools, tasks: (sid) => taskRegistry.list(sid),
+    approvals, liveApprovals: agent.liveApprovals, running, activeContext, resolveProvider: agent.resolveProvider, createRunner: agent.createRunner, compaction: agent.compaction, knownTools: agent.knownTools, tasks: (sid) => taskRegistry.list(sid),
     supports: (session, request) => agent.supports(session, request), goalView: publicGoal, presentation: (session) => tavernRoleplay.presentation(session as Record<string, unknown>) ?? ensemble.speaker(session), settings: () => loadSettings(options.stateDir), applyPersistent, runQueue: (session, _policy, run) => run(session), checkRemote: integrations.checkRemote };
   const attachmentOptions = { store, stateDir: options.stateDir, webRuns: options.webRuns, projectDir, enabled,
     allowedRoots, documentText: () => documentReader(enabled) };

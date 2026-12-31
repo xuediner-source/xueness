@@ -16,6 +16,14 @@ import type { AgentContext, AgentRunnerOptions, Row } from "./types.ts";
  * the turn (ZCode turn-control, a denied plan-mode exit).
  */
 export interface ToolStepResult { awaitingUser: string | null; halt: Row | null; stopTurn: Row | null }
+/** Once the run is stopped a tool has this long to end by itself. One that does not listen is left behind and never holds up the stop. */
+const STOP_GRACE_MS = 3000;
+const STOPPED_TOOL: Row = { ok: false, error: "stopped by the user before the tool answered; whether it took effect is not known", error_code: "cancelled", retryable: false };
+async function untilStopped(work: Promise<Row>, signal: AbortSignal): Promise<Row> {
+  let timer: NodeJS.Timeout | undefined, stopping = (): void => {};
+  const left = new Promise<Row>((resolve) => { stopping = () => { timer = setTimeout(() => resolve({ ...STOPPED_TOOL }), STOP_GRACE_MS); }; if (signal.aborted) stopping(); else signal.addEventListener("abort", stopping, { once: true }); });
+  try { return await Promise.race([work, left]); } finally { clearTimeout(timer); signal.removeEventListener("abort", stopping); }
+}
 /**
  * Persist intent precedes this call; every call settles to one paired result.
  * An approval waits in place (ZCode permission-flow): while it waits the
@@ -185,7 +193,7 @@ export async function runTools(context: AgentContext, runner: AgentRunnerOptions
     const group = planBatches({ calls: remaining, eligible, concurrencyCap: runner.hooks.batchConcurrency, suspended: () => halt !== null || stopTurn !== null || blockEffects })[0]!;
     const prepared = [];
     for (const call of remaining.slice(group.start, group.end)) prepared.push(await prepare(call));
-    const outcomes = await Promise.all(prepared.map(async (item): Promise<Row> => {
+    const outcomes = await Promise.all(prepared.map((item) => untilStopped((async (): Promise<Row> => {
       if (item.result) return item.result;
       const remainingMs = Number.isFinite(context.deadline) ? Math.ceil(Math.max(0, (context.deadline - now()) * 1000)) : null;
       if (remainingMs !== null && remainingMs <= 0) return paused();
@@ -198,7 +206,7 @@ export async function runTools(context: AgentContext, runner: AgentRunnerOptions
         } }) as unknown as Row; }
       catch (error) { return { ok: false, error: error instanceof Error ? error.name : "Error" }; }
       finally { await settled(item.call.id); }
-    }));
+    })(), context.signal)));
     for (let index = 0; index < prepared.length; index += 1) await record(prepared[index]!.call, outcomes[index]!);
     offset += group.end;
   }

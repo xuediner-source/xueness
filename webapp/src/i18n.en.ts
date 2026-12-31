@@ -633,8 +633,6 @@ Object.assign(messages, {
   "搜索会话": "Search chats",
   "输出内容": "Outputs",
   "打开工作区文件": "Open workspace files",
-  "暂无输出文件": "No output files yet",
-  "暂无工具来源": "No tool sources yet",
   "子智能体": "Subagents",
   "此计算机": "This computer",
   "我们应该在 {0} 中做些什么？": "What should we do in {0}?",

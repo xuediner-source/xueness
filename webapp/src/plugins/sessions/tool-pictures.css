@@ -1,0 +1,13 @@
+/* Pictures the model looked at: one row of small ones, each in its own proportions. */
+@layer plugins {
+.xn-zc-pictures { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.xn-zc-tool + .xn-zc-pictures { margin: -10px 0 0 24px; }
+.xn-zc-tool-group__rows .xn-zc-tool + .xn-zc-pictures, .xn-bot-work__steps .xn-zc-tool + .xn-zc-pictures { margin-top: 0; }
+.xn-zc-picture { display: block; box-sizing: border-box; width: auto; min-width: 44px; max-width: 168px; height: 84px; object-fit: cover; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-subtle); cursor: zoom-in; transition: border-color .14s ease; }
+.xn-zc-picture:hover { border-color: var(--border-strong); }
+.xn-zc-picture:focus-visible, .xn-zc-pictures__more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.xn-zc-pictures__more { display: grid; place-items: center; box-sizing: border-box; min-width: 44px; height: 84px; padding: 0 10px; border: 1px dashed var(--border); border-radius: 8px; color: var(--fg-muted); background: transparent; font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; }
+button.xn-zc-pictures__more { cursor: pointer; }
+button.xn-zc-pictures__more:hover { color: var(--fg); background: var(--bg-hover); }
+@media (max-width: 640px) { .xn-zc-picture { max-width: 128px; height: 68px; } .xn-zc-pictures__more { height: 68px; } .xn-zc-tool + .xn-zc-pictures { margin-left: 0; } }
+}

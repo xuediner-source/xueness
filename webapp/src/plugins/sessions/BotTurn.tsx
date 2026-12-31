@@ -13,6 +13,8 @@ import { FileChip } from '../../ui/FileChip';
 import { AssistantText, Reasoning } from './ConversationAnswerRows';
 import { CopyAction, UserMessage } from './ConversationUserRows';
 import { ToolRow } from './ConversationToolRow';
+import { ToolPictures } from './ToolPictures';
+import { uniquePictures } from './seenPictures';
 import { SubagentRowView } from './SubagentRowView';
 import { ContinuationLine } from './ContinuationLine';
 import { CompactionBoundary, ContextCompactionStatus } from './ContextCompactionStatus';
@@ -56,7 +58,7 @@ export function BotTurn({ turn, latest, props, activeFindRowKey, compactionMarke
   const elapsed = conversationElapsedInterval(said[0]?.startedAt, said.at(-1)?.endedAt), took = elapsed !== undefined && elapsed >= 1000 ? formatConversationWorkDuration(elapsed, getLocale()) : null;
   const found = work.some(row => conversationFindRowKey(row) === activeFindRowKey), fold = useDisclosure(`work:${turn.key}`, false), open = fold.open || found;
   const files = running ? [] : summarizeTurnChanges(steps.map(row => ({ name: row.name, ok: row.status === 'ok', input: row.input }))), own = steps.filter(row => OWN.has(row.name) && row.status === 'ok');
-  const reasoned = showReasoning && final?.reasoning ? final : null, clock = said[0]?.startedAt === undefined ? null : turnClock(said[0].startedAt), answer = final ? shown(final) : '';
+  const looked = uniquePictures(steps), reasoned = showReasoning && final?.reasoning ? final : null, clock = said[0]?.startedAt === undefined ? null : turnClock(said[0].startedAt), answer = final ? shown(final) : '';
   const users = turn.rows.filter((row): row is User => row.kind === 'user'), fired = users.length === 1 ? FIRED.exec(users[0]!.displayText ?? users[0]!.text) : null, time = clock ? [clock.day, clock.time].filter(Boolean).join(' ') : '';
   const frame = { className: 'xn-zc-turn xn-bot-turn', 'data-turn-key': turn.key, 'data-zcode-turn-id': turn.rows.map(timelineRowTurnId).find(Boolean) ?? turn.key, 'data-chat': true, 'data-bot': true };
   if (fired && final && !running && NO_NEWS.test(answer) && !files.length) return <section {...frame} data-quiet="true"><Fired title={fired[1]!} instruction={fired[2]!} note={[time, tr('没有新消息')].filter(Boolean).join(' · ')} /></section>;
@@ -73,11 +75,12 @@ export function BotTurn({ turn, latest, props, activeFindRowKey, compactionMarke
       <div className="xn-bot-reply__body">
         {(work.length > 0 || reasoned || running || starting) && (work.length > 0 || reasoned
           ? <details className="xn-bot-work" open={open} onToggle={fold.onToggle}><summary data-running={running && !final || undefined} role={running ? 'status' : undefined}><span>{running && !final ? doing : [count ? tf('做了 {0} 步', [count]) : tr('想了想'), took, failed ? tf('{0} 步没做成', [failed]) : null].filter(Boolean).join(' · ')}</span>{running && !final && !waiting && <LiveElapsed since={said[0]?.startedAt} />}<ChevronRight size={14} aria-hidden="true" /></summary>
-            {open && <div className="xn-bot-work__steps">{work.map(row => row.kind === 'tool' ? <ToolRow key={`tool:${row.toolCallId}`} row={row} pending={pendingToolIds?.has(row.toolCallId) ?? false} effectivePluginIds={effectivePluginIds} defaultOpen={false} findActive={activeFindRowKey === conversationFindRowKey(row)} onRetry={onRetry} workspaceRoot={workspaceRoot} />
+            {open && <div className="xn-bot-work__steps">{work.map(row => row.kind === 'tool' ? <React.Fragment key={`tool:${row.toolCallId}`}><ToolRow row={row} pending={pendingToolIds?.has(row.toolCallId) ?? false} effectivePluginIds={effectivePluginIds} defaultOpen={false} findActive={activeFindRowKey === conversationFindRowKey(row)} onRetry={onRetry} workspaceRoot={workspaceRoot} />{row.pictures && <ToolPictures pictures={row.pictures} />}</React.Fragment>
               : row.kind === 'subagent' ? <SubagentRowView key={`subagent:${row.taskId}`} row={row} sessionId={props.sessionId} effectivePluginIds={effectivePluginIds} findActive={activeFindRowKey === conversationFindRowKey(row)} />
               : row.kind === 'assistant' ? <React.Fragment key={`said:${row.seq}`}>{showReasoning && row.reasoning && <Reasoning row={row} activityPhase={props.activityPhase} findActive={activeFindRowKey === conversationFindRowKey(row)} compact />}{shown(row) && <AssistantText row={row} summary={completion?.summary} protocol={jsonToolProtocol} />}</React.Fragment> : null)}
               {reasoned && <Reasoning row={reasoned} activityPhase={props.activityPhase} findActive={activeFindRowKey === conversationFindRowKey(reasoned)} compact />}</div>}</details>
           : <p className="xn-bot-work xn-bot-work--live" role="status">{props.activityPhase === 'compacting' ? <ContextCompactionStatus /> : tr(conversationActivityLabel(starting ? 'starting' : props.activityPhase))}</p>)}
+        {!open && looked.length > 0 && <ToolPictures pictures={looked} />}
         {final && <div className="xn-bot-answer"><AssistantText row={final} summary={completion?.summary} protocol={jsonToolProtocol} /></div>}
         {!running && (final ? final.interrupted : said.some(row => row.interrupted)) && <p className="xn-bot-work xn-bot-work--live">{tr('停下了')}</p>}
         {own.length > 0 && <React.Suspense fallback={null}><BotEvents steps={own.map(row => ({ id: row.toolCallId, name: row.name, input: row.input ?? {}, output: '', ok: true }))} /></React.Suspense>}

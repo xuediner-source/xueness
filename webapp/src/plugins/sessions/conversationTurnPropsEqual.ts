@@ -7,7 +7,7 @@ const sharedTurnPropKeys = [
   'onFork', 'onFeedback', 'onEdit', 'onRetry',
   'sessionId', 'workspaceRoot', 'collapseTools',
   'messageEditSessionId', 'messageEditPreviewTransport', 'messageEditTransport', 'isSessionsEffective',
-  'presentation', 'onReplyAction', 'onRewind',
+  'presentation', 'onReplyAction', 'onRewind', 'onReturnTo',
 ] as const satisfies readonly (keyof ZCodeConversationProps)[];
 
 const latestOnlyTurnPropKeys = [

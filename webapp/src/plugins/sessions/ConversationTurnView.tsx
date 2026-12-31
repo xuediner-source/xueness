@@ -23,9 +23,12 @@ import { useDisclosure } from './conversationDisclosure';
 import { rowData, timelineRowTurnId, visibleAssistantText } from './conversationRows';
 import type { Assistant, Completion, ConversationTurn, Tool, User, ZCodeConversationProps } from './conversationTypes';
 import { ToolGroup, ToolRow } from './ConversationToolRow';
+import { ToolPictures } from './ToolPictures';
+import { uniquePictures } from './seenPictures';
 import { groupWorkRows, READ_ONLY_TOOLS } from './toolPathDisplay';
 import { Reasoning, AssistantText, CompletionCheck } from './ConversationAnswerRows';
 import { CopyAction, UserMessage, FeedbackActions } from './ConversationUserRows';
+import { RewindHere } from './RewindHere';
 import { ReplyEditor, ReplyVersionActions, RewindAction, RoleplayAnswer, SpeakerLabel } from './ConversationRoleplay';
 import { parseRoleplayReply } from './roleplayReply';
 import { TurnClock } from './TurnClock';
@@ -38,7 +41,7 @@ import './work-spectrum.css';
  * 纯展示、无动画；文案与计数由 sessions 插件的 compaction 记录推导。 */
 function TurnView({ turn, latest, props, activeFindRowKey, compactionMarker }: { turn: ConversationTurn; latest: boolean; props: ZCodeConversationProps; activeFindRowKey: string | null; compactionMarker?: ConversationCompactionMarker | null }) {
   useLocale();
-  const { showReasoning = true, jsonToolProtocol = false, pendingToolIds, effectivePluginIds, onFork, onFeedback, onEdit, onRetry, presentation, onReplyAction, onRewind } = props;
+  const { showReasoning = true, jsonToolProtocol = false, pendingToolIds, effectivePluginIds, onFork, onFeedback, onEdit, onRetry, presentation, onReplyAction, onRewind, onReturnTo } = props;
   const canShowReasoning = showReasoning && (!effectivePluginIds || effectivePluginIds.has('sessions'));
   // A chat a plugin presents (Tavern roleplay): speakers are named, and the latest reply has versions.
   const chat = presentation?.chat === true && effectivePluginIds?.has('sessions') === true;
@@ -112,6 +115,7 @@ function TurnView({ turn, latest, props, activeFindRowKey, compactionMarker }: {
   const renderWork = (row: (typeof work)[number]) => row.kind === 'tool'
     ? <React.Fragment key={`tool:${row.toolActivityId ?? row.toolCallId}`}>
       <ToolRow row={row} pending={pendingToolIds?.has(row.toolCallId) ?? false} effectivePluginIds={effectivePluginIds} defaultOpen={props.collapseTools === false || row.status === 'error' && !pendingToolIds?.has(row.toolCallId)} findActive={activeFindRowKey === conversationFindRowKey(row)} onRetry={onRetry} workspaceRoot={props.workspaceRoot} />
+      {row.pictures && <ToolPictures pictures={row.pictures} />}
       {row.name === 'task_collect' && row.status !== 'running' && <SubagentSources rows={collectedFrom(row)} />}
     </React.Fragment>
     : row.kind === 'subagent' ? <SubagentRowView key={`subagent:${row.toolCallId}:${row.taskId}`} row={row}
@@ -128,6 +132,8 @@ function TurnView({ turn, latest, props, activeFindRowKey, compactionMarker }: {
   const workRows = groupWorkRows(work, groupable).map(item => item.kind === 'row' ? renderWork(item.row)
     : <ToolGroup key={`tools:${conversationFindRowKey(item.rows[0]!)}`} rowKeys={item.rows.map(conversationFindRowKey)} groupKey={`${turn.key}:${conversationFindRowKey(item.rows[0]!)}`} rows={item.rows as Tool[]}
       forceOpen={item.rows.some(row => conversationFindRowKey(row) === activeFindRowKey)}>{item.rows.map(renderWork)}</ToolGroup>);
+  // What the model looked at stays in sight when the work is folded away.
+  const looked = uniquePictures(work.filter((row): row is Tool => row.kind === 'tool'));
   const stableTurnId = turn.rows.map(timelineRowTurnId).find(Boolean) ?? turn.key;
   // What this turn changed on disk (recorded edits), for the end-of-turn summary with review and undo.
   const turnChanges = summarizeTurnChanges(work.flatMap(row => row.kind === 'tool' ? [{ name: row.name, ok: row.status === 'ok', input: row.input }] : []));
@@ -148,13 +154,15 @@ function TurnView({ turn, latest, props, activeFindRowKey, compactionMarker }: {
     <ConversationMarkers facts={props.timelineMarkers} rows={turn.rows} placement="before_user" enabled={effectivePluginIds?.has('sessions') === true} />
     {turn.rows.filter((row): row is User => row.kind === 'user').map(row => row.continuation ? <ContinuationLine key={`user:${row.messageId ?? row.seq}`} value={row.continuation} /> : <div key={`user:${row.messageId ?? row.messageIndex ?? row.seq}`} {...rowData(row)}><UserMessage editSessionId={props.messageEditSessionId} previewTransport={props.messageEditPreviewTransport} attachmentTransport={props.messageEditTransport} row={row} onEdit={onEdit} enabled={effectivePluginIds?.has('sessions') === true} isSessionsEffective={props.isSessionsEffective}
       label={chat && presentation?.user ? <SpeakerLabel speaker={presentation.user} side="user" /> : undefined}
-      extraActions={chat && onRewind && row.messageId && row.messageRevision ? <RewindAction onConfirm={() => onRewind(row)} /> : undefined}
+      extraActions={chat && onRewind && row.messageId && row.messageRevision ? <RewindAction onConfirm={() => onRewind(row)} />
+        : !chat && onReturnTo && row.messageId && row.messageRevision ? <RewindHere row={row} workspaceRoot={props.workspaceRoot} filesAvailable={effectivePluginIds?.has('files') === true} onReturn={onReturnTo} /> : undefined}
       fileRewindAvailable={effectivePluginIds?.has('files') === true} /></div>)}
     {userReferences.map(row => <ReferenceRowView key={`${row.kind}:${row.seq}`} row={row} sessionId={props.sessionId} effectivePluginIds={effectivePluginIds} />)}
     {(work.length > 0 || facts.length > 0) && (running || !final ? <div className="xn-zc-work"><div className="xn-zc-work-head"><div className="xn-zc-work-status" role="status" data-running={running && !workPending || undefined}>{workLabel}{facts.length > 1 && <span> · {facts.length} {getLocale() === 'en' ? 'segments' : '段工作'}</span>}{running && !workPending && !verifying && <LiveElapsed since={firstTime} />}</div>{spectrum}</div><div className="xn-zc-work-content">{workRows}</div></div>
       : <details className="xn-zc-work" open={workOpen} onToggle={workDisclosure.onToggle}><summary className="xn-zc-work-status"><span>{workLabel}{facts.length > 1 && ` · ${facts.length} ${getLocale() === 'en' ? 'segments' : '段工作'}`}</span>
         {passedCheck && <span className="xn-zc-work-check" data-testid="work-passed-check"><Check size={13} aria-hidden="true" />{passedCheck}</span>}{spectrum}<ChevronRight size={16} className="xn-zc-chevron" /></summary>
         {workOpen && <div className="xn-zc-work-content">{workRows}{settled && finalReasoning}</div>}</details>)}
+    {!running && !!final && !workOpen && looked.length > 0 && <ToolPictures pictures={looked} />}
     <ConversationMarkers facts={props.timelineMarkers} rows={turn.rows} placement="work_tail" enabled={effectivePluginIds?.has('sessions') === true} />
     {final && <div className="xn-zc-final" data-menu-mirror=".xn-zc-actions">
       {presentation && effectivePluginIds?.has('sessions') === true && <SpeakerLabel speaker={presentation.assistant} side="assistant" />}

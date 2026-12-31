@@ -7,6 +7,9 @@ import { turnId } from "@xueness/agent";
 import { isDict } from "@xueness/contracts";
 import type { Row } from "./queue-types.ts";
 
+/** `sessions.cancel_propagate`: a stop gives up what is under way. Off only for who chose to wait for the current request. */
+export const stopInterrupts = (general: unknown): boolean => !isDict(general) || general.sessionsCancelPropagateEnabled !== false;
+
 const text = (value: unknown): string | null => typeof value === "string" && value ? value : null;
 
 /** The turn that ended while its run is still being checked (`goal_check`, written by the planning plugin). */

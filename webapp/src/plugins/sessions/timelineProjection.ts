@@ -7,6 +7,7 @@ import type { XuenessEventV1 } from '../../xuenessEvents';
 import { projectJournalAssistantWork } from './conversationJournalProjection';
 import { readContinuation, type Continuation } from './continuation';
 import { recordedDetail } from './toolDetails';
+import { picturesOf } from './seenPictures';
 import { reasoningTimeMs } from './timelineRowSharing';
 import type { ReasoningHistoryEntry, ReasoningTimingEntry, TimelineRow } from './workbenchTypes';
 
@@ -19,6 +20,7 @@ export function hydrateTimelineTools(rows: TimelineRow[], journal: unknown): Tim
   const source = journal as Record<string, unknown>;
   const inputs = new Map<string, Record<string, unknown>>();
   const outputs = new Map<string, unknown>();
+  const pictures = new Map<string, { id: string; name: string }[]>();
   const texts: string[] = [];
   for (const message of Array.isArray(source.messages) ? source.messages : []) {
     if (!message || typeof message !== "object") continue;
@@ -32,6 +34,8 @@ export function hydrateTimelineTools(rows: TimelineRow[], journal: unknown): Tim
       }
     } else if (message.role === "tool" && typeof message.tool_call_id === "string") {
       if (typeof message.content === "string") outputs.set(message.tool_call_id, recordedDetail(`out:${message.tool_call_id}`, message.content));
+      const seen = picturesOf(message._tool_media, inputs.get(message.tool_call_id)?.path);
+      if (seen.length) pictures.set(message.tool_call_id, seen);
     }
   }
   let textIndex = 0;
@@ -41,7 +45,7 @@ export function hydrateTimelineTools(rows: TimelineRow[], journal: unknown): Tim
     if (row.kind === "assistant") return { ...row, text: texts[textIndex++]?.slice(0, 40_000) ?? row.text };
     if (row.kind !== "tool") return row;
     return { ...row, ...(inputs.has(row.toolCallId) ? { input: inputs.get(row.toolCallId) } : {}),
-      ...(outputs.has(row.toolCallId) ? { output: outputs.get(row.toolCallId) } : {}), ...(Object.hasOwn(verdicts, row.toolCallId) ? { judge: verdicts[row.toolCallId] } : {}) };
+      ...(outputs.has(row.toolCallId) ? { output: outputs.get(row.toolCallId) } : {}), ...(pictures.has(row.toolCallId) ? { pictures: pictures.get(row.toolCallId) } : {}), ...(Object.hasOwn(verdicts, row.toolCallId) ? { judge: verdicts[row.toolCallId] } : {}) };
   });
 }
 
@@ -178,6 +182,8 @@ export function withInitialUserMessage(rows: TimelineRow[], journal: unknown, fa
   if (Number.isSafeInteger(messageWindow?.start) && (messageWindow!.start as number) > 0) return rows;
   if (journal && typeof journal === "object" && !Array.isArray(journal)) {
     const messages = (journal as Record<string, unknown>).messages;
+    // Rewound to before its first message: the task it was begun with is no message of it any more.
+    if (Array.isArray(messages) && messages.length > 0 && messages.every(message => message && typeof message === 'object' && (message as Record<string, unknown>).role === 'system')) return rows.filter(row => row.seq !== 0);
     if (Array.isArray(messages)) {
       for (const [index, message] of messages.entries()) {
         if (!message || typeof message !== "object") continue;

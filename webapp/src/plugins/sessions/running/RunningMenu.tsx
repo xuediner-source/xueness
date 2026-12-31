@@ -1,6 +1,7 @@
 /**
  * The mark in the bar above a conversation. Quiet while nothing runs; when sub-agents, a swarm, a workflow or background
- * tasks are at work it says so and how many. Opened, it lists them with the time each has taken, below the folder and the model.
+ * tasks are at work it says so and how many. Opened, it lists them with the time each has taken, below the folder and the
+ * model, and then the files that came out of the conversation and what it went by.
  */
 import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, Folder, Gauge, Settings } from 'lucide-react';
@@ -11,12 +12,15 @@ import type { ComposerModel } from '../../../xuenessComposer';
 import { BAR_MENU, chooseFromMenu, menuDismissal } from '../SplitMenu';
 import { byTask, isRunning, takeWanted, useActivity, type Activity, type Counts } from './activityStore';
 import { BackgroundRow } from './BackgroundRow';
+import { ConversationInfo, type ConversationInfoProps } from './ConversationInfo';
 import { AgentMark, AtomMark, ControlMark, duration, Elapsed, GatewayChip, gatewayWords, PrismMark } from './RunningMarks';
 import { gatewayName } from './activityNotes';
 
 export type RunningMenuProps = {
   session: WorkbenchSession | null; sessions: readonly SessionSummary[]; model?: ComposerModel;
   isPluginEffective: (id: string) => boolean; setPanel: (panel: WorkbenchPanel) => void; selectSession: (id: string) => void; openSettings?: () => void;
+  /** What came out of the conversation and its sources; without it there is nothing to tell while nothing runs. */
+  info?: Omit<ConversationInfoProps, 'session'>;
   /** The light layout: no mark while nothing runs. */
   quiet?: boolean;
 };
@@ -38,7 +42,7 @@ export function RunningMenu(props: RunningMenuProps) {
   return <>
     {gateway && <GatewayChip gateway={gateway} onOpen={() => setPanel('magpie')} />}
     {(!props.quiet || open || words || elsewhere > 0) && <details ref={box} name={BAR_MENU} className="xn-run-menu" data-testid="running-menu" {...menuDismissal} onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary aria-label={words ? tf('正在运行：{0}', [words]) : elsewhere ? tf('运行情况，另有 {0} 个任务在忙', [elsewhere]) : tr('运行情况')} data-tip={words ? undefined : tr('运行情况')} data-running={words ? '' : undefined}>
+      <summary aria-label={words ? tf('正在运行：{0}', [words]) : elsewhere ? tf('运行情况，另有 {0} 个任务在忙', [elsewhere]) : tr(session ? '会话信息' : '运行情况')} data-tip={words ? undefined : tr(session ? '会话信息' : '运行情况')} data-running={words ? '' : undefined}>
         {worked ? <ControlMark /> : <AtomMark running={!!words || elsewhere > 0} />}{words && <span>{words}</span>}{!words && elsewhere > 0 && <b aria-hidden="true">{elsewhere}</b>}
       </summary>
       {open && <RunningPanel {...props} activity={activity} own={own} />}
@@ -46,8 +50,9 @@ export function RunningMenu(props: RunningMenuProps) {
   </>;
 }
 
-function RunningPanel({ session, sessions, model, isPluginEffective, setPanel, selectSession, openSettings, activity, own }: RunningMenuProps & { activity: Activity | null; own: ReturnType<typeof byTask> }) {
+function RunningPanel({ session, sessions, model, isPluginEffective, setPanel, selectSession, openSettings, info, activity, own }: RunningMenuProps & { activity: Activity | null; own: ReturnType<typeof byTask> }) {
   const folder = session?.root?.replace(/[\\/]+$/u, ''), skew = activity?.skew ?? 0, through = gatewayOf(model), gateway = through && isPluginEffective(through) ? activity?.gateways.find(item => item.id === through) : undefined, agents = own.subagents.slice(0, SHOWN);
+  const calm = !own.control && !own.plugin && !own.subagents.length && !own.swarms.length && !own.workflows.length && !own.background.length && !own.loose.length && !own.others.size ? <p className="xn-run-menu__calm">{tr('现在没有子智能体、蜂群、工作流或后台任务在运行。')}</p> : null;
   const go = (panel: WorkbenchPanel) => (event: React.MouseEvent<HTMLElement>) => chooseFromMenu(event, () => setPanel(panel));
   return <div className="xn-run-menu__popover">
     {(folder || model) && <section aria-label={tr('环境')}><h3>{tr('环境')}{openSettings && <button type="button" aria-label={tr('打开设置')} title={tr('打开设置')} onClick={event => chooseFromMenu(event, openSettings)}><Settings size={14} aria-hidden="true" /></button>}</h3>
@@ -81,7 +86,7 @@ function RunningPanel({ session, sessions, model, isPluginEffective, setPanel, s
     {(own.others.size > 0 || own.loose.length > 0) && <section aria-label={tr('其他任务')}><h3>{tr('其他任务')}</h3>
       <ul>{own.loose.map(item => <BackgroundRow key={item.id} item={item} skew={skew} onJobs={go('workflows')} />)}{[...own.others].map(([id, counts]) => { const other = sessions.find(item => item.id === id); return <li key={id}><button type="button" disabled={!other} onClick={event => chooseFromMenu(event, () => selectSession(id))}><AtomMark running size={18} /><strong>{other?.title || other?.task || tr('另一个任务')}</strong><span>{runningWords(counts)}</span><ChevronRight size={14} aria-hidden="true" /></button></li>; })}</ul>
     </section>}
-    {!own.control && !own.plugin && !own.subagents.length && !own.swarms.length && !own.workflows.length && !own.background.length && !own.loose.length && !own.others.size && <p className="xn-run-menu__calm">{tr('现在没有子智能体、蜂群、工作流或后台任务在运行。')}</p>}
+    {session && info ? <ConversationInfo session={session} {...info}>{calm}</ConversationInfo> : calm}
   </div>;
 }
 export { duration };

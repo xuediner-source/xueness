@@ -16,6 +16,8 @@ export interface SessionCommandsOptions extends SessionsApiOptions {
   consumePrepared?: (token: string, root: string) => Promise<Row>;
   activeContext?: ReadonlyMap<string, Row>;
   requestStop?: (sid: string, turnId?: string) => void;
+  /** A compaction outside a run holds the lease of this very process, so a stop of it is no stop of another program. */
+  compacting?: (sid: string) => boolean;
   validateWorkspace?: (session: Session) => void | Promise<void>;
   preparedRemote?: (prepared: Row) => unknown | Promise<unknown>;
   mediaCommand?: { id: string; fingerprint: string };

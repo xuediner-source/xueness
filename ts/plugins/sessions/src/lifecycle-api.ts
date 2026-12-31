@@ -6,7 +6,7 @@ import { pendingDenials } from "./public-session.ts";
 import { requestedSelection, selectionRecord, validateRun } from "./run-validation.ts";
 import { runErrorResponse } from "./run-errors.ts";
 import { recoverInterruptedRun } from "./run-recovery.ts";
-import { runTurn } from "./run-turn.ts";
+import { runTurn, stopInterrupts } from "./run-turn.ts";
 import { approveSession } from "./approvals.ts";
 import { sessionBusy } from "./queue-http.ts";
 import { PreparedRefusal } from "./prepared-input.ts";
@@ -32,22 +32,29 @@ export function createSessionLifecycleApi(options: LifecycleOptions) {
     try { const lease = await store.lease(sid); await lease.release(); return false; }
     catch (e) { if (pyExceptionName(e) === "BlockingIOError") return true; throw e; }
   };
-  const requestStop = (sid: string, turnId?: string) => { if (turnId) stopTargets.set(sid, turnId); else stopRequested.add(sid); };
   /** A stop names a turn so that it can never hit a later one. The turn may end in the same moment; the run is then still at it until the next one begins. */
   const stopPending = (sid: string, session: Session): boolean => stopRequested.has(sid) || stopTargets.has(sid) && stopTargets.get(sid) === runTurn(session);
+  const liveSession = (sid: string): Session | undefined => options.activeContext.get(sid)?.active_session as Session | undefined;
+  /** The model request, the command and the tools of the run are given up at once; what has arrived is kept. */
+  const requestStop = (sid: string, turnId?: string): void => {
+    if (turnId) stopTargets.set(sid, turnId); else stopRequested.add(sid);
+    const live = liveSession(sid);
+    if (stopInterrupts(options.settings?.().general) && (!live || stopPending(sid, live))) runners.get(sid)?.cancel(sid);
+  };
   const stop = async (sid: string, expectedTurn?: string | null): Promise<SessionReply> => {
     const fenced = expectedTurn !== undefined;
+    if (options.compaction?.active(sid)) { options.compaction.cancel(sid); return [200, { id: sid, stopping: true, status: "compacting", cancelled_tasks: [] }]; }
     const staleTurn: SessionReply = [409, { error: "active turn changed; refresh before stopping", reasonCode: "stale_turn" }];
     let busy = false, recovered = false;
     let session: Session;
     try {
-      const live = options.running.has(sid) ? await store.load(sid) : null;
+      // The run is in this process: its own object says what it is at, and a long journal need not be read first.
+      const live = options.running.has(sid) ? liveSession(sid) ?? await store.load(sid) : null;
       if (live && options.running.has(sid)) {
         busy = true;
         session = live;
-        const current = (options.activeContext.get(sid)?.active_session as Session | undefined) ?? session;
         // No turn named: right while none is active (the run is starting, or its answer is being checked).
-        if (fenced && (expectedTurn === null ? !!current.active_turn_id : runTurn(current) !== expectedTurn)) return staleTurn;
+        if (fenced && (expectedTurn === null ? !!session.active_turn_id : runTurn(session) !== expectedTurn)) return staleTurn;
       } else {
         const idle = await recoverInterruptedRun(store, sid, expectedTurn);
         if (!idle) return staleTurn;
@@ -59,11 +66,7 @@ export function createSessionLifecycleApi(options: LifecycleOptions) {
       if (isPyOSError(e) || isPyValueError(e)) return [500, { error: "cannot read or settle session" }];
       throw e;
     }
-    if (busy) {
-      requestStop(sid, fenced && expectedTurn ? expectedTurn : undefined);
-      const general = options.settings?.().general;
-      if (isDict(general) && general.sessionsCancelPropagateEnabled === true) runners.get(sid)?.cancel(sid);
-    }
+    if (busy) requestStop(sid, fenced && expectedTurn ? expectedTurn : undefined);
     const taskWorks = options.cancelTasks?.(sid) ?? [];
     const cancelled = taskWorks.filter((r) => r.outcome === "cancelled").map((r) => r.workId);
     const payload: Row = { id: sid, stopping: busy, status: session.status ?? null, cancelled_tasks: cancelled, ...(recovered ? { recovered: true } : {}) };

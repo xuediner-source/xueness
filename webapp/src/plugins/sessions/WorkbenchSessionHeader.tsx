@@ -4,7 +4,7 @@
  * when no session is open. Moved unchanged out of XuenessWorkbenchContainer.
  */
 import React from "react";
-import { GitFork, ListChecks, PanelRight, Share2 } from "lucide-react";
+import { GitFork, ListChecks, Share2 } from "lucide-react";
 import { t as tr } from "../../i18n";
 import type { SessionSummary, WorkbenchSession } from "../../xuenessWorkbench";
 import type { WorkbenchPanel } from "../../xuenessPluginRegistry";
@@ -37,7 +37,7 @@ type WorkbenchSessionHeaderProps = {
   sessions?: readonly SessionSummary[];
   selectSession?: (id: string) => void;
   /** What works beside the conversation (`sessions.running_activity`). */
-  running?: Pick<RunningMenuProps, "model" | "setPanel" | "openSettings">;
+  running?: Pick<RunningMenuProps, "model" | "setPanel" | "openSettings" | "info">;
 };
 
 export function WorkbenchSessionHeader({ splitControls, session, activeId, panel, panelLabel, viewSwitcher, lightweightLayout, busy,
@@ -53,11 +53,7 @@ export function WorkbenchSessionHeader({ splitControls, session, activeId, panel
     lead={bot ? <BotHeader session={session} running={activeSessionRunning} detailsOpen={contextSidepaneOpen} onDetails={() => setContextSidepaneOpen(value => !value)} onPage={() => running?.setPanel('ensemble')} /> : undefined}
     provenance={subSessions && selectSession ? <SubSessionOrigin session={session} sessions={sessions} onOpen={selectSession} /> : undefined}
     showPermissionMode={lightweightLayout}
-    actions={<>
-      {activity}{splitControls}
-      <button type="button" className="xn-topbar__icon" aria-label={tr("会话信息")} data-tip={tr("会话信息")} aria-pressed={contextSidepaneOpen}
-        onClick={() => { setContextSidepaneOpen(value => !value); }}><PanelRight size={16} aria-hidden="true" /></button>
-    </>}
+    actions={<>{activity}{splitControls}</>}
     pinned={session.pinned === true} onTogglePin={() => activeId && void togglePin(activeId, session.pinned !== true)}
     onRefresh={() => void handleRefreshAll()}
     onRename={() => activeId && requestRename(activeId)}

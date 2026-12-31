@@ -65,7 +65,7 @@ export async function dispatchCommand(o: SessionCommandsOptions, method: string,
   const now = Date.now(), expired = issued <= now - RETENTION_MS;
   if (expired || issued > now + 300000) return method === "GET" ? [200, { result: "unknown" }] : [200, acknowledgement(commandId, "stale", { reason: expired ? "command_expired" : "command_clock_skew", message: "Command timestamp is outside the retained acknowledgement window" })];
   if (method === "POST") {
-    if (!collection && await externalRun(o, sid)) return [200, acknowledgement(commandId, "rejected", { reason: "session_busy", message: "The session is running in another process" })];
+    if (!collection && !(envelope.type === "stop" && o.compacting?.(sid)) && await externalRun(o, sid)) return [200, acknowledgement(commandId, "rejected", { reason: "session_busy", message: "The session is running in another process" })];
     if (o.supportsCommand && !await o.supportsCommand(envelope.type, envelope.payload, sid, String(commandId))) return [200, acknowledgement(commandId, "rejected", { reason: "unsupported_command", message: "This host cannot accept this command" })];
   }
   const receipts = new CommandReceipts(o.store.directory), key = `${sid}:${String(commandId)}`;

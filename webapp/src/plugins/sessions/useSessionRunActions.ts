@@ -6,12 +6,13 @@
  */
 import type React from "react";
 import { useCallback } from "react";
-import { t as tr } from "../../i18n";
+import { t as tr, tf } from "../../i18n";
 import { getRunChoices, setRunChoices, type RunChoices } from "../../xuenessBridge";
 import { approvePending, runSession, stopSession, updateConversationMessage, type PendingApproval, type Result, type TimelineRow } from "../../xuenessWorkbench";
 import { useRunPermissionConfirmation } from "./useRunPermissionConfirmation";
 import { rewindConversation, updateReplyVersion } from "./sessionWriteApi";
 import type { ReplyAction } from "./conversationTypes";
+import type { RewindChoice } from "./RewindDialog";
 import { actionableTurn } from './CommandReceiptRecovery';
 import { trackSessionId, type SessionActivity } from "./workbenchSessionState";
 import type { WorkbenchSessionData } from "./useWorkbenchSessionData";
@@ -276,9 +277,20 @@ export function useSessionRunActions({ activeId, activeIdRef, isPluginEffective,
     return true;
   }, [loadActive, refreshList]);
 
+  /** Back to one message: the files as they were before it, the conversation without it, or both. Files go first, for they can refuse. */
+  const handleReturnTo = useCallback(async (row: Extract<TimelineRow, {kind: 'user'}>, choice: RewindChoice) => {
+    const id = activeIdRef.current;
+    if (!id || !row.messageId || !pluginEffectiveRef.current('sessions') || choice.files && !pluginEffectiveRef.current('files')) return false;
+    const undone = choice.files ? await (await import('../files/fileRewindApi')).rewindFilesFrom(id, row.messageId) : null;
+    const result = choice.conversation ? await rewindConversation(id, undone?.revision ? {...row, messageRevision: undone.revision} : row) : null;
+    await loadActive(id, false); await refreshList();
+    if (result && !result.ok) throw new Error(undone?.restored.length ? tf('文件已还原，但对话没能回退：{0}', [result.error]) : result.error);
+    return true;
+  }, [loadActive, refreshList]);
+
   return {
     runPermission, runSessionRequest, handleApprove, handleReject, handleAllowProject, handleAllowSession, handleApproveAll,
-    handleStop, handleRetryRun, handleRetryTool, handleQuestionSubmitted, handleMessageFeedback, handleMessageEdit, handleReplyAction, handleRewind,
+    handleStop, handleRetryRun, handleRetryTool, handleQuestionSubmitted, handleMessageFeedback, handleMessageEdit, handleReplyAction, handleRewind, handleReturnTo,
   };
 }
 
