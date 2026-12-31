@@ -90,7 +90,7 @@ export function createSessionsApi(options: SessionsApiOptions) {
     appendUserTurn: options.lifecycle.appendUserTurn ?? ((s: Session, text: string, data: Dict, command?: { id: string; fingerprint: string }) => appendAcceptedTurn(preparedOptions, s, text, data, command)),
     queueSnapshot: options.lifecycle.queueSnapshot ?? queueSnapshot, guidanceSnapshot: options.lifecycle.guidanceSnapshot ?? ((s: Session) => pendingSnapshot(s, store, options.stateDir)) } : null;
   const lifecycle = liveOptions ? createSessionLifecycleApi(liveOptions) : null;
-  const commands = createSessionCommandsApi({ ...shared, supportsCommand: commandAdmission(shared), activeContext: options.lifecycle?.activeContext, consumePrepared: options.consumePrepared, preparedRemote: options.preparedRemote, requestStop: lifecycle?.requestStop,
+  const commands = createSessionCommandsApi({ ...shared, supportsCommand: commandAdmission(shared), activeContext: options.lifecycle?.activeContext, consumePrepared: options.consumePrepared, preparedRemote: options.preparedRemote, requestStop: lifecycle?.requestStop, compacting: options.lifecycle?.compaction?.active,
     async executeCommand(type, payload, sid, command) {
       let result: SessionReply | null = null;
       if (type === "stop" && lifecycle) result = await lifecycle.stop(sid, payload.expected_turn_id);

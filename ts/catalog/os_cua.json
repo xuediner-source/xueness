@@ -179,6 +179,7 @@
     "native/windows-ax-png.mjs",
     "native/windows-ax-guard.mjs",
     "native/windows-ax-guard.ps1",
+    "native/windows-sight.cs",
     "native/ax_native.node"
   ]
 }

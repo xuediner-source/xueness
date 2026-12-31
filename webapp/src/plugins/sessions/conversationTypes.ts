@@ -43,6 +43,8 @@ export type ZCodeConversationProps = {
   replyVersions?: ReplyVersionsInfo | null;
   onReplyAction?(action: ReplyAction, row: Extract<TimelineRow, { kind: 'assistant' }>): Promise<boolean>;
   onRewind?(row: Extract<TimelineRow, { kind: 'user' }>): Promise<boolean>;
+  /** An ordinary conversation: back to this message, with the files, the conversation or both. */
+  onReturnTo?(row: Extract<TimelineRow, { kind: 'user' }>, choice: import('./RewindDialog').RewindChoice): Promise<boolean>;
   /** Puts a reply suggestion into this session's composer, without sending it. */
   onUseSuggestion?(text: string): void;
   toolActivity?: unknown;

@@ -14,7 +14,7 @@ import { remoteLocalTools } from "@xueness/plugin-remote";
 import { attachmentKinds, describeUnseen, unseenAttachments } from "./unseen-attachments.ts";
 import { documentReader } from "./document-reader.ts";
 import { visionAllowRules, visionPlanTools, visionReady, type VisionResolver } from "./vision-host.ts";
-import { bindMediaPrompt, captureShutdownApprovals, createAutoTitleWorker, loadProjectPermissionRules, recordApproval, restoreShutdownApprovals, switchableProvider, type ApprovalBuckets, type MediaArtifactStore, type PermissionControl, type RunPolicy, type RuntimeSelection, type SwitchableAgentProvider } from "@xueness/plugin-sessions";
+import { bindMediaPrompt, captureShutdownApprovals, createAutoTitleWorker, loadProjectPermissionRules, recordApproval, restoreShutdownApprovals, stopInterrupts, switchableProvider, type ApprovalBuckets, type MediaArtifactStore, type PermissionControl, type RunPolicy, type RuntimeSelection, type SwitchableAgentProvider } from "@xueness/plugin-sessions";
 import type { RuntimeConfigPatch } from "@xueness/plugin-settings";
 import type { LiveShellTasks } from "@xueness/plugin-shell";
 import { TaskCoordinator, type TaskRegistry } from "@xueness/plugin-subagents";
@@ -97,7 +97,7 @@ export function createAgentService(options: AgentServiceOptions) {
   const permissionControls = new Map<string, PermissionControl>();
   const activeRuns = new Set<Promise<Session>>();
   const liveSessions = new Map<string, Session>(), pendingSessions = new Map<string, Promise<Session>>();
-  const shutdown = new AbortController();
+  const shutdown = new AbortController(), compactions = new Map<string, AbortController>();
   const approvals = options.approvals ?? new Map();
   const liveApprovals = options.liveApprovals ?? new ApprovalWaits();
   const settings = options.settings ?? (() => loadSettings(options.stateDir));
@@ -292,7 +292,7 @@ export function createAgentService(options: AgentServiceOptions) {
           const hooks = kernelAgentHooks(environment.kernel, { enabled, extensions,
             requiredCapabilities: requiredFeatures,
             showReasoning: () => { const general = settings().general; return !isDict(general) || (general.messageStreamShowReasoning ?? true) === true; },
-            propagateCancellation: () => { const general = settings().general; return isDict(general) && general.sessionsCancelPropagateEnabled === true; } });
+            propagateCancellation: () => stopInterrupts(settings().general) });
           const runner = new AgentRunner({ root: String(value.root), store: options.store, stateDir: options.stateDir, provider: runtimeProvider, toolBridge: bridge, hooks, hostSignal: shutdown.signal,
             bindPrompt: options.mediaStore ? async (context, messages) => {
               const kinds = attachmentKinds(context.provider), reach = { stateDir: options.stateDir, sid, reader: environment.env.imageReader === true, documentText: documentReader(enabled) };
@@ -339,10 +339,18 @@ export function createAgentService(options: AgentServiceOptions) {
     },
     /** ZCode manual compaction with the session's model; null keeps the deterministic route. */
     async compactSession(session: Session, instructions: string | null, source = "http"): Promise<Row | null> {
-      if (closed || active.has(String(session.id))) return null;
-      return manualModelCompact({ store: options.store, stateDir: options.stateDir, enabled, resolveProvider, signal: shutdown.signal, onEvent: options.onEvent,
-        async kernelFor(value) { const environment = await environmentFor(value); if (environment.root !== value.root) throw new Error("session workspace changed; restart the agent service"); await reconcile(environment); return environment.kernel; } }, session, instructions, source);
+      const sid = String(session.id), control = new AbortController();
+      if (closed || active.has(sid)) return null;
+      compactions.set(sid, control);
+      try {
+        return await manualModelCompact({ store: options.store, stateDir: options.stateDir, enabled, resolveProvider, signal: AbortSignal.any([shutdown.signal, control.signal]), onEvent: options.onEvent,
+          async kernelFor(value) { const environment = await environmentFor(value); if (environment.root !== value.root) throw new Error("session workspace changed; restart the agent service"); await reconcile(environment); return environment.kernel; } }, session, instructions, source);
+      } catch (error) {
+        if (!control.signal.aborted) throw error;
+        return { ok: true, session: sid, manual: true, source, compacted: false, reason: "stopped" };
+      } finally { compactions.delete(sid); }
     },
+    compaction: { active: (sid: string): boolean => compactions.has(sid), cancel(sid: string): void { compactions.get(sid)?.abort(); } },
     cancel(sid: string): boolean { return active.get(sid)?.cancel(sid) ?? false; },
     /** Apply the feature-owned state transition to the live object before aborting its model/tools. */
     async interruptSession(sid: string, mutate: (session: Session) => void): Promise<boolean> {

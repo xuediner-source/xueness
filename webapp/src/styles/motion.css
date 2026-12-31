@@ -120,6 +120,8 @@ details.xn-zc-work > .xn-zc-work-content > :nth-child(n + 6) { animation-delay: 
 /* A running tool already shimmers in its own row; the live line goes quiet. */
 .xn-zc-turn:has(.xn-zc-kind[data-running]) .xn-zc-live, .xn-zc-live.xn-zc-live--waiting { color: var(--conversation-muted); background: none; animation: none; }
 .xn-zc-turn:has(.xn-zc-kind[data-running]) .xn-zc-live::before, .xn-zc-live.xn-zc-live--waiting::before { content: none; }
+/* Condensing the context is told by a line across the page (context-compaction-status.css), which brings its own light. */
+.xn-zc-live:has(> .xn-context-compaction-status) { display: block; flex: 1; color: var(--conversation-muted); background: none; animation: xn-fade-in var(--dur-enter) ease-out backwards; }
 /* The pulsing orb leads the live label so attention lands on it. */
 .xn-zc-live::before {
   content: "";
@@ -133,6 +135,7 @@ details.xn-zc-work > .xn-zc-work-content > :nth-child(n + 6) { animation-delay: 
   vertical-align: .08em;
   animation: xn-caret 1.4s var(--ease-in-out-quint) infinite;
 }
+.xn-zc-live:has(> .xn-context-compaction-status)::before { content: none; }
 .xn-live-elapsed {
   margin-left: 8px;
   color: var(--conversation-subtlest);

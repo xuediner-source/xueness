@@ -176,7 +176,8 @@ export function XuenessWorkbenchContainer() {
     lightweightLayout={lightweightLayout} busy={busy} activeSessionRunning={activeSessionRunning} isPluginEffective={isPluginEffective}
     beginFork={fork.beginFork} contextSidepaneOpen={contextSidepaneOpen} setContextSidepaneOpen={setContextSidepaneOpen}
     setDeliveryEditorRequest={setDeliveryEditorRequest} setShareDialogOpen={setShareDialogOpen} listActions={listActions} sessions={liveSessions} selectSession={selectSession}
-    running={{ model: sessionCore.selectedComposerModel, setPanel, openSettings: isPluginEffective("settings") ? () => setPanel("settings") : undefined }} />;
+    running={{ model: sessionCore.selectedComposerModel, setPanel, openSettings: isPluginEffective("settings") ? () => setPanel("settings") : undefined,
+      info: { rows: data.displayTimelineRows, filesEnabled: isPluginEffective("files"), onOpenFile: path => { void filesPanel.handleSelectFile(path); setPanel("files"); }, ...isPluginEffective("files") ? { onBrowseFiles: () => setPanel("files") } : {} } }} />;
 
   // Optional plugins declaring `<id>.stage` own an independent space (their panel, and for the Tavern its stage-rendered chats).
   const stagePlugins = pluginCatalog.filter(plugin =>

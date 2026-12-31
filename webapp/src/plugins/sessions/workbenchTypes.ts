@@ -247,6 +247,8 @@ export type TimelineRow =
       archivedForCompaction?: boolean;
       input?: Record<string, unknown>;
       output?: unknown;
+      /** What the model got to see: pictures read from files, screenshots. The bytes are asked for by id. */
+      pictures?: { id: string; name: string }[];
       /** The tool_judge plugin's verdict for this call, from the session journal (shown only while it is effective). */
       judge?: unknown;
     }

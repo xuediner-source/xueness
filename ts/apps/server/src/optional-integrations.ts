@@ -51,7 +51,7 @@ export const MAGPIE_ROUTES = [
   "GET /api/magpie/accounts", "POST /api/magpie/accounts/:id/:action", "GET /api/magpie/signin/agents", "POST /api/magpie/signin",
   "GET /api/magpie/signin/:id", "POST /api/magpie/signin/:id/cancel", "POST /api/magpie/signin/:id/callback", "GET /api/magpie/quotas",
   "GET /api/magpie/groups", "POST /api/magpie/groups", "POST /api/magpie/groups/:id", "DELETE /api/magpie/groups/:id",
-  "GET /api/magpie/models", "GET /api/magpie/usage",
+  "GET /api/magpie/models", "GET /api/magpie/usage", "GET /api/magpie/flights",
 ] as const;
 
 /** Routes the colab package answers; documented here for the route catalog. */

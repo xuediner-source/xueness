@@ -7,6 +7,8 @@ import { DesktopControl } from "@xueness/plugin-os_cua";
 type Row = Record<string, unknown>;
 
 export interface ControlQuestion { id: number; why?: string; what: string }
+/** What is done this moment; `x` and `y` are a place of the screen, in its own points. */
+export interface ControlStep { verb: string; name?: string; x?: number; y?: number }
 export interface ComputerControlOptions {
   /** Electron, over its private pipe; absent, there is no desktop to control. */
   bridge?: { request(message: Row, timeoutSeconds: number): Promise<Row> };
@@ -14,6 +16,8 @@ export interface ComputerControlOptions {
   waiting(sessionId: string): boolean;
   /** What the person is asked right now, when the capsule itself can take the answer. */
   question?(sessionId: string): ControlQuestion | null;
+  /** What is done this moment, where somebody can say it. */
+  step?(sessionId: string): ControlStep | null;
   title(sessionId: string): Promise<string>;
   answer?(sessionId: string, id: number, yes: boolean): void;
   /** A plugin works the computer, not a conversation. */
@@ -31,7 +35,13 @@ export function createComputerControl(options: ComputerControlOptions) {
   let timer: ReturnType<typeof setInterval> | null = null, shown = "", closed = false;
   const waits = (sid: string): boolean => { try { return options.waiting(sid); } catch { return false; } };
   const asked = (sid: string): Row | null => { try { const found = options.question?.(sid); return found ? { id: found.id, why: found.why ?? "", what: clean(found.what) } : null; } catch { return null; } };
-  const state = (sid: string): string => JSON.stringify([waits(sid), asked(sid)]);
+  const stepOf = (sid: string): Row | null => {
+    try {
+      const found = options.step?.(sid);
+      return found ? { verb: found.verb.slice(0, 20), name: clean(found.name ?? ""), ...(Number.isFinite(found.x) && Number.isFinite(found.y) ? { x: Math.round(found.x!), y: Math.round(found.y!) } : {}) } : null;
+    } catch { return null; }
+  };
+  const state = (sid: string): string => JSON.stringify([waits(sid), asked(sid), stepOf(sid)]);
   const send = async (message: Row): Promise<void> => { if (options.bridge && !closed) try { await options.bridge.request({ type: "computer-control", ...message }, CLEAR_SECONDS); } catch { /* the shell is busy or closing; the work goes on */ } };
   const show = (control: DesktopControl): Promise<void> => {
     const current = control.current();
@@ -45,8 +55,8 @@ export function createComputerControl(options: ComputerControlOptions) {
     // An approval is asked for and answered without a call of ours, so it is looked at while the strip is up.
     timer ??= setInterval(() => { const now = control.current(); if (now && state(now.sessionId) !== shown) void show(control); }, options.pollMs ?? 500);
     timer.unref?.();
-    const question = asked(sessionId);
-    return send({ active: true, sessionId, phase: current.phase, acting: current.acting, waiting: waits(sessionId), startedAt: current.startedAt, steps: current.steps, title: titles.get(sessionId) ?? "", ...(question ? { question } : {}) });
+    const question = asked(sessionId), step = stepOf(sessionId);
+    return send({ active: true, sessionId, phase: current.phase, acting: current.acting, waiting: waits(sessionId), startedAt: current.startedAt, steps: current.steps, title: titles.get(sessionId) ?? "", ...(question ? { question } : {}), ...(step ? { step } : {}) });
   };
   const control = new DesktopControl({ onChange: show });
   return {

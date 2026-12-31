@@ -30,6 +30,8 @@ export interface LifecycleOptions extends PublicSessionOptions {
   appendUserTurn?: (session: Session, text: string, request: Row, command?: { id: string; fingerprint: string }) => Promise<Session>;
   answerSession?: (session: Session, answer: string) => Promise<Session>;
   cancelTasks?: (sid: string) => Row[];
+  /** A compaction the person asked for, outside a run: is one under way here, and give it up. */
+  compaction?: { active(sid: string): boolean; cancel(sid: string): void };
   tasks?: (sid: string) => Row[];
   runQueue?: (session: Session, policy: RunPolicy, run: (s: Session) => Promise<Session>) => Promise<Session>;
   /** Applies the request's persistent-mode choice to the conversation before its run starts (planning plugin). */

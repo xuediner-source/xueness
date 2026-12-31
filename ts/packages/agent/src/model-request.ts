@@ -14,7 +14,7 @@ export async function performModelRequest(context: AgentContext, runner: AgentRu
   rebuild: RebuildRequest, now: () => number, stopped: () => boolean,
   onDiscardStream?: (stream: RequestStream, cause: "model_interrupt" | "cancelled") => void): Promise<{ response: Row; stream: RequestStream | null; request: ModelRequest }> {
   const extensions = runner.hooks.extensions ?? [], active = () => effectiveExtensions(context, extensions);
-  const propagate = context.enabled("sessions") && runner.hooks.propagateCancellation?.(context) === true;
+  const propagate = runner.hooks.propagateCancellation?.(context) !== false;
   const finiteDeadline = Number.isFinite(context.deadline);
   const timeout = finiteDeadline ? AbortSignal.timeout(Math.ceil(Math.max(0, (context.deadline - now()) * 1000))) : undefined;
   const signal = AbortSignal.any([timeout, propagate ? context.signal : undefined, context.hostSignal].filter((item): item is AbortSignal => !!item));

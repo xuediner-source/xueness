@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SCRIPT = fileURLToPath(new URL('./windows-ax-guard.ps1', import.meta.url));
-const START_MS = 12_000, ANSWER_MS = 4_000, FIELDS_MS = 12_000;
+const START_MS = 12_000, ANSWER_MS = 4_000, FIELDS_MS = 12_000, SIGHT_MS = 8_000;
 /** A look at a window does not wait longer than this for its password fields; what comes later is there for the next look. */
 const PATIENCE_MS = 900;
 /** What was found out about a field counts this long: "show password" turns one into the other, and a page still being built says no too early. */
@@ -80,6 +80,25 @@ export function createGuard({ start = startGuard, now = Date.now } = {}) {
       await Promise.race([answered, new Promise((resolve) => { timer = setTimeout(resolve, PATIENCE_MS); })]);
       clearTimeout(timer);
     },
+    /** What can be seen of a window that lies at `frame`: `{ nodes, truncated, dialog }`, or null when nobody could say. */
+    async sight(windowId, frame, most) {
+      const answer = await ask({ ask: 'sight', window: String(windowId), most, ...frame }, SIGHT_MS);
+      return Array.isArray(answer?.nodes) ? { nodes: answer.nodes, truncated: answer.truncated === true, dialog: answer.dialog ? String(answer.dialog) : '' } : null;
+    },
+    /** The screen at `frame`, no larger than `most`; null when the window (0: a whole screen) does not lie open there. */
+    async picture(windowId, frame, most) {
+      const answer = await ask({ ask: 'picture', window: String(windowId), most, ...frame }, SIGHT_MS);
+      return typeof answer?.png === 'string' && answer.width > 0 && answer.height > 0 ? { pngBase64: answer.png, width: answer.width, height: answer.height, bounds: { ...frame } } : null;
+    },
+    /** An element that `sight` has read, as it is now, in the words of the native reader; null when it is gone. */
+    async element(ref) {
+      const found = (await ask({ ask: 'element', id: runtimeId(ref) }, ANSWER_MS))?.element;
+      return found ? { ref, role: found.role, title: found.label ?? '', enabled: found.enabled !== false, focused: found.focused === true, password: found.password === true, ...(typeof found.value === 'string' ? { value: found.value } : {}), ...(typeof found.selected === 'boolean' ? { selected: found.selected } : {}) } : null;
+    },
+    async focus(ref) { return { ok: (await ask({ ask: 'focus', id: runtimeId(ref) }, ANSWER_MS))?.done === true }; },
+    async press(ref) { return { ok: (await ask({ ask: 'press', id: runtimeId(ref) }, ANSWER_MS))?.done === true }; },
+    /** Brings a minimised window back. */
+    async restore(windowId) { return (await ask({ ask: 'restore', window: String(windowId) }, ANSWER_MS))?.done === true; },
     async windowClass(windowId) { const answer = await ask({ ask: 'class', window: String(windowId) }, ANSWER_MS); return typeof answer?.class === 'string' ? answer.class : ''; },
     stop: drop,
   };

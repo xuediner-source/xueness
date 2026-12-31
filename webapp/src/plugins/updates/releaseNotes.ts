@@ -7,12 +7,13 @@ export type NewThing = { title: string; detail: string; /** The view it lives in
  * its id with each release: a new id is what brings the notice back once.
  */
 export const WHATS_NEW: { id: string; items: readonly NewThing[] } = {
-  id: "2026-12-28-2",
+  id: "2026-12-31",
   items: [
-    { title: "画室：一条看得懂的线", detail: "从你的话到一采、二采和成品，每一步的图都留在线上，用什么模型由你挑。以前画的搬进了「仓库」。到插件市场把画室更新到 1.3.0。", view: "marketplace" },
-    { title: "画完问你满不满意", detail: "不满意就写一句原因，文本模型先看图，再改提示词和参数重画。文本模型也在这台电脑上时，会和画图轮流用显存。" },
-    { title: "能接的模型服务更多", detail: "「设置 → 模型设置」多了 Gemini、Ollama、Bedrock、System One 决策模型，还有 Deepgram 和 ElevenLabs 语音转文字。" },
-    { title: "后台任务看得见", detail: "放到后台的命令和任务会列在对话右上角，点开能看命令的输出，也能停掉它。" },
-    { title: "后台命令不再被停掉", detail: "对话放着不动一阵子，还在跑的后台命令会继续跑。" },
+    { title: "测地线快了很多", detail: "话里有按钮名字的事，不等模型就直接做；Windows 上网页里的按钮也看得全了。到插件市场把测地线更新到 1.3.0。", view: "marketplace" },
+    { title: "在任何窗口里开口", detail: "按 Ctrl+Alt+G（Mac 上是 ⌃⌥G）叫出说话条，按住说、松开就做，不用先切回 Xueness。要先开启测地线。" },
+    { title: "点停止就停", detail: "正在进行的回答、命令和子智能体马上一起停下，已经写出来的内容会留着。" },
+    { title: "回到某一条消息", detail: "自己发的每条消息下面有「回到这里」，可以只还原文件、只回退对话，或者两样都退。" },
+    { title: "模型看过的图也看得到", detail: "模型读取的图片和截图会以缩略图留在对话里，点开就是大图。" },
+    { title: "归档可以一次删多个", detail: "在归档里选中几个对话一起删，或者全部删掉；删之前会问一次。" },
   ],
 };

@@ -38,6 +38,7 @@ export function parseCompactCommand(text: string, input?: ComposerInput): Manual
 export type ManualCompactOutcome =
   | { kind: 'compacted'; beforeTokens: number | null; afterTokens: number | null; summarized: number | null }
   | { kind: 'skipped' }
+  | { kind: 'stopped' }
   | { kind: 'failed'; message: string; running: boolean };
 
 const record = (value: unknown): Record<string, unknown> | null => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -55,7 +56,7 @@ export function readCompactReply(status: number, payload: unknown): ManualCompac
     return { kind: 'failed', message: detail, running: reason === 'run_in_progress' || reason === 'session_busy' };
   }
   if (!body) return { kind: 'failed', message: 'invalid JSON response', running: false };
-  if (body.compacted === false) return { kind: 'skipped' };
+  if (body.compacted === false) return { kind: body.reason === 'stopped' ? 'stopped' : 'skipped' };
   return { kind: 'compacted', beforeTokens: tokens(body.before), afterTokens: tokens(body.after), summarized: count(body.summarizedMessageCount) };
 }
 
@@ -74,6 +75,7 @@ export async function requestManualCompact(sessionId: string, instructions: stri
 
 /** One line for the session notice area. */
 export function manualCompactNotice(outcome: ManualCompactOutcome): string {
+  if (outcome.kind === 'stopped') return tr('已停止');
   if (outcome.kind === 'skipped') return tr('上下文已是最新，无需压缩');
   if (outcome.kind === 'failed') return outcome.running ? tr('请先停止运行，再压缩上下文。') : tf('上下文压缩失败：{0}', [outcome.message]);
   if (outcome.beforeTokens !== null && outcome.afterTokens !== null && outcome.beforeTokens > 0) {

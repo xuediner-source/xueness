@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
 import { t as tr, tf } from "../../i18n";
 import "./task-plan.css";
 
@@ -21,18 +21,25 @@ function StepMark({ status }: { status: string }) {
 
 /** Beyond this many steps the finished ones fold into one line. */
 const FOLD_FROM = 10;
+/** Small or whole is the person's choice for every conversation, until they choose again. */
+const SMALL = "xueness.task-plan.small";
+const readSmall = (): boolean => { try { return localStorage.getItem(SMALL) === "1"; } catch { return false; } };
+const keepSmall = (small: boolean): void => { try { if (small) localStorage.setItem(SMALL, "1"); else localStorage.removeItem(SMALL); } catch { /* It lasts as long as the page then. */ } };
 
-/** The steps of the current task under the latest message (planning.todos). */
+/** The steps of the current task under the latest message (planning.todos); small, only the step it is at. */
 export function TaskPlan({ todos, intro, running }: { todos: readonly unknown[]; intro?: string | null; running?: boolean }): React.JSX.Element | null {
-  const [open, setOpen] = useState(false), steps = planSteps(todos);
+  const [open, setOpen] = useState(false), [small, setSmall] = useState(readSmall), steps = planSteps(todos);
   if (!steps.length) return null;
   const done = steps.filter(step => step.status === "done"), fold = steps.length > FOLD_FROM && done.length > 2 && done.length < steps.length;
-  const shown = fold && !open ? steps.filter(step => step.status !== "done") : steps;
-  return <section className="xn-task-plan" aria-label={tr("任务清单")} data-running={running || undefined} data-testid="task-plan">
-    <header><p>{intro || tr("任务清单")}</p><span aria-label={tf("{0} / {1} 步", [done.length, steps.length])}>{done.length}/{steps.length}</span></header>
-    <ol>
+  const shown = fold && !open ? steps.filter(step => step.status !== "done") : steps, at = steps.find(step => step.status === "in_progress") ?? steps.find(step => step.status !== "done");
+  const resize = () => setSmall(value => { keepSmall(!value); return !value; }), words = tr(small ? "显示任务清单" : "收起");
+  return <section className="xn-task-plan" aria-label={tr("任务清单")} data-running={running || undefined} data-small={small || undefined} data-testid="task-plan">
+    <header>{small && <StepMark status={at ? at.status : "done"} />}<p title={small ? at?.text : undefined}>{small && at ? at.text : intro || tr("任务清单")}</p>
+      <span aria-label={tf("{0} / {1} 步", [done.length, steps.length])}>{done.length}/{steps.length}</span>
+      <button type="button" className="xn-task-plan__size" aria-expanded={!small} aria-label={words} title={words} onClick={resize}>{small ? <ChevronsUpDown size={15} aria-hidden="true" /> : <ChevronsDownUp size={15} aria-hidden="true" />}</button></header>
+    {!small && <ol>
       {fold && <li className="xn-task-plan__fold"><button type="button" aria-expanded={open} onClick={() => setOpen(value => !value)}><StepMark status="done" /><span>{tf("已完成 {0} 步", [done.length])}</span><ChevronRight size={14} aria-hidden="true" /></button></li>}
       {shown.map(step => <li key={step.id} data-status={step.status} aria-current={step.status === "in_progress" ? "step" : undefined}><StepMark status={step.status} /><span>{step.text}</span></li>)}
-    </ol>
+    </ol>}
   </section>;
 }

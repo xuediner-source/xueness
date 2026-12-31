@@ -633,8 +633,6 @@ Object.assign(messages, {
   "搜索会话": "Search chats",
   "输出内容": "Outputs",
   "打开工作区文件": "Open workspace files",
-  "暂无输出文件": "No output files yet",
-  "暂无工具来源": "No tool sources yet",
   "子智能体": "Subagents",
   "此计算机": "This computer",
   "我们应该在 {0} 中做些什么？": "What should we do in {0}?",
@@ -5053,18 +5051,20 @@ Object.assign(messages, {
   "正在自动重试，连上后这条会自己消失。": "Retrying by itself; this goes away once it is back.",
 });
 
-// What's new in 0.2.14.
+// What's new in 0.2.16.
 Object.assign(messages, {
-  "画室：一条看得懂的线": "The studio: one line you can read",
-  "从你的话到一采、二采和成品，每一步的图都留在线上，用什么模型由你挑。以前画的搬进了「仓库」。到插件市场把画室更新到 1.3.0。": "From your words to the first sampling, the second and the result, every step keeps its picture on the line, and you choose the models. Earlier pictures moved to the Gallery. Update the studio to 1.3.0 in the plugin marketplace.",
-  "画完问你满不满意": "It asks whether the picture pleases",
-  "不满意就写一句原因，文本模型先看图，再改提示词和参数重画。文本模型也在这台电脑上时，会和画图轮流用显存。": "If it does not, say why: the text model looks at the picture, changes the prompt and the settings, and draws again. A text model on this computer takes turns with the drawing for video memory.",
-  "能接的模型服务更多": "More model services",
-  "「设置 → 模型设置」多了 Gemini、Ollama、Bedrock、System One 决策模型，还有 Deepgram 和 ElevenLabs 语音转文字。": "Settings → Model settings now takes Gemini, Ollama, Bedrock, System One decision models, and speech to text from Deepgram and ElevenLabs.",
-  "后台任务看得见": "Background tasks in sight",
-  "放到后台的命令和任务会列在对话右上角，点开能看命令的输出，也能停掉它。": "Commands and jobs in the background are listed at the top right of a conversation. Open a command to read its output or to stop it.",
-  "后台命令不再被停掉": "Background commands keep running",
-  "对话放着不动一阵子，还在跑的后台命令会继续跑。": "Leave a conversation alone for a while and its background commands go on.",
+  "测地线快了很多": "Geodesic is much quicker",
+  "话里有按钮名字的事，不等模型就直接做；Windows 上网页里的按钮也看得全了。到插件市场把测地线更新到 1.3.0。": "When you name a button, it presses it without waiting for a model, and on Windows it now sees every button of a web page. Update Geodesic to 1.3.0 in the plugin marketplace.",
+  "在任何窗口里开口": "Speak from any window",
+  "按 Ctrl+Alt+G（Mac 上是 ⌃⌥G）叫出说话条，按住说、松开就做，不用先切回 Xueness。要先开启测地线。": "Press Ctrl+Alt+G (⌃⌥G on a Mac) for the talk bar: hold it and speak, let go and it is done, without switching back to Xueness. Geodesic has to be on.",
+  "点停止就停": "Stop means stop",
+  "正在进行的回答、命令和子智能体马上一起停下，已经写出来的内容会留着。": "The answer, the commands and the sub-agents under way end at once. What was already written stays.",
+  "回到某一条消息": "Back to one of your messages",
+  "自己发的每条消息下面有「回到这里」，可以只还原文件、只回退对话，或者两样都退。": "Each message you sent has “Back to here” below it: put back the files, the conversation, or both.",
+  "模型看过的图也看得到": "See the pictures the model read",
+  "模型读取的图片和截图会以缩略图留在对话里，点开就是大图。": "Pictures and screenshots a model reads stay in the conversation as thumbnails. Click one to see it in full.",
+  "归档可以一次删多个": "Delete many archived conversations at once",
+  "在归档里选中几个对话一起删，或者全部删掉；删之前会问一次。": "Choose several in the archive, or all of them. It asks once before it deletes.",
 });
 
 // Files that open, and the right mouse button.

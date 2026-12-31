@@ -28,6 +28,7 @@ export * from "./lifecycle-api.ts";
 export { recoverInterruptedSessions } from "./run-recovery.ts";
 export * from "./run-validation.ts";
 export * from "./run-errors.ts";
+export { stopInterrupts } from "./run-turn.ts";
 export * from "./completion-policy.ts";
 export * from "./turn-runtime.ts";
 export * from "./steering-runtime.ts";

@@ -179,7 +179,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   const tavernRoleplay = createOptionalTavernRoleplay({ stateDir: options.stateDir, enabled, env: process.env, ...options.allowReal === true ? {
     text: (provider, prompt, signal, maxOutputTokens) => requestAuxiliaryText(provider, prompt, signal, { admission: auxiliaryModelAdmission(options.stateDir), maxOutputTokens, timeoutMs: 180_000, maxChars: 40_000 }) } : {} });
   const computer = createComputerControl({ ...(options.desktopBridge ? { bridge: options.desktopBridge } : {}), waiting: (sid) => sid === GEODESIC_SESSION ? !!geodesic.working()?.question : agent.liveApprovals.waiting(sid).length > 0,
-    question: (sid) => sid === GEODESIC_SESSION ? geodesic.working()?.question ?? null : null, answer: (_sid, id, yes) => geodesic.answer(id, yes), plugin: (sid) => sid === GEODESIC_SESSION ? "geodesic" : null,
+    question: (sid) => sid === GEODESIC_SESSION ? geodesic.working()?.question ?? null : null, step: (sid) => sid === GEODESIC_SESSION ? geodesic.working()?.step ?? null : null, answer: (_sid, id, yes) => geodesic.answer(id, yes), plugin: (sid) => sid === GEODESIC_SESSION ? "geodesic" : null,
     title: async (sid) => { if (sid === GEODESIC_SESSION) { const work = geodesic.working(); return work ? [work.by, work.title].filter(Boolean).join("：") : ""; } const session = await store.load(sid); return String(session.title || session.task || ""); },
     // The same stop as in the conversation; then what is under way is broken off at once.
     stop: async (sid) => { if (sid === GEODESIC_SESSION) { geodesic.stop(); return; } await sessions.dispatch("POST", ["api", "sessions", sid, "stop"], {}, {}); agent.cancel(sid); } });
@@ -205,7 +205,7 @@ export async function createApplicationApi(options: ApplicationApiOptions): Prom
   /** A task is running in this folder or below it. */
   const busyRoot = (root: string): boolean => [...running].some((sid) => { try { const at = store.readJournal(sid).root; return typeof at === "string" && within(resolve(at), resolve(root)); } catch { return false; } });
   const lifecycle: LifecycleOptions = { store, stateDir: options.stateDir, enabled, allowReal: options.allowReal === true,
-    approvals, liveApprovals: agent.liveApprovals, running, activeContext, resolveProvider: agent.resolveProvider, createRunner: agent.createRunner, knownTools: agent.knownTools, tasks: (sid) => taskRegistry.list(sid),
+    approvals, liveApprovals: agent.liveApprovals, running, activeContext, resolveProvider: agent.resolveProvider, createRunner: agent.createRunner, compaction: agent.compaction, knownTools: agent.knownTools, tasks: (sid) => taskRegistry.list(sid),
     supports: (session, request) => agent.supports(session, request), goalView: publicGoal, presentation: (session) => tavernRoleplay.presentation(session as Record<string, unknown>) ?? ensemble.speaker(session), settings: () => loadSettings(options.stateDir), applyPersistent, runQueue: (session, _policy, run) => run(session), checkRemote: integrations.checkRemote };
   const attachmentOptions = { store, stateDir: options.stateDir, webRuns: options.webRuns, projectDir, enabled,
     allowedRoots, documentText: () => documentReader(enabled) };

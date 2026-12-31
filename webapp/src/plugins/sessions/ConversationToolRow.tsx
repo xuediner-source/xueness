@@ -22,6 +22,8 @@ import { BrowserToolStep } from '../browser/BrowserToolStep';
 import { osCuaStep } from '../os_cua/osCuaStepView';
 import { OsCuaToolStep } from '../os_cua/OsCuaToolStep';
 import type { Tool } from './conversationTypes';
+import { ToolPictures } from './ToolPictures';
+import { uniquePictures } from './seenPictures';
 
 
 /** A file target: the shared file chip, its folder relative to the workspace; the full path on hover. */
@@ -180,10 +182,11 @@ export function ToolGroup({ rows, groupKey, rowKeys, forceOpen = false, children
   const disclosure = useDisclosure(`tool-group:${groupKey}`, false);
   const open = disclosure.open || forceOpen;
   const label = rows.every(row => row.name === 'read') ? tf('读取了 {0} 个文件', [rows.length]) : tf('查看了 {0} 项', [rows.length]);
-  return <details className="xn-zc-tool xn-zc-tool-group" open={open} onToggle={disclosure.onToggle} data-row-keys={rowKeys?.join(' ')} data-testid="timeline-tool-group">
+  const looked = open ? [] : uniquePictures(rows);
+  return <><details className="xn-zc-tool xn-zc-tool-group" open={open} onToggle={disclosure.onToggle} data-row-keys={rowKeys?.join(' ')} data-testid="timeline-tool-group">
     <summary><Search size={16} /><span className="xn-zc-kind">{label}</span><ChevronRight size={16} className="xn-zc-chevron" /></summary>
     {open && <div className="xn-zc-tool-group__rows">{children}</div>}
-  </details>;
+  </details>{looked.length > 0 && <ToolPictures pictures={looked} />}</>;
 }
 
 function Payload({ text }: { text: string }) {

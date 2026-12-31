@@ -1,9 +1,23 @@
 @layer plugins {
-.xn-context-compaction-status { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--fg-muted); font-size: 13px; font-weight: 400; line-height: 1.6; vertical-align: middle; }
-.xn-context-compaction-status > svg { flex: 0 0 17px; opacity: .8; }
-.xn-context-compaction-status[data-state="running"] > span { color: color-mix(in srgb, var(--fg-muted) 70%, var(--bg-panel)); animation: xn-compact-breathe 2.4s ease-in-out infinite; }
+.xn-context-compaction-status { display: flex; align-items: center; gap: 14px; box-sizing: border-box; width: 100%; min-width: 0; color: var(--fg-muted); font-size: 13px; font-weight: 400; line-height: 1.6; }
+/* The line on both sides of the words. While it runs, light travels along it to the middle. */
+.xn-context-compaction-status::before, .xn-context-compaction-status::after { content: ""; flex: 1 1 24px; min-width: 16px; height: 1px; background: var(--border); }
+.xn-context-compaction-status__words { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 8px; min-width: 0; }
+.xn-context-compaction-status svg { flex: none; opacity: .85; }
+.xn-context-compaction-status[data-state="running"]::before, .xn-context-compaction-status[data-state="running"]::after { background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--fg) 62%, transparent), transparent) no-repeat -90% 0 / 45% 100%, var(--border); animation: xn-compact-in 1.9s cubic-bezier(.5, .1, .7, .6) infinite; }
+.xn-context-compaction-status[data-state="running"]::after { transform: scaleX(-1); }
+.xn-context-compaction-status[data-state="running"] .xn-context-compaction-status__words > span { background: linear-gradient(100deg, var(--fg-muted) 0 38%, var(--fg) 50%, var(--fg-muted) 62% 100%) 100% 0 / 260% 100%; background-clip: text; -webkit-background-clip: text; color: transparent; animation: xn-compact-shine 2.4s linear infinite; }
+.xn-context-compaction-status[data-state="running"] svg path:nth-child(2) { animation: xn-compact-down 1.9s ease-in-out infinite; }
+.xn-context-compaction-status[data-state="running"] svg path:nth-child(4) { animation: xn-compact-up 1.9s ease-in-out infinite; }
 .xn-zc-compaction { display: flex; align-items: center; min-width: 0; padding: 9px 0; margin: 2px 0 10px; }
 .xn-zc-compaction::before, .xn-zc-compaction::after { display: none; }
-@keyframes xn-compact-breathe { 50% { opacity: .6; } }
-@media (prefers-reduced-motion: reduce) { .xn-context-compaction-status[data-state="running"] > span { animation: none; } }
+@keyframes xn-compact-in { to { background-position: 190% 0, 0 0; } }
+@keyframes xn-compact-shine { from { background-position: 100% 0; } to { background-position: -30% 0; } }
+@keyframes xn-compact-down { 55%, 80% { transform: translateY(2.6px); } }
+@keyframes xn-compact-up { 55%, 80% { transform: translateY(-2.6px); } }
+@media (prefers-reduced-motion: reduce) {
+  .xn-context-compaction-status[data-state="running"]::before, .xn-context-compaction-status[data-state="running"]::after { background: var(--border); animation: none; }
+  .xn-context-compaction-status[data-state="running"] svg path { animation: none; }
+  .xn-context-compaction-status[data-state="running"] .xn-context-compaction-status__words > span { background: none; color: inherit; animation: none; }
+}
 }

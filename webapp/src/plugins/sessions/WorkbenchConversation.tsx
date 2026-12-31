@@ -47,7 +47,6 @@ const LocalRuntimeMonitor = lazy(() => import('../providers/LocalRuntimeMonitor'
 const RequestTiming = lazy(() => import('../providers/LocalRuntimeMonitor').then(module => ({ default: module.RequestTiming })));
 const SessionQueue = lazy(() => import('./SessionQueue').then(module => ({ default: module.SessionQueue })));
 const QueueWithdrawalRecovery = lazy(() => import('./SessionQueue').then(module => ({ default: module.QueueWithdrawalRecovery })));
-const SessionContextPane = lazy(() => import('./SessionContextPane').then(module => ({ default: module.SessionContextPane })));
 const ConnectorNotice = lazy(() => import('../mcp/ConnectorNotice').then(module => ({ default: module.ConnectorNotice })));
 const HookNotice = lazy(() => import('../hooks/HookNotice').then(module => ({ default: module.HookNotice })));
 const McpElicitation = lazy(() => import('../mcp/ElicitationForm').then(module => ({ default: module.McpElicitation })));
@@ -57,7 +56,6 @@ const QuestionResume = lazy(() => import('./PendingQuestion').then(module => ({ 
 // From the downloaded model monitor package; mounted only while that plugin is effective.
 const ModelMonitorHome = optionalComponent<{ sessionId?: string; providerId?: string; requestedModel?: string; providerName?: string; running?: boolean; onOpenHistory: () => void }>('model_monitor', 'ModelMonitorHome');
 /** Also mounted as the workbench's subagents panel, so both share this one lazy wrapper. */
-export const SubagentSidePane = lazy(() => import("../subagents/SubagentSidePane").then(module => ({ default: module.SubagentSidePane })));
 const BackgroundTasksBar = lazy(() => import("../subagents/BackgroundTasksBar"));
 const ConversationShareDialog = lazy(() => import('./ConversationSharing').then(module => ({ default: module.ConversationShareDialog })));
 const GoalEditorDialog = lazy(() => import('../planning/GoalEditorDialog').then(module => ({ default: module.GoalEditorDialog })));
@@ -119,16 +117,24 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
   modelRecovery, onSend, openSettings }: WorkbenchConversationProps) {
   const { busy, runError, runRequestSessions, stoppingSessions, queueError, queueCancelling, queueSubmittingSessions, queueContinuingSessions } = activity;
   const { rows, olderTranscript, loadOlderTranscript, displayTimelineRows, compactionMarker, conversationFindRequest, loadActive, sessionCommands, primaryQuestionTransport } = data;
-  const { handleApprove, handleApproveAll, handleReject, handleAllowProject, handleAllowSession, handleQuestionSubmitted, handleRetryTool, handleMessageEdit, handleMessageFeedback, handleRetryRun, handleStop, handleReplyAction, handleRewind } = runActions;
+  const { handleApprove, handleApproveAll, handleReject, handleAllowProject, handleAllowSession, handleQuestionSubmitted, handleRetryTool, handleMessageEdit, handleMessageFeedback, handleRetryRun, handleStop, handleReplyAction, handleRewind, handleReturnTo } = runActions;
   // Each snapshot is a new object; keep the same value while its content is unchanged so turns do not re-render.
   const presentationKey = JSON.stringify(session.presentation ?? null), versionsKey = JSON.stringify(session.reply_versions ?? null);
   const presentation = useMemo(() => session.presentation ?? null, [presentationKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const replyVersions = useMemo(() => session.reply_versions ?? null, [versionsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const fillSuggestion = useCallback((text: string) => appendTextToComposer(session.id, text, session.root), [appendTextToComposer, session.id, session.root]);
+  // The words of the message one went back to wait in the composer, to be changed and sent again.
+  const returnTo = useCallback(async (row: Parameters<typeof handleReturnTo>[0], choice: Parameters<typeof handleReturnTo>[1]) => {
+    const done = await handleReturnTo(row, choice);
+    if (done && choice.conversation) fillSuggestion((row.displayText ?? row.text).trim());
+    return done;
+  }, [handleReturnTo, fillSuggestion]);
   // Between sending and the host's first word about the new turn, everything on show still belongs to the turn before.
   const startingTurn = activeSessionRunning && session.status !== 'running' && session.streaming?.status !== 'streaming';
   const pendingToolIds = useMemo(() => new Set((session.pending ?? []).map(item => item.tool_call_id)), [session.pending]);
   const handleForkRow = useCallback((row: { turnId?: string }) => beginFork(row.turnId && /^turn-[1-9][0-9]*$/u.test(row.turnId) ? Number(row.turnId.slice(5)) : undefined), [beginFork]);
+  // `/compact` is no run, yet it can be stopped like one.
+  const condensing = session.compacting === true || queueError?.sessionId === session.id && queueError.compact === 'running';
   const selectionActionsDisabled = busy || activeSessionRunning;
   const renderSelectionAction = useCallback((selection: ConversationTextSelection) => (
     <ConversationSelectionActions key={`${selection.rowKey}:${selection.text}`} selection={selection}
@@ -216,6 +222,7 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
               replyVersions={session?.id === activeId ? replyVersions : null}
               onReplyAction={!busy && !activeSessionRunning ? handleReplyAction : undefined}
               onRewind={!busy && !activeSessionRunning ? handleRewind : undefined}
+              onReturnTo={!busy && !activeSessionRunning && !session.compacting ? returnTo : undefined}
               onUseSuggestion={!activeSessionRunning ? fillSuggestion : undefined}
               onFork={!busy && !activeSessionRunning ? handleForkRow : undefined}
               renderSelectionAction={renderSelectionAction} />
@@ -271,6 +278,7 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
               autoCheck={!activeSessionRunning} onRefresh={handleRefreshAll} onOpenSession={selectSession} />
             <Composer
               {...composer}
+              running={composer.running || condensing}
               {...bot ? { startActions: undefined, controls: isPluginEffective('voice') ? <BotVoice name={session.presentation!.assistant.name} running={activeSessionRunning} settling={queueSubmittingSessions.has(session.id) || queueContinuingSessions.has(session.id)} onKeep={fillSuggestion} geodesic={isPluginEffective('geodesic')} disabled={composerDisabled}
                 onSend={(text, now) => onSend(text, undefined, undefined, now ? 'startNow' : undefined)} onStop={handleStop} onOpenSettings={() => openSettings('helpers')} /> : undefined } : {}}
               draftKey={`session:${session.id}`}
@@ -295,11 +303,5 @@ export function WorkbenchConversation({ session, activeId, isPluginEffective, ef
           </div>
           {contextSidepaneOpen && bot && <BotPane session={session} onOpen={selectSession} onPage={() => setPanel('ensemble')} onClose={() => setContextSidepaneOpen(false)}
             {...isPluginEffective('files') ? { onOpenFile: (path: string) => { void handleSelectFile(path); setPanel('files'); }, onBrowseFiles: () => setPanel('files') } : {}} />}
-          {contextSidepaneOpen && !bot && <Suspense fallback={null}><SessionContextPane key={session.id} session={session} rows={displayTimelineRows}
-            filesEnabled={isPluginEffective('files')} onOpenFile={path => { void handleSelectFile(path); setPanel('files'); }}
-            onBrowseFiles={isPluginEffective('files') ? () => setPanel('files') : undefined} onClose={() => setContextSidepaneOpen(false)}
-            subagents={isPluginEffective('subagents') && !lightweightLayout ? <Suspense fallback={null}><SubagentSidePane
-              sessionId={session.id} mode="summary" activeRuntimeProfile={activeRuntimeProfile} subagentsEnabled={isPluginEffective('subagents')}
-              onOpenTasks={() => setPanel('subagents')} /></Suspense> : undefined} /></Suspense>}
   </FileReferences>;
 }

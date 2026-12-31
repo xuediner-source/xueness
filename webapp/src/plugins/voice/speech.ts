@@ -58,6 +58,10 @@ export class Listener {
     if ((this.patient || this.quietMs < PAUSE_MS) && this.kept.length * STEP_MS < MOST_MS) return null;
     return this.finish();
   }
+  /** How long nobody has spoken, while a sentence is going on. */
+  get pausedMs(): number { return this.speaking ? this.quietMs : 0; }
+  /** Grows with every bit of voice: the same number means that nothing was said since. */
+  get voice(): number { return this.voicedMs; }
   /** What was said so far, while it is still going on. */
   soFar(): Int16Array | null { return this.speaking && this.voicedMs >= LEAST_MS ? pcm(this.kept) : null; }
   /** Ends the sentence now, also without a pause. */

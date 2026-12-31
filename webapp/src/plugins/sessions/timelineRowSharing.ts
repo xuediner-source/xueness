@@ -84,7 +84,7 @@ function isEqualTimelineRow(a: TimelineRow, b: TimelineRow): boolean {
       && a.streamId === b.streamId && a.startedAt === b.startedAt && a.endedAt === b.endedAt && a.interrupted === b.interrupted;
   }
   if (a.kind === "tool" && b.kind === "tool") {
-    if (a.turnId !== b.turnId || a.toolCallId !== b.toolCallId || a.name !== b.name || a.subject !== b.subject || a.status !== b.status || a.error !== b.error || a.errorCode !== b.errorCode || a.archivedForCompaction !== b.archivedForCompaction) return false;
+    if (a.turnId !== b.turnId || a.toolCallId !== b.toolCallId || a.name !== b.name || a.subject !== b.subject || a.status !== b.status || a.error !== b.error || a.errorCode !== b.errorCode || a.archivedForCompaction !== b.archivedForCompaction || a.pictures?.length !== b.pictures?.length) return false;
     if (!shallowEqualRecords(a.input, b.input)) return false;
     if (a.output !== b.output) {
       if (typeof a.output === "object" && typeof b.output === "object" && a.output !== null && b.output !== null) {

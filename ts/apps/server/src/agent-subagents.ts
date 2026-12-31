@@ -224,13 +224,15 @@ export async function executeChild(host: ChildRunHost, input: Row, taskId: strin
   const hooks = { ...base, async tools(context: Parameters<typeof base.tools>[0]) { return (await base.tools(context)).filter((tool) => isDict(tool.function) && policy.allowed(String(tool.function.name))); } };
   const runner = new AgentRunner({ root, store, stateDir: host.stateDir, provider, toolBridge: bridge, hooks, hostSignal: host.hostSignal });
   const started = performance.now();
+  // Its caller tells of a stop by a question, not by a signal; asked often, so that a request or a command of the child is given up at once.
+  const halt = new AbortController(), watch = setInterval(() => { if (isCancelled()) { clearInterval(watch); halt.abort(); } }, 100); watch.unref();
   let runError = false;
   try {
     await store.save(child);
     drainCoordination();
     if (!isCancelled()) {
       const budget = configuredBudget(host.stateDir);
-      try { await runner.run(child, { maxSteps: budget.steps, maxWallSeconds: budget.wall, maxChars: 24000, shouldStop: () => isCancelled() || pauseRequested(), onStep: (steps) => { drainCoordination(); run.steps = steps; } }); }
+      try { await runner.run(child, { maxSteps: budget.steps, maxWallSeconds: budget.wall, maxChars: 24000, signal: halt.signal, shouldStop: () => isCancelled() || pauseRequested(), onStep: (steps) => { drainCoordination(); run.steps = steps; } }); }
       catch { runError = true; }
     }
     if (isCancelled()) { child.status = "stopped"; (child.delegation as Row).cancelled = true; }
@@ -238,7 +240,7 @@ export async function executeChild(host: ChildRunHost, input: Row, taskId: strin
     else if (runError) { child.status = "paused"; child.pause_reason = "child execution interrupted; explicit recovery required"; }
     (child.delegation as Row).endedAt = Date.now() / 1000;
     await store.save(child);
-  } catch { runError = true; }
+  } catch { runError = true; } finally { clearInterval(watch); }
   const stopped = isCancelled();
   const summary = pySlice(childSummary(child as Row), SUBAGENT_SUMMARY_MAX);
   const ok = !stopped && !runError && child.status === "completed";

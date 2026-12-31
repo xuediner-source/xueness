@@ -8,5 +8,17 @@ body[data-state="act"] i{animation:breathe 1.6s steps(20,jump-none) infinite alt
 body[data-state="look"] i{opacity:.55}
 body[data-state="stopping"] i,body[data-leaving] i{opacity:0;animation:none}
 @keyframes breathe{from{opacity:.62}to{opacity:1}}
-@media(prefers-reduced-motion:reduce){body[data-state="act"] i{animation:none}}
-</style></head><body><i></i></body></html>
+/* Where the next step goes: an electron flies there, and its orbit closes round the place. */
+#mark{position:fixed;left:-36px;top:-36px;width:72px;height:72px;overflow:visible;opacity:0;transition:transform .26s cubic-bezier(.3,.7,.2,1),opacity .3s .1s}
+#mark[data-on]{opacity:1;transition:transform .26s cubic-bezier(.3,.7,.2,1),opacity .05s}
+#mark ellipse{fill:none;stroke:rgb(var(--light)/.95);stroke-width:2;filter:drop-shadow(0 0 4px rgb(var(--light)/.8))}
+#mark circle{fill:#fff;stroke:rgb(var(--light));stroke-width:2;offset-path:path("M6 36a30 13 0 1 0 60 0a30 13 0 1 0 -60 0");filter:drop-shadow(0 0 5px rgb(var(--light)))}
+#mark[data-on="a"] g{animation:close-a .42s .12s cubic-bezier(.2,.8,.2,1) both}
+#mark[data-on="b"] g{animation:close-b .42s .12s cubic-bezier(.2,.8,.2,1) both}
+#mark[data-on] circle{animation:orbit .8s linear infinite}
+@keyframes close-a{from{transform:scale(1.9);opacity:.2}}
+@keyframes close-b{from{transform:scale(1.9);opacity:.2}}
+@keyframes orbit{to{offset-distance:100%}}
+#mark g{transform-origin:36px 36px}
+@media(prefers-reduced-motion:reduce){body[data-state="act"] i,#mark g,#mark circle{animation:none!important}#mark{transition:opacity .2s!important}}
+</style></head><body><i></i><svg id="mark" viewBox="0 0 72 72" aria-hidden="true"><g><g style="transform:rotate(-24deg);transform-origin:36px 36px;animation:none"><ellipse cx="36" cy="36" rx="30" ry="13"/><circle r="4"/></g></g></svg></body></html>
