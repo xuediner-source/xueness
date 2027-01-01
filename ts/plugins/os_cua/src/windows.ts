@@ -63,7 +63,8 @@ export function createWindowsAdapter(ctx: Context, enabled: () => boolean, scope
     captureScreen: (options, signal) => run<ScreenCapture>({ command: "screenshot", ...options, ...(scope.boxes ? { quick: true } : {}) }, signal),
     inspectWindow: async (windowId, signal, options) => { const view = await run<OsSnapshot>({ command: "snapshot", windowId, ...(options?.filter ? { filter: options.filter } : {}), ...(options?.query ? { query: options.query } : {}), ...(options?.rid ? { rid: options.rid } : {}), ...(scope.boxes ? { boxes: true, maxNodes: scope.boxes } : {}) }, signal); return { ...view, window: withProgram(view.window) }; },
     readWords: (windowId, signal) => run<OsWords>({ command: "words", windowId }, signal),
-    performInput: (action, signal, options) => run<OsInputOutcome>({ command: "input", action, ...(options?.quick ? { quick: true } : {}), ...(scope.browserInput ? { browsers: true } : {}) }, signal),
+    // Geodesic looks at the window again by itself and waits until that stands still, so waiting here as well is time lost.
+    performInput: (action, signal, options) => run<OsInputOutcome>({ command: "input", action, ...(options?.quick || scope.browserInput ? { quick: true } : {}), ...(scope.browserInput ? { browsers: true } : {}) }, signal),
     listApps: (signal) => run<OsApp[]>({ command: "apps" }, signal),
     listRunningApps: (signal) => run<OsRunningApp[]>({ command: "running_apps" }, signal),
     openApp: (name, signal) => run<OsOpenedApp>({ command: "open_app", name, ...(scope.browserInput ? { reuse: true } : {}) }, signal),
