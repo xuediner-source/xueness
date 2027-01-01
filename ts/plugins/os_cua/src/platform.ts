@@ -50,7 +50,7 @@ export type OsInputAction =
   | ({ type: "mouse_move"; x?: number; y?: number; ref?: string } & Common & Coords)
   | ({ type: "mouse_down"; x?: number; y?: number; ref?: string; button?: "left" | "right" | "middle"; modifiers?: KeyModifier[] } & Common & Coords)
   | ({ type: "mouse_up"; x?: number; y?: number; ref?: string; button?: "left" | "right" | "middle"; modifiers?: KeyModifier[] } & Common & Coords)
-  | ({ type: "wait"; seconds?: number } & Common);
+  | ({ type: "wait"; seconds?: number; text?: string; textGone?: string } & Common);
 
 /**
  * What an adapter receives: refs resolved by the plugin. An adapter with `elementActions` gets the element's
@@ -113,14 +113,24 @@ export interface OsSnapshotNode {
   box?: OsBounds;
   focused?: boolean; actions?: string[];
   value?: string; toggle?: string; selected?: boolean; expanded?: boolean; password?: boolean;
+  /** How far something that scrolls is scrolled, in percent. */
+  scroll?: number;
+  /** Found by its words although it is out of view. */
+  offscreen?: boolean;
+  /** The top of an open menu or drop-down list, which is a window of its own over this one. */
+  popup?: boolean;
 }
 export interface OsSnapshot {
   window: OsWindow;
   nodes: OsSnapshotNode[];
   truncated: boolean;
+  /** How many elements had the words that were looked for. */
+  matches?: number;
   /** A dialog the window owns that takes input instead of it (a modal message box, a file dialog). */
   dialog?: OsWindow;
 }
+/** Words read from the picture of a window, by language: lines of words, each with its text and its place in the window. */
+export interface OsWords { bounds: OsBounds; readings: { language: string; lines: [text: string, x: number, y: number, w: number, h: number][][] }[] }
 /** An installed application as the Start menu lists it, and what opening one did. */
 export interface OsApp { name: string }
 export interface OsRunningApp { pid: number; name: string; active: boolean; windowCount: number }
@@ -138,6 +148,8 @@ export interface OsAccessStatus {
   message?: string;
 }
 export type SnapshotFilter = "all" | "interactive";
+/** `query`: only elements with these words, also out of view. `rid`: one element with what is in it and its text in full. */
+export interface InspectOptions { filter?: SnapshotFilter; query?: string; rid?: string }
 
 /**
  * What a plugin of the host may do beyond the chat's own tools. Browser windows take no input from a chat (owner decision,
@@ -156,8 +168,13 @@ export interface OsAdapterPort {
   elementActions?: boolean;
   listWindows(signal?: AbortSignal, options?: { app?: string; includeMinimized?: boolean }): Promise<OsWindow[]>;
   captureScreen(options: { windowId?: string; displayId?: string; region?: OsRegion }, signal?: AbortSignal): Promise<ScreenCapture>;
-  inspectWindow?(windowId: string, signal?: AbortSignal, options?: { filter?: SnapshotFilter }): Promise<OsSnapshot>;
-  performInput(action: AdapterInputAction, signal?: AbortSignal): Promise<OsInputOutcome>;
+  /** `inspectWindow` takes `query` and `rid`; without it the plugin looks through what was read. */
+  deepInspect?: boolean;
+  inspectWindow?(windowId: string, signal?: AbortSignal, options?: InspectOptions): Promise<OsSnapshot>;
+  /** The words in the picture of a window, read on this computer. */
+  readWords?(windowId: string, signal?: AbortSignal): Promise<OsWords>;
+  /** `quick`: another step follows at once, so the adapter need not wait for the window to come to rest. */
+  performInput(action: AdapterInputAction, signal?: AbortSignal, options?: { quick?: boolean }): Promise<OsInputOutcome>;
   /** Installed applications by Start-menu name, running GUI processes, and opening one by its exact name. */
   listApps?(signal?: AbortSignal): Promise<OsApp[]>;
   listRunningApps?(signal?: AbortSignal): Promise<OsRunningApp[]>;

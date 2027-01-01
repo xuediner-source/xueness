@@ -40,6 +40,12 @@
       "concurrencySafe": false
     },
     {
+      "name": "os_batch",
+      "gate": "exec",
+      "mutating": true,
+      "concurrencySafe": false
+    },
+    {
       "name": "os_snapshot",
       "gate": "exec",
       "mutating": false,
@@ -76,6 +82,26 @@
       "nameEn": "Targeted clicks (with modifiers/counts), drag, vertical/horizontal scroll, mouse move/down/up, key chords/hold, wait and Unicode input"
     },
     {
+      "id": "os_cua.batch",
+      "name": "一次调用连续完成同一窗口里的多个步骤，出错或窗口失去前台就停下",
+      "nameEn": "Several steps in one window in one call; it stops at the first failure or when the window loses the foreground"
+    },
+    {
+      "id": "os_cua.popups",
+      "name": "读取并操作右键菜单、下拉列表等弹出层",
+      "nameEn": "Read and use context menus, drop-down lists and other pop-ups over a window"
+    },
+    {
+      "id": "os_cua.find",
+      "name": "按文字查找控件（包括滚出画面的）、读取单个控件的全文、等待文字出现或消失",
+      "nameEn": "Find controls by their text, also out of view; read one control in full; wait for text to appear or go"
+    },
+    {
+      "id": "os_cua.read_words",
+      "name": "程序不提供界面信息时，用本机的 Windows 文字识别读出画面里的字和位置，可按位置点击（不上传）",
+      "nameEn": "Where a program tells nothing about its window, the words in its picture are read on this computer with Windows' own text recognition, with the points to click them at"
+    },
+    {
       "id": "os_cua.windows",
       "name": "可见窗口列表（含按应用过滤与最小化状态）、目标聚焦与坐标换算",
       "nameEn": "Visible windows (with app filter and minimized flag), verified focus and coordinate mapping"
@@ -87,8 +113,8 @@
     },
     {
       "id": "os_cua.platform_ports",
-      "name": "macOS 14+ 原生适配器，及 Windows 10+ Native N-API 双引擎与 PowerShell UIA 自动回退",
-      "nameEn": "macOS 14+ native adapter and Windows 10+ native N-API dual-engine with automatic PowerShell UIA fallback"
+      "name": "macOS 14+ 原生适配器，及 Windows 10+ UI Automation 引擎（整窗一次读取，随包预编译）",
+      "nameEn": "macOS 14+ native adapter and a Windows 10+ UI Automation engine that reads a window at once and ships compiled"
     },
     {
       "id": "os_cua.evidence",
@@ -197,11 +223,9 @@
     "native/Input.swift",
     "native/windows-worker.ps1",
     "native/windows-cua.cs",
-    "native/windows-ax-worker.mjs",
-    "native/windows-ax-png.mjs",
-    "native/windows-ax-guard.mjs",
-    "native/windows-ax-guard.ps1",
+    "native/windows-tree.cs",
     "native/windows-sight.cs",
-    "native/ax_native.node"
+    "native/windows-words.cs",
+    "native/windows-words.ps1"
   ]
 }

@@ -49,6 +49,20 @@ export class RefBooks {
     return previous;
   }
 
+  /** Gives refs to elements of a part of the window and keeps them usable beside those of the latest whole view. */
+  join(key: string, nodes: OsSnapshotNode[]): void {
+    const book = this.#books.get(key) ?? { byRid: new Map<string, string>(), next: 0, view: null };
+    const byRef = book.view?.byRef ?? new Map<string, OsSnapshotNode>();
+    for (const node of nodes) {
+      let ref = node.rid ? book.byRid.get(node.rid) : undefined;
+      // Without an id of its own an element goes by a new ref, never by one that names another element.
+      if (!ref) { ref = "w" + Math.min(book.next++, MAX_REF); if (node.rid) book.byRid.set(node.rid, ref); }
+      node.ref = ref; byRef.set(ref, node);
+    }
+    book.view ??= { nodes: [], byRef, filter: "all", stable: false };
+    this.#books.set(key, book);
+  }
+
   view(key: string): View | null { return this.#books.get(key)?.view ?? null; }
   node(key: string, ref: string): OsSnapshotNode | undefined { return this.#books.get(key)?.view?.byRef.get(ref); }
   forget(key: string): void { this.#books.delete(key); }

@@ -58,13 +58,18 @@ function render(role: string, name: string, node: Node, depth: number): string {
   if (name) head += " " + pyJsonDumps(name);
   const flags: string[] = [];
   if (typeof node.ref === "string" && REF.test(node.ref)) flags.push("ref=" + node.ref);
+  if (node.clickable === true) flags.push("clickable");
+  if (node.layer === true) flags.push("open over the page");
   if (node.disabled === true) flags.push("disabled");
   if (node.checked === true) flags.push("checked");
   else if (node.checked === "mixed") flags.push("checked=mixed");
+  if (node.pressed === true) flags.push("pressed");
+  else if (node.pressed === "mixed") flags.push("pressed=mixed");
   if (node.selected === true) flags.push("selected");
   if (node.expanded === true) flags.push("expanded");
   else if (node.expanded === false) flags.push("collapsed");
   if (isPyInt(node.level) && node.level >= 1 && node.level <= 9) flags.push("level=" + String(node.level));
+  if (node.focused === true) flags.push("focused");
   head += flags.map((flag) => " [" + flag + "]").join("");
   // Field values (credential fields only say that a value is present) and https link targets.
   if (node.masked === true) head += " = [hidden]";
@@ -96,8 +101,8 @@ function withMarker(lines: string[], nodeTruncated: boolean, charTruncated: bool
 }
 
 /** A bounded indented tree for one untrusted aria-node list; anything but a list is rejected. */
-export function formatSnapshot(nodes: unknown, options: { reportedTotal?: unknown; reportedTruncated?: boolean; maxChars?: number } = {}): FormattedSnapshot {
-  const maxChars = Math.min(options.maxChars ?? MAX_SNAPSHOT_CHARS, MAX_SNAPSHOT_CHARS);
+export function formatSnapshot(nodes: unknown, options: { reportedTotal?: unknown; reportedTruncated?: boolean; maxChars?: number; /** For comparing only, never shown. */ unshown?: boolean } = {}): FormattedSnapshot {
+  const maxChars = options.unshown === true ? 200_000 : Math.min(options.maxChars ?? MAX_SNAPSHOT_CHARS, MAX_SNAPSHOT_CHARS), maxNodes = options.unshown === true ? 1000 : MAX_SNAPSHOT_NODES;
   if (!Array.isArray(nodes)) throw Object.assign(new Error("invalid snapshot"), { code: "invalid_argument" });
   const lines: string[] = [];
   let used = 0, kept = 0, seen = 0, walked = 0;
@@ -117,7 +122,7 @@ export function formatSnapshot(nodes: unknown, options: { reportedTotal?: unknow
       continue;
     }
     seen += 1;
-    if (depth > MAX_SNAPSHOT_DEPTH || kept >= MAX_SNAPSHOT_NODES || charTruncated) nodeTruncated = true;
+    if (depth > MAX_SNAPSHOT_DEPTH || kept >= maxNodes || charTruncated) nodeTruncated = true;
     else {
       const line = render(role, name, node, depth);
       const extra = pyLen(line) + (lines.length ? 1 : 0);

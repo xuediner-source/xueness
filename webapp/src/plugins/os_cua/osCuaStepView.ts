@@ -27,6 +27,7 @@ const TOOL_VERBS: Record<string, string> = {
   os_screenshot: '桌面截图',
   os_snapshot: '读取窗口控件树',
   os_input: '桌面输入',
+  os_batch: '连续操作桌面',
   os_apps: '桌面应用',
   os_control: '计算机控制状态',
   os_clipboard: '系统剪贴板',
@@ -61,7 +62,7 @@ function inputTarget(action: Record<string, unknown>, tx: Translate): string {
   if (type === 'select') return [label, clip(action.option, 60)].filter(Boolean).join(' → ');
   if (type === 'select_text') return [label, clip(action.text, 60)].filter(Boolean).join(' · ');
   if (type === 'perform_action') return [clip(action.action, 40), label].filter(Boolean).join(' · ');
-  if (type === 'wait') return `${typeof action.seconds === 'number' ? action.seconds : 1}s`;
+  if (type === 'wait') return clip(action.text, 60) || clip(action.textGone, 60) || `${typeof action.seconds === 'number' ? action.seconds : 1}s`;
   if (type === 'paste' || type === 'text' || type === 'set_value') {
     const val = typeof action.text === 'string' ? action.text : typeof action.value === 'string' ? action.value : '';
     const count = val ? tx.f('{0} 字', [[...val].length]) : '';
@@ -78,6 +79,8 @@ function explainCuaFailure(raw: string, tx: Translate): { reason: string; short?
   if (lower.includes('control_stopped') || lower.includes('kill switch') || lower.includes('stopped for this session')) return { short: tx.t('已急停'), reason: tx.t('桌面控制已停止') };
   if (lower.includes('password field') || lower.includes('secure_field')) return { short: tx.t('需本人输入'), reason: tx.t('密码框拒绝模型输入') };
   if (lower.includes('frame_stale') || lower.includes('frame_dispatch_identity_mismatch')) return { short: tx.t('截图已过期'), reason: tx.t('窗口位置或截图帧已失效') };
+  if (lower.includes('did not appear after') || lower.includes('is still there after')) return { short: tx.t('没有等到'), reason: tx.t('等待的文字没有按时出现或消失') };
+  if (lower.includes('could not be brought to the front')) return { short: tx.t('抢不到前台'), reason: tx.t('目标窗口没有到最前面，操作没有发出') };
   if (lower.includes('dialog_open')) return { short: tx.t('存在弹窗'), reason: tx.t('窗口被模态对话框遮挡') };
   if (lower.includes('not_selectable')) return { short: tx.t('无法定位文字'), reason: tx.t('未找到或存在多处重复文字') };
   if (lower.includes('action_unavailable')) return { short: tx.t('动作不支持'), reason: tx.t('该控件不支持此动作') };
@@ -112,6 +115,11 @@ export function osCuaStep(row: BrowserToolRowView, tx: Translate = PLAIN): OsCua
   if (row.name === 'os_input') {
     verbKey = INPUT_VERBS[inputType] ?? TOOL_VERBS.os_input;
     target = inputTarget(action, tx);
+  } else if (row.name === 'os_batch') {
+    target = Array.isArray(input.steps) ? tx.f('{0} 步', [input.steps.length]) : '';
+  } else if (row.name === 'os_snapshot' && (input.query !== undefined || input.ref !== undefined)) {
+    verbKey = input.query !== undefined ? '查找窗口控件' : '读取控件全文';
+    target = clip(input.query, 80) || clip(input.ref, 16);
   } else if (row.name === 'os_apps') {
     const act = clip(input.action, 20);
     verbKey = act === 'open' ? '打开桌面应用' : act === 'running' ? '列出运行中应用' : '列出已安装应用';

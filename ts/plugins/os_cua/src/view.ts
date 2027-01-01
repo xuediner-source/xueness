@@ -26,8 +26,17 @@ function states(node: OsElementBrief): string {
   if (node.toggle) text += ` [${node.toggle === "on" ? "checked" : node.toggle === "off" ? "unchecked" : "mixed"}]`;
   if (node.selected === true) text += " [selected]";
   if (node.expanded !== undefined) text += node.expanded ? " [expanded]" : " [collapsed]";
-  if (typeof node.value === "string") text += " = " + quote(node.value);
+  // The helper has cut it to what is wanted: short for most fields, more for the one in use or asked for.
+  if (typeof node.value === "string") text += " = " + quote(node.value, 8100);
   return text;
+}
+
+const CONTROLS = new Set(["Button", "SplitButton", "CheckBox", "RadioButton", "ComboBox", "Edit", "Document", "Hyperlink", "ListItem", "TreeItem", "DataItem", "MenuItem", "TabItem", "Slider", "Spinner", "List", "Tree", "Tab", "Menu", "MenuBar", "Window", "HeaderItem"]);
+const PLAIN = new Set(["focus", "scroll_into_view", "select", "add_to_selection", "remove_from_selection", "expand", "collapse", "range_value"]);
+/** What an element offers beyond what its role says already: a picture that can be pressed, a row whose text can be set. */
+function oddActions(node: OsSnapshotNode): string[] {
+  const offered = node.actions ?? [];
+  return CONTROLS.has(node.role) || node.role.startsWith("AX") ? offered.filter((name) => name === "set_value" && !["Edit", "Document", "ComboBox", "Spinner"].includes(node.role) && !node.role.startsWith("AX")) : offered.filter((name) => !PLAIN.has(name));
 }
 
 /** One element line: role, label, ref, states, value, advertised actions and its window-relative point. */
@@ -38,7 +47,11 @@ export function nodeLine(node: OsSnapshotNode): string {
   if (node.focused) line += " [focused]";
   if (node.enabled === false) line += " [disabled]";
   line += states(node);
-  if (node.actions?.length) line += ` [actions=${node.actions.join(",")}]`;
+  const odd = node.role.startsWith("AX") ? node.actions ?? [] : oddActions(node);
+  if (odd.length) line += ` [actions=${odd.join(",")}]`;
+  if (node.scroll !== undefined) line += ` [scrolled=${node.scroll}%]`;
+  if (node.offscreen) line += " [out of view]";
+  if (node.popup) line += " [open menu or list over the window]";
   if (node.point) line += ` @${node.point.x},${node.point.y}`;
   return line;
 }
@@ -74,6 +87,10 @@ export function briefText(brief: OsElementBrief | undefined): string {
   return String(brief.role) + (brief.label ? " " + quote(brief.label) : "") + states(brief) + (brief.otherApp ? " (in another application)" : "");
 }
 
+/** One line for a step of a batch. */
+export const stepLine = (action: OsInputAction, target: OsSnapshotNode | undefined): string => actionVerb(action, targetText(action, target)) + ".";
+const targetText = (action: OsInputAction, target: OsSnapshotNode | undefined): string => target ? `${target.role}${target.label ? " " + quote(target.label) : ""} [ref=${target.ref}]` : "x" in action && action.x !== undefined ? `point ${action.x},${action.y}` : "the focused control";
+
 const RECEIPT: Record<DispatchStatus, string> = {
   accepted: "Receipt: accepted.",
   possibly_sent: "Receipt: possibly sent: it may have reached the app, the outcome is unknown. Do not repeat it before you observe the window.",
@@ -91,7 +108,7 @@ function actionVerb(action: OsInputAction, what: string): string {
   if (action.type === "select") return `Selected ${quote(action.option)} in ${what}`;
   if (action.type === "select_text") return `Selected text ${quote(action.text)} in ${what}`;
   if (action.type === "perform_action") return `Performed ${action.action} on ${what}`;
-  if (action.type === "wait") return `Waited ${action.seconds ?? 1}s`;
+  if (action.type === "wait") return action.text ? `${quote(action.text)} is there` : action.textGone ? `${quote(action.textGone)} is gone` : `Waited ${action.seconds ?? 1}s`;
   if (action.type === "mouse_move") return `Moved pointer to ${what}`;
   if (action.type === "mouse_down") return `Pressed ${action.button ?? "left"} mouse button${action.x !== undefined || action.ref ? " at " + what : ""}`;
   if (action.type === "mouse_up") return `Released ${action.button ?? "left"} mouse button${action.x !== undefined || action.ref ? " at " + what : ""}`;
@@ -104,7 +121,7 @@ function actionVerb(action: OsInputAction, what: string): string {
 
 /** What the model reads after input: what it acted on, the receipt, and what the window shows now. */
 export function inputText(action: OsInputAction, target: OsSnapshotNode | undefined, outcome: OsInputOutcome, state?: string, unchanged?: boolean): string {
-  const what = target ? `${target.role}${target.label ? " " + quote(target.label) : ""} [ref=${target.ref}]` : "x" in action && action.x !== undefined ? `point ${action.x},${action.y}` : "the focused control";
+  const what = targetText(action, target);
   const lines = [actionVerb(action, what) + "."];
   if (outcome.pending) lines.push("Receipt: accepted; the app is still handling it (it may have opened a dialog).");
   else lines.push(RECEIPT.accepted);
@@ -131,7 +148,7 @@ export function refusalHint(code: string, input: boolean): { status: DispatchSta
     return { status: "possibly_sent", retry: "reobserve", text: RECEIPT.possibly_sent };
   }
   if (["window_changed", "window_unresolved", "element_stale", "element_offscreen", "target_moved", "point_covered", "point_outside_window", "frame_stale", "frame_dispatch_identity_mismatch", "dialog_open", "unknown_ref", "option_not_found", "element_changed"].includes(bare)) {
-    return { status: "not_sent", retry: "reobserve", text: RECEIPT.not_sent + " Observe the window again (os_snapshot), then act on what it shows." };
+    return { status: "not_sent", retry: "reobserve", text: RECEIPT.not_sent + " Act on the window as it is now (os_snapshot shows it)." };
   }
   if (["window_not_focused", "busy", "no_desktop", "cancelled", "secure_unknown"].includes(bare)) return { status: "not_sent", retry: "retry", text: RECEIPT.not_sent + " It is safe to try again." };
   // A password field, a stop the person pressed and an app they restricted are their decisions, not obstacles: those

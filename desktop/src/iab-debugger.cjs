@@ -5,8 +5,15 @@ const { formatCdpArgs, withTimeout } = require('./iab-helpers.cjs');
 const { noteDocumentEvent } = require('./iab-document.cjs');
 
 function createDebugger({ state, actions, currentPolicy }) {
-  function handleCdpEvent(tab, method, params) {
+  function handleCdpEvent(tab, method, params, sessionId) {
     if (!params || typeof params !== 'object') return;
+    // Electron gives an empty text for the page itself; frames of other sites have a session of their own.
+    const session = sessionId || undefined;
+    if (method === 'Input.dragIntercepted') { tab.onDrag?.(params.data); return; }
+    if (method === 'Page.fileChooserOpened') { tab.fileChooser = { backendNodeId: params.backendNodeId, multiple: params.mode === 'selectMultiple', sessionId: session }; return; }
+    if (actions.noteTargetEvent?.(tab, method, params, session)) return;
+    // A page that could not be loaded is replaced by one of Chromium's own, which is parsed like any other.
+    if (method === 'Page.frameNavigated' && params.frame && !params.frame.parentId) { tab.unreachable = Boolean(params.frame.unreachableUrl); actions.forgetPage?.(tab); tab.fileChooser = null; }
     noteDocumentEvent(tab, method, params, tab.pendingRequests.get(params.requestId));
     if (method === 'Runtime.consoleAPICalled') {
       const level = typeof params.type === 'string' ? params.type : 'log';
@@ -29,6 +36,10 @@ function createDebugger({ state, actions, currentPolicy }) {
         method: String(params.request?.method || 'GET'),
         url: clip(String(params.request?.url || ''), 300),
         resourceType: String(params.type || 'Other'),
+        // Named by the document itself, not added by a script of it.
+        byDocument: params.initiator?.type === 'parser' || params.initiator?.type === 'preload',
+        // Fetched ahead for a page that may be opened later.
+        ahead: params.request?.initialPriority === 'VeryLow',
         startedAt: Date.now(),
         status: 0,
         statusText: '',
@@ -77,6 +88,7 @@ function createDebugger({ state, actions, currentPolicy }) {
         message: clip(String(params.message || ''), 500),
         defaultValue: clip(String(params.defaultPrompt || ''), 300),
       };
+      for (const waiting of tab.dialogWaiters ?? []) waiting();
       actions.emitState('tab-updated', tab);
     } else if (method === 'Page.javascriptDialogClosed') {
       tab.pendingDialog = null;
@@ -119,8 +131,8 @@ function createDebugger({ state, actions, currentPolicy }) {
           tab.cdpDomainsEnabled = false;
           clearIsolatedWorld(tab);
         });
-        dbg.on?.('message', (_event, method, params) => {
-          handleCdpEvent(tab, method, params);
+        dbg.on?.('message', (_event, method, params, sessionId) => {
+          handleCdpEvent(tab, method, params, sessionId);
         });
       }
     }
@@ -131,12 +143,15 @@ function createDebugger({ state, actions, currentPolicy }) {
         dbg.sendCommand('Runtime.enable'),
         dbg.sendCommand('Log.enable'),
         dbg.sendCommand('Network.enable', { maxPostDataSize: 0 }),
+        // Pages of the model work while the person looks elsewhere; they shall not think nobody is there.
+        dbg.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }),
       ]);
+      await actions.watchFrames?.(tab);
     }
     return dbg;
   }
 
-  async function sendCdp(tab, method, params = {}, timeoutMs = 15000) {
+  async function sendCdp(tab, method, params = {}, timeoutMs = 15000, sessionId = undefined) {
     if (typeof method !== 'string' || !CDP_METHOD_RE.test(method)) {
       throw new IabError('invalid cdp method', 400);
     }
@@ -148,7 +163,7 @@ function createDebugger({ state, actions, currentPolicy }) {
     }
     const dbg = await ensureDebugger(tab);
     const boundedMs = clampInt(timeoutMs, 15000, 500, 30000);
-    return withTimeout(dbg.sendCommand(method, params || {}), boundedMs, 'cdp command timed out');
+    return withTimeout(sessionId ? dbg.sendCommand(method, params || {}, sessionId) : dbg.sendCommand(method, params || {}), boundedMs, 'cdp command timed out');
   }
 
   async function sendBridgeCdp(tabId, method, params = {}, timeoutMs) {

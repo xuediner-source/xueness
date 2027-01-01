@@ -117,10 +117,12 @@ export function checkInputAction(action: unknown): OsInputAction {
     return { type, ref: args.ref, action: args.action, ...target };
   }
   if (type === "wait") {
-    if (!exactFields("seconds")) throw new Error("wait accepts only optional seconds");
-    const seconds = args.seconds ?? 1;
+    if (!exactFields("seconds", "text", "textGone")) throw new Error("wait accepts seconds, and text or textGone");
+    for (const field of ["text", "textGone"] as const) if (args[field] !== undefined && !(bounded(args[field], 200) && (args[field] as string).trim())) throw new Error(`wait ${field} must be 1 to 200 characters`);
+    if (args.text !== undefined && args.textGone !== undefined) throw new Error("wait for text or for textGone, not both");
+    const seconds = args.seconds ?? (args.text !== undefined || args.textGone !== undefined ? 10 : 1);
     if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0.05 || seconds > 20) throw new Error("wait seconds must be 0.05 to 20");
-    return { type, seconds, ...target };
+    return { type, seconds, ...(typeof args.text === "string" ? { text: args.text.trim() } : {}), ...(typeof args.textGone === "string" ? { textGone: args.textGone.trim() } : {}), ...target };
   }
   const frameId = args.frameId !== undefined ? (typeof args.frameId === "string" && /^f[0-9]+$/.test(args.frameId) ? args.frameId : (() => { throw new Error("invalid frameId"); })()) : undefined;
   if (frameId && coords !== "image") throw new Error("frameId requires coords: image");

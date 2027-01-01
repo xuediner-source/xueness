@@ -4,6 +4,9 @@ const { MAX_CONSOLE, MAX_RECENTLY_OPENED, MAX_URL_LENGTH, TAB_ID_RE, IabError, c
 const { checkQuickIabUrl, isAllowedIabUrl } = require('./iab-policy.cjs');
 const { consoleLevelFromNumber } = require('./iab-helpers.cjs');
 
+/** So long after its last step a tab counts as being worked in. */
+const WATCHED_MS = 30_000;
+
 function createTabs({ state, actions, WebContentsView, getOrigin, maxTabs, partition, lookupImpl, defaultViewport, tabs, wcToTabId, cachedLookup, currentPolicy }) {
   function nextTabId() {
     let candidate = `tab_${state.seq++}`;
@@ -30,6 +33,7 @@ function createTabs({ state, actions, WebContentsView, getOrigin, maxTabs, parti
     tabs.delete(tab.tabId);
     pruneRecentlyOpened(tab.tabId);
     if (state.attachedView === tab.view) actions.detachCurrentView();
+    actions.leaveStage(tab);
     const wc = tab.webContents;
     if (wc && !wc.isDestroyed?.()) {
       try { if (wc.debugger?.isAttached?.()) wc.debugger.detach(); } catch { /* ignore */ }
@@ -43,7 +47,7 @@ function createTabs({ state, actions, WebContentsView, getOrigin, maxTabs, parti
     }
   }
 
-  async function createTab({ tabId, url, source = 'panel', openerTabId = null, activate = true } = {}) {
+  async function createTab({ tabId, url, source = 'panel', openerTabId = null, activate = true, owner = null } = {}) {
     if (state.disposed) throw new IabError('in-app browser disposed', 410);
     if (typeof WebContentsView !== 'function') throw new IabError('WebContentsView unavailable', 500);
     actions.configureSession();
@@ -98,6 +102,8 @@ function createTabs({ state, actions, WebContentsView, getOrigin, maxTabs, parti
           webSecurity: true,
           spellcheck: false,
           webviewTag: false,
+          // The model goes on working in a tab the person does not look at.
+          backgroundThrottling: false,
         },
       });
       view.setBounds?.({ x: 0, y: 0, width: initW, height: initH });
@@ -111,6 +117,8 @@ function createTabs({ state, actions, WebContentsView, getOrigin, maxTabs, parti
         source: normalizedSource,
         controlMode: normalizedSource === 'agent' ? 'agent' : 'human',
         openerTabId: typeof openerTabId === 'string' ? openerTabId : null,
+        owner: normalizedSource === 'agent' ? owner : null,
+        actedAt: 0,
         url: 'about:blank',
         title: '',
         isLoading: false,
@@ -160,29 +168,34 @@ function createTabs({ state, actions, WebContentsView, getOrigin, maxTabs, parti
       wc?.on?.('will-frame-navigate', guardFrameNav);
       wc?.setWindowOpenHandler?.(({ url: popupUrl }) => {
         if (!state.disposed && typeof popupUrl === 'string' && popupUrl && popupUrl !== 'about:blank' && (tabs.size + state.pendingCreates) < maxTabs) {
-          void isAllowedIabUrl(popupUrl, {
+          const opening = isAllowedIabUrl(popupUrl, {
             policy: currentPolicy(),
             backendOrigin: getOrigin?.(),
             bridgeOrigin: state.bridgeUrl,
             lookupImpl: cachedLookup,
           }).then(async check => {
             if (!check.allowed || state.disposed || (tabs.size + state.pendingCreates) >= maxTabs) return;
-            const opened = await createTab({ url: popupUrl, source: tab.source, openerTabId: tab.tabId, activate: true });
+            const opened = await createTab({ url: popupUrl, source: tab.source, openerTabId: tab.tabId, activate: true, owner: tab.owner });
             if (opened?.ok && opened.tab) {
-              pushRing(state.recentlyOpened, { tabId: opened.tab.tabId, url: opened.tab.url, title: opened.tab.title }, MAX_RECENTLY_OPENED);
+              pushRing(state.recentlyOpened, { opener: tab.tabId, tabId: opened.tab.tabId, url: opened.tab.url, title: opened.tab.title }, MAX_RECENTLY_OPENED);
             }
           }).catch(() => {});
+          // An action that opens a tab is done when the tab is there.
+          const popups = (tab.popups ??= new Set());
+          popups.add(opening); void opening.finally(() => popups.delete(opening));
         }
         return { action: 'deny' };
       });
 
       const notify = () => actions.emitState('tab-updated', tab);
       wc?.on?.('did-start-loading', () => { tab.isLoading = true; notify(); });
-      wc?.on?.('did-stop-loading', () => { tab.isLoading = false; notify(); });
+      // A page that became a download, or stayed where it was, is not waited for either.
+      wc?.on?.('did-stop-loading', () => { tab.isLoading = false; tab.parsed = true; notify(); });
+      wc?.on?.('dom-ready', () => { tab.parsed = true; });
       wc?.on?.('did-start-navigation', (event, _nextUrl, isInPlace, isMainFrame) => {
         const sameDoc = isInPlace === true || event?.isSameDocument === true;
         const main = isMainFrame !== false && event?.isMainFrame !== false;
-        if (main && !sameDoc) actions.clearIsolatedWorld(tab);
+        if (main && !sameDoc) { tab.navigations = (tab.navigations || 0) + 1; tab.parsed = false; actions.clearIsolatedWorld(tab); }
       });
       wc?.on?.('did-navigate', (_e, nextUrl) => {
         actions.clearIsolatedWorld(tab);
@@ -213,7 +226,7 @@ function createTabs({ state, actions, WebContentsView, getOrigin, maxTabs, parti
         actions.emitState('tabs-changed');
       });
 
-      if (activate || !state.activeTabId) state.activeTabId = id;
+      if ((activate && (normalizedSource !== 'agent' || mayComeForward(tab))) || !state.activeTabId) state.activeTabId = id;
       actions.syncNativePresentation();
     } finally {
       releaseReservation();
@@ -247,14 +260,23 @@ function createTabs({ state, actions, WebContentsView, getOrigin, maxTabs, parti
     return { ok: true, tabs: actions.listSerializedTabs(), activeTabId: state.activeTabId };
   }
 
-  function drainOpened() {
-    if (!state.recentlyOpened.length) return [];
-    const copy = [...state.recentlyOpened];
-    state.recentlyOpened = [];
-    return copy;
+  /** The tabs that were opened from this one since it was asked last. */
+  function drainOpened(tab) {
+    const mine = state.recentlyOpened.filter(entry => entry.opener === tab.tabId);
+    if (mine.length) state.recentlyOpened = state.recentlyOpened.filter(entry => entry.opener !== tab.tabId);
+    return mine.map(({ opener: _opener, ...entry }) => entry);
   }
 
-  return { nextTabId, requireTab, pruneRecentlyOpened, destroyTabInternal, createTab, activateTab, closeTab, drainOpened };
+  /**
+   * Whether a tab the model works in may come to the front of the side panel. What a conversation is doing before the eyes of
+   * the person is not swapped for the work of another one in the background; the panel itself goes where the person goes.
+   */
+  function mayComeForward(tab) {
+    const shown = state.activeTabId ? tabs.get(state.activeTabId) : null;
+    return !shown || shown === tab || !state.visible || !shown.owner || shown.owner === tab.owner || Date.now() - shown.actedAt > WATCHED_MS;
+  }
+
+  return { nextTabId, requireTab, pruneRecentlyOpened, destroyTabInternal, createTab, activateTab, closeTab, drainOpened, mayComeForward };
 }
 
 module.exports = { createTabs };

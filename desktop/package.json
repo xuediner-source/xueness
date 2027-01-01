@@ -1,6 +1,6 @@
 {
   "name": "xueness-desktop",
-  "version": "0.2.16",
+  "version": "0.2.17",
   "private": true,
   "description": "Xueness desktop Agent CLI workbench",
   "license": "Apache-2.0",

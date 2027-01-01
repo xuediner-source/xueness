@@ -46,7 +46,7 @@
 
 ## Windows 桌面计算机使用
 
-Windows 10/11 上同一个 **OS Computer Use** 插件提供同样的工具（`os_windows`、`os_screenshot`、`os_snapshot`、`os_input`），另有只在 Windows 上可用的 `os_apps`。同样默认关闭、依赖「桌面端」插件，审批和取消规则与 macOS 一致。Windows x64 优先使用随包的原生 N-API 辅助进程，满足回退条件时才使用 PowerShell 5.1 与 C# 互操作层。具体选择规则见下文的双引擎适配器说明。每个动作有 20 秒期限，一次只执行一个动作。超时、取消、闲置 5 分钟或关闭插件都会结束这个进程，下次调用重新启动。
+Windows 10/11 上同一个 **OS Computer Use** 插件提供同样的工具（`os_windows`、`os_screenshot`、`os_snapshot`、`os_input`），另有只在 Windows 上可用的 `os_apps`。同样默认关闭、依赖「桌面端」插件，审批和取消规则与 macOS 一致。辅助进程由 Windows 自带的 PowerShell 5.1 运行，里面是插件自己的 C# 互操作层，所有 Windows 电脑都用这一个。电脑的管理策略不准运行 PowerShell 时，这个插件不可用。每个动作有 20 秒期限，一次只执行一个动作。超时、取消、闲置 5 分钟或关闭插件都会结束这个进程，下次调用重新启动。
 
 2026-12-03 起，下面几项设计参照 ZCode 开源的 Computer Use 设计文档与模型行为指南（[zai-org/ZCode](https://github.com/zai-org/ZCode)，Apache-2.0；代码由 Xueness 自行实现）。ZCode 开源版不含它的 Computer Use 执行引擎（Windows helper 与原生插件）：那部分不开源，Xueness 不使用从安装包里提取出来的版本。
 
@@ -97,23 +97,35 @@ Windows 10/11 上同一个 **OS Computer Use** 插件提供同样的工具（`os
   - 确认对话框：调用 7 → 4 次，耗时约 116 → 59 秒；
   - 多选列表：0/2 → 2/2；
   - 滑块：1/2 → 2/2。
-- 2026-12-04 进一步补齐 **Xueness Computer Use（`os_cua`）** 的全链路能力，参照开源 [zai-org/ZCode](https://github.com/zai-org/ZCode)（Apache-2.0）与 `A8Cl233395/zcode-computer-use-mcp-windows`（仅限非商用参考优化，未重复造轮子）：
+- 2026-12-04 进一步补齐 **Xueness Computer Use（`os_cua`）** 的全链路能力，参照开源 [zai-org/ZCode](https://github.com/zai-org/ZCode)（Apache-2.0）与 `A8Cl233395/zcode-computer-use-mcp-windows`（仅限非商用；随它引入的 `ax_native.node` 是从闭源程序里取出来的，项目所有者已在 2027-01-01 决定拿掉）：
   - 工具扩展为 `os_control`、`os_windows`、`os_apps`、`os_snapshot`、`os_screenshot`、`os_input`、`os_clipboard` 共 7 个工具。
-  - Windows x64 采用双引擎适配器（`ts/plugins/os_cua/src/windows.ts`）：优先加载轻量原生 N-API 进程 `native/windows-ax-worker.mjs`（驱动随包 `native/ax_native.node` 与纯 `node:zlib` 的 `native/windows-ax-png.mjs`）；原生引擎报告不可用且具备备用环境时，可以回退至 `native/windows-worker.ps1` + `native/windows-cua.cs`（可通过 `XUENESS_OS_CUA_BACKEND=powershell|native` 覆盖）。
+  - 2027-01-01 起所有 Windows 电脑都只用插件自己的引擎（`native/windows-worker.ps1`、`windows-cua.cs` 和 `windows-tree.cs`），对话和测地线都一样。以前 x64 上用的原生读取器（`ax_native.node` 和它的 `windows-ax-*` 文件）已经拿掉：它来自闭源程序，只准非商用；在同一台电脑上，除了第一次启动，它也比自己的引擎慢。环境变量 `XUENESS_OS_CUA_BACKEND` 不再有作用。打包时 `native/build.mjs` 先把 C# 编译好放进 `native/built/`，文件名带源码的校验值，对不上就现场编译。
   - `os_windows` 支持 `appFilter` 与 `includeMinimized`；`os_apps` 新增 `action: "running"` 列出当前运行中的应用及进程/窗口状态；`os_clipboard` 支持纯文本读写并标注外部剪贴板不可信边界。
   - `os_screenshot` 支持 `windowId`、`displayId` 多显示器切换与 `region` 像素裁剪局部放大，自动缩放至模型预算内。
   - 使用期间屏幕四边亮起一圈光，顶部的胶囊写明正在查看还是控制，并可随时停止，见[控制电脑时](xueness-workspace-panels.md#控制电脑时)。
-  - 密码框由 Windows 自己判断（2026-12-27）：`native/windows-ax-guard.mjs` 和 `windows-ax-guard.ps1` 用 UI Automation 的 `IsPassword` 与窗口样式 `ES_PASSWORD` 查询，输入文字、单个字符按键和粘贴之前都会问；问不到答案就不输入（`os_cua_secure_unknown`）。以前原生读取器从不报告密码框，「不往密码框输入」在 0.2.11 及之前用原生读取器的 Windows 版本里实际不起作用。
-  - 给测地线读窗口用的是另一条路（2026-12-31）：`native/windows-sight.cs` 一次向 UI Automation 要齐画面里看得见的控件和它们的状态，两套引擎共用；会话里的 `os_snapshot` 不变。原因是两套旧的读法都看不全网页：原生读取器最多给 400 个元素，而且从页面最后往前数，长页面里报出来的全在画面外；PowerShell 引擎只往下读 12 层，列表行里的按钮都丢了。读到的控件由同一个进程核对名字、放光标和按下，密码框同样拒绝。它要的截图也由这里直接从屏幕取，长边缩到 1440 像素；窗口被挡住或画面是空白时，改用原来的办法。
-  - `os_apps` 的程序名以 UTF-8 读回（2026-12-31）。以前原生引擎按系统代码页读，名字是中文的程序一个也打不开。测地线打开程序时，已经开着的直接叫到前面。
+  - 密码框由 Windows 自己判断：用 UI Automation 的 `IsPassword` 与窗口样式 `ES_PASSWORD` 查询，输入文字、单个字符按键和粘贴之前都会问；问不到答案就不输入（`os_cua_secure_unknown`）。0.2.11 及之前的 x64 版本用的原生读取器从不报告密码框，「不往密码框输入」当时实际不起作用。
+  - 给测地线读窗口用的是另一条路（2026-12-31）：`native/windows-sight.cs` 一次向 UI Automation 要齐画面里看得见的控件和它们的状态；会话里的 `os_snapshot` 不变。原因是当时的读法看不全网页：只往下读 12 层，列表行里的按钮都丢了。读到的控件由同一个进程核对名字、放光标和按下，密码框同样拒绝。它要的截图也由这里直接从屏幕取，长边缩到 1440 像素；窗口被挡住或画面是空白时，改用原来的办法。
+  - `os_apps` 的程序名以 UTF-8 读回（2026-12-31）。以前按系统代码页读，名字是中文的程序一个也打不开。测地线打开程序时，已经开着的直接叫到前面。
   - 浏览器窗口仍然不点、不输入。唯一的例外是可选插件「测地线」：范围 `browserInput` 只在宿主建立适配器时给出，会话里的 `os_*` 工具拿不到。
-  - 开始菜单、搜索或通知中心挡在前面时，原生引擎先按一次 Esc 关掉它，再把要操作的窗口叫到前面（2026-12-27）。以前这时每一步都会报 `os_cua_window_not_focused`。
+  - 开始菜单、搜索或通知中心挡在前面时，先按一次 Esc 关掉它，再把要操作的窗口叫到前面。以前这时每一步都会报 `os_cua_window_not_focused`。
   - 麦克风只给工作台自己的页面，用于[实时语音](xueness-voice.md)；摄像头和嵌在里面的网页都拿不到（`desktop/src/security.cjs`）。
   - `os_control` 提供统一急停/恢复、权限/后端探测与显示器/光标位置读取（`stop` / `resume` / `access` / `displays` / `cursor`）；同时通过会话级控制器锁（`ControllerSessionGuard`）阻止另一并发会话抢占操控（`controller_busy`）。
   - `os_snapshot` 增强控件能力位（`actions[]`，如 `invoke`/`toggle`/`select`/`expand`/`set_value`/`paste`/`select_text`）、焦点标记（`focused: true`）、`TextPattern` 值读取、基于双基线的差异计算（`diff`），以及按需附带截图并下发 `frameId`（`includeScreenshot` + 稳定结算校验）。
   - `os_input` 新增：`mouse_move`、`mouse_down`、`mouse_up`（细粒度悬停与跨步按放）、`wait`（0.05–20 秒有序等待，不要求绑定窗口）、`paste`（Windows STA 剪贴板写入并恢复原剪贴板内容，支持 `text`/`md`/`html`，密码框拒绝）、`select_text`（通过 UIA `TextPattern` / `EM_SETSEL` 与前后缀消歧精确选区，找不到或多处重复返回 `not_selectable`）、`perform_action`（直接触发控件语义动作，不支持则返回 `action_unavailable`）、带物理按住时长的按键（`holdSeconds`）、基于 UIA `ScrollPattern` 优先与方向/页数的智能滚动（`direction`/`pages`）；无 UI 变化时自动标注 `effect_evidence: unchanged`，会话内工具卡片由 `OsCuaToolStep` 直观渲染。
 - **macOS**：支持 `os_control`（含权限、显示器和光标位置）、`os_apps`（列出和打开程序）、`os_windows`（含最小化的窗口）、`os_snapshot`（控件外框、焦点、选中状态、密码框标记）、`os_screenshot`（含指定显示器和区域）和 `os_input`（含按 ref 填值、选择、选中文字、控件动作和带格式的粘贴）。`mouse_down`/`mouse_up` 不提供，返回 `os_cua_unsupported`：分成两步的按住，后一步没来时按键会一直按着，拖动用 `drag`。2026-12-30 在 GitHub 的 Mac 机器（macOS 15.8）上用真实窗口操作过：试验窗口里的各种控件、应用里嵌的网页，以及「文本编辑」里选中一个词、贴上粗体、存盘再读回文件。没有在别的应用和真人使用的 Mac 上逐个试过；Electron 程序、浏览器和多块屏幕没有测。
-- **Windows 双引擎加固**：`os_snapshot(includeScreenshot: true)` 使用与工具媒体一致的附件占位符确保图像进入模型请求；`os_control(stop/resume)` 统一经 `admit` 与证据台账校验后再变更状态；PowerShell UIA 后端通过 `GetUserObjectInformationW` 对比线程桌面与输入桌面识别非交互工作站，检测 `PrintWindow` 纯色空白帧（交互桌面回退 `CopyFromScreen`，非交互桌面标注 `blankFrame`），并对 WinForms 按钮 `InvokePattern.Invoke()` 的 `InvalidOperationException` 区分未发出（`action_unavailable`）并在非 `a11y` 策略下回退 `BM_CLICK`；原生 N-API worker 同步修补窗口缓存清理、目标窗口激活核验、未带 `ref` 的密码框输入拦截、纯 JS `isBlankPng` 检测、`strategy: "a11y"` 全动作约束、终端主机护栏与动作后状态回读。
+- **Windows 引擎加固**：`os_snapshot(includeScreenshot: true)` 使用与工具媒体一致的附件占位符确保图像进入模型请求；`os_control(stop/resume)` 统一经 `admit` 与证据台账校验后再变更状态；Windows 引擎通过 `GetUserObjectInformationW` 对比线程桌面与输入桌面识别非交互工作站，检测 `PrintWindow` 纯色空白帧（交互桌面回退 `CopyFromScreen`，非交互桌面标注 `blankFrame`），并对 WinForms 按钮 `InvokePattern.Invoke()` 的 `InvalidOperationException` 区分未发出（`action_unavailable`）并在非 `a11y` 策略下回退 `BM_CLICK`。
+
+### 读窗口与连续操作（2027-01-01）
+
+- **整个窗口一次读完**：看得见的控件连同名字、位置和状态，一次向 UI Automation 要齐。以前逐个控件去问，只往下读 12 层，所以 Electron 程序（VS Code、Slack 这类）几乎是空的；文件资源管理器里有控件没有类型，整次读取会失败。同一台电脑上，「设置」窗口从约 330 毫秒降到约 60 毫秒。
+- **弹出的菜单和列表也读得到**：右键菜单、下拉列表在 Windows 里是另外的窗口，现在跟所属的窗口一起列出，标为 `[open menu or list over the window]`，可以直接按 ref 操作，截图里也有。
+- `os_snapshot` 新增 `query`（按文字找控件，滚出画面的也找得到，标为 `[out of view]`）和 `ref`（只读一个控件，文字给全，最多 8000 字）。滚出画面的控件平时不再列出；能滚动的控件标出位置（`[scrolled=35%]`）。
+- `os_input` 的 `wait` 可以等文字出现（`text`）或消失（`textGone`），最多 20 秒。
+- **从画面认字**（2027-01-01）：有些程序不告诉 Windows 自己显示了什么，例如自己画界面的聊天软件、游戏、远程桌面。窗口够大、能读到的控件却不到 4 个时，`os_snapshot` 会自动用 Windows 自带的文字识别读出画面里的字，并给出可以点的位置；`query` 和 `wait` 也会用到。别的窗口可以写 `words: true` 主动要求。识别在本机完成，画面不会上传；能认哪些语言，取决于 Windows 装了哪些语言。字可能认错，没有字的图标认不出来。目前只有 Windows 有。代码在 `native/windows-words.ps1`、`windows-words.cs` 和 `src/words.ts`：先把每一小块的底色统一成白、字统一成黑；Windows 不认单独的一两个字（例如按钮上的「发送」），就把没认出来的地方连排三份再认一次。
+- **旧程序的窗口截图**（2027-01-01）：不支持高分屏的旧程序由 Windows 放大显示，以前截到的是没放大的画面，只占左上一角，按图点击会偏。现在按屏幕上的大小截取。
+- **`os_batch`**：同一个窗口里的多个步骤一次做完，最多 20 步，整批一次批准，每一步仍经过同样的检查（密码框、终端、浏览器窗口照样拒绝）。某一步失败、窗口失去前台或弹出对话框时停下，说明做到第几步，并附上窗口现在的样子。
+- **单击列表项是选中，不是打开**：文件这类既能选中又能打开的项目，单击改用真的鼠标。以前会直接触发「打开」，等于双击。
+- 叫窗口到前面时先用不影响别的程序的办法，不再按 Alt；仍然叫不到时，说明现在挡在前面的是哪个程序。没有标题的窗口如果正挡在最前面，`os_windows` 也会列出来。
 
 ## 数据与升级
 

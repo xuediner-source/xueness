@@ -37,7 +37,7 @@ public class CuaAction {
   public bool HasPoint, HasExpect, Browsers; public int ExpectX, ExpectY, ExpectW, ExpectH;
 }
 
-public static class Cua {
+public static partial class Cua {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr dwExtraInfo; }
@@ -91,7 +91,7 @@ public static class Cua {
   [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr TokenHandle, int TokenInformationClass, out uint TokenInformation, uint TokenInformationLength, out uint ReturnLength);
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool CloseHandle(IntPtr hObject);
 
-  const int MaxWindows = 64, MaxNodes = 150, MaxDepth = 12, MaxVisit = 3000, MaxPngBase64 = 1500000, MaxValue = 120, TextChunk = 32;
+  const int MaxWindows = 64, MaxPngBase64 = 1500000, MaxValue = 120, TextChunk = 32;
   // A pattern call that has not returned by then is left running (a modal dialog it opened keeps it busy).
   const int PatternWaitMs = 4000, MaxPendingPatterns = 8;
   static int PendingPatterns = 0;
@@ -159,9 +159,11 @@ public static class Cua {
     if (iconic && !includeMinimized) return null;
     int cloaked;
     if (DwmGetWindowAttribute(hwnd, 14, out cloaked, sizeof(int)) == 0 && cloaked != 0) return null;
-    if ((ExStyle(hwnd) & 0x80) != 0) return null;
+    bool inFront = hwnd == foreground && !NoPopup.Contains(ClassOf(hwnd));
+    if ((ExStyle(hwnd) & 0x80) != 0 && !inFront) return null;
     int length = GetWindowTextLength(hwnd);
-    if (length <= 0) return null;
+    // A window without a name says little in a list, but the one in front stands in the way of everything else.
+    if (length <= 0 && !inFront) return null;
     RECT rect;
     if (iconic) {
       WINDOWPLACEMENT wp = new WINDOWPLACEMENT();
@@ -172,8 +174,7 @@ public static class Cua {
     StringBuilder title = new StringBuilder(length + 1);
     GetWindowText(hwnd, title, title.Capacity);
     uint pid; GetWindowThreadProcessId(hwnd, out pid);
-    string app = "";
-    try { using (Process proc = Process.GetProcessById((int)pid)) { app = proc.ProcessName; } } catch (Exception) { }
+    string app = AppOf(pid);
     Hashtable bounds = new Hashtable();
     bounds["x"] = rect.Left; bounds["y"] = rect.Top; bounds["w"] = rect.Right - rect.Left; bounds["h"] = rect.Bottom - rect.Top;
     Hashtable row = new Hashtable();
@@ -220,8 +221,7 @@ public static class Cua {
         if (pid == fgPid) existing["active"] = true;
         return true;
       }
-      string name = "";
-      try { using (Process proc = Process.GetProcessById(ipid)) { name = proc.ProcessName; } } catch (Exception) { }
+      string name = AppOf(pid);
       if (String.IsNullOrEmpty(name)) return true;
       Hashtable entry = new Hashtable();
       entry["pid"] = ipid;
@@ -462,13 +462,9 @@ public static class Cua {
       if (fw <= 0 || fh <= 0) throw new CuaError("window_changed", "The window has zero size or was minimised. Run os_windows again.");
       string tdName, idName;
       bool interactive = IsInteractiveDesktop(out tdName, out idName);
-      using (Bitmap whole = new Bitmap(fw, fh)) {
-        bool drawn;
-        using (Graphics g = Graphics.FromImage(whole)) {
-          IntPtr hdc = g.GetHdc();
-          // PW_RENDERFULLCONTENT: the window draws itself, so a window covered by others is still captured.
-          try { drawn = PrintWindow(hwnd, hdc, 2); } finally { g.ReleaseHdc(hdc); }
-        }
+      // The window draws itself, so a window covered by others is still captured.
+      bool drawn;
+      using (Bitmap whole = Portrait(hwnd, fw, fh, out drawn)) {
         if (!drawn && interactive) {
           try { using (Graphics g = Graphics.FromImage(whole)) g.CopyFromScreen(full.Left, full.Top, 0, 0, new Size(fw, fh)); } catch (Exception) { }
         }
@@ -477,6 +473,15 @@ public static class Cua {
         crop.Intersect(new Rectangle(0, 0, fw, fh));
         if (crop.IsEmpty || crop.Width <= 0 || crop.Height <= 0) throw new CuaError("window_changed", "The window bounds are outside its capture area. Run os_windows again.");
         bitmap = whole.Clone(crop, whole.PixelFormat);
+      }
+      // Its open menus and lists are windows of their own; the last one listed lies lowest.
+      List<IntPtr> open = Popups(hwnd); open.Reverse();
+      foreach (IntPtr popup in open) {
+        RECT at; if (!GetWindowRect(popup, out at) || at.Right <= at.Left || at.Bottom <= at.Top) continue;
+        bool shown;
+        using (Bitmap part = Portrait(popup, at.Right - at.Left, at.Bottom - at.Top, out shown)) {
+          if (shown) using (Graphics g = Graphics.FromImage(bitmap)) g.DrawImageUnscaled(part, at.Left - area.Left, at.Top - area.Top);
+        }
       }
       blankFrame = IsUniformBlank(bitmap);
       if (blankFrame && interactive && bitmap.Width > 0 && bitmap.Height > 0) {
@@ -518,7 +523,8 @@ public static class Cua {
   }
 
   static string Clip(string value, int limit) { if (String.IsNullOrEmpty(value)) return ""; value = value.Replace("\r", " ").Replace("\n", " "); return value.Length > limit ? value.Substring(0, limit) : value; }
-  static string RoleOf(AutomationElement.AutomationElementInformation info) { return info.ControlType.ProgrammaticName.Replace("ControlType.", ""); }
+  // Some elements of Windows' own programs have no control type at all.
+  static string RoleOf(AutomationElement.AutomationElementInformation info) { return info.ControlType == null ? "Custom" : info.ControlType.ProgrammaticName.Replace("ControlType.", ""); }
   static string Number(double value) { return value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture); }
 
   // State a text-only model needs to check its own work: field values (never a password field's), slider
@@ -554,115 +560,11 @@ public static class Cua {
     }
   }
 
-  static string[] SupportedActions(AutomationElement element, AutomationElement.AutomationElementInformation info, string role) {
-    List<string> actions = new List<string>();
-    object pattern;
-    if (element.TryGetCurrentPattern(InvokePattern.Pattern, out pattern)) actions.Add("invoke");
-    if (element.TryGetCurrentPattern(TogglePattern.Pattern, out pattern)) actions.Add("toggle");
-    if (element.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pattern)) {
-      actions.Add("select");
-      actions.Add("add_to_selection");
-      actions.Add("remove_from_selection");
-    }
-    if (element.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out pattern)) {
-      if (((ExpandCollapsePattern)pattern).Current.ExpandCollapseState != ExpandCollapseState.LeafNode) {
-        actions.Add("expand");
-        actions.Add("collapse");
-      }
-    }
-    if (!Secret(info) && element.TryGetCurrentPattern(ValuePattern.Pattern, out pattern) && !((ValuePattern)pattern).Current.IsReadOnly) actions.Add("set_value");
-    if (element.TryGetCurrentPattern(RangeValuePattern.Pattern, out pattern) && !((RangeValuePattern)pattern).Current.IsReadOnly) actions.Add("range_value");
-    if (element.TryGetCurrentPattern(ScrollItemPattern.Pattern, out pattern)) actions.Add("scroll_into_view");
-    if (info.IsKeyboardFocusable && role != "Window") actions.Add("focus");
-    return actions.ToArray();
-  }
-
   static string RuntimeIdOf(AutomationElement element) {
     int[] id = element.GetRuntimeId();
     string[] parts = new string[id.Length];
     for (int i = 0; i < id.Length; i++) parts[i] = id[i].ToString();
     return String.Join(".", parts);
-  }
-
-  // `filter` "interactive" keeps actionable controls and named text; structure in between is skipped and
-  // its children rise to the nearest kept ancestor. "all" still skips unnamed layout containers. Every node
-  // carries its UIA runtime id, from which the plugin gives it a ref that stays the same across snapshots.
-  public static Hashtable Snapshot(string windowId, string filter, bool boxes) {
-    Hashtable window; IntPtr hwnd = Resolve(windowId, out window);
-    Hashtable bounds = (Hashtable)window["bounds"];
-    int originX = (int)bounds["x"], originY = (int)bounds["y"], width = (int)bounds["w"], height = (int)bounds["h"];
-    uint windowPid = 0; GetWindowThreadProcessId(hwnd, out windowPid);
-    bool interactive = filter == "interactive";
-    AutomationElement root;
-    try { root = AutomationElement.FromHandle(hwnd); }
-    catch (Exception) { throw new CuaError("window_unresolved", "UI Automation could not read this window. Try another visible window."); }
-    string focusedRid = null;
-    try {
-      AutomationElement focusedEl = AutomationElement.FocusedElement;
-      if (focusedEl != null && focusedEl.Current.ProcessId == (int)windowPid) focusedRid = RuntimeIdOf(focusedEl);
-    } catch (Exception) { }
-    if (focusedRid == null) {
-      try {
-        uint dummy; uint tid = GetWindowThreadProcessId(hwnd, out dummy);
-        GUITHREADINFO gti = new GUITHREADINFO(); gti.cbSize = Marshal.SizeOf(typeof(GUITHREADINFO));
-        if (GetGUIThreadInfo(tid, ref gti) && gti.hwndFocus != IntPtr.Zero) {
-          AutomationElement threadFocused = AutomationElement.FromHandle(gti.hwndFocus);
-          if (threadFocused != null) focusedRid = RuntimeIdOf(threadFocused);
-        }
-      } catch (Exception) { }
-    }
-    List<object> nodes = new List<object>();
-    bool truncated = false; int visited = 0;
-    // (element, tree depth, depth among emitted nodes)
-    Stack<Tuple<AutomationElement, int, int>> pending = new Stack<Tuple<AutomationElement, int, int>>();
-    pending.Push(Tuple.Create(root, 0, 0));
-    TreeWalker walker = TreeWalker.ControlViewWalker;
-    while (pending.Count > 0) {
-      Tuple<AutomationElement, int, int> entry = pending.Pop();
-      AutomationElement element = entry.Item1; int depth = entry.Item2, shown = entry.Item3;
-      if (nodes.Count >= MaxNodes || ++visited > MaxVisit) { truncated = true; break; }
-      int childShown = shown;
-      try {
-        AutomationElement.AutomationElementInformation info = element.Current;
-        string role = RoleOf(info);
-        bool named = !String.IsNullOrEmpty(info.Name);
-        bool emit = interactive ? depth == 0 || Actionable.Contains(role) || (named && Context.Contains(role)) : depth == 0 || named || !Layout.Contains(role);
-        if (emit) {
-          Hashtable node = new Hashtable();
-          node["depth"] = shown;
-          node["role"] = role;
-          node["ref"] = "w" + nodes.Count;
-          string rid = RuntimeIdOf(element);
-          node["rid"] = rid;
-          if (info.HasKeyboardFocus || (focusedRid != null && rid == focusedRid)) node["focused"] = true;
-          // A password field shows its label (so the model can tell the person which field to fill), never its value.
-          if (named) node["label"] = Clip(info.Name, 120);
-          node["enabled"] = info.IsEnabled;
-          System.Windows.Rect box = info.BoundingRectangle;
-          if (!box.IsEmpty && !info.IsOffscreen) {
-            int px = (int)(box.X + box.Width / 2) - originX, py = (int)(box.Y + box.Height / 2) - originY;
-            if (px >= 0 && py >= 0 && px < width && py < height) { Hashtable point = new Hashtable(); point["x"] = px; point["y"] = py; node["point"] = point; }
-            if (boxes) { Hashtable size = new Hashtable(); size["x"] = (int)box.X - originX; size["y"] = (int)box.Y - originY; size["w"] = (int)box.Width; size["h"] = (int)box.Height; node["box"] = size; }
-          }
-          try { AddState(element, info, role, node); } catch (Exception) { }
-          try {
-            string[] actions = SupportedActions(element, info, role);
-            if (actions.Length > 0) node["actions"] = actions;
-          } catch (Exception) { }
-          nodes.Add(node);
-          childShown = shown + 1;
-        }
-        if (depth >= MaxDepth) continue;
-        List<AutomationElement> children = new List<AutomationElement>();
-        for (AutomationElement child = walker.GetFirstChild(element); child != null && children.Count < MaxNodes; child = walker.GetNextSibling(child)) children.Add(child);
-        for (int i = children.Count - 1; i >= 0; i--) pending.Push(Tuple.Create(children[i], depth + 1, childShown));
-      } catch (ElementNotAvailableException) { }
-    }
-    Hashtable result = new Hashtable();
-    result["window"] = window; result["nodes"] = nodes.ToArray(); result["truncated"] = truncated;
-    Hashtable dialog = ModalDialog(hwnd);
-    if (dialog != null) result["dialog"] = dialog;
-    return result;
   }
 
   static int[] ParseRuntimeId(string rid) {
@@ -676,6 +578,8 @@ public static class Cua {
   // The element a snapshot ref named, found again under the same window by its runtime id.
   static AutomationElement FindElement(IntPtr hwnd, string rid) {
     int[] id = ParseRuntimeId(rid);
+    AutomationElement held = HeldElement(rid);
+    if (held != null) return held;
     AutomationElement root;
     try { root = AutomationElement.FromHandle(hwnd); }
     catch (Exception) { throw new CuaError("window_unresolved", "UI Automation could not read this window."); }
@@ -683,7 +587,9 @@ public static class Cua {
     bool same = own.Length == id.Length;
     for (int i = 0; same && i < id.Length; i++) same = own[i] == id[i];
     if (same) return root;
-    AutomationElement found = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.RuntimeIdProperty, id));
+    Condition wanted = new PropertyCondition(AutomationElement.RuntimeIdProperty, id);
+    AutomationElement found = root.FindFirst(TreeScope.Descendants, wanted);
+    if (found == null) foreach (IntPtr popup in Popups(hwnd)) { try { found = AutomationElement.FromHandle(popup).FindFirst(TreeScope.Element | TreeScope.Descendants, wanted); } catch (Exception) { } if (found != null) break; }
     if (found == null) throw new CuaError("element_stale", "That element is gone or has changed. Run os_snapshot again and use a fresh ref.");
     return found;
   }
@@ -742,25 +648,10 @@ public static class Cua {
         if (!Secret(target.Current) && target.TryGetCurrentPattern(ValuePattern.Pattern, out tp)) targetKey += "|v=" + Clip(((ValuePattern)tp).Current.Value ?? "", 40);
       } catch (Exception) { }
     }
-    return front.ToInt64().ToString() + "|" + popup.ToInt64().ToString() + "|" + focusKey + targetKey;
+    return front.ToInt64().ToString() + "|" + popup.ToInt64().ToString() + "|" + Popups(hwnd).Count + "|" + focusKey + targetKey;
   }
 
-  // ActionSettler: wait briefly for immediate window state / focus transitions to stabilize without wasting fixed sleeps.
   static void SettleAfterAction(IntPtr hwnd) { SettleAfterAction(hwnd, null, null); }
-
-  static void SettleAfterAction(IntPtr hwnd, AutomationElement target, string beforeFp) {
-    Thread.Sleep(110);
-    string prev = WindowFingerprint(hwnd, target);
-    bool changed = beforeFp != null && prev != beforeFp;
-    for (int i = 0; i < 6; i++) {
-      Thread.Sleep(110);
-      string curr = WindowFingerprint(hwnd, target);
-      if (curr == "gone") break;
-      if (beforeFp != null && curr != beforeFp) changed = true;
-      if (curr == prev && (beforeFp == null || changed || i >= 2)) break;
-      prev = curr;
-    }
-  }
 
   static Hashtable Done(IntPtr hwnd, AutomationElement target, string path) {
     Hashtable result = new Hashtable();
@@ -797,8 +688,16 @@ public static class Cua {
     IntPtr own = new IntPtr(info.NativeWindowHandle);
     return own != IntPtr.Zero && ClassOf(own).IndexOf("edit", StringComparison.OrdinalIgnoreCase) >= 0 && (GetWindowLong32(own, -16) & 0x20) != 0;
   }
-  static bool FocusIsPassword() {
-    try { AutomationElement focused = AutomationElement.FocusedElement; return focused != null && Secret(focused.Current); } catch (Exception) { return false; }
+  /// The caret is where the text would go: asked right before any of it does. Without an answer nothing is typed.
+  static void RefusePassword() {
+    for (int i = 0; ; i++) {
+      AutomationElement focused = null; bool known = false, secret = false;
+      try { focused = AutomationElement.FocusedElement; if (focused != null) { secret = Secret(focused.Current); known = true; } } catch (Exception) { }
+      if (secret) throw SecureField();
+      if (known) return;
+      if (i >= 4) throw new CuaError("secure_unknown", "Windows did not say whether the focused field is a password field, so nothing was typed. Try again.");
+      Thread.Sleep(40);
+    }
   }
   static CuaError SecureField() { return new CuaError("secure_field", "The focused field is a password field. Ask the person to type it themselves."); }
 
@@ -862,7 +761,12 @@ public static class Cua {
     ExpandCollapsePattern expander = target.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out pattern) && ((ExpandCollapsePattern)pattern).Current.ExpandCollapseState != ExpandCollapseState.LeafNode ? (ExpandCollapsePattern)pattern : null;
     ThreadStart expand = null;
     if (expander != null) { bool open = expander.Current.ExpandCollapseState == ExpandCollapseState.Expanded; expand = delegate() { if (open) expander.Collapse(); else expander.Expand(); }; }
-    if (target.TryGetCurrentPattern(InvokePattern.Pattern, out pattern)) {
+    string kind = RoleOf(target.Current); object chosen;
+    // An item that can be chosen and opened (a file in File Explorer): a click chooses it, and Invoke would open it. What a
+    // click does beyond that is the program's own affair, so it gets a real one, or is chosen when it cannot be reached.
+    bool opens = (kind == "ListItem" || kind == "DataItem" || kind == "TreeItem") && target.TryGetCurrentPattern(SelectionItemPattern.Pattern, out chosen) && target.TryGetCurrentPattern(InvokePattern.Pattern, out chosen);
+    if (opens && strategy != "a11y" && !target.Current.IsOffscreen) return null;
+    if (!opens && target.TryGetCurrentPattern(InvokePattern.Pattern, out pattern)) {
       InvokePattern invoke = (InvokePattern)pattern;
       if (expand != null && RoleOf(target.Current) == "MenuItem") {
         call = expand;
@@ -1045,7 +949,7 @@ public static class Cua {
       try { target.SetFocus(); Thread.Sleep(80); }
       catch (Exception) { throw new CuaError("element_unfocusable", "That element cannot take keyboard focus. Click it, then paste without a ref."); }
     }
-    if (FocusIsPassword()) throw SecureField();
+    RefusePassword();
     RunSta(delegate() {
       bool hadAnyFormat = false;
       int savedCount = 0;
@@ -1251,7 +1155,7 @@ public static class Cua {
       POINT pt = ScreenPoint(hwnd, bounds, target, 0, 0);
       Focus(hwnd);
       if (!HitsElement(new System.Windows.Point(pt.X, pt.Y), target)) throw new CuaError("target_moved", "Another element is at that element's position. Run os_snapshot again.");
-      if (GetAncestor(WindowFromPoint(pt), 2) != hwnd) throw new CuaError("point_covered", "The point is covered or belongs to another window.");
+      if (!Belongs(GetAncestor(WindowFromPoint(pt), 2), hwnd)) throw new CuaError("point_covered", "The point is covered or belongs to another window.");
       SetCursorPos(pt.X, pt.Y);
       Thread.Sleep(30);
       List<INPUT> inputs = new List<INPUT>();
@@ -1322,22 +1226,11 @@ public static class Cua {
     if (IsTargetElevated(targetPid)) {
       throw new CuaError("input_blocked", "The target window runs elevated/administrator and cannot be driven.");
     }
-    if (GetForegroundWindow() != hwnd) {
-      SetForegroundWindow(hwnd);
-      for (int i = 0; i < 8 && GetForegroundWindow() != hwnd; i++) Thread.Sleep(15);
-    }
-    if (GetForegroundWindow() != hwnd) {
-      // Fallback: an ALT tap lifts the foreground lock for a background process; ignore UIPI errors if another elevated window is currently in front.
-      try {
-        List<INPUT> alt = new List<INPUT>(); alt.Add(Key(0x12, 0, 0)); alt.Add(Key(0x12, 0, 2)); Send(alt);
-      } catch (Exception) { }
-      SetForegroundWindow(hwnd);
-      for (int i = 0; i < 15 && GetForegroundWindow() != hwnd; i++) Thread.Sleep(15);
-    }
+    BringToFront(hwnd);
     if (GetForegroundWindow() != hwnd) {
       Hashtable dialog = ModalDialog(hwnd);
       if (dialog != null) throw DialogOpen(dialog);
-      throw new CuaError("window_not_focused", "The target window could not be focused. Check for a modal dialog or choose another visible window.");
+      throw new CuaError("window_not_focused", "The target window could not be brought to the front" + FrontName() + ". Check for a modal dialog, or act on a ref: most clicks, set_value and select need no foreground.");
     }
   }
 
@@ -1367,7 +1260,13 @@ public static class Cua {
     if (element != null) {
       System.Windows.Rect box = element.Current.BoundingRectangle;
       if (box.IsEmpty || element.Current.IsOffscreen) throw new CuaError("element_offscreen", "That element is not on screen. Scroll it into view and run os_snapshot again.");
-      x = (int)(box.X + box.Width / 2) - (int)bounds["x"]; y = (int)(box.Y + box.Height / 2) - (int)bounds["y"];
+      int left = (int)bounds["x"], top = (int)bounds["y"];
+      double fromX = Math.Max(box.X, left), fromY = Math.Max(box.Y, top), toX = Math.Min(box.Right, left + (int)bounds["w"]), toY = Math.Min(box.Bottom, top + (int)bounds["h"]);
+      POINT middle = new POINT(); middle.X = (int)(box.X + box.Width / 2); middle.Y = (int)(box.Y + box.Height / 2);
+      // A menu or a list may open beyond the edge of its window.
+      if (toX <= fromX || toY <= fromY) { if (GetAncestor(WindowFromPoint(middle), 2) != hwnd && Belongs(GetAncestor(WindowFromPoint(middle), 2), hwnd)) return middle; throw new CuaError("point_outside_window", "That element lies outside its window."); }
+      // The middle of the part that is in the window.
+      x = (int)((fromX + toX) / 2) - left; y = (int)((fromY + toY) / 2) - top;
     }
     if (x < 0 || y < 0 || x >= (int)bounds["w"] || y >= (int)bounds["h"]) throw new CuaError("point_outside_window", "The pointer coordinates are outside the target window.");
     POINT point = new POINT(); point.X = (int)bounds["x"] + x; point.Y = (int)bounds["y"] + y;
@@ -1380,7 +1279,7 @@ public static class Cua {
     GetWindowThreadProcessId(hwnd, out pid);
     if (IsTargetElevated(pid)) throw new CuaError("input_blocked", "The target window runs elevated/administrator and cannot be driven.");
     if (String.IsNullOrEmpty(app) && pid > 0) {
-      try { using (Process proc = Process.GetProcessById((int)pid)) { app = proc.ProcessName; } } catch (Exception) { }
+      app = AppOf(pid);
     }
     if (!lent && Browsers.Contains(app ?? "")) throw new CuaError("app_restricted", "Browser windows are read-only for OS Computer Use. Use the browser tools for web pages.");
     if ((Terminals.Contains(app ?? "") || TerminalClasses.Contains(ClassOf(hwnd))) && !pointer) throw new CuaError("app_restricted", "Terminal windows accept clicks and scrolling only. Use the shell tool to run commands.");
@@ -1508,11 +1407,12 @@ public static class Cua {
         throw new CuaError("target_moved", "Another element is at that element's position (it may be covered or still moving). Run os_snapshot again.");
       }
       IntPtr under = GetAncestor(WindowFromPoint(from), 2);
-      if (under != hwnd) throw new CuaError("point_covered", "The point is covered or belongs to another window. Inspect the target again.");
+      if (!Belongs(under, hwnd)) throw new CuaError("point_covered", "The point is covered or belongs to another window. Inspect the target again.");
     }
     // A key or text with a ref goes to that element: give it keyboard focus first.
     if (target != null && (type == "key" || type == "text")) { try { target.SetFocus(); Thread.Sleep(80); } catch (Exception) { throw new CuaError("element_unfocusable", "That element cannot take keyboard focus. Click it, then send this without a ref."); } }
     if (type == "text") return TypeText(hwnd, target, a.Text ?? "");
+    string beforeInput = WindowFingerprint(hwnd, target);
     if (GetForegroundWindow() != hwnd) throw new CuaError("window_not_focused", "The target window lost focus before input. Observe the desktop again.");
     if (type == "key") PressKey(hwnd, a, held);
     else if (type == "drag") Drag(hwnd, bounds, from, a, held);
@@ -1545,7 +1445,7 @@ public static class Cua {
       Press(held, true);
       try { Send(inputs); } finally { Press(held, false); }
     }
-    SettleAfterAction(hwnd);
+    SettleAfterAction(hwnd, target, beforeInput);
     return Done(hwnd, target, "input");
   }
 
@@ -1569,11 +1469,11 @@ public static class Cua {
   static void PressKey(IntPtr hwnd, CuaAction a, List<ushort> held) {
     ushort vk; bool shift = false;
     string key = a.Key ?? "";
-    if (IsPasteKey(key, held) && FocusIsPassword()) throw SecureField();
+    if (IsPasteKey(key, held)) RefusePassword();
     if (!Named.TryGetValue(key, out vk)) {
       if (key.Length != 1) throw new CuaError("invalid_request", "Use a named or single key for key input. Use text for Unicode characters.");
       // A character key into a password field is typing a credential.
-      if ((held.Count == 0 || (held.Count == 1 && held[0] == 0x10)) && FocusIsPassword()) throw SecureField();
+      if (held.Count == 0 || (held.Count == 1 && held[0] == 0x10)) RefusePassword();
       short scan = VkKeyScan(key[0]);
       if (scan == -1) throw new CuaError("invalid_request", "That key is not on the current keyboard layout. Use text for Unicode characters.");
       vk = (ushort)(scan & 0xFF); shift = (scan & 0x100) != 0;
@@ -1650,7 +1550,7 @@ public static class Cua {
   // short pause keep slower applications from dropping characters; a surrogate pair is never split. SendInput
   // returns before the app has read the keys, so the read-back waits in proportion to the text.
   static Hashtable TypeText(IntPtr hwnd, AutomationElement target, string value) {
-    if (FocusIsPassword()) throw SecureField();
+    RefusePassword();
     if (GetForegroundWindow() != hwnd) throw new CuaError("window_not_focused", "The target window lost focus before input. Observe the desktop again.");
     for (int start = 0; start < value.Length; ) {
       int end = Math.Min(start + TextChunk, value.Length);
@@ -1665,8 +1565,10 @@ public static class Cua {
       start = end;
       if (start < value.Length) Thread.Sleep(10);
     }
-    Thread.Sleep(Math.Min(3000, Math.Max(250, value.Length * 20)));
-    return Done(hwnd, target, "input");
+    bool there = WaitForTyped(value, Math.Min(3000, Math.Max(250, value.Length * 20)));
+    Hashtable result = Done(hwnd, target, "input");
+    if (there) result["confirmed"] = true;
+    return result;
   }
 
   /// An open window of this program, by the name of its program or the end of its title ("Untitled - Notepad"), brought to the
@@ -1704,11 +1606,11 @@ public static class Cua {
     Stopwatch clock = Stopwatch.StartNew();
     List<object> found = new List<object>();
     while (clock.ElapsedMilliseconds < timeoutMs) {
-      Thread.Sleep(500);
+      Thread.Sleep(150);
       foreach (object row in Windows()) { Hashtable window = (Hashtable)row; if (!known.Contains((string)window["id"])) found.Add(window); }
       if (found.Count > 0) break;
     }
-    if (found.Count > 0) Thread.Sleep(1000);
+    if (found.Count > 0) WaitForContents(new IntPtr(Int64.Parse((string)((Hashtable)found[0])["id"])), 2500);
     return found.ToArray();
   }
 }

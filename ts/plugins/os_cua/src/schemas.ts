@@ -48,6 +48,9 @@ export const snapshotSchema: JsonSchema = {
     windowId: idProperty,
     filter: { type: "string", enum: ["all", "interactive"], description: "interactive lists only controls and named text (default all)." },
     diff: { type: "boolean", description: "Return only changes since the last tree shown for this window when compact (default false)." },
+    query: { type: "string", minLength: 1, maxLength: 200, description: "Only elements with this text in their name or value (or of this role), also out of view. Quicker to read than a whole large window." },
+    ref: { ...refProperty, description: "Only this element and what is in it, with the full text of a field or document." },
+    words: { type: "boolean", description: "Also read the words in the window's picture, with points to click them at. Done by itself for a program that names almost nothing; ask for it when something you expect to see is missing from the tree (a canvas, a game, a remote screen)." },
     includeScreenshot: { type: "boolean", description: "Attach a screenshot image of the window alongside the accessibility tree (vision-capable models only)." },
   },
 } as JsonSchema;
@@ -90,8 +93,9 @@ export const inputSchema: JsonSchema = {
         key: { type: "string", description: "One named key (enter, tab, escape, arrows, f5, apps …), one character, or a chord like ctrl+shift+s." },
         repeat: { type: "integer", minimum: 1, maximum: MAX_KEY_REPEAT, description: "key: press it this many times." },
         holdSeconds: { type: "number", minimum: 0.05, maximum: 10, description: "key: hold the key or chord for this many seconds instead of tapping." },
-        seconds: { type: "number", minimum: 0.05, maximum: 20, description: "wait: seconds to wait before observing the window again (0.05 to 20, default 1)." },
-        text: { type: "string", maxLength: MAX_TEXT_CHARS, description: "Unicode text for text/set_value/paste, or target substring to select for select_text." },
+        seconds: { type: "number", minimum: 0.05, maximum: 20, description: "wait: how long (default 1), or at most how long for text or textGone (default 10)." },
+        text: { type: "string", maxLength: MAX_TEXT_CHARS, description: "Unicode text for text/set_value/paste, substring to select for select_text, or for wait the text that has to appear in the window." },
+        textGone: { type: "string", maxLength: 200, description: "wait: text that has to disappear from the window." },
         value: { type: "string", maxLength: MAX_TEXT_CHARS, description: "Same as text, for set_value." },
         option: { type: "string", maxLength: 300, description: "select: the item to choose in the ref's combo box or list (or the ref may be the item itself); for a check box, \"true\" or \"false\"." },
         format: { type: "string", enum: ["text", "md", "html"], description: "paste: clipboard format (text default; md or html adds formatted HTML alongside plain text)." },
@@ -101,6 +105,19 @@ export const inputSchema: JsonSchema = {
         action: { type: "string", minLength: 1, maxLength: 64, description: "perform_action: advertised action name from the element's [actions=...] list (e.g. invoke, toggle, expand, collapse, focus, context_menu)." },
       },
     },
+  },
+} as JsonSchema;
+
+const step = (inputSchema as { properties: { action: JsonSchema } }).properties.action;
+export const MAX_STEPS = 20;
+export const batchSchema: JsonSchema = {
+  type: "object",
+  required: ["windowId", "steps"],
+  additionalProperties: false,
+  properties: {
+    windowId: idProperty,
+    returnState: { type: "string", enum: ["changes", "full", "none"], description: "What the result shows of the window after the last step (default changes)." },
+    steps: { type: "array", minItems: 1, maxItems: MAX_STEPS, items: step, description: "In order; each is an action of os_input. Example: [{\"type\":\"set_value\",\"ref\":\"w5\",\"text\":\"Ann\"},{\"type\":\"select\",\"ref\":\"w8\",\"option\":\"Pro\"},{\"type\":\"click\",\"ref\":\"w12\"},{\"type\":\"wait\",\"text\":\"Saved\"}]" },
   },
 } as JsonSchema;
 

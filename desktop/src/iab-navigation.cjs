@@ -43,7 +43,7 @@ function createNavigation({ state, actions, getOrigin, lookupImpl, defaultViewpo
     };
   }
 
-  async function navigateTab(tabId, url, { timeoutMs = 20000, source = 'panel', skipUrlCheck = false } = {}) {
+  async function navigateTab(tabId, url, { timeoutMs = 20000, source = 'panel', skipUrlCheck = false, bare = false } = {}) {
     if (!skipUrlCheck) {
       const check = await isAllowedIabUrl(url, {
         policy: currentPolicy(),
@@ -63,7 +63,7 @@ function createNavigation({ state, actions, getOrigin, lookupImpl, defaultViewpo
       });
       tab = tabs.get(created.tabId);
     } else {
-      state.activeTabId = tab.tabId;
+      if (source !== 'agent' || actions.mayComeForward(tab)) state.activeTabId = tab.tabId;
       tab.controlMode = source === 'agent' ? 'agent' : 'human';
       actions.syncNativePresentation();
     }
@@ -74,20 +74,29 @@ function createNavigation({ state, actions, getOrigin, lookupImpl, defaultViewpo
     await actions.ensureDebugger(tab).catch(() => {});
     const waiter = actions.waitForLoadSettle(tab, timeoutMs, { acceptInPage: true });
     let aborted = false;
+    // The document is there long before the last picture and the last advertisement are.
+    const wc = tab.webContents; let parsed;
+    tab.unreachable = false;
+    const readable = new Promise(done => { parsed = () => { if (!tab.unreachable) done('parsed'); }; wc.on?.('dom-ready', parsed); });
+    let early = false;
     try {
-      await withTimeout(Promise.resolve(tab.webContents.loadURL(url)), clampInt(timeoutMs, 20000, 1000, 45000), 'page load timed out');
+      const loading = Promise.resolve(wc.loadURL(url));
+      loading.catch(() => {});
+      early = await withTimeout(Promise.race([loading, readable]), clampInt(timeoutMs, 20000, 1000, 45000), 'page load timed out') === 'parsed';
     } catch (err) {
       if (err?.code === 'ERR_ABORTED' || err?.errno === -3) aborted = true;
       else { waiter.cancel(); throw err; }
-    }
-    if (aborted || tab.webContents.isLoading?.() === true) {
+    } finally { wc.removeListener?.('dom-ready', parsed); }
+    if (aborted || (!early && tab.webContents.isLoading?.() === true)) {
       await waiter.promise;
     } else {
       waiter.cancel();
     }
+    // An action looks at the page itself when it has settled.
+    if (bare) { actions.emitState('tab-updated', tab); return null; }
     const serialized = actions.serializeTab(tab);
     const telemetry = await collectTelemetry(tab);
-    const openedTabs = actions.drainOpened();
+    const openedTabs = actions.drainOpened(tab);
     actions.emitState('tab-updated', tab);
     return {
       ok: true,

@@ -1,11 +1,12 @@
 'use strict';
 const { join } = require('node:path');
 const { MAX_SCREENSHOT_BYTES, MAX_TYPE_DURATION_MS, IabError, clip, clampInt } = require('./iab-shared.cjs');
-const { parseModifiers, parseKeyChord, sleepAbortable, isStaleContextError } = require('./iab-helpers.cjs');
+const { parseModifiers, parseKeyChord, sleepAbortable, isStaleContextError, withTimeout } = require('./iab-helpers.cjs');
 
 function createInteraction({ state, actions, currentPolicy }) {
   async function captureScreenshot(tabId, opts = {}) {
     const tab = actions.requireTab(tabId);
+    actions.stageTab?.(tab);
     let format = opts.format === 'jpeg' ? 'jpeg' : 'png';
     let quality = clampInt(opts.quality, 80, 10, 100);
     const fullPage = opts.fullPage === true;
@@ -23,14 +24,40 @@ function createInteraction({ state, actions, currentPolicy }) {
         }
       : undefined;
 
+    // Places in the picture have to be places on the page, also on a screen with two dots for one; and a window that is
+    // minimized answers this way only.
+    const capturePlain = async (fmt, qual) => {
+      const view = tab.customViewport || tab.lastBounds;
+      let image = null;
+      // What was scrolled or changed a moment ago has to be painted first.
+      await Promise.race([actions.engineRead(tab, '() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))').catch(() => {}), sleepAbortable(400)]);
+      // A tab that has just been put where it can be painted has no picture for a moment.
+      for (let attempt = 0; attempt < 8 && !image; attempt += 1) {
+        const taken = await withTimeout(tab.webContents.capturePage(), 3000, 'screenshot unavailable').catch(() => null);
+        if (taken && !taken.isEmpty()) image = taken; else await sleepAbortable(80);
+      }
+      if (!image) throw new IabError('screenshot unavailable', 500);
+      const scale = view?.width ? image.getSize().width / view.width : 1;
+      let sized = image;
+      if (clipRect) {
+        // A part is cut out of the view, as sharp as the screen has it.
+        const x = Math.round(clipRect.x * scale), y = Math.round(clipRect.y * scale), whole = image.getSize();
+        const width = Math.min(whole.width - x, Math.round(clipRect.width * scale)), height = Math.min(whole.height - y, Math.round(clipRect.height * scale));
+        if (width < 1 || height < 1) throw new IabError('target is not visible', 409);
+        sized = image.crop({ x, y, width, height });
+      } else if (scale > 1) sized = image.resize({ width: view.width, quality: 'good' });
+      return fmt === 'jpeg' ? sized.toJPEG(qual) : sized.toPNG();
+    };
+
     const captureViaCdp = async (fmt, qual, beyond) => {
       const params = {
         format: fmt,
         ...(fmt === 'jpeg' ? { quality: qual } : {}),
         ...(beyond ? { captureBeyondViewport: true } : {}),
-        ...(clipRect ? { clip: clipRect } : {}),
+        // A part is named by its place in the document, not in the window.
+        ...(clipRect ? { clip: { ...clipRect, x: clipRect.x + scrolled.scrollX, y: clipRect.y + scrolled.scrollY } } : {}),
       };
-      const res = await actions.sendCdp(tab, 'Page.captureScreenshot', params, 15000);
+      const res = await actions.sendCdp(tab, 'Page.captureScreenshot', params, beyond ? 15000 : 5000);
       if (typeof res?.data !== 'string' || !res.data) throw new IabError('screenshot unavailable', 500);
       return Buffer.from(res.data, 'base64');
     };
@@ -49,7 +76,10 @@ function createInteraction({ state, actions, currentPolicy }) {
       return fmt === 'jpeg' ? image.toJPEG(qual) : image.toPNG();
     };
 
-    const capture = async (fmt, qual, beyond) => {
+    const scrolled = clipRect ? await actions.collectTelemetry(tab) : { scrollX: 0, scrollY: 0 };
+    const capture = (fmt, qual, beyond) => actions.withoutCursor(tab, () => take(fmt, qual, beyond));
+    const take = async (fmt, qual, beyond) => {
+      if ((opts.cssPixels === true || tab.stagedIn) && !beyond) { try { return await capturePlain(fmt, qual); } catch { /* the other way */ } }
       try { return await captureViaCdp(fmt, qual, beyond); }
       catch { return captureFallback(fmt, qual); }
     };
@@ -246,7 +276,7 @@ function createInteraction({ state, actions, currentPolicy }) {
 
     const serialized = actions.serializeTab(tab);
     const telemetry = await actions.collectTelemetry(tab);
-    const openedTabs = actions.drainOpened();
+    const openedTabs = actions.drainOpened(tab);
     return {
       ok: true,
       tabId: tab.tabId,

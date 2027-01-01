@@ -161,9 +161,9 @@ export function collectAssets(downloads: string, yaml: Yaml, out: string): { ass
 
 /**
  * Versions the owner agreed to publish without a code signature, one decision each (0.2.8: 2026-12-23,
- * 0.2.9 and 0.2.10: 2026-12-25, 0.2.11: 2026-12-26, 0.2.12 and 0.2.13: 2026-12-27, 0.2.14: 2026-12-28, 0.2.16: 2026-12-31, no certificate yet). Every other version still needs signed builds; a version listed here says in its notes that it is unsigned.
+ * 0.2.9 and 0.2.10: 2026-12-25, 0.2.11: 2026-12-26, 0.2.12 and 0.2.13: 2026-12-27, 0.2.14: 2026-12-28, 0.2.16: 2026-12-31, 0.2.17: 2027-01-01, no certificate yet). Every other version still needs signed builds; a version listed here says in its notes that it is unsigned.
  */
-export const UNSIGNED_RELEASES: ReadonlySet<string> = new Set(["0.2.8", "0.2.9", "0.2.10", "0.2.11", "0.2.12", "0.2.13", "0.2.14", "0.2.16"]);
+export const UNSIGNED_RELEASES: ReadonlySet<string> = new Set(["0.2.8", "0.2.9", "0.2.10", "0.2.11", "0.2.12", "0.2.13", "0.2.14", "0.2.16", "0.2.17"]);
 
 /** Native builders run the private verifier against the exact release assets. */
 export function verifyNativePackages(downloads: string, commit: string, version: string): void {

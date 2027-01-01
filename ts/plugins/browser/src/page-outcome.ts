@@ -40,10 +40,10 @@ export function judgePage(action: string, result: Row): Row {
   return { ...facts, ok: false, pageFailure: true, error: (page.status ?? 0) >= 400 ? page.problems[0]! : `the page opened with errors: ${page.problems.join("; ")}` };
 }
 
-/** The lines every page result carries. */
-export function outcomeLines(result: Row): string[] {
+/** The lines every page result carries. On a page the model knows (`same`) only what is wrong with it is said again. */
+export function outcomeLines(result: Row, same = false): string[] {
   const page = row(result.page) as unknown as PageOutcome | null;
-  if (!page) return [];
+  if (!page || same && page.passed) return [];
   return [`HTTP: ${page.status ?? "unknown"}${page.redirectedFrom ? ` (redirected from ${page.redirectedFrom})` : ""}`,
     page.passed ? `Page check: no HTTP error, uncaught error or missing script so far; what the page shows is still yours to check.` : `Page check: FAILED - ${page.problems.join("; ")}`];
 }

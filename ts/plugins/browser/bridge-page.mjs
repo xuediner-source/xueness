@@ -1,127 +1,15 @@
 // Page-level helpers for the trusted browser worker (bridge.mjs). Never evaluates
 // model-provided script unless policy `allowEvaluate` is explicitly opted in.
 import { captureAnnotatedScreenshot, captureLiveFrame, inspectPageContent, runDiagnostics } from './bridge-inspect.mjs';
+import { clip, FIND_MAX_MATCHES, findMatches, limitAccessibilityTree, SNAPSHOT_MAX_DEPTH, SNAPSHOT_MAX_NAME, SNAPSHOT_MAX_NODES, SNAPSHOT_MAX_VALUE, SNAPSHOT_REF, SNAPSHOT_SCAN, valueRefs } from './bridge-tree.mjs';
 
-export const SNAPSHOT_MAX_NODES = 200;
-export const SNAPSHOT_MAX_DEPTH = 24;
-export const SNAPSHOT_MAX_NAME = 120;
-export const SNAPSHOT_MAX_VALUE = 200;
-export const SNAPSHOT_SCAN = 5000;
-export const SNAPSHOT_REF = /^(?:f\d+)?e\d+$/;
-const SNAPSHOT_ROLE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
-export const FIND_MAX_MATCHES = 20;
+export { FIND_MAX_MATCHES, SNAPSHOT_MAX_DEPTH, SNAPSHOT_MAX_NAME, SNAPSHOT_MAX_NODES, SNAPSHOT_MAX_VALUE, SNAPSHOT_REF, SNAPSHOT_SCAN, findMatches, limitAccessibilityTree };
 const MAX_FORM_FIELDS = 20;
 export const MAX_WAIT_SECONDS = 20;
 export const ACTION_TIMEOUT_MS = 5000;
 
-const INTERACTIVE = new Set(['button', 'link', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox', 'listbox', 'option',
-  'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'switch', 'slider', 'spinbutton', 'treeitem']);
-const CONTEXT = new Set(['heading', 'dialog', 'alertdialog', 'alert']);
-const VALUE_ROLES = new Set(['textbox', 'searchbox', 'combobox', 'spinbutton', 'slider']);
 export const SENSITIVE_AUTOCOMPLETE = /(?:^|\s)(?:current-password|new-password|one-time-code|cc-number|cc-csc|cc-exp(?:-month|-year)?)(?:\s|$)/i;
 export const KEY = /^(?:(?:Control|Shift|Alt|Meta)\+){0,3}(?:[A-Za-z0-9]|F(?:[1-9]|1[0-2])|Enter|Tab|Escape|Backspace|Delete|Insert|Home|End|PageUp|PageDown|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Space)$/;
-
-function clip(value, limit) {
-  if (typeof value !== 'string' || !value) return '';
-  const text = (value.length > 2000 ? value.slice(0, 2000) : value).replace(/\s+/g, ' ').trim();
-  return text.length > limit ? text.slice(0, limit) : text;
-}
-
-function childrenOf(node, role) {
-  if (Array.isArray(node.children)) return node.children;
-  return role && role !== 'text' && !VALUE_ROLES.has(role) && typeof node.text === 'string' && node.text.trim() ? [node.text] : [];
-}
-
-function walkFind(input, ref) {
-  const stack = Array.isArray(input) ? [...input] : [];
-  let walked = 0;
-  while (stack.length && walked++ < SNAPSHOT_SCAN) {
-    const node = stack.pop();
-    if (!node || typeof node !== 'object' || Array.isArray(node)) continue;
-    if (node.ref === ref) return node;
-    if (Array.isArray(node.children)) stack.push(...node.children);
-  }
-  return null;
-}
-
-export function limitAccessibilityTree(input, { interactive = false, root, masked = new Set(), maxNodes = SNAPSHOT_MAX_NODES } = {}) {
-  const nodes = [];
-  let nodeCount = 0, totalNodes = 0, walked = 0, truncated = false;
-  let source = input;
-  if (root !== undefined) {
-    const found = walkFind(input, root);
-    if (!found) return { nodes, nodeCount, totalNodes, truncated: false, rootMissing: true };
-    source = [found];
-  }
-  const stack = [];
-  if (!Array.isArray(source)) truncated = true;
-  else for (let index = source.length - 1; index >= 0; index -= 1) stack.push([source[index], 0, nodes]);
-  while (stack.length) {
-    if (walked >= SNAPSHOT_SCAN) { truncated = true; break; }
-    const [raw, depth, bucket] = stack.pop();
-    walked += 1;
-    let node = raw;
-    if (typeof raw === 'string') {
-      if (!raw.trim() || interactive) continue;
-      node = { role: 'text', name: raw };
-    }
-    if (!node || typeof node !== 'object' || Array.isArray(node)) continue;
-    const role = typeof node.role === 'string' && SNAPSHOT_ROLE.test(node.role) ? node.role : '';
-    const name = clip(node.name || (role === 'text' ? node.text : ''), SNAPSHOT_MAX_NAME);
-    const ref = typeof node.ref === 'string' && SNAPSHOT_REF.test(node.ref) ? node.ref : '';
-    const children = childrenOf(node, role);
-    const redundantWrapper = (role === 'generic' || role === 'none' || role === 'presentation')
-      && !name && !ref && node.disabled !== true && node.checked === undefined && node.selected !== true && node.expanded === undefined;
-    const skipped = !role || (role === 'text' && !name) || redundantWrapper || (interactive && !INTERACTIVE.has(role) && !CONTEXT.has(role));
-    if (skipped) {
-      if (children.length && depth < SNAPSHOT_MAX_DEPTH) for (let index = children.length - 1; index >= 0; index -= 1) stack.push([children[index], depth, bucket]);
-      else if (children.length) truncated = true;
-      continue;
-    }
-    totalNodes += 1;
-    const emit = bucket && depth <= SNAPSHOT_MAX_DEPTH && nodeCount < maxNodes;
-    let childBucket = null;
-    if (!emit) truncated = true;
-    else {
-      const slim = { role };
-      if (name) slim.name = name;
-      if (ref) slim.ref = ref;
-      if (node.disabled === true) slim.disabled = true;
-      if (node.checked === true || node.checked === 'mixed') slim.checked = node.checked;
-      if (node.selected === true) slim.selected = true;
-      if (node.expanded === true || node.expanded === false) slim.expanded = node.expanded;
-      if (Number.isInteger(node.level) && node.level >= 1 && node.level <= 9) slim.level = node.level;
-      if (VALUE_ROLES.has(role) && typeof node.text === 'string' && node.text) {
-        if (!ref || masked.has(ref)) slim.masked = true;
-        else slim.value = clip(node.text, SNAPSHOT_MAX_VALUE);
-      }
-      if (role === 'link' && typeof node.url === 'string' && /^https?:\/\//i.test(node.url)) slim.url = node.url.slice(0, 300);
-      slim._children = [];
-      bucket.push(slim);
-      nodeCount += 1;
-      childBucket = slim._children;
-    }
-    if (depth >= SNAPSHOT_MAX_DEPTH) { if (children.length) truncated = true; continue; }
-    const next = emit ? childBucket : null;
-    for (let index = children.length - 1; index >= 0; index -= 1) stack.push([children[index], depth + 1, next]);
-  }
-  const attach = (list) => { for (const item of list) { const kids = item._children; delete item._children; if (kids && kids.length) { item.children = kids; attach(kids); } } };
-  attach(nodes);
-  return { nodes, nodeCount, totalNodes, truncated };
-}
-
-function valueRefs(input) {
-  const refs = [];
-  const stack = Array.isArray(input) ? [...input] : [];
-  let walked = 0;
-  while (stack.length && walked++ < SNAPSHOT_SCAN && refs.length < 80) {
-    const node = stack.pop();
-    if (!node || typeof node !== 'object' || Array.isArray(node)) continue;
-    if (VALUE_ROLES.has(node.role) && typeof node.text === 'string' && node.text && typeof node.ref === 'string' && SNAPSHOT_REF.test(node.ref)) refs.push(node.ref);
-    if (Array.isArray(node.children)) stack.push(...node.children);
-  }
-  return refs;
-}
 
 function checkFrameFocusScript(patternSource) {
   const pattern = new RegExp(patternSource, 'i');
@@ -202,8 +90,8 @@ export async function isFocusedSensitive(page) {
   }
 }
 
-export async function pageSnapshot(page, options = {}) {
-  const raw = await page.ariaSnapshotJSON({ mode: 'ai', timeout: 15000 });
+async function readPage(page) {
+  const raw = await page.ariaSnapshotJSON({ mode: 'ai', boxes: true, timeout: 15000 });
   const refs = valueRefs(raw);
   const masked = new Set();
   const BATCH = 16;
@@ -214,32 +102,12 @@ export async function pageSnapshot(page, options = {}) {
       if (results[j]) masked.add(slice[j]);
     }
   }
-  return limitAccessibilityTree(raw, { ...options, masked });
+  return { raw, masked };
 }
 
-export function findMatches(input, query, { max = FIND_MAX_MATCHES } = {}) {
-  const needle = query.toLowerCase();
-  const matches = [];
-  let total = 0, walked = 0, truncated = false;
-  const stack = [];
-  if (Array.isArray(input)) for (let index = input.length - 1; index >= 0; index -= 1) stack.push([input[index], []]);
-  while (stack.length) {
-    if (walked++ >= SNAPSHOT_SCAN) { truncated = true; break; }
-    const [raw, path] = stack.pop();
-    const node = typeof raw === 'string' ? { role: 'text', name: raw } : raw;
-    if (!node || typeof node !== 'object' || Array.isArray(node)) continue;
-    const role = typeof node.role === 'string' && SNAPSHOT_ROLE.test(node.role) ? node.role : '';
-    const name = clip(node.name || (role === 'text' ? node.text : ''), SNAPSHOT_MAX_NAME);
-    const ref = typeof node.ref === 'string' && SNAPSHOT_REF.test(node.ref) ? node.ref : '';
-    if (role && name && name.toLowerCase().includes(needle)) {
-      total += 1;
-      if (matches.length < max) matches.push({ path: path.slice(-3), role, name, ...(ref ? { ref } : {}) });
-    }
-    const label = role && role !== 'generic' && role !== 'text' ? (name ? `${role} "${name.slice(0, 60)}"` : role) : '';
-    const children = childrenOf(node, role);
-    for (let index = children.length - 1; index >= 0; index -= 1) stack.push([children[index], label ? [...path, label + (ref ? ` [ref=${ref}]` : '')] : path]);
-  }
-  return { matches, total, truncated: truncated || total > matches.length };
+export async function pageSnapshot(page, options = {}) {
+  const { raw, masked } = await readPage(page);
+  return limitAccessibilityTree(raw, { ...options, masked, view: page.viewportSize?.() ?? undefined });
 }
 
 export function targetOf(page, command, prefix = '') {
@@ -267,11 +135,13 @@ export function actionReason(error) {
 export const ACTION_REASONS = new Set(['target is covered by another element; dismiss it and take a new snapshot', 'target is not visible', 'target is disabled',
   'ref not found; take a new snapshot', 'option not found', 'action does not fit this element', 'action timed out']);
 
-export async function settled(tab, tabs, run, { quietMs = 500, maxMs = 3000 } = {}) {
+/** Short when the action made the page load nothing, longer when it did; between the steps of a batch shorter still. */
+export async function settled(tab, tabs, run, { quietMs, maxMs = 3000 } = {}) {
   const { page } = tab;
+  let loads = 0;
   const inflight = new Set();
   let navigated = false;
-  const onRequest = (request) => inflight.add(request);
+  const onRequest = (request) => { loads += 1; inflight.add(request); };
   const onDone = (request) => inflight.delete(request);
   const onNavigated = (frame) => { if (frame === page.mainFrame()) navigated = true; };
   page.on('request', onRequest); page.on('requestfinished', onDone); page.on('requestfailed', onDone); page.on('framenavigated', onNavigated);
@@ -294,9 +164,9 @@ export async function settled(tab, tabs, run, { quietMs = 500, maxMs = 3000 } = 
     let quietSince = inflight.size ? 0 : Date.now();
     while (Date.now() < deadline && !tab.pendingDialog) {
       if (navigated && !loaded) { loaded = true; await page.waitForLoadState('domcontentloaded', { timeout: 10000 }).catch(() => {}); }
-      if (inflight.size === 0) { quietSince ||= Date.now(); if (Date.now() - quietSince >= quietMs) break; }
+      if (inflight.size === 0) { quietSince ||= Date.now(); if (Date.now() - quietSince >= (quietMs ?? (loads || navigated ? 300 : tab.quick ? 40 : 160))) break; }
       else quietSince = 0;
-      await page.waitForTimeout(100);
+      await new Promise((done) => setTimeout(done, 40));
     }
     return outcome.value;
   } finally {
@@ -416,6 +286,7 @@ export function createActor({ tabs, allowedUrl, allowEvaluate = false }) {
     if (action === 'navigate' && !await allowedUrl(command.url)) throw new Error('public HTTPS URL required');
     const tab = await tabs.ensureForCommand(command);
     const { page } = tab;
+    tab.quick = command.quick === true;
     try {
       if (action === 'navigate') {
         if (!await allowedUrl(command.url)) throw new Error('public HTTPS URL required');
@@ -625,18 +496,19 @@ export function createActor({ tabs, allowedUrl, allowEvaluate = false }) {
       try { serialized = value === undefined ? 'undefined' : JSON.stringify(value, null, 2); } catch { serialized = String(value); }
       return { ok: true, url: current.slice(0, 4096), title, value: serialized.slice(0, 16000), truncated: serialized.length > 16000, ...extra, untrusted: true };
     }
+    if (command.quick === true) return { ok: true, url: current.slice(0, 4096), title, ...extra, untrusted: true };
     if (command.after === 'snapshot' && CHANGES.has(action)) {
       if (tab.pendingDialog) {
         return { ok: true, url: current.slice(0, 4096), title, after: true, nodes: [], nodeCount: 0, totalNodes: 0, truncated: false, ...extra, untrusted: true };
       }
       const limited = await pageSnapshot(page, { maxNodes: 120 });
       return { ok: true, url: current.slice(0, 4096), title, after: true,
-        nodes: limited.nodes, nodeCount: limited.nodeCount, totalNodes: limited.totalNodes, truncated: limited.truncated, ...extra, untrusted: true };
+        ...limited, ...extra, untrusted: true };
     }
     if (action === 'find') {
       if (typeof command.query !== 'string' || !command.query.trim() || command.query.length > 200) throw new Error('invalid action');
-      const raw = await page.ariaSnapshotJSON({ mode: 'ai', timeout: 15000 });
-      const found = findMatches(raw, command.query.trim());
+      const { raw, masked } = await readPage(page);
+      const found = findMatches(raw, command.query.trim(), { masked });
       return { ok: true, url: current.slice(0, 4096), title, ...found, ...extra, untrusted: true };
     }
     if (action === 'screenshot') {
@@ -651,8 +523,7 @@ export function createActor({ tabs, allowedUrl, allowEvaluate = false }) {
       const limited = await pageSnapshot(page, { interactive: command.interactive === true, root: command.ref });
       if (limited.rootMissing) throw new Error('ref not found; take a new snapshot');
       return { ok: true, url: current.slice(0, 4096), title,
-        nodes: limited.nodes, nodeCount: limited.nodeCount, totalNodes: limited.totalNodes,
-        truncated: limited.truncated, ...extra, untrusted: true };
+        ...limited, ...extra, untrusted: true };
     }
     const { text, links } = await inspectPageContent(page);
     return { ok: true, url: current.slice(0, 4096), title, text, links, ...extra, untrusted: true };
