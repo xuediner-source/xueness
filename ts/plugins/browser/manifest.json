@@ -27,7 +27,8 @@
     { "name": "browser_wait_for", "gate": "exec", "mutating": false, "concurrencySafe": false },
     { "name": "browser_diagnostics", "gate": "exec", "mutating": false, "concurrencySafe": false },
     { "name": "browser_evaluate", "gate": "exec", "mutating": true, "concurrencySafe": false },
-    { "name": "browser_screenshot", "gate": "exec", "mutating": false, "concurrencySafe": false }
+    { "name": "browser_screenshot", "gate": "exec", "mutating": false, "concurrencySafe": false },
+    { "name": "browser_batch", "gate": "exec", "mutating": true, "concurrencySafe": false }
   ],
   "features": [
     {"id": "browser.pages", "name": "受审批约束的页面导航与检查", "nameEn": "Approved page navigation and inspection"},
@@ -47,6 +48,13 @@
     {"id": "browser.visual_grounding", "name": "Set-of-Mark 视觉标注截图、整页/元素截图与自适应编码", "nameEn": "Set-of-Mark annotated screenshots, full-page/element captures and adaptive PNG/JPEG encoding"},
     {"id": "browser.diagnostics", "name": "页面控制台、未捕获异常、网络请求与下载诊断", "nameEn": "Console logs, page errors, network status and download diagnostics"},
     {"id": "browser.page_outcome", "name": "打开网页的结果判定：HTTP 状态、重定向、未捕获错误与缺失脚本", "nameEn": "Whether an opened page works: HTTP status, redirects, uncaught errors and missing scripts"},
+    {"id": "browser.batch", "name": "一次调用连续完成同一网页里的多个步骤，出错即停并附上当时的页面", "nameEn": "Several steps on one page in one call; it stops at the first failure and shows the page as it is then"},
+    {"id": "browser.page_engine", "name": "内置浏览器使用 Playwright 页面引擎：固定的元素 ref、遮挡与可用检查、跨站框架、富文本与拖拽", "nameEn": "The in-app browser uses Playwright's page engine: lasting refs, checks for covered and disabled elements, frames of other sites, rich text and dragging"},
+    {"id": "browser.background_tabs", "name": "侧边栏关闭或窗口最小化时，内置浏览器照常工作", "nameEn": "The in-app browser works on while the side panel is closed or the window is minimized"},
+    {"id": "browser.changes_only", "name": "动作后只回报页面变化；长页面只列出当前画面附近的内容", "nameEn": "After an action only what changed is told; of a long page the part in view is listed"},
+    { "id": "browser.pointer", "name": "侧边栏网页上的虚拟鼠标：看得到模型移到哪里、点了什么、正在输入还是滚动；不挡操作，也不进模型的截图", "nameEn": "A pointer on the page in the side panel that shows where the model moves, what it clicks and whether it types or scrolls; it is in nobody's way and not in the model's pictures" },
+    { "id": "browser.own_tabs", "name": "每个对话和子代理用自己的标签页，互不等待；模型打开新网址不会换掉用户正在看的网页", "nameEn": "Every conversation and sub-agent has tabs of its own and none waits for another; opening an address never replaces the page the user is reading" },
+    { "id": "browser.layers", "name": "弹出的菜单、对话框和搜索框排在最前面；被盖住、点不到的内容不再列出", "nameEn": "Menus, dialogs and search boxes that open over a page come first; what they cover and nobody can click is not listed" },
     {"id": "browser.live_viewport", "name": "侧边栏实时画面流、人工接管操控、动作标注覆盖与内联弹窗交互", "nameEn": "Side-panel live viewport stream, interactive takeover, action overlay and inline JS dialog controls"},
     {"id": "browser.runtime_policy", "name": "每状态目录持久化浏览器策略（有头模式、localhost、FakeIP 与可控脚本执行）", "nameEn": "Per-state browser runtime policy (headed mode, localhost, FakeIP and opt-in page script evaluation)"},
     {"id": "browser.in_app_browser", "name": "桌面内置浏览器（IAB）原生视图回环路由与 Playwright 透明回退", "nameEn": "Desktop In-App Browser (IAB) native view loopback routing with transparent Playwright fallback"}
@@ -59,6 +67,8 @@
     "plugins/browser/BrowserPanel.tsx",
     "plugins/browser/BrowserInspector.tsx",
     "plugins/browser/BrowserLiveViewport.tsx",
+    "plugins/browser/BrowserChrome.tsx",
+    "plugins/browser/BrowserPointer.tsx",
     "plugins/browser/BrowserDiagnosticsView.tsx",
     "plugins/browser/browserPaneModel.ts",
     "plugins/browser/browserSessionRegistry.ts",
@@ -81,6 +91,15 @@
     "src/iab-navigation.cjs",
     "src/iab-interaction.cjs",
     "src/iab-controls.cjs",
-    "src/iab-bridge.cjs"
+    "src/iab-bridge.cjs",
+    "src/iab-engine.cjs",
+    "src/iab-settle.cjs",
+    "src/iab-acting.cjs",
+    "src/iab-actions.cjs",
+    "src/iab-cursor.cjs",
+    "src/vendor/playwright-injected.txt",
+    "src/vendor/playwright-injected.json",
+    "src/vendor/playwright-LICENSE.txt",
+    "src/vendor/playwright-NOTICE.txt"
   ]
 }

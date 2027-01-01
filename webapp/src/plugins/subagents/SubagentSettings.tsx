@@ -21,7 +21,7 @@ export const SUBAGENT_TOOL_OPTIONS = [
   "background_logs", "workflow_answer_actor", "web_fetch", "web_search", "browser_navigate", "browser_navigate_back",
   "browser_navigate_forward", "browser_reload", "browser_tabs", "browser_inspect", "browser_snapshot", "browser_find", "browser_click",
   "browser_hover", "browser_scroll", "browser_drag", "browser_fill", "browser_type", "browser_fill_form", "browser_select_option",
-  "browser_press_key", "browser_dialog", "browser_upload", "browser_resize", "browser_wait_for", "browser_diagnostics", "browser_evaluate", "browser_screenshot", "remote_exec",
+  "browser_press_key", "browser_dialog", "browser_upload", "browser_resize", "browser_wait_for", "browser_diagnostics", "browser_evaluate", "browser_screenshot", "browser_batch", "remote_exec",
 ] as const;
 
 export type SubagentResource = ResourceItem & {

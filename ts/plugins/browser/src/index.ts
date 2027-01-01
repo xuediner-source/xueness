@@ -1,5 +1,5 @@
 /**
- * The browser plugin on TS: 24 gated browser tools over one persistent multi-tab
+ * The browser plugin on TS: 25 gated browser tools over one persistent multi-tab
  * Playwright worker per state directory (`bridge.mjs`), plus live viewport
  * frames, interactive takeover, diagnostics, Chrome import, and runtime policy.
  * Disabling the plugin or closing the host stops the worker.

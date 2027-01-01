@@ -97,6 +97,22 @@ The 2026-10-23 Z8 adaptation references ZCode v3.15.1 (aac4755666d09fdcd70272fcf
 
 The 2026-10-23 native_ops plugin adapts the fixed file/document worker and schemas from dsh-ops 0.4.0 (https://github.com/T-Auto/dsh-ops). The upstream LICENSE, NOTICE, document third-party notices and FastCtx Apache-2.0 notices are retained under ts/plugins/native_ops/assets/. Xueness supplies its own host adapter, permissions, session discovery and tool names. DSH host composition, its independent Bash payload and its JavaScript PTC host are not included. The batch_calls plugin adapts the guidance and successful-compaction reminder behavior from dsh-batch-tool-calls 1.1.2 (https://github.com/liancha22/dsh-batch-tool-calls); its original MIT license is retained under ts/plugins/batch_calls/LICENSE.
 
+## Page engine of the in-app browser (2027-01-01)
+
+`desktop/src/vendor/playwright-injected.txt` is the injected page script of Playwright 1.63.0
+(`packages/playwright-core/src/generated/injectedScriptSource.ts`), Copyright (c) Microsoft Corporation,
+Apache License 2.0, taken unchanged from the `playwright-core` package by `desktop/scripts/vendor-page-engine.cjs`.
+Its LICENSE and NOTICE are kept beside it. `desktop/src/iab-engine.cjs` and `desktop/src/iab-acting.cjs` use it, and
+follow Playwright's server side in how frames are joined, in the order of the checks before an action, and in how a drag
+of the browser's own kind is carried out.
+
+`desktop/src/iab-settle.cjs` follows the idea of `WaitForHelper` of Chrome DevTools MCP
+(https://github.com/ChromeDevTools/chrome-devtools-mcp, The Chromium Authors) for when a page has answered an action; no code
+is copied. The steps-in-one-call tools, the short wait after an action and the reading of menus along with their window were
+designed after the public descriptions of Codex's Computer Use and the MIT-licensed
+https://github.com/iFurySt/open-computer-use and https://github.com/KawaseDev/sky-computer-use-rs; no code of these is copied
+either, and nothing was taken from the closed programs they describe.
+
 ## Ask user question skill
 
 `ts/plugins/skills/bundled/ask-user-question` contains the user-provided

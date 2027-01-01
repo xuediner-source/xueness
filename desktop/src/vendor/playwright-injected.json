@@ -1,0 +1,7 @@
+{
+  "name": "playwright-core",
+  "version": "1.63.0",
+  "part": "packages/playwright-core/src/generated/injectedScriptSource.ts",
+  "license": "Apache-2.0",
+  "source": "https://github.com/microsoft/playwright"
+}

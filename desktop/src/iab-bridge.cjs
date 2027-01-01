@@ -2,7 +2,7 @@
 const http = require('node:http');
 const { URL } = require('node:url');
 const { isOwnedUrl } = require('./security.cjs');
-const { TAB_ID_RE, IPC_CHANNELS, IabError } = require('./iab-shared.cjs');
+const { TAB_ID_RE, IPC_CHANNELS, IabError, ownerOf } = require('./iab-shared.cjs');
 const { safeTokenEqual, readJsonBody, sendJson } = require('./iab-helpers.cjs');
 
 function createBridge({ state, actions, ipcMain, getWindow, getOrigin, token, tabs, registeredIpc }) {
@@ -90,6 +90,7 @@ function createBridge({ state, actions, ipcMain, getWindow, getOrigin, token, ta
             url: typeof body.url === 'string' ? body.url : undefined,
             source: body.source === 'panel' ? 'panel' : 'agent',
             activate: body.activate !== false,
+            owner: ownerOf(body.owner),
           });
           sendJson(res, 200, result);
           return;
@@ -166,7 +167,15 @@ function createBridge({ state, actions, ipcMain, getWindow, getOrigin, token, ta
             sendJson(res, 200, await actions.internalEvaluateTab(tabId, body));
             return;
           }
-          if (op === 'input') {
+          if (op === 'read') {
+            sendJson(res, 200, await actions.readTab(tabId, { whole: body.whole === true }));
+            return;
+          }
+          if (op === 'box') {
+            sendJson(res, 200, await actions.boxOfElement(tabId, body));
+            return;
+          }
+          if (op === 'input' || op === 'act') {
             const ac = new AbortController();
             const onAbort = () => {
               if (!res.writableEnded) ac.abort();
@@ -174,7 +183,7 @@ function createBridge({ state, actions, ipcMain, getWindow, getOrigin, token, ta
             req.once('aborted', onAbort);
             res.once('close', onAbort);
             try {
-              sendJson(res, 200, await actions.dispatchInput(tabId, body, { signal: ac.signal }));
+              sendJson(res, 200, await (op === 'act' ? actions.actOnTab : actions.dispatchInput)(tabId, body, { signal: ac.signal }));
             } finally {
               req.removeListener('aborted', onAbort);
               res.removeListener('close', onAbort);
@@ -204,8 +213,9 @@ function createBridge({ state, actions, ipcMain, getWindow, getOrigin, token, ta
       sendJson(res, 404, { ok: false, error: 'not found' });
     } catch (err) {
       const status = err instanceof IabError ? err.status : 500;
-      const message = err instanceof IabError ? err.message : 'browser bridge error';
-      sendJson(res, status, { ok: false, error: message });
+      // Chromium's own code for a page that did not load says what is wrong; nothing else of an unknown error is told.
+      const message = err instanceof IabError ? err.message : /^ERR_[A-Z0-9_]+$/.test(String(err?.code)) ? err.code : 'browser bridge error';
+      sendJson(res, status, { ok: false, error: message, ...(Number.isInteger(err?.filled) ? { filled: err.filled } : {}) });
     }
   }
 

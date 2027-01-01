@@ -103,7 +103,7 @@ function renderSecondaryPanel({
     case "terminal":
       return <TerminalPanel {...scopedSidePanel} fontSize={Number(settingsValues.terminalFontSize ?? 13)} fontFamily={String(settingsValues.terminalFontFamily ?? "system")} />;
     case "browser":
-      return <BrowserPanel {...scopedSidePanel} />;
+      return <BrowserPanel {...scopedSidePanel} waiting={Boolean(session?.id && session.id === scopedSidePanel.sessionId && session.pending?.length)} onOpenChat={() => setPanel("chat")} />;
     case "automations":
       return <XuenessAutomationsPanel offPeakEnabled={isPluginEffective("automation")} />;
     case "marketplace":

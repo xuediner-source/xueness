@@ -54,9 +54,9 @@ export const NATIVE_TOOL_IDENTITIES = Object.freeze({
     'browser_navigate', 'browser_navigate_back', 'browser_navigate_forward', 'browser_reload', 'browser_tabs',
     'browser_inspect', 'browser_snapshot', 'browser_find', 'browser_click', 'browser_hover', 'browser_scroll',
     'browser_drag', 'browser_fill', 'browser_type', 'browser_fill_form', 'browser_select_option', 'browser_press_key',
-    'browser_dialog', 'browser_upload', 'browser_resize', 'browser_wait_for', 'browser_diagnostics', 'browser_evaluate', 'browser_screenshot',
+    'browser_dialog', 'browser_upload', 'browser_resize', 'browser_wait_for', 'browser_diagnostics', 'browser_evaluate', 'browser_screenshot', 'browser_batch',
   ]),
-  os_cua: Object.freeze(['os_screenshot', 'os_windows', 'os_input', 'os_snapshot', 'os_apps', 'os_control', 'os_clipboard']),
+  os_cua: Object.freeze(['os_screenshot', 'os_windows', 'os_input', 'os_batch', 'os_snapshot', 'os_apps', 'os_control', 'os_clipboard']),
   workflow: Object.freeze(['workflow_create', 'workflow_amend', 'workflow_run', 'workflow_status', 'save_workflow', 'list_saved_workflows', 'run_saved_workflow', 'background_exec', 'background_status', 'background_cancel', 'background_logs', 'workflow_answer_actor']),
   task: Object.freeze(['task', 'task_collect', 'task_resume', 'task_send_message']),
 });

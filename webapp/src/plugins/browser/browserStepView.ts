@@ -27,7 +27,7 @@ const VERBS: Record<string, string> = {
   browser_click: '点击', browser_hover: '悬停', browser_scroll: '滚动页面', browser_drag: '拖拽',
   browser_fill: '填写', browser_type: '输入文字', browser_fill_form: '填写表单', browser_select_option: '选择',
   browser_press_key: '按键', browser_dialog: '处理弹窗', browser_upload: '上传文件', browser_resize: '调整视口',
-  browser_wait_for: '等待', browser_diagnostics: '读取诊断', browser_evaluate: '执行脚本', browser_screenshot: '网页截图',
+  browser_wait_for: '等待', browser_diagnostics: '读取诊断', browser_evaluate: '执行脚本', browser_screenshot: '网页截图', browser_batch: '连续操作网页',
 };
 const MAX_BODY = 24_000;
 const record = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
@@ -64,6 +64,9 @@ export function explainFailure(raw: string, tx: Translate = PLAIN): { reason: st
   if (r.includes('no forward page')) return said('无法前进', '当前标签页没有可前进的下一页');
   if (r.includes('no dialog')) return said('无弹窗', '当前没有打开的浏览器弹窗');
   if (r.includes('covered by another element')) return said('目标被遮挡', '目标被其他元素挡住了（例如弹窗或横幅）');
+  if (r.includes('no element fits')) return said('没有这个元素', '页面上没有符合条件的元素');
+  if (r.includes('read-only')) return said('目标只读', '目标是只读的，不能填写');
+  if (r.includes('keeps moving')) return said('目标在移动', '目标一直在移动，没有点下去');
   if (r.includes('ref not found')) return said('元素已变化', '页面已经变化，元素编号失效', '模型需要重新读取页面结构。');
   if (r.includes('not visible')) return said('目标不可见', '目标在页面上不可见');
   if (r.includes('is disabled')) return said('目标已禁用', '目标处于禁用状态');
@@ -92,6 +95,7 @@ function targetOf(name: string, input: Row, tx: Translate): string {
     case 'browser_fill_form': return Array.isArray(input.fields) ? tx.f('{0} 个字段', [input.fields.length]) : '';
     case 'browser_select_option': return element + (Array.isArray(input.values) ? ' → ' + input.values.map((value) => text(value, 40)).join('、') : '');
     case 'browser_press_key': return text(input.key, 40) + (element ? ' · ' + element : '');
+    case 'browser_batch': return Array.isArray(input.steps) ? tx.f('{0} 步', [input.steps.length]) : '';
     case 'browser_dialog': return input.decision === 'accept' ? tx.t('确定') : tx.t('取消');
     case 'browser_upload': return Array.isArray(input.paths) ? tx.f('{0} 个文件', [input.paths.length]) : '';
     case 'browser_resize': return typeof input.width === 'number' && typeof input.height === 'number' ? `${input.width}×${input.height}` : '';
@@ -113,16 +117,19 @@ function fromText(output: string, step: BrowserStep, tx: Translate, toolName?: s
   // A page that opened but does not work comes with what it shows.
   if (failed && !lines[1]?.startsWith('Page: ')) return;
   let index = 0;
-  if (/^\[Attached image\/(?:png|jpeg):/.test(lines[0] ?? '')) { step.screenshot = true; index = 1; }
+  // Several steps in one call: what was done comes first, one line for each.
+  const done = toolName === 'browser_batch' ? lines.slice(0, Math.max(0, lines.findIndex((line) => line.startsWith('Page: ')))) : [];
+  if (done.length) index = done.length;
+  else if (/^\[Attached image\/(?:png|jpeg):/.test(lines[0] ?? '')) { step.screenshot = true; index = 1; }
   else if (lines[0] && !lines[0].startsWith('Page: ') && lines[1]?.startsWith('Page: ')) index = 1;
   let title = '', url: string | undefined;
   if (lines[index]?.startsWith('Page: ')) { title = text(lines[index]!.slice(6), 300); index += 1; }
   if (lines[index]?.startsWith('URL: ')) { url = lines[index]!.slice(5); index += 1; }
-  while (index < lines.length && /^(HTTP:|Page check:|State:|Notice:|Opened new tab\(s\):)/.test(lines[index] ?? '')) index += 1;
+  while (index < lines.length && /^(HTTP:|Page check:|State:|Notice:|Opened new tab\(s\):|Something is open over the page|Only the part in view is listed:)/.test(lines[index] ?? '')) index += 1;
   if (/untrusted data/.test(lines[index] ?? '')) index += 1;
   const page = safePageUrl(url);
   if (title || page) step.page = { title, url: page?.url, host: page?.host ?? '' };
-  const body = lines.slice(index).join('\n');
+  const body = [...done, ...lines.slice(index)].join('\n');
   if (body.trim()) {
     step.body = body.slice(0, MAX_BODY);
     step.bodyKind = toolName === 'browser_find' ? 'matches'
@@ -184,7 +191,7 @@ export function browserStep(row: BrowserToolRowView, tx: Translate = PLAIN): Bro
   const step: BrowserStep = { verb: tx.t(VERBS[row.name] ?? row.name), target: targetOf(row.name, input, tx) };
   if (typeof row.output === 'string') {
     // A host refusal can arrive as a bare string (e.g. "browser_navigate is disallowed for this run").
-    if (BROWSER_TEXT_RE.test(row.output)) fromText(row.output, step, tx, row.name);
+    if (BROWSER_TEXT_RE.test(row.output) || row.name === 'browser_batch' && /\nPage: /.test(row.output)) fromText(row.output, step, tx, row.name);
     else if (row.status === 'error') step.failure = { ...explainFailure(row.output, tx), raw: text(row.output, 300) };
   } else if (row.output && typeof row.output === 'object') fromJson(record(row.output), step, tx, row.name);
   if (row.status === 'error' && !step.failure) {

@@ -3,21 +3,28 @@
  * loopback HTTP/CDP bridge (`XUENESS_IAB_URL` + `XUENESS_IAB_TOKEN`). Routes
  * agent tools and side-panel endpoints directly into Electron's live
  * WebContentsView while preserving URL, evaluate, and credential guards.
+ *
+ * An action is one request: the desktop checks the element, acts, waits for the page and sends
+ * back the page as it is then (`desktop/src/iab-actions.cjs`).
  */
+import { findMatches, limitAccessibilityTree, type PageView } from "../bridge-tree.mjs";
 import { readBrowserPolicy } from "./policy.ts";
 import { allowedBrowserUrlShape } from "./url.ts";
 import { createIabClient, type IabClient, type IabConfig } from "./iab-client.ts";
-import { focusedSensitiveScript, resolveTargetScript } from "./iab-scripts.ts";
-import { inspectScript, snapshotScript, somOverlayScript } from "./iab-snapshot-script.ts";
-import { findInTree, runIabPageAction, type IabActionHost } from "./iab-actions.ts";
+import { inspectScript, marksOf, overlayScript } from "./iab-page-scripts.ts";
 import { loadProblem } from "./format.ts";
 import type { BrowserDriver } from "./worker.ts";
 
 type Row = Record<string, unknown>;
+interface PageTree { nodes?: unknown; masked?: unknown; width?: unknown; height?: unknown; above?: unknown; below?: unknown; layers?: unknown }
 const TAB_ID = /^[A-Za-z0-9_-]{1,96}$/;
-const CHANGES = new Set(["navigate", "back", "forward", "reload", "click", "hover", "scroll", "drag", "fill", "type", "fill_form", "select", "press", "dialog", "upload", "resize", "wait"]);
-/** Input that can open another page. */
-const MAY_LEAVE = new Set(["click", "press", "type", "fill"]);
+/** What the desktop does as one action, with the time it may take. */
+const ACTS: Readonly<Record<string, number>> = { navigate: 40_000, back: 35_000, forward: 35_000, reload: 40_000, click: 25_000, hover: 20_000, scroll: 20_000, drag: 25_000, fill: 20_000,
+  type: 30_000, fill_form: 45_000, select: 20_000, press: 20_000, dialog: 20_000, upload: 30_000, resize: 15_000, wait: 35_000 };
+/** A tree after an action is shorter than one that was asked for. */
+const AFTER_NODES = 120;
+/** What is compared with the last view goes further than what is shown, or a change after the last listed line would pass as none. */
+const COMPARED_NODES = 800;
 const enc = (id: string): string => encodeURIComponent(id);
 const sleep = (ms: number): Promise<void> => new Promise((done) => { const t = setTimeout(done, ms); t.unref(); });
 const str = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
@@ -27,7 +34,8 @@ export class IabBrowserWorker implements BrowserDriver {
   readonly config: IabConfig;
   #stateDir: string;
   #client: IabClient;
-  #tail: Promise<unknown> = Promise.resolve();
+  /** What goes on in each tab, in order; tabs do not wait for each other. */
+  readonly #tails = new Map<string, Promise<unknown>>();
   #closed = false;
   #indicators = new Map<string, Row>();
 
@@ -46,7 +54,8 @@ export class IabBrowserWorker implements BrowserDriver {
   get running(): boolean { return !this.#closed; }
 
   call(command: Row): Promise<Row> {
-    const run = this.#tail.catch(() => {}).then(async (): Promise<Row> => {
+    const key = str(command.tabId, 96) || str(command.pageId, 96);
+    const run = (this.#tails.get(key) ?? Promise.resolve()).catch(() => {}).then(async (): Promise<Row> => {
       if (this.#closed) return { ok: false, error: "browser worker stopped" };
       try { return await this.#dispatch(command); }
       catch (error) {
@@ -55,12 +64,13 @@ export class IabBrowserWorker implements BrowserDriver {
         return { ok: false, error: msg, ...(typeof filledVal === "number" && Number.isInteger(filledVal) ? { filled: filledVal } : {}) };
       }
     });
-    this.#tail = run;
+    this.#tails.set(key, run);
+    void run.then(() => { if (this.#tails.get(key) === run) this.#tails.delete(key); });
     return run;
   }
 
   async close(): Promise<void> { this.#closed = true; this.#indicators.clear(); }
-  idle(): Promise<void> { return this.#tail.then(() => {}, () => {}); }
+  async idle(): Promise<void> { while (this.#tails.size) await Promise.allSettled([...this.#tails.values()]); }
 
   #allowedUrl(url: unknown): boolean {
     return url === "about:blank" || allowedBrowserUrlShape(url, readBrowserPolicy(this.#stateDir));
@@ -76,11 +86,13 @@ export class IabBrowserWorker implements BrowserDriver {
     }
     if (res.status === 401 || res.status === 403) throw new Error(typeof res.data.error === "string" ? res.data.error : "IAB bridge unauthorized");
     if (res.status === 404) throw new Error("page unavailable");
-    if (res.status >= 400 || res.data.ok === false) throw new Error(typeof res.data.error === "string" ? res.data.error : "browser action failed");
+    if (res.status >= 400 || res.data.ok === false) {
+      throw Object.assign(new Error(typeof res.data.error === "string" ? res.data.error : "browser action failed"), typeof res.data.filled === "number" ? { filled: res.data.filled } : {});
+    }
     return res.data;
   }
 
-  async #eval(tabId: string, expression: string, _enforcePolicy = false, timeoutMs = 5000): Promise<unknown> {
+  async #eval(tabId: string, expression: string, timeoutMs = 5000): Promise<unknown> {
     const data = await this.#req("POST", `/tabs/${enc(tabId)}/internal-eval`, {
       expression, awaitPromise: false, returnByValue: true, timeoutMs,
     }, timeoutMs + 2000);
@@ -98,13 +110,6 @@ export class IabBrowserWorker implements BrowserDriver {
     }
   }
 
-  async #isFocusedSensitive(tabId: string): Promise<boolean> {
-    try {
-      const res = await this.#eval(tabId, focusedSensitiveScript(), false, 2500) as Row | null;
-      return !res || res.sensitive === true || res.crossOriginFrame === true;
-    } catch { return true; }
-  }
-
   async #resolveTab(command: Row): Promise<string> {
     const requested = typeof command.tabId === "string" ? command.tabId : typeof command.pageId === "string" ? command.pageId : "";
     if (requested) {
@@ -115,37 +120,47 @@ export class IabBrowserWorker implements BrowserDriver {
     if (typeof list.activeTabId === "string" && list.activeTabId) return list.activeTabId;
     const tabs = Array.isArray(list.tabs) ? list.tabs as Row[] : [];
     if (tabs[0] && typeof tabs[0].tabId === "string" && tabs[0].tabId) return tabs[0].tabId;
-    if (command.action === "navigate") {
-      const created = await this.#req("POST", "/tabs", { source: command.source === "model" ? "agent" : "panel", activate: true });
-      if (typeof created.tabId === "string" && created.tabId) return created.tabId;
-    }
+    if (command.action === "navigate") return this.#newTab(command);
     throw new Error("page unavailable");
   }
 
-  async #resolvePoint(tabId: string, command: Row, prefix = "", focus = false): Promise<Row> {
-    const rKey = prefix ? `${prefix}Ref` : "ref", sKey = prefix ? `${prefix}Selector` : "selector";
-    const xKey = prefix ? `${prefix}X` : "x", yKey = prefix ? `${prefix}Y` : "y";
-    const ref = typeof command[rKey] === "string" ? command[rKey] as string : undefined;
-    const selector = typeof command[sKey] === "string" ? command[sKey] as string : undefined;
-    if (ref || selector) {
-      const info = await this.#eval(tabId, resolveTargetScript({ ref, selector, scroll: true, focus }), false, 4000) as Row | null;
-      if (!info || info.found !== true) throw new Error("ref not found; take a new snapshot");
-      if (info.visible !== true) throw new Error("target is not visible");
-      return info;
-    }
-    if (typeof command[xKey] === "number" && Number.isFinite(command[xKey]) && typeof command[yKey] === "number" && Number.isFinite(command[yKey])) {
-      return { found: true, visible: true, sensitive: false, x: Math.round(command[xKey] as number), y: Math.round(command[yKey] as number) };
-    }
-    throw new Error("target required");
+  #owner(command: Row): Row { return typeof command.owner === "string" && command.owner ? { owner: command.owner } : {}; }
+  async #newTab(command: Row, tabId?: string): Promise<string> {
+    const created = await this.#req("POST", "/tabs", { ...(tabId ? { tabId } : {}), source: command.source === "model" ? "agent" : "panel", activate: true, ...this.#owner(command) });
+    if (typeof created.tabId === "string" && created.tabId) return created.tabId;
+    throw new Error("page unavailable");
   }
 
-  async #screenshot(tabId: string, opts: { annotate?: boolean; fullPage?: boolean; clip?: Row; maxBytes?: number; format?: "png" | "jpeg"; quality?: number }): Promise<Row> {
+  /** The tree as both browsers show it, and what is needed to say where the tab stands. */
+  #shown(tabId: string, page: Row, options: { interactive?: boolean; root?: string; maxNodes?: number }): Row {
+    const tree = (page.tree ?? {}) as PageTree;
+    const view: PageView | undefined = typeof tree.width === "number" && typeof tree.height === "number" ? { width: tree.width, height: tree.height } : undefined;
+    const how = { ...options, masked: new Set(Array.isArray(tree.masked) ? tree.masked as string[] : []), ...(view ? { view } : {}), ...(Array.isArray(tree.layers) ? { layers: tree.layers as { refs: string[]; whole: boolean }[] } : {}) };
+    const limited = limitAccessibilityTree(tree.nodes ?? [], how);
+    const compared = limited.truncated && options.root === undefined && options.interactive !== true ? limitAccessibilityTree(tree.nodes ?? [], { ...how, maxNodes: COMPARED_NODES }).nodes : undefined;
+    if (limited.rootMissing) throw new Error("ref not found; take a new snapshot");
+    // The desktop has left out what is far away already; what was cut here comes on top of that.
+    if (options.root === undefined) for (const side of ["above", "below"] as const) { const far = Number(tree[side]) || 0; if (far) { limited[side] = (limited[side] ?? 0) + far; limited.totalNodes += far; } }
+    return { ok: true, tabId, url: str(page.url, 4096), title: str(page.title, 500), ...limited, ...(compared ? { compared } : {}), ...this.#extra(page), untrusted: true };
+  }
+  #extra(page: Row): Row {
+    return { ...(page.telemetry ? { telemetry: page.telemetry } : {}), ...(Array.isArray(page.openedTabs) && page.openedTabs.length ? { openedTabs: page.openedTabs } : {}), ...(page.fileChooser ? { fileChooser: page.fileChooser } : {}) };
+  }
+
+  async #screenshot(tabId: string, opts: { annotate?: boolean; fullPage?: boolean; clip?: Row; maxBytes?: number; format?: "png" | "jpeg"; quality?: number; cssPixels?: boolean }): Promise<Row> {
     const limit = opts.fullPage ? Math.max(opts.maxBytes ?? 450 * 1024, 900 * 1024) : (opts.maxBytes ?? 450 * 1024);
-    if (opts.annotate && !opts.clip) await this.#eval(tabId, somOverlayScript(true), false, 3000).catch(() => 0);
+    const annotate = opts.annotate === true && !opts.clip;
+    if (annotate) {
+      // The labels are the refs, so what is seen in the picture can be clicked by its ref.
+      const tree = (await this.#req("POST", `/tabs/${enc(tabId)}/read`, {}).catch(() => ({} as Row))).tree as PageTree | undefined;
+      await this.#eval(tabId, overlayScript(marksOf(tree?.nodes, { width: Number(tree?.width) || 0, height: Number(tree?.height) || 0 })), 3000).catch(() => 0);
+      // The labels have to be painted before the picture is taken.
+      await sleep(80);
+    }
     try {
       const fetchShot = (format: "png" | "jpeg", quality?: number) => this.#req("POST", `/tabs/${enc(tabId)}/screenshot`, {
         format, ...(quality !== undefined ? { quality } : {}), ...(opts.fullPage ? { fullPage: true } : {}),
-        ...(opts.clip ? { clip: opts.clip } : {}), maxBytes: limit,
+        ...(opts.clip ? { clip: opts.clip } : {}), ...(opts.cssPixels ? { cssPixels: true } : {}), maxBytes: limit,
       }, 15_000);
       let shot = await fetchShot(opts.format ?? "png", opts.quality);
       const sizeOf = (row: Row): number => typeof row.bytes === "number" ? row.bytes
@@ -160,58 +175,84 @@ export class IabBrowserWorker implements BrowserDriver {
         : typeof shot.dataBase64 === "string" ? `data:${mimeType};base64,${shot.dataBase64}` : "";
       return { ...shot, mimeType, imageDataUrl };
     } finally {
-      if (opts.annotate && !opts.clip) await this.#eval(tabId, somOverlayScript(false), false, 2000).catch(() => 0);
+      if (annotate) await this.#eval(tabId, overlayScript([]), 2000).catch(() => 0);
     }
   }
-
-  #host(): IabActionHost {
-    return {
-      req: (m, p, b, t) => this.#req(m, p, b, t),
-      evalScript: (id, expr, ep, t) => this.#eval(id, expr, ep, t),
-      isFocusedSensitive: (id) => this.#isFocusedSensitive(id),
-      resolvePoint: (id, cmd, pre, foc) => this.#resolvePoint(id, cmd, pre, foc),
-      setIndicator: (id, ind) => { this.#indicators.set(id, ind); },
-    };
+  #picture(tabId: string, shot: Row): Row {
+    return { ok: true, tabId, url: str(shot.url, 4096), title: str(shot.title, 500), mimeType: shot.mimeType, imageDataUrl: shot.imageDataUrl, telemetry: shot.telemetry, untrusted: true };
   }
 
-  /** A click or Enter may open another page; what is read next, and judged, has to be that page. */
-  async #arrived(tabId: string, meta: Row): Promise<Row> {
-    for (let wait = 0; wait < 60; wait += 1) {
-      await sleep(wait ? 150 : 200);
-      const now = await this.#req("GET", `/tabs/${enc(tabId)}/telemetry`).catch(() => null);
-      if (!now) return meta;
-      if ((now.tab as Row | undefined)?.isLoading !== true) return { ...now, ...(meta.openedTabs ? { openedTabs: meta.openedTabs } : {}) };
+  async #tabs(command: Row): Promise<Row> {
+    const op = typeof command.op === "string" ? command.op : "list";
+    if (op === "list") {
+      const res = await this.#req("GET", "/tabs");
+      this.#pruneIndicators(res.tabs);
+      return res;
     }
-    return meta;
+    if (op === "new") {
+      if (command.url && !this.#allowedUrl(command.url)) throw new Error("public HTTPS URL required");
+      return await this.#req("POST", "/tabs", { ...(command.url ? { url: command.url } : {}), source: command.source === "model" ? "agent" : "panel", activate: true, ...this.#owner(command) }, 30_000);
+    }
+    if (op === "select") {
+      if (typeof command.tabId !== "string" || !TAB_ID.test(command.tabId)) throw new Error("invalid page id");
+      const res = await this.#req("POST", `/tabs/${enc(command.tabId)}/activate`, {});
+      const tab = (res.tab && typeof res.tab === "object" ? res.tab : {}) as Row;
+      return { ok: true, tabId: res.tabId ?? command.tabId, url: str(tab.url, 4096), title: str(tab.title, 500), tabs: res.tabs, activeTabId: res.activeTabId };
+    }
+    if (op === "close") {
+      const targetId = typeof command.tabId === "string" && command.tabId ? command.tabId : await this.#resolveTab(command);
+      this.#indicators.delete(targetId);
+      return await this.#req("DELETE", `/tabs/${enc(targetId)}`);
+    }
+    throw new Error("invalid action");
+  }
+
+  /** What the person does in the live picture of the side panel. */
+  async #interact(tabId: string, command: Row): Promise<Row> {
+    const kind = String(command.kind ?? "");
+    if (kind === "back" || kind === "forward" || kind === "reload") await this.#req("POST", `/tabs/${enc(tabId)}/${kind}`, {}).catch(() => {});
+    else if (kind === "resize") await this.#req("POST", `/tabs/${enc(tabId)}/resize`, { width: command.width, height: command.height });
+    else if (kind === "dialog") await this.#req("POST", `/tabs/${enc(tabId)}/cdp`, { method: "Page.handleJavaScriptDialog", params: { accept: command.decision === "accept", promptText: command.promptText } }).catch(() => {});
+    else if (["click", "wheel", "key", "type"].includes(kind)) await this.#req("POST", `/tabs/${enc(tabId)}/input`, command);
+    else throw new Error("invalid action");
+    await sleep(120);
+    return this.#picture(tabId, await this.#screenshot(tabId, { format: "jpeg", quality: 68, maxBytes: 900 * 1024 }));
+  }
+
+  async #evaluate(tabId: string, command: Row): Promise<Row> {
+    if (!readBrowserPolicy(this.#stateDir).allowEvaluate) throw new Error("evaluate disabled by browser settings");
+    const expr = typeof command.expression === "string" ? command.expression.trim() : "";
+    if (!expr || expr.length > 4000) throw new Error("invalid action");
+    const res = await this.#req("POST", `/tabs/${enc(tabId)}/evaluate`, {
+      expression: `((() => { const __fn = (${expr}); return typeof __fn === 'function' ? __fn() : __fn; })())`,
+      awaitPromise: true, returnByValue: true, timeoutMs: 5000, enforcePolicy: true,
+    }, 7000);
+    const tel = await this.#req("GET", `/tabs/${enc(tabId)}/telemetry`).catch(() => ({} as Row));
+    let serialized = "";
+    try { serialized = res.result === undefined ? "undefined" : JSON.stringify(res.result, null, 2); } catch { serialized = String(res.result); }
+    return { ok: true, tabId, url: str(tel.url, 4096), title: str(tel.title, 500), value: serialized.slice(0, 16_000), truncated: serialized.length > 16_000, telemetry: tel.telemetry, untrusted: true };
+  }
+
+  async #act(tabId: string, action: string, command: Row): Promise<Row> {
+    const { after: _after, pageId: _pageId, maxPngBytes: _max, ...rest } = command;
+    const wanted = command.after === "snapshot";
+    const done = await this.#req("POST", `/tabs/${enc(tabId)}/act`, { ...rest, action, tree: wanted }, ACTS[action]);
+    const at = done.at as Row | undefined;
+    if (at) this.#indicators.set(tabId, { x: at.x, y: at.y, type: action, label: str(command.ref || command.selector || `${String(at.x)},${String(at.y)}`, 40), at: Date.now() });
+    if (wanted) return { ...this.#shown(tabId, done, { maxNodes: AFTER_NODES }), after: true };
+    // Between the steps of a batch nobody reads the page.
+    if (command.quick === true) return { ok: true, tabId, url: str(done.url, 4096), title: str(done.title, 500), ...this.#extra(done), untrusted: true };
+    return this.#inspected(tabId, done);
+  }
+  async #inspected(tabId: string, page: Row): Promise<Row> {
+    const inspected = await this.#eval(tabId, inspectScript(), 6000).catch(() => null) as Row | null;
+    return { ok: true, url: str(page.url, 4096), title: str(page.title, 500), text: str(inspected?.text, 16_000), links: Array.isArray(inspected?.links) ? inspected.links : [], tabId, ...this.#extra(page), untrusted: true };
   }
 
   async #dispatch(command: Row): Promise<Row> {
-    const action = typeof command.action === "string" ? command.action : "";
+    const asked = typeof command.action === "string" ? command.action : "", action = asked === "refresh" ? "reload" : asked;
     if (!action) throw new Error("invalid action");
-    if (action === "tabs") {
-      const op = typeof command.op === "string" ? command.op : "list";
-      if (op === "list") {
-        const res = await this.#req("GET", "/tabs");
-        this.#pruneIndicators(res.tabs);
-        return res;
-      }
-      if (op === "new") {
-        if (command.url && !this.#allowedUrl(command.url)) throw new Error("public HTTPS URL required");
-        return await this.#req("POST", "/tabs", { ...(command.url ? { url: command.url } : {}), source: command.source === "model" ? "agent" : "panel", activate: true });
-      }
-      if (op === "select") {
-        if (typeof command.tabId !== "string" || !TAB_ID.test(command.tabId)) throw new Error("invalid page id");
-        const res = await this.#req("POST", `/tabs/${enc(command.tabId)}/activate`, {});
-        const tab = (res.tab && typeof res.tab === "object" ? res.tab : {}) as Row;
-        return { ok: true, tabId: res.tabId ?? command.tabId, url: str(tab.url, 4096), title: str(tab.title, 500), tabs: res.tabs, activeTabId: res.activeTabId };
-      }
-      if (op === "close") {
-        const targetId = typeof command.tabId === "string" && command.tabId ? command.tabId : await this.#resolveTab(command);
-        this.#indicators.delete(targetId);
-        return await this.#req("DELETE", `/tabs/${enc(targetId)}`);
-      }
-      throw new Error("invalid action");
-    }
+    if (action === "tabs") return this.#tabs(command);
     if (action === "close") {
       const targetId = typeof command.tabId === "string" ? command.tabId : typeof command.pageId === "string" ? command.pageId : "legacy";
       this.#indicators.delete(targetId);
@@ -221,79 +262,40 @@ export class IabBrowserWorker implements BrowserDriver {
     if (action === "navigate" && !this.#allowedUrl(command.url)) throw new Error("public HTTPS URL required");
 
     const tabId = await this.#resolveTab(command);
-    if (command.source === "model" && CHANGES.has(action)) {
-      await this.#req("POST", `/tabs/${enc(tabId)}/control`, { mode: "agent" }, 2000).catch(() => {});
+    if (Object.hasOwn(ACTS, action)) {
+      try { return await this.#act(tabId, action, command); }
+      catch (error) {
+        // The side panel names the tabs it opens itself.
+        if (action !== "navigate" || (error as Error).message !== "page unavailable") throw error;
+        return this.#act(await this.#newTab(command, tabId), action, command);
+      }
     }
-
-    let meta: Row = {};
-    if (action === "navigate") {
-      meta = await this.#req("POST", `/tabs/${enc(tabId)}/navigate`, { url: command.url, source: command.source === "model" ? "agent" : "panel", timeoutMs: 20_000 }, 25_000);
-    } else if (action === "refresh" || action === "reload") {
-      meta = await this.#req("POST", `/tabs/${enc(tabId)}/reload`, { ignoreCache: command.ignoreCache === true, timeoutMs: 20_000 }, 25_000);
-    } else if (action === "back") {
-      meta = await this.#req("POST", `/tabs/${enc(tabId)}/back`, { timeoutMs: 15_000 }, 20_000);
-    } else if (action === "forward") {
-      meta = await this.#req("POST", `/tabs/${enc(tabId)}/forward`, { timeoutMs: 15_000 }, 20_000);
-    } else if (action === "frame") {
-      const shot = await this.#screenshot(tabId, { format: "jpeg", quality: 68, maxBytes: 900 * 1024 });
-      return { ok: true, tabId, url: str(shot.url, 4096), title: str(shot.title, 500), mimeType: shot.mimeType, imageDataUrl: shot.imageDataUrl, telemetry: shot.telemetry, lastIndicator: this.#indicators.get(tabId) ?? null, untrusted: true };
-    } else if (action === "interact") {
-      const kind = String(command.kind ?? "");
-      if (kind === "back") await this.#req("POST", `/tabs/${enc(tabId)}/back`, {}).catch(() => {});
-      else if (kind === "forward") await this.#req("POST", `/tabs/${enc(tabId)}/forward`, {}).catch(() => {});
-      else if (kind === "reload") await this.#req("POST", `/tabs/${enc(tabId)}/reload`, {}).catch(() => {});
-      else if (kind === "resize") await this.#req("POST", `/tabs/${enc(tabId)}/resize`, { width: command.width, height: command.height });
-      else if (kind === "dialog") await this.#req("POST", `/tabs/${enc(tabId)}/cdp`, { method: "Page.handleJavaScriptDialog", params: { accept: command.decision === "accept", promptText: command.promptText } }).catch(() => {});
-      else if (["click", "wheel", "key", "type"].includes(kind)) await this.#req("POST", `/tabs/${enc(tabId)}/input`, command);
-      else throw new Error("invalid action");
-      await sleep(120);
-      const shot = await this.#screenshot(tabId, { format: "jpeg", quality: 68, maxBytes: 900 * 1024 });
-      return { ok: true, tabId, url: str(shot.url, 4096), title: str(shot.title, 500), mimeType: shot.mimeType, imageDataUrl: shot.imageDataUrl, telemetry: shot.telemetry, untrusted: true };
-    } else if (action === "diagnostics") {
-      const diag = await this.#req("POST", `/tabs/${enc(tabId)}/diagnostics`, { failedOnly: command.failedOnly === true, clear: command.clear === true });
-      return { ok: true, ...diag, tabId, untrusted: true };
-    } else if (action === "evaluate") {
-      if (!readBrowserPolicy(this.#stateDir).allowEvaluate) throw new Error("evaluate disabled by browser settings");
-      const expr = typeof command.expression === "string" ? command.expression.trim() : "";
-      if (!expr || expr.length > 4000) throw new Error("invalid action");
-      const res = await this.#req("POST", `/tabs/${enc(tabId)}/evaluate`, {
-        expression: `((() => { const __fn = (${expr}); return typeof __fn === 'function' ? __fn() : __fn; })())`,
-        awaitPromise: true, returnByValue: true, timeoutMs: 5000, enforcePolicy: true,
-      }, 7000);
-      const tel = await this.#req("GET", `/tabs/${enc(tabId)}/telemetry`).catch(() => ({} as Row));
-      let serialized = "";
-      try { serialized = res.result === undefined ? "undefined" : JSON.stringify(res.result, null, 2); } catch { serialized = String(res.result); }
-      return { ok: true, tabId, url: str(tel.url, 4096), title: str(tel.title, 500), value: serialized.slice(0, 16_000), truncated: serialized.length > 16_000, telemetry: tel.telemetry, untrusted: true };
-    } else if (action === "screenshot") {
-      if (command.output) throw new Error("file screenshot output unsupported");
-      const clip = command.ref !== undefined || command.selector !== undefined ? ((await this.#resolvePoint(tabId, command)).clip as Row | undefined) : undefined;
-      const maxBytes = typeof command.maxPngBytes === "number" && Number.isSafeInteger(command.maxPngBytes) ? Math.min(Math.max(command.maxPngBytes, 1), 900 * 1024) : 450 * 1024;
-      const shot = await this.#screenshot(tabId, { annotate: command.annotate === true, fullPage: command.fullPage === true, clip, maxBytes });
-      return { ok: true, tabId, url: str(shot.url, 4096), title: str(shot.title, 500), mimeType: shot.mimeType, imageDataUrl: shot.imageDataUrl, telemetry: shot.telemetry, untrusted: true };
-    } else if (action === "snapshot") {
-      const tel = await this.#req("GET", `/tabs/${enc(tabId)}/telemetry`).catch(() => ({} as Row));
-      const snap = await this.#eval(tabId, snapshotScript({ interactive: command.interactive === true, root: typeof command.ref === "string" ? command.ref : undefined }), false, 8000) as Row | null;
-      if (snap?.rootMissing) throw new Error("ref not found; take a new snapshot");
-      return { ok: true, tabId, url: str(tel.url, 4096), title: str(tel.title, 500), nodes: Array.isArray(snap?.nodes) ? snap.nodes : [], nodeCount: Number(snap?.nodeCount ?? 0), totalNodes: Number(snap?.totalNodes ?? 0), truncated: snap?.truncated === true, telemetry: tel.telemetry, untrusted: true };
-    } else if (action === "find") {
+    if (action === "snapshot") {
+      const page = await this.#req("POST", `/tabs/${enc(tabId)}/read`, { whole: typeof command.ref === "string" });
+      return this.#shown(tabId, page, { interactive: command.interactive === true, ...(typeof command.ref === "string" ? { root: command.ref } : {}) });
+    }
+    if (action === "find") {
       const q = typeof command.query === "string" ? command.query.trim() : "";
       if (!q || q.length > 200) throw new Error("invalid action");
-      const tel = await this.#req("GET", `/tabs/${enc(tabId)}/telemetry`).catch(() => ({} as Row));
-      const snap = await this.#eval(tabId, snapshotScript({}), false, 8000) as Row | null;
-      return { ok: true, tabId, url: str(tel.url, 4096), title: str(tel.title, 500), ...findInTree(snap?.nodes, q), telemetry: tel.telemetry, untrusted: true };
-    } else {
-      const acted = await runIabPageAction(this.#host(), tabId, action, command);
-      if (acted !== null) meta = acted;
-      if (command.after === "snapshot" && MAY_LEAVE.has(action)) meta = await this.#arrived(tabId, meta);
+      const page = await this.#req("POST", `/tabs/${enc(tabId)}/read`, { whole: true }), tree = (page.tree ?? {}) as PageTree;
+      return { ok: true, tabId, url: str(page.url, 4096), title: str(page.title, 500), ...findMatches(tree.nodes, q, { masked: new Set(Array.isArray(tree.masked) ? tree.masked as string[] : []) }), ...this.#extra(page), untrusted: true };
     }
-
-    const tel = meta.url !== undefined ? meta : await this.#req("GET", `/tabs/${enc(tabId)}/telemetry`).catch(() => meta);
-    const extra: Row = { tabId, ...(tel.telemetry ? { telemetry: tel.telemetry } : {}), ...(Array.isArray(tel.openedTabs) && tel.openedTabs.length ? { openedTabs: tel.openedTabs } : {}) };
-    if (command.after === "snapshot" && CHANGES.has(action)) {
-      const snap = await this.#eval(tabId, snapshotScript({ maxNodes: 120 }), false, 6000).catch(() => null) as Row | null;
-      return { ok: true, url: str(tel.url, 4096), title: str(tel.title, 500), after: true, nodes: Array.isArray(snap?.nodes) ? snap.nodes : [], nodeCount: Number(snap?.nodeCount ?? 0), totalNodes: Number(snap?.totalNodes ?? 0), truncated: snap?.truncated === true, ...extra, untrusted: true };
+    if (action === "screenshot") {
+      if (command.output) throw new Error("file screenshot output unsupported");
+      const clip = command.ref !== undefined || command.selector !== undefined ? (await this.#req("POST", `/tabs/${enc(tabId)}/box`, { ref: command.ref, selector: command.selector })).clip as Row : undefined;
+      const maxBytes = typeof command.maxPngBytes === "number" && Number.isSafeInteger(command.maxPngBytes) ? Math.min(Math.max(command.maxPngBytes, 1), 900 * 1024) : 450 * 1024;
+      return this.#picture(tabId, await this.#screenshot(tabId, { annotate: command.annotate === true, fullPage: command.fullPage === true, clip, maxBytes, cssPixels: command.source === "model" }));
     }
-    const inspected = await this.#eval(tabId, inspectScript(), false, 6000).catch(() => null) as Row | null;
-    return { ok: true, url: str(tel.url, 4096), title: str(tel.title, 500), text: str(inspected?.text, 16_000), links: Array.isArray(inspected?.links) ? inspected.links : [], ...extra, untrusted: true };
+    if (action === "frame") {
+      const shot = await this.#screenshot(tabId, { format: "jpeg", quality: 68, maxBytes: 900 * 1024 });
+      return { ...this.#picture(tabId, shot), lastIndicator: this.#indicators.get(tabId) ?? null };
+    }
+    if (action === "interact") return this.#interact(tabId, command);
+    if (action === "diagnostics") {
+      const diag = await this.#req("POST", `/tabs/${enc(tabId)}/diagnostics`, { failedOnly: command.failedOnly === true, clear: command.clear === true });
+      return { ok: true, ...diag, tabId, untrusted: true };
+    }
+    if (action === "evaluate") return this.#evaluate(tabId, command);
+    return this.#inspected(tabId, await this.#req("GET", `/tabs/${enc(tabId)}/telemetry`).catch(() => ({} as Row)));
   }
 }

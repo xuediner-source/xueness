@@ -47,7 +47,8 @@ function createControls({ state, actions, tabs }) {
         deviceScaleFactor: 1,
         mobile: width <= 500,
       }).catch(() => {});
-      if (!state.visible) tab.view.setBounds?.({ x: 0, y: 0, width, height });
+      if (tab.stagedIn) actions.placeOnStage(tab, { width, height });
+      else if (!state.visible) tab.view.setBounds?.({ x: 0, y: 0, width, height });
     }
     const telemetry = await actions.collectTelemetry(tab);
     return { ok: true, tabId: tab.tabId, telemetry };
@@ -95,6 +96,7 @@ function createControls({ state, actions, tabs }) {
     if (mode !== 'human' && mode !== 'agent') throw new IabError('invalid control mode', 400);
     const tab = actions.requireTab(tabId);
     tab.controlMode = mode;
+    if (mode === 'human') actions.dropCursor(tab);
     actions.emitState('tab-updated', tab);
     return { ok: true, tabId: tab.tabId, tab: actions.serializeTab(tab) };
   }

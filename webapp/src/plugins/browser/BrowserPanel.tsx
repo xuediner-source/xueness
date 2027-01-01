@@ -1,21 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, ArrowRight, Camera, Code2, Globe, Hand, LoaderCircle, Lock, Maximize2,
+  ArrowLeft, ArrowRight, Camera, Code2, Globe, Hand, LoaderCircle, Maximize2,
   Minimize2, Monitor, PanelRight, Plus, Radio, RotateCw, ScanSearch, ShieldAlert,
   ShieldCheck, Smartphone, Tablet, X,
 } from 'lucide-react';
 import { get, post } from '../../xuenessApi';
 import { t as tr, tf } from '../../i18n';
 import { EmptyState } from '../../ui/primitives';
+import { AddressBar, BrowserStart, ModelMark, ModelStatus, useLinger } from './BrowserChrome';
 import { BrowserSessionRegistry, type BrowserAction, type BrowserDiagnosticsData, type BrowserFrameResult, type BrowserInteractInput, type BrowserTab } from './browserSessionRegistry';
 import { registerBrowserLifecycle, unregisterBrowserLifecycle } from './browserLifecycle';
 import type { RemoteSessionAdapter } from '../remote/remoteSessionAdapter';
 import { createRemoteBrowserTransport } from './remoteBrowserTransport';
-import { BrowserInspector, type BrowserInspectorView } from './BrowserInspector';
+import { BrowserInspector } from './BrowserInspector';
 import { BrowserLiveViewport } from './BrowserLiveViewport';
 import {
   PAGE_CHANGING, actionSummary, clockTime, describeTarget, friendlyError, getInAppBrowserBridge,
-  hostOf, mergeNativeTabs, nativeTabIdOf, normalizeAddress, sendsToSite,
+  hostOf, mergeNativeTabs, nativeTabIdOf, normalizeAddress, pageUrlOf, sendsToSite,
   type IabTab, type InAppBrowserBridge,
 } from './browserPaneModel';
 import './browser-pane.css';
@@ -61,11 +62,14 @@ const unavailableRegistry = new BrowserSessionRegistry({
 
 const AUTO_CAPTURE_KEY = 'xueness.browser.autoCapture';
 const LIVE_STREAM_KEY = 'xueness.browser.liveStream';
+const INSPECTOR_KEY = 'xueness.browser.inspector';
+/** The inspector opens when it is asked for, and stays as it was left. */
+const inspectorWanted = (): boolean => { try { return localStorage.getItem(INSPECTOR_KEY) === 'on'; } catch { return false; } };
 const readFlag = (key: string): boolean => { try { return localStorage.getItem(key) !== 'off'; } catch { return true; } };
 const tabLabel = (tab: BrowserTab, iab?: IabTab | null): string => {
   const title = iab?.title || tab.title;
-  const url = iab?.url || tab.url;
-  return (title && title !== 'Browser' ? title : '') || hostOf(url) || tr('新标签页');
+  const url = pageUrlOf(tab, iab);
+  return (title && title !== 'Browser' && title !== 'about:blank' ? title : '') || hostOf(url) || tr('新标签页');
 };
 
 function ApprovalBar({ tab, onApprove, onCancel }: { tab: BrowserTab; onApprove(): void; onCancel(): void }) {
@@ -89,7 +93,7 @@ function ApprovalBar({ tab, onApprove, onCancel }: { tab: BrowserTab; onApprove(
 }
 
 function BrowserView({
-  tab, registry, remote, allowLocalhost, nativeBridge, iabTab, isNativeOnly,
+  tab, registry, remote, allowLocalhost, nativeBridge, iabTab, isNativeOnly, waiting, onOpenChat,
 }: {
   tab: BrowserTab;
   registry: BrowserSessionRegistry;
@@ -98,27 +102,34 @@ function BrowserView({
   nativeBridge: InAppBrowserBridge | null;
   iabTab: IabTab | null;
   isNativeOnly: boolean;
+  waiting: boolean;
+  onOpenChat?: () => void;
 }) {
   const isNative = Boolean(nativeBridge && !remote);
-  const liveUrl = iabTab?.url || tab.url;
+  const liveUrl = pageUrlOf(tab, iabTab);
   const [address, setAddress] = useState(liveUrl);
+  /** Where the person is on the way to. */
+  const [going, setGoing] = useState('');
   const [editing, setEditing] = useState(false);
   const [addressError, setAddressError] = useState('');
-  const [inspector, setInspector] = useState(true);
-  const [inspectorView, setInspectorView] = useState<BrowserInspectorView>('elements');
+  const [inspector, setInspector] = useState(inspectorWanted);
   const [fit, setFit] = useState(true);
   const [takeover, setTakeover] = useState(false);
   const [liveStream, setLiveStream] = useState(() => !remote && readFlag(LIVE_STREAM_KEY));
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [autoCapture, setAutoCapture] = useState(() => readFlag(AUTO_CAPTURE_KEY));
   const addressRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (!editing) setAddress(liveUrl); }, [liveUrl, editing]);
+  useEffect(() => { if (!editing) setAddress(going || liveUrl); }, [liveUrl, editing, going]);
+  useEffect(() => { setGoing(''); }, [liveUrl]);
   useEffect(() => { if (remote || isNative || (!liveUrl && tab.source !== 'agent')) setTakeover(false); }, [remote, isNative, liveUrl, tab.source]);
 
   const locked = Boolean(tab.busy || tab.pending);
-  const hasPage = Boolean(liveUrl || tab.source === 'agent' || iabTab);
+  const hasPage = Boolean(liveUrl || tab.source === 'agent' || iabTab?.isLoading);
   const canNavigate = Boolean(tab.sessionId || isNative);
   const nativeTabId = nativeTabIdOf(tab);
+  const working = useLinger(Boolean(iabTab?.acting));
+  // A new tab is there to be given an address.
+  useEffect(() => { if (isNative && !hasPage) addressRef.current?.focus(); }, [isNative, hasPage]);
   const run = async (action: BrowserAction, approved = false) => {
     await registry.act(tab, action, approved);
     if (action.action === 'navigate' && tab.error) setAddress(liveUrl);
@@ -133,7 +144,8 @@ function BrowserView({
     if ('error' in next) { setAddressError(next.error); return; }
     setAddressError(''); setAddress(next.url); addressRef.current?.blur();
     if (isNative && nativeBridge?.navigate) {
-      void nativeBridge.navigate({ tabId: nativeTabId, url: next.url }).then(res => {
+      setGoing(next.url);
+      void nativeBridge.navigate({ tabId: nativeTabId, url: next.url }).finally(() => setGoing('')).then(res => {
         if (res && res.ok === false && res.error) setAddressError(friendlyError(res.error, 'navigate'));
       }).catch(err => setAddressError(friendlyError(String(err), 'navigate')));
       return;
@@ -147,14 +159,11 @@ function BrowserView({
 
   const tel = tab.telemetry;
   const lastAction = tab.log?.at(-1)?.action.action;
-  const isLocalHttp = liveUrl.startsWith('http://localhost') || liveUrl.startsWith('http://127.0.0.1') || liveUrl.startsWith('http://[::1]');
   const canBack = isNative && iabTab ? iabTab.canGoBack : (!remote && tel ? tel.canGoBack : true);
   const canForward = isNative && iabTab ? iabTab.canGoForward : (!remote && tel ? tel.canGoForward : true);
-  const nativeOccluded = Boolean(tab.pending || tab.pendingDialog || (inspector && hasPage && inspectorView === 'diagnostics'));
+  const nativeOccluded = Boolean(tab.pending || tab.pendingDialog);
   const nativeOccludedReason = tab.pending ? tr('等待操作批准，完成后自动恢复原生网页视图。')
-    : tab.pendingDialog ? tr('处理网页弹窗中，完成后自动恢复原生网页视图。')
-    : (inspector && hasPage && inspectorView === 'diagnostics') ? tr('正在查看诊断信息，切回其他检查器标签后恢复原生视图。') : '';
-  const controlMode: 'agent' | 'human' = (iabTab?.controlMode === 'agent' || tab.busy) ? 'agent' : 'human';
+    : tab.pendingDialog ? tr('处理网页弹窗中，完成后自动恢复原生网页视图。') : '';
 
   return <div className="xn-browser__view" onKeyDown={event => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l') { event.preventDefault(); addressRef.current?.focus(); }
@@ -171,15 +180,11 @@ function BrowserView({
           ? void nativeBridge.reload({ tabId: nativeTabId, ignoreCache: event.shiftKey })
           : (!remote && (tab.source === 'agent' || tel)) ? void registry.interact(tab, { kind: 'reload' }) : void run({ action: 'refresh' })}
         aria-label={tr('重新加载')} title={isNative ? tr('重新加载（按住 Shift 忽略缓存）') : tr('重新加载')}><RotateCw size={15} /></button>
-      <form className="xn-browser-address" data-invalid={addressError ? true : undefined} onSubmit={event => { event.preventDefault(); navigate(address); }}>
-        <span className="xn-browser-address__scheme" aria-hidden="true">{liveUrl.startsWith('https://') ? <Lock size={13} /> : <Globe size={13} />}</span>
-        <input ref={addressRef} value={address} maxLength={4096} spellCheck={false} autoComplete="off" disabled={locked || !canNavigate} aria-label={tr('网址')}
-          placeholder={canNavigate ? (allowLocalhost ? tr('输入 HTTPS 或 localhost 网址') : tr('输入 HTTPS 网址，例如 example.com')) : tr('Agent 托管标签页（只读地址栏）')}
-          onChange={event => { setAddress(event.target.value); setAddressError(''); }}
-          onFocus={event => { setEditing(true); event.currentTarget.select(); }} onBlur={() => setEditing(false)}
-          onKeyDown={event => { if (event.key === 'Escape') { setAddress(liveUrl); setAddressError(''); event.currentTarget.blur(); } }} />
-        {(tab.busy || iabTab?.isLoading) && <LoaderCircle size={14} className="xn-browser-spin" aria-hidden="true" />}
-      </form>
+      <AddressBar inputRef={addressRef} value={address} liveUrl={liveUrl} editing={editing} disabled={locked || !canNavigate} invalid={Boolean(addressError)}
+        placeholder={canNavigate ? (allowLocalhost ? tr('输入 HTTPS 或 localhost 网址') : tr('输入 HTTPS 网址，例如 example.com')) : tr('Agent 托管标签页（只读地址栏）')}
+        onEditing={setEditing} onChange={value => { setAddress(value); setAddressError(''); }} onReset={() => { setAddress(liveUrl); setAddressError(''); }} onSubmit={navigate}>
+        <ModelStatus working={working} step={iabTab?.step} waiting={waiting} onOpenChat={onOpenChat} />
+      </AddressBar>
       {!isNative && <>
         <button type="button" className="xn-browser-icon" disabled={locked || !hasPage} aria-pressed={tel?.viewportWidth === 1280} onClick={() => resizeTo(1280, 800)} aria-label={tr('桌面视口')} title="1280×800"><Monitor size={14} /></button>
         <button type="button" className="xn-browser-icon" disabled={locked || !hasPage} aria-pressed={tel?.viewportWidth === 768} onClick={() => resizeTo(768, 1024)} aria-label={tr('平板视口')} title="768×1024"><Tablet size={14} /></button>
@@ -202,15 +207,16 @@ function BrowserView({
           onClick={() => void (iabTab?.devToolsOpen ? nativeBridge.closeDevTools?.(nativeTabId) : nativeBridge.openDevTools?.({ tabId: nativeTabId, mode: 'detach' }))}
           aria-label={tr('开发者工具')} title={iabTab?.devToolsOpen ? tr('关闭开发者工具') : tr('打开开发者工具')}><Code2 size={14} /></button>
       )}
-      {!isNativeOnly && (tab.sessionId || (!remote && tab.source === 'agent')) && (
+      {!isNative && !isNativeOnly && (tab.sessionId || (!remote && tab.source === 'agent')) && (
         <button type="button" className="xn-browser-icon" disabled={locked || !hasPage}
           onClick={() => tab.source === 'agent' && !remote ? void registry.fetchFrame(tab) : void run({ action: 'screenshot' })}
           aria-label={tr('截图')} title={tr('截图')}><Camera size={14} /></button>
       )}
-      {tab.sessionId && !isNativeOnly && (
+      {!isNative && tab.sessionId && !isNativeOnly && (
         <button type="button" className="xn-browser-icon" disabled={locked || !hasPage} onClick={() => void run({ action: 'screenshot', annotate: true })} aria-label={tr('标注截图')} title={tr('Set-of-Mark 元素标注截图')}><ScanSearch size={14} /></button>
       )}
-      <button type="button" className="xn-browser-icon" aria-pressed={inspector} disabled={!hasPage} onClick={() => setInspector(value => !value)} aria-label={tr('检查器')} title={tr('检查器')}><PanelRight size={15} /></button>
+      <button type="button" className="xn-browser-icon" aria-pressed={inspector} disabled={!hasPage} onClick={() => { const next = !inspector; setInspector(next); try { localStorage.setItem(INSPECTOR_KEY, next ? 'on' : 'off'); } catch { /* not kept */ } }} aria-label={tr('检查器')} title={tr('检查器')}><PanelRight size={15} /></button>
+      <span className="xn-browser-line" data-state={iabTab?.isLoading || tab.busy ? 'loading' : working ? 'working' : undefined} aria-hidden="true" />
     </div>
     {addressError && <p className="xn-browser-hint" role="alert">{addressError}</p>}
     {tab.pending && <ApprovalBar tab={tab} onApprove={() => void run(tab.pending!.action, true)} onCancel={() => void cancel()} />}
@@ -225,34 +231,31 @@ function BrowserView({
         onRefreshFrame={() => registry.fetchFrame(tab)}
       />
       {inspector && hasPage && <BrowserInspector tab={tab} registry={registry} remote={remote} allowLocalhost={allowLocalhost} locked={locked}
-        onViewChange={setInspectorView}
         onNavigate={url => { setAddress(url); navigate(url); }} />}
     </div>
-    <footer className="xn-browser-status">
-      <span className="xn-browser-status__host">
-        {(liveUrl.startsWith('https://') || isLocalHttp) && <Lock size={11} aria-hidden="true" />}
-        {hostOf(liveUrl) || tr('未打开页面')}
-      </span>
-      {!isNative && tel && <span>{tel.viewportWidth}×{tel.viewportHeight} · {tel.scrollPercentY}%</span>}
-      {!isNative && tab.preview && tab.capturedAt && <span>{tf('截图于 {0}', [clockTime(tab.capturedAt)])}{!tel && size ? ` · ${size.w}×${size.h}` : ''}</span>}
-      {!isNative && tab.preview && <button type="button" onClick={() => setFit(value => !value)}>{fit ? <Maximize2 size={12} aria-hidden="true" /> : <Minimize2 size={12} aria-hidden="true" />}{fit ? tr('实际大小') : tr('适应宽度')}</button>}
-      {!isNative && tab.sessionId && (
+    {!isNative && <footer className="xn-browser-status">
+      {tel && <span>{tel.viewportWidth}×{tel.viewportHeight} · {tel.scrollPercentY}%</span>}
+      {tab.preview && tab.capturedAt && <span>{tf('截图于 {0}', [clockTime(tab.capturedAt)])}{!tel && size ? ` · ${size.w}×${size.h}` : ''}</span>}
+      {tab.preview && <button type="button" onClick={() => setFit(value => !value)}>{fit ? <Maximize2 size={12} aria-hidden="true" /> : <Minimize2 size={12} aria-hidden="true" />}{fit ? tr('实际大小') : tr('适应宽度')}</button>}
+      {tab.sessionId && (
         <label className="xn-browser-status__auto"><input type="checkbox" checked={autoCapture} onChange={event => {
           const next = event.target.checked; setAutoCapture(next);
           try { localStorage.setItem(AUTO_CAPTURE_KEY, next ? 'on' : 'off'); } catch {}
         }} />{tr('页面变化后请求截图')}</label>
       )}
       <span className="xn-browser-status__note"><ShieldCheck size={11} aria-hidden="true" />{
-        isNative ? (controlMode === 'agent' ? tr('原生内置浏览器 · Agent 控制中') : tr('原生内置浏览器 · 人工控制'))
-        : remote ? tr('远程工作区 · 每个操作单独批准')
+        remote ? tr('远程工作区 · 每个操作单独批准')
         : tab.source === 'agent' ? tr('Agent 会话标签 · 支持接管')
         : tr('每个操作单独批准')
       }</span>
-    </footer>
+    </footer>}
   </div>;
 }
 
-export function BrowserPanel({ sessionId, workspaceId = '', remote = false, remoteAdapter }: { sessionId: string | null; workspaceId?: string; remote?: boolean; remoteAdapter?: RemoteSessionAdapter }) {
+export function BrowserPanel({ sessionId, workspaceId = '', remote = false, remoteAdapter, waiting = false, onOpenChat }: {
+  sessionId: string | null; workspaceId?: string; remote?: boolean; remoteAdapter?: RemoteSessionAdapter;
+  /** The conversation waits for the person to allow a step. */ waiting?: boolean; onOpenChat?: () => void;
+}) {
   const available = !remote || Boolean(remoteAdapter?.isCurrent() && remoteAdapter.owner.capabilities.browserTabs === true);
   const registry = remote ? available && remoteAdapter ? remoteRegistry(remoteAdapter, workspaceId) : unavailableRegistry : getBrowserRegistry();
   const nativeBridge = remote ? null : getInAppBrowserBridge();
@@ -308,6 +311,13 @@ export function BrowserPanel({ sessionId, workspaceId = '', remote = false, remo
     if (nativeBridge && !active) void Promise.resolve(nativeBridge.setVisible?.(false)).catch(() => undefined);
   }, [nativeBridge, active]);
 
+  // The strip shows the tab the desktop has in front, and with a conversation comes the tab it works in.
+  const frontPage = tabs.find(t => nativeTabIdOf(t) === iabActiveId)?.pageId;
+  useEffect(() => { if (nativeBridge && frontPage) setSelectedNativeId(frontPage); }, [nativeBridge, frontPage]);
+  const ownTabId = sessionId ? iabTabs.filter(t => t.owner === sessionId).at(-1)?.tabId : undefined;
+  const ownPage = ownTabId ? tabs.find(t => nativeTabIdOf(t) === ownTabId)?.pageId : undefined;
+  useEffect(() => { if (nativeBridge && ownPage) setSelectedNativeId(ownPage); }, [nativeBridge, sessionId, ownPage]);
+
   const canCreate = available && Boolean((workspaceId && sessionId) || nativeBridge?.createTab) && !creating && tabs.length < 8;
   const create = () => {
     if (!canCreate) return;
@@ -334,6 +344,13 @@ export function BrowserPanel({ sessionId, workspaceId = '', remote = false, remo
       }).catch(e => setError(String(e).replace(/^Error:\s*/, ''))).finally(() => setCreating(false));
     }
   };
+  const openAddress = (url: string) => {
+    setError('');
+    void nativeBridge?.createTab?.({ url, source: 'panel', activate: true }).then(res => {
+      if (res?.tabs) setIabTabs(res.tabs);
+      if (res?.tabId) { setIabActiveId(res.tabId); setSelectedNativeId(res.tabId); } else if (res?.error) setError(res.error);
+    }).catch(e => setError(String(e).replace(/^Error:\s*/, '')));
+  };
   const selectTab = (tab: BrowserTab) => {
     if (!nativeOnlyIds.has(tab.pageId)) registry.select(tab, workspaceId);
     if (nativeBridge) {
@@ -359,11 +376,10 @@ export function BrowserPanel({ sessionId, workspaceId = '', remote = false, remo
         {tabs.map(tab => {
           const iab = iabByPageId.get(tab.pageId) ?? null;
           const label = tabLabel(tab, iab);
-          return <div key={tab.pageId} className="xn-browser-tab" data-active={active === tab || undefined}>
-            <button type="button" role="tab" aria-selected={active === tab} title={iab?.url || tab.url || label} onClick={() => selectTab(tab)}>
-              {tab.busy || iab?.isLoading ? <LoaderCircle size={13} className="xn-browser-spin" aria-hidden="true" /> : tab.pending ? <span className="xn-browser-tab__dot" title={tr('等待批准')} /> : <Globe size={13} aria-hidden="true" />}
+          return <div key={tab.pageId} className="xn-browser-tab" data-active={active === tab || undefined} data-elsewhere={Boolean(iab?.owner && sessionId && iab.owner !== sessionId) || undefined}>
+            <button type="button" role="tab" aria-selected={active === tab} title={[label, iab?.url || tab.url, tab.source === 'agent' ? (iab?.owner && sessionId && iab.owner !== sessionId ? tr('另一个对话的模型打开的') : tr('模型打开的')) : ''].filter(Boolean).join('\n')} onClick={() => selectTab(tab)}>
+              {tab.pending ? <span className="xn-browser-tab__dot" title={tr('等待批准')} /> : tab.source === 'agent' ? <ModelMark working={iab?.acting} /> : tab.busy || iab?.isLoading ? <LoaderCircle size={13} className="xn-browser-spin" aria-hidden="true" /> : <Globe size={13} aria-hidden="true" />}
               <span>{label}</span>
-              {tab.source === 'agent' && <span className="xn-browser-tab__tag">Agent</span>}
             </button>
             <button type="button" className="xn-browser-tab__close" aria-label={tf('关闭 {0}', [label])} title={tr('关闭标签页')} onClick={() => closeTab(tab)}><X size={12} /></button>
           </div>;
@@ -371,16 +387,7 @@ export function BrowserPanel({ sessionId, workspaceId = '', remote = false, remo
         <button type="button" className="xn-browser-tabs__new" disabled={!canCreate} onClick={create} aria-label={tr('新建标签页')} title={tabs.length >= 8 ? tr('最多同时打开 8 个标签页。') : tr('新建标签页')}><Plus size={15} /></button>
       </div>
       {remote && <span className="xn-browser-tabs__badge">{tr('远程工作区')}</span>}
-      {nativeBridge && <span className="xn-browser-tabs__badge xn-browser-tabs__badge--native">{tr('原生内置浏览器')}</span>}
-      <button type="button" className="xn-browser-icon" onClick={() => {
-        void registry.refresh();
-        if (nativeBridge?.listTabs) {
-          void nativeBridge.listTabs().then(res => {
-            if (res?.ok && Array.isArray(res.tabs)) setIabTabs(res.tabs);
-            if (res?.ok && res.activeTabId !== undefined) setIabActiveId(res.activeTabId);
-          }).catch(() => undefined);
-        }
-      }} aria-label={tr('刷新标签列表')} title={tr('刷新标签列表')}><RotateCw size={13} /></button>
+      {!nativeBridge && <button type="button" className="xn-browser-icon" onClick={() => void registry.refresh()} aria-label={tr('刷新标签列表')} title={tr('刷新标签列表')}><RotateCw size={13} /></button>}
     </header>
     {registry.cleanupPending && <p className="xn-browser-banner" role="alert">{tr('未能确认标签页已关闭。')}<button type="button" onClick={() => registry.retryCleanup()}>{tr('重试关闭')}</button>
       <span>{remote ? tr('如果仍无法关闭，请重新连接远程工作区。') : tr('如果仍无法关闭，请检查浏览器服务。')}</span></p>}
@@ -389,9 +396,10 @@ export function BrowserPanel({ sessionId, workspaceId = '', remote = false, remo
       ? <EmptyState icon={<Globe size={20} />} title={tr('远程浏览器不可用')} hint={tr('连接的远程工作区没有提供浏览器；不会改为在本机打开。')} />
       : active
         ? <BrowserView key={active.pageId} tab={active} registry={registry} remote={remote} allowLocalhost={allowLocalhost}
-            nativeBridge={nativeBridge} iabTab={iabByPageId.get(active.pageId) ?? null} isNativeOnly={nativeOnlyIds.has(active.pageId)} />
-        : <EmptyState icon={<Globe size={20} />} title={sessionId || nativeBridge ? tr('还没有打开的标签页') : tr('先打开一个任务')}
-            hint={sessionId || nativeBridge ? tr('标签页属于当前任务的工作区，关闭面板后仍在后台保留；Agent 打开的页面也会出现在这里。') : tr('浏览器标签页绑定到任务，打开或新建一个任务后再来。')}
-            action={(sessionId || nativeBridge) && <button type="button" className="xn-browser-button xn-browser-button--primary" disabled={!canCreate} onClick={create}><Plus size={14} />{tr('新建标签页')}</button>} />}
+            nativeBridge={nativeBridge} iabTab={iabByPageId.get(active.pageId) ?? null} isNativeOnly={nativeOnlyIds.has(active.pageId)}
+            waiting={waiting} onOpenChat={onOpenChat} />
+        : sessionId || nativeBridge ? <BrowserStart allowLocalhost={allowLocalhost} waiting={waiting} onOpenChat={onOpenChat} onOpen={nativeBridge?.createTab ? openAddress : undefined}
+            action={!nativeBridge?.createTab && <button type="button" className="xn-browser-button xn-browser-button--primary" disabled={!canCreate} onClick={create}><Plus size={14} />{tr('新建标签页')}</button>} />
+        : <EmptyState icon={<Globe size={20} />} title={tr('先打开一个任务')} hint={tr('浏览器标签页绑定到任务，打开或新建一个任务后再来。')} />}
   </section>;
 }

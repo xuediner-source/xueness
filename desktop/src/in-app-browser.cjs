@@ -26,10 +26,15 @@ const { createNavigation } = require('./iab-navigation.cjs');
 const { createInteraction } = require('./iab-interaction.cjs');
 const { createControls } = require('./iab-controls.cjs');
 const { createBridge } = require('./iab-bridge.cjs');
+const { createEngine } = require('./iab-engine.cjs');
+const { createSettle } = require('./iab-settle.cjs');
+const { createActions } = require('./iab-actions.cjs');
+const { createCursor } = require('./iab-cursor.cjs');
 
 function createInAppBrowser({
   ipcMain = null,
   WebContentsView,
+  BaseWindow = null,
   session = null,
   getWindow = () => null,
   getOrigin = () => undefined,
@@ -59,6 +64,7 @@ function createInAppBrowser({
     bounds: null,
     attachedWindow: null,
     attachedView: null,
+    backstage: null,
     pendingCreates: 0,
     seq: 1,
     recentlyOpened: [],
@@ -76,7 +82,7 @@ function createInAppBrowser({
 
   const registeredIpc = [];
   const actions = {};
-  const context = { state, actions, ipcMain, WebContentsView, session, getWindow, getOrigin, dataDir, maxTabs, partition, lookupImpl, defaultViewport, token, tabs, wcToTabId, trackedWindows, policyCache, dnsCache, cachedLookup, downloadDir, trackedDownloadFiles, activeDownloads, currentPolicy, registeredIpc };
+  const context = { state, actions, ipcMain, WebContentsView, BaseWindow, session, getWindow, getOrigin, dataDir, maxTabs, partition, lookupImpl, defaultViewport, token, tabs, wcToTabId, trackedWindows, policyCache, dnsCache, cachedLookup, downloadDir, trackedDownloadFiles, activeDownloads, currentPolicy, registeredIpc };
   Object.assign(actions, createPresentation(context));
   Object.assign(actions, createSession(context));
   Object.assign(actions, createDebugger(context));
@@ -84,6 +90,10 @@ function createInAppBrowser({
   Object.assign(actions, createNavigation(context));
   Object.assign(actions, createInteraction(context));
   Object.assign(actions, createControls(context));
+  Object.assign(actions, createEngine(context));
+  Object.assign(actions, createSettle(context));
+  Object.assign(actions, createCursor(context));
+  Object.assign(actions, createActions(context));
   Object.assign(actions, createBridge(context));
 
   function dispose() {
@@ -117,6 +127,7 @@ function createInAppBrowser({
         actions.destroyTabInternal(tab);
       }
       tabs.clear();
+      actions.closeBackstage();
       state.activeTabId = null;
       state.attachedWindow = null;
       state.attachedView = null;
@@ -158,6 +169,8 @@ function createInAppBrowser({
     evaluate: actions.evaluateTab,
     internalEvaluate: actions.internalEvaluateTab,
     input: actions.dispatchInput,
+    act: actions.actOnTab,
+    read: actions.readTab,
     cdp: (tabId, method, params, timeoutMs) => actions.sendBridgeCdp(tabId, method, params, timeoutMs),
     diagnostics: actions.getDiagnostics,
     resize: actions.resizeTab,

@@ -270,7 +270,8 @@ export class BrowserSessionRegistry {
     if (this.closing.has(id)) return;
     this.closing.add(id); this.cleanupInFlight.add(id);
     void this.api.close(id).then(() => { this.failedClosures.delete(id); })
-      .catch(() => { this.failedClosures.add(id); })
+      // One that is not there any more is closed; in the desktop app the tab itself goes first.
+      .catch((error: unknown) => { if (/not found/i.test(String(error))) this.failedClosures.delete(id); else this.failedClosures.add(id); })
       .finally(() => { this.cleanupInFlight.delete(id); this.changed(); });
   }
   async fetchFrame(tab: BrowserTab): Promise<BrowserFrameResult | null> {

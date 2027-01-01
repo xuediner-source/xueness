@@ -3,9 +3,11 @@ import { AppWindow, Bot, Camera, Globe, Hand, LoaderCircle, Radio } from 'lucide
 import { t as tr, tf } from '../../i18n';
 import { EmptyState } from '../../ui/primitives';
 import {
-  actionVerb, hasBlockingNativeOverlay, isOverlayMutation, nativeTabIdOf, syncNativeBounds,
+  actionVerb, hasBlockingNativeOverlay, isOverlayMutation, nativeTabIdOf, pageUrlOf, syncNativeBounds,
   type IabTab, type InAppBrowserBridge,
 } from './browserPaneModel';
+import { BrowserStart } from './BrowserChrome';
+import { BrowserPointer } from './BrowserPointer';
 import type { BrowserAction, BrowserSessionRegistry, BrowserTab } from './browserSessionRegistry';
 
 const FORWARD_KEYS = new Set([
@@ -63,10 +65,9 @@ export function BrowserLiveViewport({
   const vpW = tab.telemetry?.viewportWidth || 1280;
   const vpH = tab.telemetry?.viewportHeight || 800;
   const nativeActive = Boolean(nativeBridge && !remote);
-  const liveUrl = iabTab?.url || tab.url;
-  const hasNativePage = Boolean(liveUrl || tab.source === 'agent' || iabTab);
+  const liveUrl = pageUrlOf(tab, iabTab);
+  const hasNativePage = Boolean(liveUrl || tab.source === 'agent' || iabTab?.isLoading);
   const nativeTabId = nativeTabIdOf(tab);
-  const controlMode: 'agent' | 'human' = (iabTab?.controlMode === 'agent' || tab.busy) ? 'agent' : 'human';
 
   useEffect(() => {
     setPromptInput(tab.pendingDialog?.defaultValue ?? '');
@@ -263,21 +264,6 @@ export function BrowserLiveViewport({
         </div>
       )}
       {nativeActive ? (
-        <>
-          <div className="xn-browser-native-bar" data-testid="browser-native-status" data-control={controlMode}>
-            <span className="xn-browser-native-badge" data-visible={nativeVisible || undefined}>
-              <AppWindow size={12} aria-hidden="true" />
-              {tr('原生内置浏览器')}
-            </span>
-            <span className="xn-browser-native-ctrl" data-mode={controlMode}>
-              {controlMode === 'agent' ? <Bot size={12} aria-hidden="true" /> : <Hand size={12} aria-hidden="true" />}
-              {controlMode === 'agent' ? tr('Agent 控制中') : tr('人工控制')}
-            </span>
-            <span className="xn-browser-native-url" title={liveUrl || ''}>{liveUrl || tr('尚未打开网页')}</span>
-            {(overlayBlocked || nativeOccluded) && hasNativePage && (
-              <span className="xn-browser-native-paused">{tr('原生视图已暂隐')}</span>
-            )}
-          </div>
           <div
             ref={hostRef}
             className="xn-browser-native-host"
@@ -286,22 +272,18 @@ export function BrowserLiveViewport({
             data-occluded={(overlayBlocked || nativeOccluded) ? 'true' : undefined}
           >
             {!hasNativePage ? (
-              <EmptyState icon={<Globe size={20} />} title={tr('打开一个网页')} hint={tr('在上方输入网址，或让 Agent 打开标签页；桌面端由原生内置浏览器直接呈现。')} />
+              <BrowserStart hint={tr('在上面输入网址；也可以直接叫模型去上网，它打开的网页会出现在这里。')} />
             ) : (overlayBlocked || nativeOccluded) ? (
               <div className="xn-browser-native-placeholder" role="status">
                 <span className="xn-browser-placeholder__icon" aria-hidden="true"><AppWindow size={22} /></span>
-                <strong>{tr('原生浏览器视图已暂时隐藏')}</strong>
+                <strong>{tr('网页先让开一下')}</strong>
                 <code>{liveUrl || 'about:blank'}</code>
-                <p>{nativeOccludedReason || tr('当前有弹窗或浮层显示，关闭后将自动恢复原生网页视图。')}</p>
+                <p>{nativeOccludedReason || tr('上面开着菜单或窗口，关掉它网页就回来。')}</p>
               </div>
             ) : (
-              <div className="xn-browser-native-surface" aria-live="polite">
-                {iabTab?.isLoading && <LoaderCircle size={16} className="xn-browser-spin" aria-hidden="true" />}
-                <span>{iabTab?.isLoading ? tr('正在加载原生网页视图…') : tr('原生内置浏览器视图已就绪')}</span>
-              </div>
+              iabTab?.isLoading && <LoaderCircle size={18} className="xn-browser-spin" aria-label={tr('正在打开网页')} />
             )}
           </div>
-        </>
       ) : (
         <div className="xn-browser-viewport" data-busy={tab.busy || undefined} data-fit={fit || undefined} data-takeover={takeover || undefined}>
           {tab.busy && tab.running && (
@@ -339,14 +321,7 @@ export function BrowserLiveViewport({
                 onWheel={handleWheel}
               />
               {indicator && (
-                <div
-                  className="xn-browser-indicator"
-                  style={{ left: `${Math.min(98, Math.max(2, (indicator.x / vpW) * 100))}%`, top: `${Math.min(98, Math.max(2, (indicator.y / vpH) * 100))}%` }}
-                  aria-hidden="true"
-                >
-                  <span className="xn-browser-indicator__ring" />
-                  {indicator.label && <span className="xn-browser-indicator__tag">{indicator.type}: {indicator.label}</span>}
-                </div>
+                <BrowserPointer indicator={indicator} width={vpW} height={vpH} />
               )}
             </div>
           ) : (tab.url || tab.source === 'agent') ? (

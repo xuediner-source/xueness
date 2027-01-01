@@ -24,6 +24,11 @@ export interface IabTab {
   isLoading: boolean;
   controlMode: 'human' | 'agent';
   openerTabId?: string;
+  /** The conversation or sub-agent the tab belongs to. */
+  owner?: string;
+  /** What the model did in it last, and whether it is at it now. */
+  step?: string;
+  acting?: boolean;
   devToolsOpen?: boolean;
 }
 
@@ -194,6 +199,11 @@ export function normalizeAddress(raw: string, allowLocalhost = false): { url: st
   } catch { return { error: tr('网址格式不正确') }; }
 }
 
+/** The address of the page in a tab; an empty tab has none, whatever the browser calls it. */
+export function pageUrlOf(tab: BrowserTab, iab?: IabTab | null): string {
+  const url = iab?.url || tab.url;
+  return url === 'about:blank' ? '' : url;
+}
 export function hostOf(url: string): string {
   try { return new URL(url).host; } catch { return ''; }
 }

@@ -1,4 +1,4 @@
-/** Schemas, descriptions, and strict validation for all 24 Browser tools. */
+/** Schemas, descriptions, and strict validation for the single Browser tools (`batch.ts` has the one that joins them). */
 import { lstatSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { pyJsonDumps, pyLen, type JsonSchema } from "@xueness/contracts";
@@ -37,7 +37,7 @@ const FIELD_TYPES = ["textbox", "checkbox", "radio", "combobox"] as const;
 const MODIFIERS = ["Control", "Shift", "Alt", "Meta"] as const;
 const BUTTONS = ["left", "right", "middle"] as const;
 
-const tabId = { type: "string", maxLength: 96, description: "Optional tab ID from browser_tabs (defaults to active tab)." };
+const tabId = { type: "string", maxLength: 96, description: "Optional tab ID from browser_tabs (default: the tab you are working in)." };
 const ref = { type: "string", maxLength: 20, description: "Element ref such as e12 from the latest snapshot, find result or action result." };
 const element = { type: "string", maxLength: 200, description: "Short human-readable description of the element, shown to the person approving the action." };
 const selector = { type: "string", maxLength: 1000, description: "Playwright locator, only when no ref fits." };
@@ -78,7 +78,7 @@ const PARAMETERS: Record<BrowserAction, [Row, string[]]> = {
     seconds: { type: "number", minimum: 0.1, maximum: 20 } }, []],
   diagnostics: [{ tabId, failedOnly: { type: "boolean", description: "Return only errors/warnings and failed network requests." }, clear: { type: "boolean", description: "Clear recorded buffers after reading." } }, []],
   evaluate: [{ tabId, expression: { type: "string", minLength: 1, maxLength: 4000, description: "JavaScript expression or function body evaluated in the page (requires browser allowEvaluate policy)." } }, ["expression"]],
-  screenshot: [{ tabId, annotate: { type: "boolean", description: "Overlay numbered visual badges (Set-of-Mark) on interactive elements." },
+  screenshot: [{ tabId, annotate: { type: "boolean", description: "Label every control in view with its ref (Set-of-Mark), so that it can be clicked by that ref." },
     fullPage: { type: "boolean", description: "Capture the full scrollable page height." }, ref, selector }, []],
 };
 
@@ -87,10 +87,10 @@ const DESCRIPTIONS: Record<BrowserAction, string> = {
   navigate_back: "Go back one page in tab history and return its snapshot.",
   navigate_forward: "Go forward one page in tab history and return its snapshot.",
   reload: "Reload the active page (optionally ignoring cache) and return its snapshot.",
-  tabs: "Manage browser tabs (list, new, select, close). Popups opened by pages are captured here.",
+  tabs: "Manage browser tabs (list, new, select, close). You have a tab of your own that stays yours from call to call; the user's and other conversations' tabs are listed too. Popups opened by pages are captured here.",
   inspect: "Read the current page's visible text (first 16000 chars) and first 40 links.",
-  snapshot: "Accessibility tree of the current page with element refs (e12), values (credentials show [hidden]) and viewport telemetry.",
-  find: "Search the page accessibility tree for text (case-insensitive) and return matching elements with refs.",
+  snapshot: "Accessibility tree of the current page, frames included, with element refs (e12), values (credentials show [hidden]) and viewport telemetry. Refs stay with their elements. Of a long page the part in view is listed.",
+  find: "Search the whole page, also out of view, for text (case-insensitive) and return matching elements with refs.",
   click: "Click an element (by ref/selector or x/y coords; supports button, clickCount, modifiers) and return updated snapshot.",
   hover: "Move pointer over an element (by ref/selector or x/y coords) to trigger menus/tooltips and return updated snapshot.",
   scroll: "Scroll the page or a scrollable element (direction+amount, deltaX/deltaY, or scrollIntoView) and return updated telemetry and snapshot.",
@@ -101,12 +101,12 @@ const DESCRIPTIONS: Record<BrowserAction, string> = {
   select_option: "Select one or more options in a select/listbox element and return updated snapshot.",
   press_key: "Press a key or modifier chord on a ref or focused element and return updated snapshot.",
   dialog: "Accept or dismiss an open JavaScript alert, confirm, or prompt dialog (with optional promptText).",
-  upload: "Set files on a file input element using validated paths inside the current workspace.",
+  upload: "Give files from the current workspace to a file input (ref/selector), or, without a target, to the page that has just asked for a file.",
   resize: "Resize the active tab viewport (width 320..3840, height 320..2160) for responsive checks.",
   wait_for: "Wait for text, element state, URL match, or fixed seconds (max 20s) and return updated snapshot.",
   diagnostics: "Inspect captured console logs, uncaught page errors, network requests/statuses and downloads.",
   evaluate: "Evaluate a JavaScript expression in the page (only allowed when enabled in Browser settings).",
-  screenshot: "Capture a screenshot (supports annotate: true Set-of-Mark overlays, fullPage, or element ref; uses adaptive PNG/JPEG). A picture shows the page; the HTTP status and page check beside it say whether it opened properly.",
+  screenshot: "Capture a screenshot (annotate: true labels what can be used with its ref, fullPage, or one element by ref). Places in a picture of the view are viewport coordinates. A picture shows the page; the HTTP status and page check beside it say whether it opened properly.",
 };
 
 export function toolDescription(action: BrowserAction): string { return DESCRIPTIONS[action]; }
@@ -115,6 +115,9 @@ export function schemaOf(action: BrowserAction): JsonSchema {
   const [properties, required] = PARAMETERS[action];
   return { type: "object", properties, required, additionalProperties: false } as JsonSchema;
 }
+
+/** The fields a tool takes. */
+export const fieldsOf = (action: BrowserAction): string[] => Object.keys(PARAMETERS[action][0]);
 
 const valueError = (message: string): Error => Object.assign(new Error(message), { code: "invalid_argument" });
 const optionalText = (value: unknown, max: number): boolean => value === undefined || typeof value === "string" && pyLen(value) <= max;
@@ -168,8 +171,9 @@ export function checkArguments(action: BrowserAction | string, args: Row, policy
   }
   if (action === "click" || action === "hover") checkTarget(args, true, true);
   if (action === "drag") { checkTarget(args, true, true, ""); checkTarget(args, true, true, "to"); }
-  if (action === "fill" || action === "select_option" || action === "upload") checkTarget(args, true, false);
-  if (action === "type" || action === "press_key") checkTarget(args, false, false);
+  if (action === "fill" || action === "select_option") checkTarget(args, true, false);
+  // Without a target the files go to the page that has just asked for some.
+  if (action === "type" || action === "press_key" || action === "upload") checkTarget(args, false, false);
   if (action === "scroll") {
     if (args.ref !== undefined || args.selector !== undefined) checkTarget(args, false, false);
     if (args.direction !== undefined && !["up", "down", "left", "right"].includes(String(args.direction))) throw valueError("direction must be up, down, left or right");

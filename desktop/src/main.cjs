@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, session, Menu, clipboard, dialog, shell, net, ipcMain, Tray, screen, systemPreferences, Notification, globalShortcut } = require('electron');
+const { app, BaseWindow, BrowserWindow, WebContentsView, session, Menu, clipboard, dialog, shell, net, ipcMain, Tray, screen, systemPreferences, Notification, globalShortcut } = require('electron');
 const { join, resolve } = require('node:path');
 const { existsSync, mkdirSync } = require('node:fs');
 const { Backend } = require('./backend.cjs');
@@ -220,6 +220,7 @@ async function start() {
   inAppBrowser = createInAppBrowser({
     ipcMain,
     WebContentsView,
+    BaseWindow,
     session,
     getWindow: () => window,
     getOrigin: () => backend?.origin,

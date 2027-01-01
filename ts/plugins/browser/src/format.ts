@@ -42,8 +42,9 @@ export function shapeResult(action: BrowserAction | string, result: Row): Row {
     return { ...result, mimeType, imageDataUrl: prefix + image.toString("base64") };
   }
   if ((action === "snapshot" || result.after === true) && result.ok) {
-    let formatted;
+    let formatted, compared;
     try {
+      if (Array.isArray(result.compared)) compared = formatSnapshot(result.compared, { unshown: true }).tree;
       formatted = formatSnapshot(result.nodes, {
         reportedTotal: result.totalNodes,
         reportedTruncated: result.truncated === true,
@@ -55,20 +56,25 @@ export function shapeResult(action: BrowserAction | string, result: Row): Row {
       url: typeof result.url === "string" ? pySlice(result.url, 4096) : "",
       title: typeof result.title === "string" ? pySlice(result.title, 500) : "",
       tree: formatted.tree,
+      ...(compared !== undefined ? { comparedTree: compared } : {}),
       nodeCount: formatted.nodeCount,
       totalNodes: formatted.totalNodes,
       truncated: formatted.truncated,
       charTruncated: formatted.charTruncated,
+      ...(Number.isInteger(result.above) ? { above: result.above } : {}),
+      ...(Number.isInteger(result.below) ? { below: result.below } : {}),
+      ...(Number.isInteger(result.behind) ? { behind: result.behind } : {}),
       ...(result.tabId ? { tabId: result.tabId } : {}),
       ...(result.telemetry ? { telemetry: result.telemetry } : {}),
       ...(result.openedTabs ? { openedTabs: result.openedTabs } : {}),
+      ...(result.fileChooser ? { fileChooser: result.fileChooser } : {}),
       untrusted: true,
     };
   }
   return result;
 }
 
-function doneLine(action: BrowserAction, input: Row): string {
+export function doneLine(action: BrowserAction, input: Row): string {
   const target = input.ref ? `ref=${String(input.ref)}` : input.selector ? `selector ${pyJsonDumps(pySlice(String(input.selector), 120))}`
     : typeof input.x === "number" && typeof input.y === "number" ? `point ${input.x},${input.y}` : "";
   const what = input.element ? ` (${pySlice(String(input.element), 80)})` : "";
@@ -94,12 +100,14 @@ function doneLine(action: BrowserAction, input: Row): string {
   }
 }
 
-function telemetryLines(result: Row): string[] {
+/** `same`: the page the model saw a moment ago. What cannot have changed without being said is left out. */
+function telemetryLines(result: Row, same = false): string[] {
   const out: string[] = [];
   const tel = result.telemetry && typeof result.telemetry === "object" ? result.telemetry as Row : null;
   if (tel) {
     const nav = `${tel.canGoBack ? "back" : "-"}/${tel.canGoForward ? "forward" : "-"}`;
-    out.push(`State: viewport=${String(tel.viewportWidth)}x${String(tel.viewportHeight)} scroll=${String(tel.scrollY)}/${String(tel.maxScrollY)} (${String(tel.scrollPercentY)}%) history=${nav} tabs=${String(tel.tabCount ?? 1)} active=${String(tel.activeTabId ?? result.tabId ?? "")}`);
+    if (same) { if (Number(tel.maxScrollY) > 0) out.push(`State: scroll=${String(tel.scrollY)}/${String(tel.maxScrollY)} (${String(tel.scrollPercentY)}%)`); }
+    else out.push(`State: viewport=${String(tel.viewportWidth)}x${String(tel.viewportHeight)} scroll=${String(tel.scrollY)}/${String(tel.maxScrollY)} (${String(tel.scrollPercentY)}%) history=${nav} tabs=${String(tel.tabCount ?? 1)} active=${String(tel.activeTabId ?? result.tabId ?? "")}`);
     const dlg = tel.pendingDialog && typeof tel.pendingDialog === "object" ? tel.pendingDialog as Row : null;
     if (dlg) out.push(`Notice: a JavaScript ${String(dlg.type)} dialog is open (${pyJsonDumps(text(dlg.message, 200))}). Handle it with browser_dialog before interacting.`);
   }
@@ -110,6 +118,10 @@ function telemetryLines(result: Row): string[] {
     }).join(", ");
     out.push(`Opened new tab(s): ${list}`);
   }
+  if (result.fileChooser) out.push("Notice: the page asks for a file. Give it with browser_upload, without a ref; the person sees no file window.");
+  if (Number(result.behind) > 0) out.push("Something is open over the page; what lies behind it is not listed and cannot be used until it is closed (browser_inspect still reads its text).");
+  const above = Number(result.above) || 0, below = Number(result.below) || 0;
+  if (above || below) out.push(`Only the part in view is listed: ${above} element(s) above and ${below} below are left out. Scroll there, or use browser_find for the whole page.`);
   return out;
 }
 
@@ -117,7 +129,7 @@ function formatTabs(result: Row): string {
   const list = Array.isArray(result.tabs) ? result.tabs as Row[] : [];
   if (!list.length) return "No open browser tabs.";
   return [`Open browser tabs (${list.length}):`, ...list.map((tab) =>
-    `- ${String(tab.tabId)}${tab.active ? " [active]" : ""} (${String(tab.source ?? "agent")}) ${pyJsonDumps(text(tab.title, 120) || "(untitled)")} ${text(tab.url, 200)}`,
+    `- ${String(tab.tabId)}${tab.active ? " [active]" : ""}${tab.others ? " [another conversation works here; leave it alone unless the user means it]" : ""} (${String(tab.source ?? "agent")}) ${pyJsonDumps(text(tab.title, 120) || "(untitled)")} ${text(tab.url, 200)}`,
   )].join("\n");
 }
 
@@ -169,10 +181,13 @@ export function nextStep(reason: string): string {
   if (/invalid page id/iu.test(reason)) return "Call browser_tabs and use a tabId from its list, or leave tabId out to use the active tab.";
   if (/^target required/iu.test(reason)) return "Name the element: call browser_snapshot, then pass its ref (like e12).";
   if (/invalid ref/iu.test(reason)) return "A ref looks like e12 and comes from the latest browser_snapshot. Call browser_snapshot and use one of its refs.";
-  if (/take a new snapshot/iu.test(reason)) return "Call browser_snapshot, then use a ref from it.";
-  if (/target is not visible/iu.test(reason)) return "Call browser_scroll to bring it into view or open what contains it, then browser_snapshot.";
-  if (/target is disabled/iu.test(reason)) return "It cannot be used yet. Fill what the page still needs, then call browser_snapshot.";
-  if (/option not found/iu.test(reason)) return "Call browser_snapshot to read the options the list really has.";
+  // The tools add the page as it is now to these, so no further call is needed to see it.
+  if (/take a new snapshot/iu.test(reason)) return "Use a ref from the page as it is now.";
+  if (/keeps moving/iu.test(reason)) return "Wait until the page is still (browser_wait_for), then try again.";
+  if (/is read-only|radio button cannot be cleared|did not change when it was clicked/iu.test(reason)) return "Do not repeat it unchanged.";
+  if (/target is not visible/iu.test(reason)) return "Open what contains it first, or use another element.";
+  if (/target is disabled/iu.test(reason)) return "It cannot be used yet. Fill in what the page still needs first.";
+  if (/option not found/iu.test(reason)) return "Choose one of the options the list really has.";
   if (/does not fit this element/iu.test(reason)) return "Use browser_fill for text fields, browser_select_option for lists and browser_click for buttons, links and checkboxes.";
   if (/timed out|did not change in time/iu.test(reason)) return "The page may still be loading. Call browser_wait_for or browser_snapshot before trying again.";
   if (/dialog/iu.test(reason) && /first/iu.test(reason)) return "Call browser_dialog to accept or dismiss it.";
@@ -191,11 +206,11 @@ export function modelText(action: BrowserAction, input: Row, result: Row): strin
     return [said, `Page: ${text(result.title, 500) || "(untitled)"}`, `URL: ${text(result.url, 4096)}`, ...outcomeLines(result), ...telemetryLines(result), NOTICE, ...(typeof result.tree === "string" ? [result.tree] : [])].join("\n");
   }
   if (action === "tabs") return formatTabs(result);
-  const lines: string[] = [];
+  const lines: string[] = [], same = result.samePage === true;
   const done = doneLine(action, input);
   if (done) lines.push(done);
-  lines.push(`Page: ${text(result.title, 500) || "(untitled)"}`, `URL: ${text(result.url, 4096)}`, ...outcomeLines(result), ...telemetryLines(result), NOTICE);
-  if (typeof result.tree === "string") lines.push(result.tree);
+  lines.push(`Page: ${text(result.title, 500) || "(untitled)"}`, `URL: ${text(result.url, 4096)}`, ...outcomeLines(result, same), ...telemetryLines(result, same), NOTICE);
+  if (typeof result.tree === "string") lines.push(typeof result.shownTree === "string" ? result.shownTree : result.tree);
   else if (action === "find") lines.push(formatFind(result.matches, result.total, result.truncated === true));
   else if (action === "diagnostics") lines.push(formatDiagnostics(result));
   else if (action === "evaluate") lines.push("Result:", text(result.value, 16_000));
