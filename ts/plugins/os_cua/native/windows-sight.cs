@@ -1,5 +1,5 @@
 // What can be seen of a window: every control and every word that is on the screen now, in reading order of the tree, with its
-// place and its state. Loaded by both Windows helpers (windows-worker.ps1 and windows-ax-guard.ps1); C# 5.
+// place and its state. Loaded by windows-worker.ps1 when somebody asks for it; C# 5.
 //
 // Windows is asked once for all of it, with the properties in the same answer, and leaves out itself what is scrolled away.
 // Walking the tree step by step stops at some depth or some number, and then the search result in front of the person is

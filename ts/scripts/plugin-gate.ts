@@ -60,7 +60,6 @@ const PROVIDER_PURE = new Set(["markBoundMediaMessage", "transferToolMedia", "bi
 const EVAL_LIKE = new Set(["eval", "Function", "require"]);
 /** Audited out-of-process worker scripts that need one narrow dynamic loader hook. */
 const WORKER_DYNAMIC_IMPORT = new Set(["plugins/browser/bridge.mjs"]);
-const WORKER_NATIVE_ADDON = new Set(["plugins/os_cua/native/windows-ax-worker.mjs"]);
 const NON_SRC_SKIP_DIRS = new Set(["src", "node_modules", "dist", "test", "tests", "__tests__", "bundled"]);
 
 export function declares(manifest: Pick<PluginManifest, "capabilities">, need: Need): boolean {
@@ -112,7 +111,6 @@ export function scanSource(file: string, text: string, manifest: Pick<PluginMani
     const root = bare.split("/")[0] as string;
     if (specifier.startsWith("node:") || builtinModules.includes(bare)) {
       if (FORBIDDEN_BUILTINS.has(root)) {
-        if (root === "module" && WORKER_NATIVE_ADDON.has(file)) return;
         return void report(node, `${specifier} loads or inspects code and is not allowed in plugins`);
       }
       const what = BUILTIN_NEEDS[root];
@@ -146,8 +144,7 @@ export function scanSource(file: string, text: string, manifest: Pick<PluginMani
       else if (!WORKER_DYNAMIC_IMPORT.has(file)) report(node, "import() of a computed specifier is not allowed in plugins");
     } else if ((ts.isCallExpression(node) || ts.isNewExpression(node)) && ts.isIdentifier(node.expression)) {
       const name = node.expression.text;
-      const addonRequire = name === "require" && WORKER_NATIVE_ADDON.has(file) && ts.isCallExpression(node) && node.arguments.length === 1 && ts.isStringLiteral(node.arguments[0]!) && node.arguments[0]!.text.startsWith("./") && node.arguments[0]!.text.endsWith(".node") && inside(node.arguments[0]!.text);
-      if (EVAL_LIKE.has(name) && !addonRequire) report(node, `${name}() is not allowed in plugins`);
+      if (EVAL_LIKE.has(name)) report(node, `${name}() is not allowed in plugins`);
       const what = GLOBAL_NEEDS[name];
       if (what) need(node, what, `global ${name}`);
     } else if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {

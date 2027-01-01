@@ -2,7 +2,7 @@
 # -Serve, one JSON request per stdin line answered by one JSON line, until stdin closes.
 # Commands: windows | screenshot | snapshot | input | apps | running_apps | open_app | access.
 # It never runs anything from the request: the request only names a window and one bounded action, or an installed application.
-# Windows PowerShell 5.1 compatible; the C# in windows-cua.cs targets C# 5.
+# Windows PowerShell 5.1 compatible; the C# in windows-cua.cs and windows-tree.cs (one class in two files) targets C# 5.
 $ErrorActionPreference = 'Stop'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 [Console]::OutputEncoding = $utf8
@@ -88,6 +88,16 @@ function ConvertTo-CuaAction($action) {
   return $a
 }
 
+# The reader for a caller that acts at once (windows-sight.cs) is loaded when one comes. Without it windows are read the other way.
+$script:sight = $null
+function Test-Sight {
+  if ($null -eq $script:sight) { $script:sight = $false; try { Import-Engine 'windows-sight' @('windows-sight.cs'); $script:sight = $true } catch { } }
+  return $script:sight
+}
+
+# Words from the picture of a window, for programs that say nothing of themselves.
+. (Join-Path $PSScriptRoot 'windows-words.ps1')
+
 # One request in, one reply out. The reply is a single JSON line (ConvertTo-Json -Compress escapes newlines).
 function Get-Reply([string]$raw) {
   try {
@@ -98,10 +108,10 @@ function Get-Reply([string]$raw) {
       'windows' {
         $appFilter = if ($null -ne $request.app) { [string]$request.app } else { $null }
         $incMin = $request.includeMinimized -eq $true
-        return (ConvertTo-Json -InputObject @{ ok = $true; value = @([Cua]::Windows($appFilter, $incMin)) } -Depth 8 -Compress)
+        return '{"ok":true,"value":' + [Cua]::Json([Cua]::Windows($appFilter, $incMin)) + '}'
       }
       'screenshot' {
-        if ($request.quick -eq $true -and $sight -and $null -eq $request.region) {
+        if ($request.quick -eq $true -and $null -eq $request.region -and (Test-Sight)) {
           # For a model that is to act at once: off the screen and small.
           $at = if ($request.windowId) { [Cua]::Frame([string]$request.windowId).window.bounds } else { @([Cua]::Screens() | Where-Object { if ($request.displayId) { $_.id -eq $request.displayId } else { $_.primary } })[0].bounds }
           $seen = if ($null -ne $at) { [XnSight]::Picture([IntPtr][long]"0$($request.windowId)", $at.x, $at.y, $at.w, $at.h, 1440) } else { '' }
@@ -122,18 +132,20 @@ function Get-Reply([string]$raw) {
       'clipboard_write' { $value = [Cua]::WriteClipboard([string]$request.text) }
       'snapshot' {
         # For the one that works windows for the person: all that can be seen, and nothing that cannot.
-        if ($request.boxes -eq $true -and $sight) {
+        if ($request.boxes -eq $true -and (Test-Sight)) {
           $frame = [Cua]::Frame([string]$request.windowId); $at = $frame.window.bounds
           $seen = [XnSight]::Read([IntPtr][long]$request.windowId, [int]$request.maxNodes, '.', $at.x, $at.y, $at.w, $at.h)
           # "window":{...} and "dialog":{...} as they are, then the nodes.
           if ($seen -match '"role":"(?!Window|Text|Image|Document)') { return '{"ok":true,"value":' + ($frame | ConvertTo-Json -Depth 4 -Compress).TrimEnd('}') + '},' + $seen + '}}' }
         }
-        $value = [Cua]::Snapshot([string]$request.windowId, [string]$request.filter, ($request.boxes -eq $true))
+        $value = [Cua]::Look([string]$request.windowId, [string]$request.filter, ($request.boxes -eq $true), [string]$request.query, [string]$request.rid)
       }
+      'words' { $value = Read-Words ([string]$request.windowId) }
       'input' {
         if ($null -eq $request.action) { throw (New-Object CuaError 'invalid_request', 'An input action is required.') }
         $action = ConvertTo-CuaAction $request.action
         $action.Browsers = $request.browsers -eq $true
+        [Cua]::Quick = $request.quick -eq $true
         $value = [Cua]::Input($action)
       }
       'apps' { return (ConvertTo-Json -InputObject @{ ok = $true; value = @(Get-InstalledApps | ForEach-Object { @{ name = $_.name } }) } -Depth 4 -Compress) }
@@ -142,7 +154,7 @@ function Get-Reply([string]$raw) {
       'access' { $value = [Cua]::AccessStatus() }
       default { throw (New-Object CuaError 'invalid_request', 'Unknown Windows computer-use command.') }
     }
-    return (@{ ok = $true; value = $value } | ConvertTo-Json -Depth 8 -Compress)
+    return '{"ok":true,"value":' + [Cua]::Json($value) + '}'
   } catch {
     $inner = $_.Exception
     while ($null -ne $inner -and -not ($inner.GetType().Name -eq 'CuaError') -and $null -ne $inner.InnerException) { $inner = $inner.InnerException }
@@ -153,16 +165,26 @@ function Get-Reply([string]$raw) {
   }
 }
 
+# The package brings the C# compiled (build.mjs), under a name that holds the sum of its source; a checkout compiles it here.
+function Import-Engine([string]$name, [string[]]$files, [string]$build) {
+  $source = -join @($files | ForEach-Object { [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot $_), $utf8) })
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  try { $sum = -join @($sha.ComputeHash($utf8.GetBytes($source))[0..11] | ForEach-Object { $_.ToString('x2') }) } finally { $sha.Dispose() }
+  $made = Join-Path $PSScriptRoot ('built\' + $name + '-' + $sum + '.dll')
+  $parts = @('System.Drawing', 'System.Windows.Forms', 'UIAutomationClient', 'UIAutomationTypes', 'WindowsBase')
+  if ($build) { [void](New-Item -ItemType Directory -Force -Path $build); Add-Type -TypeDefinition $source -ReferencedAssemblies $parts -OutputAssembly (Join-Path $build ($name + '-' + $sum + '.dll')); return }
+  if (Test-Path -LiteralPath $made) { try { Add-Type -Path $made; return } catch { } }
+  Add-Type -TypeDefinition $source -ReferencedAssemblies $parts
+}
+if ($args.Count -eq 2 -and $args[0] -eq '-Build') {
+  Import-Engine 'windows-cua' @('windows-cua.cs', 'windows-tree.cs') $args[1]
+  Import-Engine 'windows-sight' @('windows-sight.cs') $args[1]
+  Import-Engine 'windows-words' @('windows-words.cs') $args[1]
+  exit 0
+}
 try {
-  $source = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'windows-cua.cs'), $utf8)
-  Add-Type -TypeDefinition $source -ReferencedAssemblies System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes, WindowsBase
+  Import-Engine 'windows-cua' @('windows-cua.cs', 'windows-tree.cs')
   [Cua]::Init()
-  # Without it windows are read the old way, step by step.
-  $sight = $false
-  try {
-    Add-Type -TypeDefinition ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'windows-sight.cs'), $utf8)) -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase, System.Drawing
-    $sight = $true
-  } catch { }
 } catch {
   [Console]::Out.Write((@{ ok = $false; code = 'os_cua_execution_failed'; message = 'The Windows helper could not prepare its interop layer.' } | ConvertTo-Json -Compress))
   exit 1
